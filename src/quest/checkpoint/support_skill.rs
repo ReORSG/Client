@@ -7,7 +7,6 @@ use crate::{
         game_assets::Sources,
         master_source::{AdditionalEffect, BattleValues, QuestMainComponent},
         skill_code::MainEffect,
-        skill_quest_logic::CalculationInput,
     },
     quest::runtime::{Panel, queue::Side},
 };
@@ -15,21 +14,6 @@ use game_logic::{
     Error,
     model::{SkillEffectID, SkillMasterDataEffectData as Data, StatusAbnormalityID},
 };
-
-fn validate_ally_skill(skill: u32, sources: &Sources) -> Result<(), Error> {
-    if matches!(sources.skills.get(&skill).and_then(|source| MainEffect::parse(&source.main_effect)),
-        Some(MainEffect::Attack(code)) if code.fixed_damage)
-        && !matches!(
-            sources.skill_quest_logic.get(&skill),
-            Some(CalculationInput::FixedDamageAbility(_))
-        )
-    {
-        return Err(Error::InvalidValue(
-            "Quest fixed Skill Ability mapping is unresolved",
-        ));
-    }
-    Ok(())
-}
 
 struct SkillPlan {
     main: Option<QuestMainComponent>,
@@ -351,11 +335,9 @@ impl RestoredWave {
         instance: u32,
         sources: &Sources,
     ) -> Result<Option<SkillReservation>, Error> {
-        self.reserve_ally_skill_checked(
-            instance,
-            |wave, actor, skill| wave.eligible_skill(actor, Side::Ally, skill, sources),
-            |_, skill| validate_ally_skill(skill, sources),
-        )
+        self.reserve_ally_skill(instance, |wave, actor, skill| {
+            wave.eligible_skill(actor, Side::Ally, skill, sources)
+        })
     }
 
     pub(super) fn preview_ally_skill(
@@ -375,7 +357,6 @@ impl RestoredWave {
         select_castable_skill(id, &battle.actor, battle.skill_gauge, |skill| {
             self.eligible_skill(id, Side::Ally, skill, sources)
         })
-        .filter(|choice| validate_ally_skill(choice.skill_id, sources).is_ok())
     }
 
     pub fn execute_queued_ally_skill(

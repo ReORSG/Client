@@ -2086,7 +2086,7 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
     quest_initial_seed:"1", prng_state:"2", formation_fingerprint_sha256:hash,
     wave_definition_fingerprint_sha256:hash, quest_definition_fingerprint_sha256:hash,
     calculation_master_fingerprints:{character:hash, skill:hash, ability:hash, quest_rewards:hash,
-      offline_item:hash, quest_metadata:hash, skill_quest_logic:hash},
+      offline_item:hash, quest_metadata:hash},
     display_metadata_fingerprints:{character_quest_display:null, skill_quest_display:null},
     action_queue:[], skill_queue:[], reserved_actions:[], ally_hit_combo:0,
     opening_abilities_applied:true, quest_auto_mode:"manual", quest_speed_multiplier:1,
@@ -2945,7 +2945,6 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     available.add(paths[2]);
     const newerSource = {...source, commit_sha:"b".repeat(40)};
     const additions = [
-      ["./assets/data/skill/skill_quest_logic.json", "skill_quest_logic_json", '{"schema_version":1,"skills":{}}'],
       ["./assets/data/ability/ability_master.csv", "ability_csv",
         "ID,Name,Description,Effect,Condition,EffectLevel,Attribute\n1,,,SELF_BUFF_ATK,ALWAYS,1,\n"],
       ["./assets/data/tactics/tactics_master.csv", "tactics_csv",

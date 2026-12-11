@@ -34,8 +34,7 @@ impl Catalog {
                 "character":hash("character_csv", None), "skill":hash("skill_csv", None),
                 "ability":hash("ability_csv", None), "quest_rewards":reward.sha256,
                 "offline_item":hash("offline_item_csv", None),
-                "quest_metadata":hash("quest_metadata_json", Some(&metadata_path)),
-                "skill_quest_logic":hash(crate::assets::skill_quest_logic::KIND, None)
+                "quest_metadata":hash("quest_metadata_json", Some(&metadata_path))
             },
             "display_metadata_fingerprints":{
                 "character_quest_display":hash("character_quest_display_json", None),

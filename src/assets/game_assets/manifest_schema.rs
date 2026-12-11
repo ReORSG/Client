@@ -1,4 +1,4 @@
-use crate::assets::{character_source, skill_quest_logic};
+use crate::assets::character_source;
 use crate::serialization::valid_sha256;
 use crate::serialization::value::MAX_SAFE_INTEGER;
 use serde::{Deserialize, Serialize};
@@ -51,7 +51,6 @@ fn auxiliary_kind(path: &str) -> Option<&'static str> {
     match path {
         "data/character/character_quest_display.json" => Some("character_quest_display_json"),
         "data/skill/skill_quest_display.json" => Some("skill_quest_display_json"),
-        "data/skill/skill_quest_logic.json" => Some(skill_quest_logic::KIND),
         _ if path.starts_with("data/quest_metadata/") => Some("quest_metadata_json"),
         _ => None,
     }
@@ -160,7 +159,6 @@ fn validate_entry_kind<'a>(
                 return Err("invalid_quest_display_path".into());
             }
         }
-        skill_quest_logic::KIND if entry.path == skill_quest_logic::PATH => {}
         "quest_json" => {
             quest_id(&entry.path)?;
         }

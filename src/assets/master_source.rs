@@ -11,6 +11,8 @@ use std::collections::BTreeSet;
 use crate::assets::skill_code::{MAX_EFFECT_LEVEL, MainEffect, SubEffect};
 
 const MAX_PROBABILITY_LEVEL: u8 = 5;
+// Skill CSV: granted counter, taunt and pursuit react at 100%.
+const GRANTED_REACTION_RATE_PERMILLE: u16 = 1000;
 
 pub(super) const HEADER: [&str; 8] = [
     "ID",
@@ -135,6 +137,25 @@ impl SkillSource {
             return Err(error("ProbabilityLevel", "required_level_missing"));
         }
         Ok(())
+    }
+
+    pub fn fixed_damage_ability_enabled(&self) -> Option<bool> {
+        match MainEffect::parse(&self.main_effect) {
+            Some(MainEffect::Attack(code)) if code.fixed_damage => Some(
+                self.main_effect != "FLAT_ENEMY_ONE_ATTACK"
+                    || !self.sub_effects.iter().any(|code| code == "SELF_DAMAGE"),
+            ),
+            _ => None,
+        }
+    }
+
+    pub fn reaction_rate_permille(&self) -> Option<u16> {
+        match MainEffect::parse(&self.main_effect) {
+            Some(MainEffect::Counter | MainEffect::Taunt | MainEffect::FollowUpFriend) => {
+                Some(GRANTED_REACTION_RATE_PERMILLE)
+            }
+            _ => None,
+        }
     }
 
     pub fn unresolved_rule(&self) -> Option<&'static str> {

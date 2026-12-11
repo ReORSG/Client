@@ -43,7 +43,7 @@ def add_character_fallback(source, files, manifest):
 
 def repository_kind(path, classifications):
     for kind in ("character_csv", "skill_csv", "ability_csv", "tactics_csv", "formation_csv",
-                 "quest_metadata_json", "character_quest_display_json", "skill_quest_display_json", "skill_quest_logic_json",
+                 "quest_metadata_json", "character_quest_display_json", "skill_quest_display_json",
                  "scene_json", "fallback_asset", "quest_json", "gacha_json"):
         if allowed_path(kind, path):
             return kind
@@ -230,7 +230,6 @@ def allowed_path(kind, path):
     reserved = {
         "data/character/character_quest_display.json": "character_quest_display_json",
         "data/skill/skill_quest_display.json": "skill_quest_display_json",
-        "data/skill/skill_quest_logic.json": "skill_quest_logic_json",
     }
     expected = "quest_metadata_json" if path.startswith("data/quest_metadata/") else reserved.get(path)
     if expected is not None and kind != expected:
@@ -256,8 +255,6 @@ def allowed_path(kind, path):
     if kind in ("character_quest_display_json", "skill_quest_display_json"):
         domain = kind.split("_", 1)[0]
         return path == f"data/{domain}/{domain}_quest_display.json"
-    if kind == "skill_quest_logic_json":
-        return path == "data/skill/skill_quest_logic.json"
     if kind == "quest_rewards_json":
         return path.endswith(".json") and not path.startswith(("scene/", "master_data/", "fallback_assets/"))
     if kind == "display_dictionary":

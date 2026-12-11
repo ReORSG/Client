@@ -11,7 +11,7 @@
 
 ## 本番データまたは受入資料で確認する事項
 
-GameAssets `483ba5f` の標準配布ビルドではSkill CSVの検証を通過しました。Quest ID 0の `enemy_status` と報酬エントリ、配布目録の `quest_rewards_json`、および `./assets/data/skill/skill_quest_logic.json` の不足により、配布は停止しています。
+GameAssets `483ba5f` の公開用マスター検証ではSkill CSVの検証を通過しました。仕様 `af2e205` に従い、固定威力補正可否と付与型反応率はSkill CSVから派生するため、計算用の追加JSONは不要です。Quest ID 0の `enemy_status` と報酬エントリ、配布目録の `quest_rewards_json` の不足により、配布用検証は停止しています。
 
 同一Scene操作の結果共有は、実行中・成功後・失敗後の再通知と旧トークンの拒否を合成入力で検証済みです。通常起動からの結線初期化、正式コードとRegistryが同一Actionを指す場合の一意実行、実ブラウザーでの検証は残っています。 [Scene Asset Manifest](../../Specifications/design/client/scene_asset_manifest.md)
 

@@ -15,7 +15,6 @@ pub(super) fn invalid_quest_input<'a>(
             reason.starts_with("invalid_quest_definition:")
                 || reason.starts_with("invalid_quest_metadata:")
                 || reason.starts_with("unresolved_enemy_skill:")
-                || reason.starts_with("invalid_skill_quest_logic:")
                 || matches!(
                     reason.as_str(),
                     "invalid_offline_reward"

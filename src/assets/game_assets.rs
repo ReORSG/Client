@@ -24,10 +24,6 @@ pub struct Sources {
     pub characters: BTreeMap<u32, crate::assets::character_source::CharacterSource>,
     pub skills: BTreeMap<u32, crate::assets::master_source::SkillSource>,
     #[serde(skip)]
-    pub skill_quest_logic: BTreeMap<u32, super::skill_quest_logic::CalculationInput>,
-    #[serde(skip)]
-    pub skill_quest_logic_fingerprint_sha256: Option<String>,
-    #[serde(skip)]
     pub skill_battle_values: BTreeMap<u32, crate::assets::master_source::BattleValues>,
     #[serde(skip)]
     pub character_attack_effects: BTreeMap<u32, Option<i32>>,
@@ -106,7 +102,6 @@ pub(super) fn sources_with_invalid_text(
     for required in [
         "character_csv",
         "skill_csv",
-        super::skill_quest_logic::KIND,
         "ability_csv",
         "tactics_csv",
         "formation_csv",
@@ -126,12 +121,6 @@ pub(super) fn sources_with_invalid_text(
     validate_references(&mut result, files)?;
     for entry in &manifest.files {
         match entry.kind.as_str() {
-            super::skill_quest_logic::KIND => {
-                result.skill_quest_logic =
-                    super::skill_quest_logic::parse(&files[&entry.path], &result.skills)
-                        .map_err(|error| format!("{}: {error}", entry.path))?;
-                result.skill_quest_logic_fingerprint_sha256 = Some(entry.sha256.clone());
-            }
             "character_quest_display_json" => {
                 result.character_attack_effects =
                     validate_display_dictionary(false, &files[&entry.path], |id| {
@@ -145,20 +134,6 @@ pub(super) fn sources_with_invalid_text(
                     })?;
             }
             _ => {}
-        }
-    }
-    for (&id, enemies) in &result.quest_enemies {
-        for skill in enemies
-            .values()
-            .flat_map(|enemy| [enemy.skill1, enemy.skill2])
-        {
-            if result.requires_missing_skill_logic(skill) {
-                result
-                    .quest_blockers
-                    .entry(id)
-                    .or_default()
-                    .insert(format!("invalid_skill_quest_logic:missing_skill:{skill}"));
-            }
         }
     }
     Ok(result)
@@ -215,13 +190,6 @@ fn record_unavailable_source(
 }
 
 impl Sources {
-    fn requires_missing_skill_logic(&self, id: u32) -> bool {
-        self.skills
-            .get(&id)
-            .is_some_and(super::skill_quest_logic::required)
-            && !self.skill_quest_logic.contains_key(&id)
-    }
-
     pub(super) fn validate_party_skill_logic(
         &self,
         party: &crate::quest::party::Snapshot,
@@ -231,16 +199,13 @@ impl Sources {
                 .characters
                 .get(&member.character_id)
                 .ok_or("Unknown Quest CharacterID")?;
-            for id in character.loadout.skill_ids().iter().copied() {
+            for id in character.loadout.skill_ids().iter() {
                 if let Some(rule) = self
                     .skills
-                    .get(&id)
+                    .get(id)
                     .and_then(|skill| skill.unresolved_rule())
                 {
                     return Err(format!("blocked_spec:{rule}:SkillID={id}"));
-                }
-                if self.requires_missing_skill_logic(id) {
-                    return Err(format!("invalid_skill_quest_logic:missing_skill:{id}"));
                 }
             }
         }
@@ -265,9 +230,7 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
                 }
             }
         }
-        "character_quest_display_json"
-        | "skill_quest_display_json"
-        | super::skill_quest_logic::KIND => {}
+        "character_quest_display_json" | "skill_quest_display_json" => {}
         "scene_json" => {
             let name = entry
                 .path

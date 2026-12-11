@@ -5,7 +5,6 @@ use crate::{
         game_assets::Sources,
         master_source::{AdditionalEffect, SkillSource, attribute},
         skill_code::{AttackModifier, MainEffect},
-        skill_quest_logic::CalculationInput,
     },
     quest::runtime::queue::Side,
 };
@@ -218,18 +217,7 @@ impl RestoredWave {
         let component = skill
             .quest_attack_component(0.0)
             .map_err(|_| Error::InvalidValue("Quest attack Skill component"))?;
-        let allow_fixed_increase = if code.fixed_damage {
-            match sources.skill_quest_logic.get(&skill.id) {
-                Some(CalculationInput::FixedDamageAbility(enabled)) => *enabled,
-                _ => {
-                    return Err(Error::InvalidValue(
-                        "Quest fixed Skill Ability mapping is unresolved",
-                    ));
-                }
-            }
-        } else {
-            false
-        };
+        let allow_fixed_increase = skill.fixed_damage_ability_enabled() == Some(true);
         let fixed_increase =
             if allow_fixed_increase && self.has_attack_skill_target(caster, side, &component) {
                 self.fixed_skill_ability(caster, side, sources)?

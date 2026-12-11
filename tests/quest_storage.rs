@@ -395,7 +395,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         "party_snapshot":{"members":[{"character_id":1001}]},
         "calculation_master_fingerprints":{
             "character": hash, "skill": hash, "ability": hash,
-            "quest_rewards": hash, "offline_item": hash, "quest_metadata": hash, "skill_quest_logic": hash
+            "quest_rewards": hash, "offline_item": hash, "quest_metadata": hash
         },
         "display_metadata_fingerprints":{"character_quest_display":hash,"skill_quest_display":null},
         "enemy_registration_remaining_seconds":"3fc00000","play_time_enabled":true,

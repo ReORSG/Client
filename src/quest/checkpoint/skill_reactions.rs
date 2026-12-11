@@ -1,11 +1,14 @@
 use super::combatant_state::RestoredCombatant;
-use crate::assets::{game_assets::Sources, skill_quest_logic::CalculationInput};
+use crate::assets::game_assets::Sources;
 use game_logic::{
     Error,
     model::{AbilityEffectID, StatusAbnormalityID},
     pseudorandom::Random,
     status_abnormality,
 };
+
+const REACTION_DRAW_BOUND: u32 = 10_000;
+const REACTION_DRAW_UNITS_PER_PERMILLE: u32 = 10;
 
 impl RestoredCombatant {
     pub(super) fn skill_reaction_rate(
@@ -26,18 +29,20 @@ impl RestoredCombatant {
         }) else {
             return Ok(None);
         };
-        match sources.skill_quest_logic.get(&temporary.source_skill_id) {
-            Some(CalculationInput::ReactionRatePermille(rate)) => Ok(Some(*rate)),
-            _ => Err(Error::InvalidValue(
+        sources
+            .skills
+            .get(&temporary.source_skill_id)
+            .and_then(|skill| skill.reaction_rate_permille())
+            .map(Some)
+            .ok_or(Error::InvalidValue(
                 "Quest Skill reaction rate is unavailable",
-            )),
-        }
+            ))
     }
 }
 
 pub(super) fn roll_skill_reaction(rate: u16, random: &mut Random) -> bool {
-    // The ten-thousandths threshold is the authored per-mille rate × 10.
-    random.next_bounded(10_000) < u32::from(rate) * 10
+    // draw < rate_permille × 10; keep the single bounded draw even at 100%.
+    random.next_bounded(REACTION_DRAW_BOUND) < u32::from(rate) * REACTION_DRAW_UNITS_PER_PERMILLE
 }
 
 pub(super) struct ReactionCandidate {

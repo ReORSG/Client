@@ -28,42 +28,39 @@ fn distribution_cannot_claim_local_character_collection_paths() {
 }
 
 #[test]
-fn quest_skill_logic_requires_exact_effect_types_and_master_ids() {
-    use reorsg_client::assets::{master_source, skill_quest_logic as logic};
-    let skills = master_source::parse_published_csv(concat!(
+fn quest_skill_logic_is_derived_only_from_the_master_csv() {
+    use reorsg_client::assets::master_source::parse_published_csv;
+    let skills = parse_published_csv(concat!(
         "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
-        "1,,,FLAT_RND_3,,1,0,0\n2,,,SELF_COUNTER,,,,\n3,,,ENEMY_ONE_ATTACK,,1,0,0\n",
-    )).unwrap().into_iter().map(|skill| (skill.id, skill)).collect();
-    assert!(manifest(&entry(logic::KIND, logic::PATH)).is_ok());
-    assert!(manifest(&entry("repository_data", logic::PATH)).is_err());
-    assert!(manifest(&entry(logic::KIND, "./assets/other.json")).is_err());
-    let fixed = r#""1":{"main_effect":"FLAT_RND_3","fixed_damage_ability_enabled":false}"#;
-    let reaction = r#""2":{"main_effect":"SELF_COUNTER","reaction_rate_permille":0}"#;
-    let parse = |entries| {
-        logic::parse(
-            &format!(r#"{{"schema_version":1,"skills":{{{entries}}}}}"#),
-            &skills,
-        )
-    };
-    let values = parse(format!("{fixed},{reaction}")).unwrap();
+        "1,,,FLAT_ENEMY_ONE_ATTACK,FRIEND_CANCEL_ABNORMAL+SELF_DAMAGE,1,0,0\n",
+        "2,,,FLAT_ENEMY_ONE_ATTACK,,1,0,0\n",
+        "3,,,FLAT_RND_3,SELF_DAMAGE,1,0,0\n",
+        "4,,,SELF_COUNTER,,0,0,0\n5,,,SELF_TAUNT,,0,0,0\n6,,,FOLLOW_UP_FRIEND_ATTACK,,0,0,0\n",
+        "7,,,ENEMY_ONE_ATTACK,,1,0,0\n",
+    )).unwrap();
+    let derived: Vec<_> = skills
+        .iter()
+        .map(|s| (s.fixed_damage_ability_enabled(), s.reaction_rate_permille()))
+        .collect();
     assert_eq!(
-        values[&1],
-        logic::CalculationInput::FixedDamageAbility(false)
+        derived,
+        [
+            (Some(false), None),
+            (Some(true), None),
+            (Some(true), None),
+            (None, Some(1000)),
+            (None, Some(1000)),
+            (None, Some(1000)),
+            (None, None),
+        ]
     );
-    assert_eq!(values[&2], logic::CalculationInput::ReactionRatePermille(0));
-    for invalid in [
-        format!("{fixed},{fixed}"),
-        fixed.replace("false", "null"),
-        fixed.replace("\"1\"", "\"01\""),
-        fixed.replace("\"1\"", "\"9\""),
-        fixed.replace("FLAT_RND_3", "FLAT_RND_4"),
-        fixed.replace("false", "false,\"extra\":0"),
-        reaction.replace(":0", ":1001"),
-        reaction.replace(":0", ":0.0"),
-        r#""3":{"main_effect":"ENEMY_ONE_ATTACK","fixed_damage_ability_enabled":true}"#.into(),
-    ] {
-        assert!(parse(invalid.clone()).is_err(), "{invalid}");
-    }
+    assert!(
+        manifest(&entry(
+            "skill_quest_logic_json",
+            "./assets/data/skill/skill_quest_logic.json"
+        ))
+        .is_err()
+    );
 }
 
 #[test]
