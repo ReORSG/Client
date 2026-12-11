@@ -138,15 +138,7 @@ impl SkillSource {
     }
 
     pub fn unresolved_rule(&self) -> Option<&'static str> {
-        if self.main_effect == "RND_2_5_RAMP" {
-            Some("SKILL-RAMP-INPUT")
-        } else if self
-            .sub_effects
-            .iter()
-            .any(|code| code == "ENEMY_POISON_DAMAGE")
-        {
-            Some("SKILL-POISON-DAMAGE")
-        } else if self
+        if self
             .sub_effects
             .iter()
             .any(|code| code == "IGNORE_ENEMY_DEF")

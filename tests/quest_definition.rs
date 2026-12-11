@@ -720,6 +720,23 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         restored.controls.random.state(),
         expected_skill_random.state()
     );
+    restored.controls.random = original_random.clone();
+    let ramp = reorsg_client::assets::master_source::parse_published_csv(concat!(
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
+        "7,,,RND_2_5_RAMP,,1,0,0\n"
+    )).unwrap()[0].quest_attack_component(0.0).unwrap();
+    let mut expected = original_random.clone();
+    let repeats = candidates[expected.next_bounded(10) as usize];
+    let slot = 4 + expected.next_bounded(2) as u8;
+    let mut targets = restored
+        .prepare_attack_skill_targets(1, side, &ramp)
+        .unwrap();
+    for _ in 0..repeats {
+        let hit = targets.next_target(&mut restored.controls.random).unwrap();
+        assert_eq!((hit.position.value(), hit.instance_id), (slot, 2));
+    }
+    assert!(targets.next_target(&mut restored.controls.random).is_none());
+    assert_eq!(restored.controls.random.state(), expected.state());
     restored.controls.random = original_random;
     assert_eq!(restored.battle_view()["active_normal_instance_id"], 1);
     let pending_random = restored.controls.random.state();
@@ -1061,6 +1078,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             status_id: game_logic::model::StatusAbnormalityID::Poison,
             elapsed_turns: 3,
             poison_cycle_turns: 2,
+            poison_strength_permille: 100,
         });
     let before_forced = restored.controls.random.state();
     assert!(restored.begin_forced_turn().unwrap().is_none());
@@ -1079,6 +1097,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 status_id: game_logic::model::StatusAbnormalityID::Coma,
                 elapsed_turns: 0,
                 poison_cycle_turns: 0,
+                poison_strength_permille: 0,
             });
     }
     let ally = &mut restored.roster.allies[0].battle.actor;
@@ -1253,6 +1272,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             status_id: game_logic::model::StatusAbnormalityID::Poison,
             elapsed_turns: 12,
             poison_cycle_turns: 11,
+            poison_strength_permille: 100,
         });
     let released = restored.begin_turn_update(None).unwrap();
     assert_eq!(released.len(), 1);
@@ -1276,6 +1296,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             status_id: game_logic::model::StatusAbnormalityID::Poison,
             elapsed_turns: 3,
             poison_cycle_turns: 2,
+            poison_strength_permille: 100,
         });
     let mut pending = restored.begin_turn_update(None).unwrap();
     let damage = restored
@@ -1342,6 +1363,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 status_id: game_logic::model::StatusAbnormalityID::Poison,
                 elapsed_turns: 3,
                 poison_cycle_turns: 2,
+                poison_strength_permille: 100,
             });
     }
     let turn_before = defeated.battle_view()["current_turn"].as_u64().unwrap();
@@ -1359,6 +1381,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 status_id: game_logic::model::StatusAbnormalityID::Coma,
                 elapsed_turns: 24,
                 poison_cycle_turns: 0,
+                poison_strength_permille: 0,
             });
     }
     defeated.roster.enemies[0].battle.actor.hp.current_hp = 0.01;
@@ -1539,6 +1562,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             status_id: game_logic::model::StatusAbnormalityID::Poison,
             elapsed_turns: 7,
             poison_cycle_turns: 5,
+            poison_strength_permille: 100,
         });
     let individual_turn = ally.individual_turn_count;
     let rng = transition.controls.random.clone();
@@ -1684,6 +1708,40 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         attack_wave
             .execute_ally_attack_skill(attack_reservation, &sources.skills[&6], 1.0, &sources)
             .is_err()
+    );
+    sources.skills.extend(reorsg_client::assets::master_source::parse_published_csv(concat!(
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
+        "78,,,RND_2_5_RAMP,,1,0,0\n"
+    )).unwrap().into_iter().map(|skill| (skill.id, skill)));
+    let mut ramp_wave = reorsg_client::quest::checkpoint::restore_wave(
+        &saved,
+        &two_waves.to_string(),
+        &two_meta.to_string(),
+        &sources,
+        11,
+        22,
+    )
+    .unwrap();
+    for enemy in &mut ramp_wave.roster.enemies {
+        enemy.battle.actor.hp.current_hp = 0.5;
+    }
+    ramp_wave.roster.allies[0].battle.actor.skill_state.skill_id = 78;
+    ramp_wave.roster.allies[0].battle.skill_gauge = 100;
+    assert!(
+        ramp_wave
+            .reserve_castable_ally_skill(1, &sources)
+            .unwrap()
+            .is_some()
+    );
+    let cast = ramp_wave
+        .execute_queued_ally_skill(&sources)
+        .unwrap()
+        .unwrap();
+    assert_eq!(cast.hits.len(), 1);
+    assert!(cast.hits[0].knocked_out);
+    assert_eq!(
+        serde_json::to_value(&cast.hits[0].timing).unwrap()["repeatCount"],
+        1
     );
     let mut boosted_wave = reorsg_client::quest::checkpoint::restore_wave(
         &saved,

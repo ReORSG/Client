@@ -117,7 +117,7 @@ impl RestoredWave {
         main: &QuestMainComponent,
         mut resists: impl FnMut(u32, StatusAbnormalityID, &mut game_logic::pseudorandom::Random) -> bool,
     ) -> Result<Vec<u32>, Error> {
-        self.apply_primary_status_to_actors(caster, side, main, |target, status, random| {
+        self.apply_primary_status_to_actors(caster, side, main, false, |target, status, random| {
             resists(target.instance_id, status, random)
         })
     }
@@ -127,6 +127,7 @@ impl RestoredWave {
         caster: u32,
         side: Side,
         main: &QuestMainComponent,
+        enhanced_poison: bool,
         mut resists: impl FnMut(
             &mut PlacedCombatant,
             StatusAbnormalityID,
@@ -165,19 +166,22 @@ impl RestoredWave {
             {
                 continue;
             }
-            if crate::quest::runtime::status::apply(&mut target.battle.actor, status) {
-                if status == StatusAbnormalityID::Coma {
-                    super::wave_actions::clear_incapacitated_actions(
-                        &mut self.queues,
-                        &mut self.reserved_skills,
-                        &mut self.controls.panels,
-                        target.instance_id,
-                        &mut self.controls.random,
-                    )?;
-                    target.battle.timing.enabled = false;
-                }
-                applied.push(target.instance_id);
+            game_logic::status_abnormality::apply_with_poison(
+                &mut target.battle.actor,
+                status,
+                enhanced_poison,
+            );
+            if status == StatusAbnormalityID::Coma {
+                super::wave_actions::clear_incapacitated_actions(
+                    &mut self.queues,
+                    &mut self.reserved_skills,
+                    &mut self.controls.panels,
+                    target.instance_id,
+                    &mut self.controls.random,
+                )?;
+                target.battle.timing.enabled = false;
             }
+            applied.push(target.instance_id);
         }
         Ok(applied)
     }
@@ -273,7 +277,7 @@ impl RestoredWave {
             DoubleDamagePerHit { .. } => {
                 return Err(Error::InvalidValue("double damage must be applied per hit"));
             }
-            IgnoreDefense => {}
+            IgnoreDefense | EnhancePoison => {}
             HitStatus { .. } => {
                 return Err(Error::InvalidValue(
                     "Quest HIT status requires confirmed attack hits",

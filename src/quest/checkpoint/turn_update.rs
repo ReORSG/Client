@@ -201,7 +201,14 @@ impl RestoredWave {
             return Err(Error::InvalidValue("Quest poison target HP"));
         }
         // Applied poison = min(current HP, poison damage recomputed from maximum HP).
-        let damage = game_logic::damage::poison(actor.hp.max_hp)?.min(actor.hp.current_hp);
+        let strength = actor
+            .status_abnormalities
+            .iter()
+            .find(|state| state.status_id == StatusAbnormalityID::Poison)
+            .ok_or(Error::InvalidValue("Quest poison state"))?
+            .poison_strength_permille;
+        let damage = game_logic::damage::poison_with_strength(actor.hp.max_hp, strength)?
+            .min(actor.hp.current_hp);
         let knocked_out = actor.hp.current_hp == damage;
         if knocked_out {
             if side == Side::Enemy {

@@ -145,9 +145,13 @@ impl RestoredWave {
             Some(Data::Heal(_)) => self
                 .apply_primary_revival(caster, side, main, skill_power, can_revive)
                 .map(|target| target.into_iter().collect()),
-            Some(Data::StatusAbnormality(_)) => {
-                self.apply_primary_status_to_actors(caster, side, main, resists)
-            }
+            Some(Data::StatusAbnormality(_)) => self.apply_primary_status_to_actors(
+                caster,
+                side,
+                main,
+                additional.contains(&AdditionalEffect::EnhancePoison),
+                resists,
+            ),
             _ => {
                 return Err(Error::InvalidValue(
                     "Quest Skill requires a dedicated action path",

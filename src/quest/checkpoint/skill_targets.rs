@@ -50,6 +50,7 @@ pub struct AttackSkillTargets {
     remaining_random: u32,
     next_fixed: usize,
     fixed_repeats: usize,
+    fixed_random_target: Option<SkillTargetCell>,
 }
 
 impl AttackSkillTargets {
@@ -69,6 +70,9 @@ impl AttackSkillTargets {
     pub fn next_target(&mut self, random: &mut Random) -> Option<SkillTargetCell> {
         if self.remaining_random > 0 {
             self.remaining_random -= 1;
+            if let Some(target) = self.fixed_random_target {
+                return Some(target);
+            }
             let index = random.next_bounded(self.cells.len() as u32) as usize;
             return self.cells.get(index).copied();
         }
@@ -170,7 +174,11 @@ impl RestoredWave {
             return false;
         };
         additional.iter().any(|effect| match effect {
-            DoubleDamagePerHit { .. } | IgnoreDefense | HitStatus { .. } | SelfDamage => false,
+            DoubleDamagePerHit { .. }
+            | IgnoreDefense
+            | HitStatus { .. }
+            | SelfDamage
+            | EnhancePoison => false,
             SelfBuff { magnitude, .. } => *magnitude > 0.0,
             HealSelf { .. } => actor.hp.current_hp < actor.hp.max_hp,
             CancelEnemyBuff => enemies.iter().any(|target| {
@@ -205,6 +213,13 @@ impl RestoredWave {
                 .ok_or(Error::InvalidValue("Quest random Skill hit count"))?;
             targets.remaining_random =
                 weighted_hit_count(targets.remaining_random, max, &mut self.controls.random)?;
+            if component.code == "RND_2_5_RAMP" {
+                let index = self
+                    .controls
+                    .random
+                    .next_bounded(targets.cells.len() as u32) as usize;
+                targets.fixed_random_target = Some(targets.cells[index]);
+            }
         }
         Ok(targets)
     }
@@ -265,6 +280,7 @@ impl RestoredWave {
             cells,
             remaining_random: 0,
             next_fixed: 0,
+            fixed_random_target: None,
             fixed_repeats: if component.code == "V_LINE_3" { 3 } else { 1 },
         };
         if targets.cells.is_empty() {

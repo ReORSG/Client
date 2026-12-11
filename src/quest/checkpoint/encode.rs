@@ -30,7 +30,8 @@ fn combatant(placed: &PlacedCombatant, ally: bool) -> Result<Value, String> {
             },
             "status_abnormalities":actor.status_abnormalities.iter().map(|status| json!({
                 "status_id":status.status_id as u32,"elapsed_turns":status.elapsed_turns,
-                "poison_cycle_turns":status.poison_cycle_turns
+                "poison_cycle_turns":status.poison_cycle_turns,
+                "poison_strength_permille":status.poison_strength_permille
             })).collect::<Vec<_>>(),
             "skill_state":skill(&actor.skill_state),"uf_skill_state":actor.uf_skill_state.as_ref().map(skill),
             "ability_states":actor.ability_states.iter().map(|ability| json!({

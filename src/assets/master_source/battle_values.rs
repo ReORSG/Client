@@ -31,6 +31,7 @@ pub enum AdditionalEffect {
     IgnoreDefense,
     HitStatus { probability: Option<f32> },
     SelfDamage,
+    EnhancePoison,
 }
 
 fn level_index(level: Option<u8>) -> usize {
@@ -98,9 +99,7 @@ impl SkillSource {
                     SubEffect::GuaranteedStatus => {
                         AdditionalEffect::HitStatus { probability: None }
                     }
-                    SubEffect::PoisonDamage => {
-                        return Err("blocked_spec:SKILL-POISON-DAMAGE".into());
-                    }
+                    SubEffect::PoisonDamage => AdditionalEffect::EnhancePoison,
                     SubEffect::SelfDamage => AdditionalEffect::SelfDamage,
                 })
             })

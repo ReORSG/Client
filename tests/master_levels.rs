@@ -134,7 +134,7 @@ fn special_hit_status_distinguishes_zero_from_absent_probability() {
     assert!(parse_published_csv(&input("ENEMY_RANDOM_STATUS_INFLICT", "")).is_err());
     assert!(parse_published_csv(&input("ENEMY_RANDOM_STATUS_INFLICT+DAMAGE_X2", "0")).is_err());
     let skills = parse_published_csv(&skill("RND_2_5_RAMP", "8", "0")).unwrap();
-    assert_eq!(skills[0].unresolved_rule(), Some("SKILL-RAMP-INPUT"));
+    assert_eq!(skills[0].unresolved_rule(), None);
 }
 
 #[test]

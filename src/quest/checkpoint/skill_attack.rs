@@ -91,49 +91,48 @@ impl AttackDamage {
         &self,
         stats: Option<(f32, f32)>,
         weapon: CharacterAttribute,
+        hit_index: u32,
         random: &mut Random,
     ) -> Result<f32, Error> {
-        let base = if self.fixed {
-            // Fixed base = Formation-adjusted value × fixed Skill Ability multiplier.
-            damage::fixed(self.value, self.fixed_increase, 0, 0.0)?
-        } else {
-            let (attack, defense) = stats.ok_or(Error::InvalidValue("Quest Skill RATE stats"))?;
-            // RATE base = MinimumAdjust(fma(-coefficient, DEF, ATK) × R) × Skill × affinity.
-            let rolled = super::damage_math::rolled_base(
-                attack,
-                if self.ignore_defense { 0.0 } else { defense },
-                random,
-            )?;
-            let adjusted = damage::minimum_adjust(rolled, random)?;
-            let affinity = match self.modifier {
-                AttackModifier::WeaponAffinity { advantage, .. }
-                    if attribute(advantage) == weapon =>
-                {
-                    1.5
-                }
-                AttackModifier::WeaponAffinity { disadvantage, .. }
-                    if attribute(disadvantage) == weapon =>
-                {
-                    0.7
-                }
-                _ => 1.0,
-            };
-            adjusted * self.value * affinity
-        };
-        // Final damage = base × the per-hit DAMAGE_X2 result, capped for RATE only.
-        let amount = if self
-            .double_probability
-            .is_some_and(|rate| random.probability(rate))
-        {
-            base * 2.0
-        } else {
-            base
-        };
         if self.fixed {
-            Ok(amount)
-        } else {
-            Ok(amount.min(damage::MAX_DAMAGE))
+            return damage::quest_fixed_hit(
+                self.value,
+                self.fixed_increase,
+                self.double_probability,
+                0.0,
+                random,
+            );
         }
+        let (attack, defense) = stats.ok_or(Error::InvalidValue("Quest Skill RATE stats"))?;
+        // Ramp ATK = base ATK ? (1 + zero-based HIT index ? 100/1000).
+        let sequence = if self.modifier == AttackModifier::IncreasingDamage {
+            1.0 + hit_index as f32 * 0.1
+        } else {
+            1.0
+        };
+        let affinity = match self.modifier {
+            AttackModifier::WeaponAffinity { advantage, .. } if attribute(advantage) == weapon => {
+                1.5
+            }
+            AttackModifier::WeaponAffinity { disadvantage, .. }
+                if attribute(disadvantage) == weapon =>
+            {
+                0.7
+            }
+            _ => 1.0,
+        };
+        let input = damage::Rate {
+            attack,
+            defense: if self.ignore_defense { 0.0 } else { defense },
+            sequence,
+            skill: self.value,
+            affinity,
+            hit_modifier: 1.0,
+            extra: 0.0,
+            critical: 1.0,
+            reduction: 0.0,
+        };
+        damage::rate_before_cap(input, random)?.resolve_quest(self.double_probability, random)
     }
 }
 
@@ -300,6 +299,7 @@ impl RestoredWave {
             let amount = plan.amount(
                 stats,
                 defender.battle.actor.attribute,
+                hit_group_index,
                 &mut self.controls.random,
             )?;
             hits.push(self.apply_attack_skill_damage(
@@ -309,6 +309,17 @@ impl RestoredWave {
                 timing,
                 sources,
             )?);
+            if component.code == "RND_2_5_RAMP"
+                && hits.last().is_some_and(|hit| hit.remaining_hp == 0.0)
+            {
+                break;
+            }
+        }
+        if component.code == "RND_2_5_RAMP" {
+            let generated = hits.len() as u32;
+            for hit in &mut hits {
+                hit.timing.repeat_count = generated;
+            }
         }
         for effect in values.sub_effects.iter().filter(|effect| {
             !matches!(
@@ -317,7 +328,15 @@ impl RestoredWave {
             )
         }) {
             if let AdditionalEffect::HitStatus { probability } = *effect {
-                self.apply_confirmed_hit_status(target_side, &hits, probability, sources)?;
+                self.apply_confirmed_hit_status(
+                    target_side,
+                    &hits,
+                    probability,
+                    values
+                        .sub_effects
+                        .contains(&AdditionalEffect::EnhancePoison),
+                    sources,
+                )?;
             } else {
                 self.apply_post_skill_effect(caster, side, effect, skill_power)?;
             }
@@ -330,6 +349,7 @@ impl RestoredWave {
         side: Side,
         hits: &[AttackSkillHit],
         probability: Option<f32>,
+        enhanced_poison: bool,
         sources: &Sources,
     ) -> Result<(), Error> {
         use game_logic::model::StatusAbnormalityID as Status;
@@ -355,13 +375,15 @@ impl RestoredWave {
                     .battle
                     .has_special(super::combatant_state::SpecialCode::StatusImmunity)
                 || super::normal_status::resists(&mut target.battle.actor, status, sources, random)
-                || game_logic::status_abnormality::contains(&target.battle.actor, status)
             {
                 continue;
             }
-            if crate::quest::runtime::status::apply(&mut target.battle.actor, status)
-                && status == Status::Coma
-            {
+            game_logic::status_abnormality::apply_with_poison(
+                &mut target.battle.actor,
+                status,
+                enhanced_poison,
+            );
+            if status == Status::Coma {
                 super::wave_actions::clear_incapacitated_actions(
                     &mut self.queues,
                     &mut self.reserved_skills,
@@ -460,6 +482,7 @@ mod tests {
             .amount(
                 Some((f32::from_bits(0x43d6_2aaa), 385.0)),
                 CharacterAttribute::Slash,
+                0,
                 &mut random,
             )
             .unwrap();

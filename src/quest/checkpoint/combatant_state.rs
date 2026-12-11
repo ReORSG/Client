@@ -89,6 +89,7 @@ struct Status {
     status_id: u8,
     elapsed_turns: u32,
     poison_cycle_turns: u32,
+    poison_strength_permille: u32,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -210,6 +211,7 @@ impl CombatantState {
                         .map_err(|error| error.to_string())?,
                     elapsed_turns: status.elapsed_turns,
                     poison_cycle_turns: status.poison_cycle_turns,
+                    poison_strength_permille: status.poison_strength_permille,
                 })
             })
             .collect::<Result<_, String>>()?;
@@ -291,8 +293,11 @@ impl CombatantState {
             if status.status_id > 4
                 || status.elapsed_turns == 0
                 || !statuses.insert(status.status_id)
-                || (status.status_id == 0 && status.poison_cycle_turns >= 12)
-                || (status.status_id != 0 && status.poison_cycle_turns != 0)
+                || (status.status_id == 0
+                    && (status.poison_cycle_turns >= 12
+                        || !matches!(status.poison_strength_permille, 100 | 200)))
+                || (status.status_id != 0
+                    && (status.poison_cycle_turns != 0 || status.poison_strength_permille != 0))
                 || ((1..=3).contains(&status.status_id) && status.elapsed_turns > 24)
             {
                 return Err("Invalid saved Quest status state");

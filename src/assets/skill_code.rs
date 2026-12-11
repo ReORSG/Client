@@ -160,10 +160,7 @@ impl SubEffect {
     }
 
     pub fn requires_level(self) -> bool {
-        matches!(
-            self,
-            Self::SelfBuff(_) | Self::HealSelf | Self::PoisonDamage
-        )
+        matches!(self, Self::SelfBuff(_) | Self::HealSelf)
     }
 
     pub fn requires_probability(self) -> bool {
