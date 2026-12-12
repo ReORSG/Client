@@ -196,6 +196,19 @@ export class SceneAssets {
     const generation = this.dictionaryGenerationId;
     this.#notifyInvalidation(path, previousHash, nextHash, generation, generation, reason, ++this.#localChangeRevision);
   }
+  invalidateImportedAssets(items, generation) {
+    if (!items.length) return;
+    const revision = ++this.#localChangeRevision;
+    const changed = new Map(items.flatMap(item =>
+      item.entries.map(entry => [entry.destination_path, item.hash])));
+    for (const [key, entry] of this.#validation)
+      if (changed.has(entry.path)) this.#validation.delete(key);
+    for (const [path, hash] of changed) {
+      const previous = this.#contentHashes.get(path)?.hash;
+      this.#contentHashes.delete(path);
+      this.#notifyInvalidation(path, previous, hash, generation, generation, "import_committed", revision);
+    }
+  }
   trackAdmissionAssets(signal) {
     const revision = this.#localChangeRevision;
     const {tracked, resources} = captureAdmissionAssets(signal, {

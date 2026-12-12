@@ -11,7 +11,7 @@ export function recoveryRequired(error) {
 
 export async function requireSettledImportBatches(path = null) {
   try {
-    const batches = await pendingImportBatches();
+    const batches = await pendingImportBatches(true);
     if (batches.some(batch => path === null ||
         batch.items.some(item => item.entries.some(entry => entry.destination_path === path))))
       throw new Error("未処理の素材配置バッチがあります。");

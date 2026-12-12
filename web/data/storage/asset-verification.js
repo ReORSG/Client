@@ -13,12 +13,16 @@ export async function verifyStoredAsset(path, file, signal) {
   const record = await readAssetVerification(path);
   signal?.throwIfAborted();
   if (record === undefined) return null;
-  if (record.schema_version !== 1 || record.path !== path ||
-      typeof record.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(record.sha256) ||
-      record.size_bytes !== file.size || record.sha256 !== await assetHash(file, signal))
+  if (record.schema_version !== 1 || record.path !== path || record.unavailable ||
+      typeof record.sha256 !== "string" || !/^(?:[a-f0-9]{64})?$/.test(record.sha256) ||
+      record.size_bytes !== file.size)
     throw Object.assign(new Error("保存済み素材が検証記録と一致しません: " + path),
       {supportCode: "ASSET_LOCAL_HASH_MISMATCH"});
-  return record.sha256;
+  const actual = await assetHash(file, signal);
+  if (record.sha256 && record.sha256 !== actual)
+    throw Object.assign(new Error("保存済み素材が検証記録と一致しません: " + path),
+      {supportCode:"ASSET_LOCAL_HASH_MISMATCH"});
+  return actual;
 }
 
 export function forgetAssetVerification(paths) {
