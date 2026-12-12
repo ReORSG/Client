@@ -43,7 +43,8 @@ export async function writeAssetBuffer(directory, name, buffer, signal, expected
   const hash = await writeAssetStream(handle, async use => {
     for (let offset = 0; offset < snapshot.length; offset += CHUNK_BYTES) {
       signal?.throwIfAborted();
-      await use(snapshot.subarray(offset, offset + CHUNK_BYTES));
+      // Some OPFS writers consume the backing buffer rather than the view's byte range.
+      await use(snapshot.slice(offset, offset + CHUNK_BYTES));
     }
   }, signal, expectedHash);
   return {handle, hash};
