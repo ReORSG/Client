@@ -93,7 +93,7 @@ python tools/serve_https.py --build --mode local --cert /path/to/server.crt --ke
 
 ### 192.168.0.0/24の端末から開く
 
-`test/serve_https_local.*`と`test/serve_https_lan.*`は、起動前にScene入力から配布ビルドを実行する。ビルドに失敗した場合は配信を開始しない。`tools/serve_https.py`を直接使う場合は`--build`を付ける。既にビルド済みの出力だけを使うときは`--no-build`を指定する。Scene入力・配布設定は`--scenes`・`--api-config`・`--game-assets-config`で指定できる。起動先は`title`固定。
+`test/serve_https_local.*`と`test/serve_https_lan.*`は、起動前にScene入力から配布ビルドを実行する。ビルドに失敗した場合は配信を開始しない。`tools/serve_https.py`を直接実行した場合も既定で起動前にビルドする。既にビルド済みの出力だけを使うときは`--no-build`を指定する。Scene入力・配布設定は`--scenes`・`--api-config`・`--game-assets-config`で指定できる。起動先は`title`固定。
 
 配信PCのLAN側IPv4アドレスが`192.168.0.10`の場合は、次のように起動する。`--host`は実際のPCのアドレスに置き換える。`192.168.0.0/24`は許可する接続元の範囲であり、PC自身のアドレスではない。
 

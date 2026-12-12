@@ -300,10 +300,10 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     parser.add_argument("--host", help="Development machine IPv4 address; required in LAN mode")
     parser.add_argument("--lan-network", help="Allowed client subnet, for example 192.168.0.0/24")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
-    parser.add_argument("--build", action="store_true", help="Build a fixed publication before serving")
+    parser.add_argument("--build", action="store_true", help="Build a fixed publication before serving (default)")
     parser.add_argument("--no-build", action="store_false", dest="build",
-                        help="Serve an existing fixed publication without rebuilding (overrides launcher default)")
-    parser.set_defaults(build=False)
+                        help="Serve an existing fixed publication without rebuilding")
+    parser.set_defaults(build=True)
     parser.add_argument("--scenes", type=pathlib.Path, help="Scene input directory passed to --build")
     parser.add_argument("--api-config", type=pathlib.Path, help="API configuration passed to --build")
     parser.add_argument("--client-version", help="Immutable Client version forwarded to --build")
@@ -372,8 +372,8 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
         if isinstance(error, ValueError):
             print(str(error), file=sys.stderr)
         if not args.build:
-            print("このフォルダーへビルドするには --build を追加してください。"
-                  "ビルド済みの配布物を使う場合は、その配信ルートを --directory で指定してください。",
+            print("このフォルダーへビルドするには --no-build を外してください。"
+                  "別のビルド済み配布物を使う場合は、その配信ルートを --directory で指定してください。",
                   file=sys.stderr)
         return 1
     for secret in (args.cert.resolve(), args.key.resolve()):

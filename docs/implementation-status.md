@@ -44,7 +44,7 @@
 - 既存素材の味方・敵の表示モデルを構造Fingerprintで検証し、対象と向きごとに選択・解除できる。クエスト入場では受付時の編成・配布世代・準備した素材ハッシュを照合し、初回描画前と描画後の期限を別々に管理する。戦闘中のモデル素材失効は既存の代替画像へ接続する。
 - Questの戦闘進行、Wave保存・再開、クリア報酬・Gold集計、結果画面の再試行を合成データで検証している。結果画面の再取得後は確定済み報酬を再計算せずに表示する。
 - 配布用ビルド、HTTPS開発サーバー、ライセンス同梱、WASMサイズと依存方向を含むCI検査。
-- 固定世代の公開出力を作成してローカルで確認するときは、`python tools/serve_https.py --build --directory ../test-publication --dictionary-version 1` を使用できる。Clientが固定しているGameAssetsコミットから辞書を作成する。Build Versionの既定値は公開内容から決まり、ビルドツールの変更で配布バイト列が変わった場合も新しいIDになる。起動前に固定Build・辞書目録と起動ファイルの配置を検査する。作成済みの公開出力は `--directory` の指定だけで配信できる。
+- 固定世代の公開出力を作成してローカルで確認するときは、`python tools/serve_https.py --build --directory ../test-publication --dictionary-version 1` を使用できる。Clientが固定しているGameAssetsコミットから辞書を作成する。Build Versionの既定値は公開内容から決まり、ビルドツールの変更で配布バイト列が変わった場合も新しいIDになる。起動前に固定Build・辞書目録と起動ファイルの配置を検査する。作成済みの公開出力は `--no-build --directory` で配信できる。
 
 ## 未実装・未接続の機能と制限
 
