@@ -87,12 +87,14 @@ def verify_manifest_entries(root, directory, files, manifest, label):
     for entry in files:
         path = entry.get("path")
         if not isinstance(path, str) or not path.startswith("./"):
-            raise ValueError(f"{manifest} のファイルパスが不正です。")
+            raise ValueError(f"{manifest} のファイルパスが不正です: {path!r}")
         relative = path[2:]
-        if (not relative or any(not part or part.startswith(".") for part in relative.split("/"))
+        hidden_path = any(part.startswith(".") for part in relative.split("/"))
+        if (not relative or not all(relative.split("/"))
+                or (hidden_path and relative != "assets/.gitignore")
                 or "\\" in relative or ":" in relative or relative.lower() in names
                 or not (base / relative).resolve().is_relative_to(base)):
-            raise ValueError(f"{manifest} のファイルパスが不正です。")
+            raise ValueError(f"{manifest} のファイルパスが不正です: {path!r}")
         names.add(relative.lower())
         entries[relative] = entry
         path = f"{directory}/{relative}" if directory else relative
@@ -196,7 +198,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def allowed(self):
         path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
         parts = pathlib.PurePosixPath(path).parts
-        if any(part.startswith(".") or part == ".." for part in parts):
+        # GameAssets is published in full, including this file at the fixed Build path.
+        fixed_gitignore = re.fullmatch(r"/builds/[1-9][0-9]{0,14}/assets/\.gitignore", path)
+        if any(part.startswith(".") for part in parts) and not fixed_gitignore:
             return False
         target = pathlib.Path(self.translate_path(self.path)).resolve()
         root = pathlib.Path(self.directory).resolve()
