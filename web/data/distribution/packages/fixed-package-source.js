@@ -1,4 +1,4 @@
-import {boundary, localPath, ok, opfsDirectory} from "../../../shared/io.js";
+import {boundary, localPath, ok} from "../../../shared/io.js";
 import {useVerifiedPackage} from "./package-transfer.js";
 
 export async function readPackageEntry(directory, entry) {
@@ -15,13 +15,12 @@ export async function withFixedPackage({scope, prefix, descriptor, files, revisi
   const url = new URL(path, scope);
   if (url.origin !== location.origin || !url.href.startsWith(scope)) throw new Error("Invalid ZIP distribution scope");
   return navigator.locks.request("reorsg-distribution-package-stage", {mode:"exclusive", signal}, async () => {
-    const scratch = await opfsDirectory(["cache", "temp", "distribution_packages"], true);
     const installer = /\/__bootstrap_install\/([a-f0-9]{64})\//.exec(new URL(import.meta.url).pathname);
     const workerUrl = installer && new URL(`__package_worker/${installer[1]}/package-worker.js`, scope);
     const headers = dictionary ? {"X-ReORSG-Dictionary-Release":"1"} : {"X-ReORSG-Update-Revision":revision};
     const request = () => fetch(url, {cache:"no-store", mode:"same-origin", redirect:"error", headers, signal});
     const result = await boundary(() => useVerifiedPackage({
-      descriptor, files, scratch, workerUrl:workerUrl || undefined, signal, onBytes, onProgress,
+      descriptor, files, workerUrl:workerUrl || undefined, signal, onBytes, onProgress,
       async response() {
         const first = await boundary(request);
         signal?.throwIfAborted();

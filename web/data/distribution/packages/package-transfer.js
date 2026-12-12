@@ -1,3 +1,6 @@
+import {requireNormalClientStorage} from "../../../shared/io.js";
+import {openPackageScratch} from "./package-stage.js";
+
 const MAX_COMPRESSED_SIZE = 20 * 1024 * 1024;
 const CHUNK_SIZE = 1024 * 1024;
 
@@ -45,7 +48,7 @@ async function streamPackage(response, handle, expectedSize, signal, onBytes) {
   }
 }
 
-function runPackageWorker(archive, descriptor, files, destination, signal, onProgress, workerUrl) {
+function runPackageWorker(stageName, descriptor, files, signal, onProgress, workerUrl) {
   signal?.throwIfAborted();
   const worker = new Worker(workerUrl ?? new URL("./package-worker.js", import.meta.url), {type:"module"});
   const cancel = () => worker.postMessage({type:"cancel"});
@@ -62,7 +65,11 @@ function runPackageWorker(archive, descriptor, files, destination, signal, onPro
     worker.onerror = () => reject(transferFailure("start_package_worker", "ZIP 展開 Worker を実行できませんでした。"));
     worker.onmessageerror = () => reject(transferFailure("start_package_worker", "ZIP 展開 Worker の応答を読み取れませんでした。"));
     signal?.addEventListener("abort", cancel, {once:true});
-    worker.postMessage({type:"extract", archive, descriptor, files, destination});
+    try {
+      worker.postMessage({type:"extract", stageName, descriptor, files});
+    } catch (cause) {
+      reject(transferFailure("send_package_worker", "ZIP 展開 Worker に展開情報を渡せませんでした。", {cause}));
+    }
   }).finally(() => {
     signal?.removeEventListener("abort", cancel);
     worker.terminate();
@@ -71,8 +78,9 @@ function runPackageWorker(archive, descriptor, files, destination, signal, onPro
 
 // The caller owns the candidate lock and provides its private scratch directory.
 export async function useVerifiedPackage({
-  response, descriptor, files, scratch, signal, workerUrl, onBytes = () => {}, onProgress = () => {},
+  response, descriptor, files, signal, workerUrl, onBytes = () => {}, onProgress = () => {},
 }, useFiles) {
+  requireNormalClientStorage();
   signal?.throwIfAborted();
   if (!Number.isSafeInteger(descriptor.size_bytes) || descriptor.size_bytes < 1 ||
       descriptor.size_bytes > MAX_COMPRESSED_SIZE)
@@ -87,13 +95,14 @@ export async function useVerifiedPackage({
         {name:"QuotaExceededError", stage:"reserve_package_storage"});
   }
   const name = crypto.randomUUID();
+  const scratch = await openPackageScratch(true);
   const stage = await scratch.getDirectoryHandle(name, {create:true});
   let transferError;
   try {
     const handle = await stage.getFileHandle("archive.zip", {create:true});
     await streamPackage(await response(), handle, descriptor.size_bytes, signal, onBytes);
-    const destination = await stage.getDirectoryHandle("expanded", {create:true});
-    await runPackageWorker(await handle.getFile(), descriptor, files, destination, signal, onProgress, workerUrl);
+    await runPackageWorker(name, descriptor, files, signal, onProgress, workerUrl);
+    const destination = await stage.getDirectoryHandle("expanded");
     await stage.removeEntry("archive.zip");
     signal?.throwIfAborted();
     return await useFiles(destination);

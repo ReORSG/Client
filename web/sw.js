@@ -1037,7 +1037,7 @@ async function activateDistribution(event) {
 async function fetchDistributionFile(request, event) {
   const scope = new URL("./", self.location).href;
   const decoder = request.url.startsWith(scope) &&
-    /^__package_worker\/([a-f0-9]{64})\/(package-worker\.js|package-extraction\.js|distribution_decoder\.js|distribution_decoder_bg\.wasm)$/
+    /^__package_worker\/([a-f0-9]{64})\/(package-worker\.js|package-stage\.js|package-extraction\.js|distribution_decoder\.js|distribution_decoder_bg\.wasm)$/
       .exec(request.url.slice(scope.length));
   if (decoder) return request.method === "GET" ? servePackageWorkerFile(decoder[1], decoder[2]) : Response.error();
   const installer = request.url.startsWith(scope) &&
