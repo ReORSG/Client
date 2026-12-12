@@ -46,12 +46,17 @@ export async function readBoundedBody(response, limit, onBytes = () => {}, signa
       const {done, value} = await reader.read();
       signal?.throwIfAborted();
       if (done) return ok(buffer.take());
-      if ((limit === 0 && value.length > 0) || !buffer.append(value)) {
+      if (value.byteLength > limit - received) {
         await reader.cancel();
         return {...fail("配布データの受信量が上限を超えました。"), diagnostic: "size_mismatch",
-          actualSize:received + value.length};
+          actualSize:received + value.byteLength};
       }
-      received += value.length;
+      if (!buffer.append(value)) {
+        await reader.cancel();
+        throw Object.assign(new Error("配布データを受信するためのメモリを確保できませんでした。"),
+          {reason:"response_buffer_allocation_failed"});
+      }
+      received += value.byteLength;
       onBytes(received);
       signal?.throwIfAborted();
     }
