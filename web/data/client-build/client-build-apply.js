@@ -50,7 +50,9 @@ async function probeSaveReader(scope, active, candidate, staged) {
   }));
   const wasm = await cacheFile(stagedCache, inventory.files.get("pkg/reorsg_client_bg.wasm"), scope);
   const moduleBytes = await cacheFile(stagedCache, inventory.files.get("pkg/reorsg_client.js"), scope);
-  const runner = await cacheFile(cache, previous.files.get("data/client-build-save-probe.js"), scope);
+  const runnerEntry = previous.files.get("data/client-build/client-build-save-probe.js")
+    ?? previous.files.get("data/client-build-save-probe.js");
+  const runner = await cacheFile(cache, runnerEntry, scope);
   const url = new URL(`__build_probe/${candidate.manifestHash}/frame.html`, scope).href;
   const result = await runIsolatedSaveProbe(url, {
     runner:decoder.decode(runner), moduleBytes, wasm, saved, manifest:staged.managed.manifest, files:staged.managed.files,

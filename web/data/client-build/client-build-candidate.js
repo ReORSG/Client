@@ -64,6 +64,8 @@ export async function stageClientBuild(candidate, scope, onProgress, {
       return fail("修復するClient Buildが変更されました。");
     cacheName = active.cacheName;
     prior = active;
+  } else if (!initial && candidate.generation?.schema_version === 4) {
+    prior = selectedClientBuild() ?? (await reorsgClientBuildState()).active;
   }
   const cache = await caches.open(cacheName);
   const manifest = manifestPlacementInput(candidate.manifestHash, candidate.files);
@@ -86,7 +88,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   const contents = new Map();
   const unavailable = new Map();
   const sourceOptions = {readSource, reuseStored:repairActive || (initial && manifestMatches), signal,
-    priorId:selectedClientBuild()?.id};
+    priorId:prior?.id ?? selectedClientBuild()?.id};
   const {order} = plan.value;
   let received = 0;
   const receivedByFile = new Map();
