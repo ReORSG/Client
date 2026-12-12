@@ -2094,8 +2094,7 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
     panel_slots:Array.from({length:5}, (_, index) => ({index,effect:""})),
     current_turn:0, last_ally_attacker_character_id:0, ally_states:[actor], enemy_states:[actor],
     party_snapshot:{formation_id:1,members:[]}, party_revision:1,
-    wave_plans:[{wave_index:1},{wave_index:2}], final_wave_guaranteed_drop_reserved:false,
-    final_wave_guaranteed_drop_claimed:false, drop_slot_count:1,
+    wave_plans:[{wave_index:1},{wave_index:2}], drop_slot_count:1,
     drop_results:[{wave_index:1,enemy_position:1,item_id:2,count:1}],
     drop_evaluated_enemies:[{wave_index:1,enemy_position:1}]});
   const lease = await acquireQuestLease();

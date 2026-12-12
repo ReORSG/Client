@@ -64,13 +64,10 @@ pub fn prepare_initial_wave(
         drop_slot_count: 0,
         drop_results: vec![],
         drop_evaluated_enemies: vec![],
-        final_wave_guaranteed_drop_reserved: initial.guaranteed_drop_reserved,
-        final_wave_guaranteed_drop_claimed: false,
     };
     super::drop_runtime::evaluate_initial_knockouts(
         &mut drops,
         &initial.waves,
-        &metadata,
         1,
         &roster.enemies,
         &mut random,

@@ -421,7 +421,6 @@ impl RestoredWave {
             super::drop_runtime::evaluate_enemy(
                 &mut self.drops,
                 &self.plans,
-                &self.metadata,
                 self.wave_index,
                 cell.instance_id,
                 &mut self.controls.random,

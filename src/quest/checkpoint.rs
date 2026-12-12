@@ -235,8 +235,6 @@ pub struct Checkpoint<State, WavePlan> {
     pub ally_states: Vec<Combatant<State>>,
     pub enemy_states: Vec<Combatant<State>>,
     pub wave_plans: Vec<WavePlan>,
-    pub final_wave_guaranteed_drop_reserved: bool,
-    pub final_wave_guaranteed_drop_claimed: bool,
     pub ally_hit_combo: u8,
     pub action_queue: Vec<serde_json::Value>,
     pub skill_queue: Vec<serde_json::Value>,
@@ -349,8 +347,6 @@ pub struct DropHistory {
     pub drop_slot_count: usize,
     pub drop_results: Vec<DropResult>,
     pub drop_evaluated_enemies: Vec<EvaluatedEnemy>,
-    pub final_wave_guaranteed_drop_reserved: bool,
-    pub final_wave_guaranteed_drop_claimed: bool,
 }
 
 pub(super) fn validate_drop_carryover(
@@ -361,15 +357,9 @@ pub(super) fn validate_drop_carryover(
     let previous = DropHistory::deserialize(previous).map_err(|_| invalid)?;
     let next = DropHistory::deserialize(next).map_err(|_| invalid)?;
     if !next.drop_results.starts_with(&previous.drop_results)
-        || (previous.final_wave_guaranteed_drop_claimed && !next.final_wave_guaranteed_drop_claimed)
-    {
-        return Err(invalid);
-    }
-    let evaluated: std::collections::BTreeSet<_> = next.drop_evaluated_enemies.iter().collect();
-    if !previous
-        .drop_evaluated_enemies
-        .iter()
-        .all(|enemy| evaluated.contains(enemy))
+        || !next
+            .drop_evaluated_enemies
+            .starts_with(&previous.drop_evaluated_enemies)
     {
         return Err(invalid);
     }
@@ -508,7 +498,6 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
     fn validate_drops(&self) -> Result<(), String> {
         if self.drop_results.len() > MAX_DROP_SLOTS
             || self.drop_results.len() != usize::from(self.drop_slot_count)
-            || self.final_wave_guaranteed_drop_claimed && !self.final_wave_guaranteed_drop_reserved
         {
             return Err("invalid checkpoint drop state".into());
         }

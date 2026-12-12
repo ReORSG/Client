@@ -219,7 +219,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let mut resumable = snapshot.clone();
     let hash = "a".repeat(64);
     let wave_fields = json!({
-        "schema_version":4, "quest_initial_seed":"1", "prng_state":"42",
+        "schema_version":4, "quest_run_id":1, "quest_initial_seed":"1", "prng_state":"42",
         "formation_fingerprint_sha256":hash, "wave_definition_fingerprint_sha256":hash,
         "quest_definition_fingerprint_sha256":hash,
         "calculation_master_fingerprints":{"character":hash,"skill":hash,"ability":hash,
@@ -234,8 +234,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             "enemy_id":9,"formation_slot_id":4,"occupied_slots":[4,5],
             "drop":{"3":{"probability":1,"count":2},"10":{"probability":1,"count":4294967296u64}},
             "bosstype":0,"source_candidate_index":0}]}],
-        "drop_slot_count":0,"drop_results":[],"drop_evaluated_enemies":[],
-        "final_wave_guaranteed_drop_reserved":true,"final_wave_guaranteed_drop_claimed":false
+        "drop_slot_count":0,"drop_results":[],"drop_evaluated_enemies":[]
     });
     resumable
         .as_object_mut()
@@ -267,7 +266,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         },
     )
     .unwrap();
-    assert_eq!(first.drops.drop_results.len(), 2);
+    assert_eq!(first.drops.drop_results.len(), 1);
     assert!(first.awaiting_checkpoint());
     let first_checkpoint = first.encode_next_checkpoint(&hash).unwrap();
     assert!(
@@ -320,7 +319,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         );
         assert_eq!(
             settled["rewards"]["drops"],
-            json!([{"item_id":3,"count":2},{"item_id":10,"count":4294967296u64}])
+            json!([{"item_id":10,"count":4294967296u64}])
         );
         assert_eq!(
             settled["rewards"]["episode_pt_by_character_id"],
@@ -359,7 +358,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         );
         assert_eq!(
             received["state"]["balances"],
-            json!({"1":0,"2":10,"3":2,"4":0,"10":4294967296u64})
+            json!({"1":0,"2":10,"3":0,"4":0,"10":4294967296u64})
         );
         assert_eq!(
             received["state"]["episode_pt_by_character_id"],
@@ -1186,9 +1185,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             .iter()
             .map(|drop| (drop.item_id, drop.count))
             .collect::<Vec<_>>(),
-        [(3, 2), (10, 4294967296)]
+        [(3, 2)]
     );
-    assert!(restored.drops.final_wave_guaranteed_drop_claimed);
     assert!(restored.resolve_turn_poison(tick, false).unwrap().is_none());
     let ally = &mut restored.roster.allies[0].battle.actor;
     assert_eq!(ally.hp.current_hp, 80.0);
@@ -1483,7 +1481,6 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert_eq!(revived.controls.random.state(), random);
     let rich_definition = definition.replace(r#""objecttype":0"#, r#""objecttype":1"#);
-    resumable["final_wave_guaranteed_drop_reserved"] = json!(false);
     let mut rich = reorsg_client::quest::checkpoint::restore_wave(
         &resumable,
         &rich_definition,
@@ -2149,7 +2146,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert!(hit.knocked_out);
     assert_eq!(hit.damage, expected);
     assert_eq!(hit.hp_loss, 0.5);
-    assert_eq!(transition.drops.drop_results.len(), 2);
+    assert_eq!(transition.drops.drop_results.len(), 1);
     let mut repeated_random = transition.controls.random.clone();
     // Second ally hit: combo multiplier 1.1, followed by the same ×2 next-attack effect.
     let repeated_damage = (1400.0
@@ -2164,7 +2161,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(repeated.hp_loss, 0.0);
     assert!(!repeated.knocked_out);
     assert_eq!(transition.controls.random.state(), repeated_random.state());
-    assert_eq!(transition.drops.drop_results.len(), 2);
+    assert_eq!(transition.drops.drop_results.len(), 1);
     assert_eq!(
         transition.roster.allies[0].battle.next_normal_attack.len(),
         1
@@ -2228,7 +2225,6 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
     );
     assert_eq!(initial.waves[1].enemies[0].identity.formation_slot_id, slot);
     assert_eq!(initial.waves[1].enemies[0].drop["1"].count, 4294967296);
-    assert!(initial.guaranteed_drop_reserved);
     let snapshot = json!({
         "quest_id":23,"resume_wave_index":2,"ally_states":[{"character_instance_id":1}],
         "enemy_states":[{"character_instance_id":3,"enemy_id":9,"formation_slot_id":4,"occupied_slots":[4],"state":{"hp":"00000000"}}],
@@ -2241,11 +2237,9 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
         "drop_evaluated_enemies":[{"wave_index":1,"enemy_position":3},{"wave_index":2,"enemy_position":4}],
         "drop_results":[
             {"wave_index":1,"enemy_position":3,"item_id":1,"count":1},
-            {"wave_index":1,"enemy_position":3,"item_id":2,"count":2},
-            {"wave_index":1,"enemy_position":3,"item_id":3,"count":3},
             {"wave_index":2,"enemy_position":4,"item_id":1,"count":4294967296u64}
         ],
-        "drop_slot_count":4,"final_wave_guaranteed_drop_reserved":true,"final_wave_guaranteed_drop_claimed":true
+        "drop_slot_count":2
     });
     assert!(validate_wave_plans(&snapshot.to_string(), &quest).is_ok());
     for (path, invalid) in [
@@ -2255,9 +2249,7 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
         ("/enemy_states/0/enemy_id", json!(10)),
         ("/drop_evaluated_enemies/0/enemy_position", json!(1)),
         ("/drop_results/1", snapshot["drop_results"][0].clone()),
-        ("/drop_results/3/count", json!(1)),
-        ("/final_wave_guaranteed_drop_reserved", json!(false)),
-        ("/final_wave_guaranteed_drop_claimed", json!(false)),
+        ("/drop_results/1/count", json!(1)),
     ] {
         let mut changed = snapshot.clone();
         *changed.pointer_mut(path).unwrap() = invalid;
@@ -2275,22 +2267,23 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
         .as_array_mut()
         .unwrap()
         .pop();
-    skipped_initial_reward["drop_slot_count"] = json!(3);
-    skipped_initial_reward["final_wave_guaranteed_drop_claimed"] = json!(false);
+    skipped_initial_reward["drop_slot_count"] = json!(1);
     assert!(
         validate_wave_plans(&skipped_initial_reward.to_string(), &quest)
             .unwrap_err()
             .contains("Missing initial HP-zero reward entry")
     );
-    let mut stolen_reservation = snapshot;
-    stolen_reservation["drop_results"][3] =
-        json!({"wave_index":1,"enemy_position":3,"item_id":4,"count":4});
-    stolen_reservation["final_wave_guaranteed_drop_claimed"] = json!(false);
+    let mut missing_boss = snapshot.clone();
+    missing_boss["drop_results"].as_array_mut().unwrap().pop();
+    missing_boss["drop_slot_count"] = json!(1);
     assert!(
-        validate_wave_plans(&stolen_reservation.to_string(), &quest)
+        validate_wave_plans(&missing_boss.to_string(), &quest)
             .unwrap_err()
-            .contains("reserved slot")
+            .contains("drop class allocation")
     );
+    let mut legacy = snapshot;
+    legacy["final_wave_guaranteed_drop_reserved"] = json!(true);
+    assert!(validate_wave_plans(&legacy.to_string(), &quest).is_err());
 }
 
 #[test]
@@ -2516,6 +2509,11 @@ fn enemy_fields_and_wave_references_are_strict() {
     assert!(definition(&invalid_placement.to_string(), &BTreeSet::new()).is_err());
     invalid_placement["wave1"]["placement"]["slots"]["1"]["bosstype"] = json!(4);
     assert!(definition(&invalid_placement.to_string(), &BTreeSet::new()).is_err());
+    invalid_placement["wave1"]["placement"]["slots"]["1"]["bosstype"] = json!(1);
+    assert!(definition(&invalid_placement.to_string(), &BTreeSet::new()).is_err());
+    let drop = &mut invalid_placement["wave1"]["placement"]["slots"]["1"]["drop"];
+    *drop = json!({"5":{"probability":0,"count":1}});
+    assert!(definition(&invalid_placement.to_string(), &items).is_err());
     let mut chests = quest();
     chests["enemy_status"]["9"]["objecttype"] = json!(2);
     chests["wave1"]["placement"]["slots"]["2"] = chests["wave1"]["placement"]["slots"]["1"].clone();

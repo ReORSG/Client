@@ -1,9 +1,6 @@
 use super::{EnemyIdentity, PlannedEnemy, WavePlan};
 use crate::{
-    quest::{
-        metadata::Metadata,
-        runtime::{PANEL_COUNT, Panel, placement::BOARD_SIZE},
-    },
+    quest::runtime::{PANEL_COUNT, Panel, placement::BOARD_SIZE},
     serialization::json::{self, canonical_u32},
 };
 use game_logic::pseudorandom::Random;
@@ -15,7 +12,6 @@ pub struct InitialPlan {
     pub waves: Vec<WavePlan>,
     pub panels: [Panel; PANEL_COUNT],
     pub random: Random,
-    pub guaranteed_drop_reserved: bool,
 }
 
 fn enemy(
@@ -58,7 +54,6 @@ pub fn plan_initial_waves(
     mut instance: u32,
 ) -> Result<InitialPlan, String> {
     let quest: Value = json::parse(definition)?;
-    let metadata = Metadata::from_quest(&quest)?;
     let wave_count = quest
         .as_object()
         .ok_or("Invalid Quest definition")?
@@ -127,21 +122,10 @@ pub fn plan_initial_waves(
         super::placement::validate_wave(&plan, placement, &mut instances)?;
         waves.push(plan);
     }
-    let mut reserved = false;
-    if let Some(last) = waves.last() {
-        for enemy in &last.enemies {
-            let object = metadata
-                .enemy(enemy.identity.enemy_id)
-                .ok_or("Missing Quest enemy metadata")?;
-            reserved |= super::drop_runtime::allows_guaranteed_drop(object.objecttype)
-                && super::drop_runtime::has_guaranteed_drop(enemy);
-        }
-    }
     let panels = std::array::from_fn(|_| Panel::draw(&mut random));
     Ok(InitialPlan {
         waves,
         panels,
         random,
-        guaranteed_drop_reserved: reserved,
     })
 }

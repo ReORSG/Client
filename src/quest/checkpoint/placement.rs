@@ -82,7 +82,7 @@ pub(super) fn restore_wave_inputs(
             validate_enemy_states(&snapshot["enemy_states"], plan)?;
         }
     }
-    let drops = drops::validate(snapshot, &plans, &metadata, resume)?;
+    let drops = drops::validate(snapshot, &plans, resume)?;
     Ok((plans, metadata, drops))
 }
 

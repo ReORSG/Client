@@ -85,7 +85,6 @@ fn check_checkpoint_successor(
         "party_snapshot",
         "party_revision",
         "wave_plans",
-        "final_wave_guaranteed_drop_reserved",
     ] {
         if previous.get(key).is_none() || previous[key] != next[key] {
             return Err("Quest開始時に固定した情報が保存済みデータと一致しません");

@@ -51,7 +51,6 @@ impl RestoredWave {
         super::drop_runtime::evaluate_initial_knockouts(
             &mut drops,
             &self.plans,
-            &self.metadata,
             wave,
             &enemies,
             &mut random,

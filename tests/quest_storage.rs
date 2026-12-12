@@ -399,7 +399,8 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         },
         "display_metadata_fingerprints":{"character_quest_display":hash,"skill_quest_display":""},
         "enemy_registration_remaining_seconds":"3fc00000","play_time_enabled":true,
-        "ally_states":[actor.clone()],"enemy_states":[actor]});
+        "ally_states":[actor.clone()],"enemy_states":[actor], "party_revision":1,
+        "wave_plans":[], "drop_results":[], "drop_slot_count":0, "drop_evaluated_enemies":[]});
     let current = json!([snapshot.to_string()]);
     assert!(apply(state.clone(), "canSave", &current).is_ok());
     let identity = json!({"quest_run_id":1,"quest_id":23,"wave_index":1});

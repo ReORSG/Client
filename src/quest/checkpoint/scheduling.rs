@@ -6,6 +6,44 @@ use serde::Deserialize;
 
 fn validate_wave_start(snapshot: &serde_json::Value) -> Result<WaveControls, &'static str> {
     let invalid = "Invalid Quest checkpoint Wave-start boundary; saved data was preserved";
+    const KEYS: &[&str] = &[
+        "schema_version",
+        "quest_id",
+        "quest_run_id",
+        "resume_wave_index",
+        "quest_initial_seed",
+        "prng_state",
+        "formation_fingerprint_sha256",
+        "wave_definition_fingerprint_sha256",
+        "quest_definition_fingerprint_sha256",
+        "calculation_master_fingerprints",
+        "display_metadata_fingerprints",
+        "last_ally_attacker_character_id",
+        "current_turn",
+        "party_snapshot",
+        "party_revision",
+        "ally_states",
+        "enemy_states",
+        "wave_plans",
+        "ally_hit_combo",
+        "action_queue",
+        "skill_queue",
+        "reserved_actions",
+        "quest_auto_mode",
+        "quest_speed_multiplier",
+        "enemy_registration_remaining_seconds",
+        "play_time_enabled",
+        "panel_slots",
+        "opening_abilities_applied",
+        "drop_results",
+        "drop_slot_count",
+        "drop_evaluated_enemies",
+    ];
+    if snapshot.as_object().is_none_or(|root| {
+        root.len() != KEYS.len() || KEYS.iter().any(|key| !root.contains_key(*key))
+    }) {
+        return Err(invalid);
+    }
     if snapshot["quest_id"]
         .as_u64()
         .is_none_or(|id| u32::try_from(id).is_err())

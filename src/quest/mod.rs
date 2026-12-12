@@ -63,6 +63,11 @@ fn enemy(
         }
         result.insert(id, drop);
     }
+    if bosstype != 0 && !result.values().any(|drop| drop.probability > 0.0) {
+        return Err(format!(
+            "EnemyID {id}: boss requires a positive drop weight"
+        ));
+    }
     Ok(Enemy {
         id,
         bosstype,
