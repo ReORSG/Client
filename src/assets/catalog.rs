@@ -77,25 +77,15 @@ impl Catalog {
                 .find(|reason| reason.starts_with("invalid_gacha"))
                 .map(String::as_str));
         }
-        let metadata = path.starts_with("./assets/data/quest_metadata/");
-        let id = if metadata {
-            game_assets::quest_metadata_id(path)?
-        } else {
-            game_assets::quest_id(path)?
-        };
+        let id = game_assets::quest_id(path)?;
         let blockers = sources
             .quest_blockers
             .get(&id)
             .into_iter()
             .flatten()
             .filter(|reason| {
-                reason.as_str() == "quest_metadata_definition_mismatch"
-                    || if metadata {
-                        reason.starts_with("invalid_quest_metadata:")
-                    } else {
-                        reason.starts_with("invalid_quest_definition:")
-                            || reason.starts_with("unresolved_enemy_skill:")
-                    }
+                reason.starts_with("invalid_quest_definition:")
+                    || reason.starts_with("unresolved_enemy_skill:")
             });
         Ok(quest::invalid_quest_input(blockers).map(String::as_str))
     }

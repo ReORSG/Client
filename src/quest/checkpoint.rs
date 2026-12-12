@@ -153,7 +153,6 @@ impl RestoredWave {
 pub fn restore_wave(
     snapshot: &serde_json::Value,
     quest: &str,
-    metadata: &str,
     sources: &crate::assets::game_assets::Sources,
     ally_owner_id: u64,
     enemy_owner_id: u64,
@@ -161,7 +160,6 @@ pub fn restore_wave(
     restore_wave_from_snapshot(
         std::borrow::Cow::Borrowed(snapshot),
         quest,
-        metadata,
         sources,
         ally_owner_id,
         enemy_owner_id,
@@ -171,7 +169,6 @@ pub fn restore_wave(
 pub(crate) fn restore_wave_from_snapshot(
     snapshot: std::borrow::Cow<'_, serde_json::Value>,
     quest: &str,
-    metadata: &str,
     sources: &crate::assets::game_assets::Sources,
     ally_owner_id: u64,
     enemy_owner_id: u64,
@@ -185,7 +182,7 @@ pub(crate) fn restore_wave_from_snapshot(
     queues
         .restore_enemy_registration(controls.enemy_registration_remaining_seconds.value())
         .map_err(|error| error.to_string())?;
-    let (plans, metadata, drops) = placement::restore_wave_inputs(&snapshot, quest, metadata)?;
+    let (plans, metadata, drops) = placement::restore_wave_inputs(&snapshot, quest)?;
     Ok(RestoredWave {
         wave_index,
         current_turn: 0,

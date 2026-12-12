@@ -23,14 +23,10 @@ impl RestoredCombatant {
     }
 
     pub(super) fn tick_special_skills(&mut self) {
-        self.special_skills
-            .retain_mut(|state| match &mut state.remaining_turns {
-                Some(turns) => {
-                    *turns -= 1;
-                    *turns > 0
-                }
-                None => true,
-            });
+        self.special_skills.retain_mut(|state| {
+            state.remaining_turns -= 1;
+            state.remaining_turns > 0
+        });
         if !self.has_special(SpecialCode::NormalAttackDamage) {
             self.special_values.attack_bonus = 0.0;
         }
@@ -115,7 +111,7 @@ impl RestoredWave {
             battle.special_skills.push(SavedSpecialSkill {
                 source_skill_id: skill.id,
                 code,
-                remaining_turns: (code != SpecialCode::DamageNullification).then_some(20),
+                remaining_turns: code.duration(),
             });
             return Ok(true);
         }

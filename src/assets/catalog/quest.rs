@@ -13,13 +13,10 @@ pub(super) fn invalid_quest_input<'a>(
     blockers
         .filter(|reason| {
             reason.starts_with("invalid_quest_definition:")
-                || reason.starts_with("invalid_quest_metadata:")
                 || reason.starts_with("unresolved_enemy_skill:")
                 || matches!(
                     reason.as_str(),
-                    "invalid_offline_reward"
-                        | "quest_metadata_definition_mismatch"
-                        | "quest_rewards_entry_missing"
+                    "invalid_offline_reward" | "quest_rewards_entry_missing"
                 )
         })
         .min_by_key(|reason| !reason.starts_with("invalid_quest_definition:"))
@@ -44,7 +41,7 @@ impl Catalog {
             return json!({"ok":false,"kind":"missing","error":"指定されたQuestデータがありません。"});
         };
         let path = &candidate.quest_paths[&id];
-        Self::quest_file_failure(id, path, |path| {
+        Self::quest_file_failure(path, |path| {
             self.status["failures"]
                 .as_array()?
                 .iter()
@@ -55,15 +52,10 @@ impl Catalog {
     }
 
     fn quest_file_failure<'a>(
-        id: u32,
         path: &str,
         lookup: impl Fn(&str) -> Option<&'a Value>,
     ) -> Option<&'a Value> {
-        let metadata = format!("./assets/data/quest_metadata/{id}.json");
-        [path, metadata.as_str()]
-            .into_iter()
-            .filter_map(lookup)
-            .min_by_key(|failure| failure["kind"] != "invalid_published_data")
+        lookup(path)
     }
 
     fn known_quest_readiness(candidate: &Sources, id: u32) -> Value {
@@ -92,10 +84,6 @@ impl Catalog {
                 "error":"配布元のクエストデータに不正があります。配布元の修正が必要です。"});
             if diagnostic.starts_with("invalid_quest_definition:") {
                 failure["path"] = json!(candidate.quest_paths[&id]);
-            } else if diagnostic.starts_with("invalid_quest_metadata:")
-                || diagnostic == "quest_metadata_definition_mismatch"
-            {
-                failure["path"] = json!(format!("./assets/data/quest_metadata/{id}.json"));
             }
             return failure;
         }
@@ -126,7 +114,7 @@ impl Catalog {
                 .iter()
                 .map(|(&id, path)| {
                     let failure =
-                        Self::quest_file_failure(id, path, |path| failures.get(path).copied());
+                        Self::quest_file_failure(path, |path| failures.get(path).copied());
                     let readiness = failure
                         .cloned()
                         .unwrap_or_else(|| Self::known_quest_readiness(candidate, id));
@@ -158,12 +146,9 @@ impl Catalog {
                     .all(|reason| reason == "missing_quest_json")
                 && candidate.quest_blockers.get(&id).is_some_and(|blockers| {
                     !blockers.is_empty()
-                        && blockers.iter().all(|reason| {
-                            matches!(
-                                reason.as_str(),
-                                "unavailable_quest_definition" | "unavailable_quest_metadata"
-                            )
-                        })
+                        && blockers
+                            .iter()
+                            .all(|reason| matches!(reason.as_str(), "unavailable_quest_definition"))
                 })
             {
                 // Initial setup can defer a Quest that could not be acquired. Updates use the strict gate.

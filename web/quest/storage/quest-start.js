@@ -34,7 +34,7 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
     const input = await readCatalogQuestInputs(context.wasm, marker, plan.value, {current:active});
     if (!input.ok) return input;
     if (!active()) return fail("クエストの開始操作が更新されました。");
-    const {quest, metadata} = input.value;
+    const {quest} = input.value;
     setStage?.("保存状態と編成を確認中", "quest_start_inputs");
     const recovered = await storage.recoveryState();
     if (!recovered.ok) return recovered;
@@ -71,7 +71,7 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
       quest_id: questId, run_id: allocated.value, epoch_microseconds: String(epochMicroseconds),
       auto_mode: settings.auto_mode, speed: settings.speed_multiplier,
       party_snapshot, party_revision, fingerprints: plan.value.fingerprints,
-    }), quest, metadata);
+    }), quest);
     try {
       setStage?.("Wave 1 の再開データを保存・検証中", "quest_checkpoint_save");
       const saved = await context.saveWave(wave, storage, {marker, quest, verify}, active);

@@ -12,7 +12,6 @@ pub struct CalculationFingerprints {
     pub ability: String,
     pub quest_rewards: String,
     pub offline_item: String,
-    pub quest_metadata: String,
 }
 
 impl CalculationFingerprints {
@@ -23,7 +22,6 @@ impl CalculationFingerprints {
             &self.ability,
             &self.quest_rewards,
             &self.offline_item,
-            &self.quest_metadata,
         ]
         .into_iter()
         .all(|hash| valid_sha256(hash))
@@ -101,12 +99,6 @@ pub fn input_entries<'a>(
             "quest_json",
             Some(format!("./assets/quest/{id}.json")),
             &snapshot["quest_definition_fingerprint_sha256"],
-            false,
-        ),
-        (
-            "quest_metadata_json",
-            Some(format!("./assets/data/quest_metadata/{id}.json")),
-            &calculation["quest_metadata"],
             false,
         ),
         (

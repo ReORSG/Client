@@ -633,8 +633,7 @@ function initialBuildOptionalEntry(entry) {
       !FIXED_BUILD_STARTUP_SCENES.some(([path]) => path === entry.path);
   const gacha = entry.kind === "gacha_json" &&
     /^\.\/assets\/gacha\/gacha_(rare|normal)_(0|[1-9][0-9]*)\.json$/.test(entry.path);
-  const quest = (entry.kind === "quest_json" && /^\.\/assets\/quest\/(0|[1-9][0-9]*)\.json$/.test(entry.path)) ||
-    (entry.kind === "quest_metadata_json" && /^\.\/assets\/data\/quest_metadata\/(0|[1-9][0-9]*)\.json$/.test(entry.path));
+  const quest = entry.kind === "quest_json" && /^\.\/assets\/quest\/(0|[1-9][0-9]*)\.json$/.test(entry.path);
   return optionalScene || gacha || quest;
 }
 

@@ -21,7 +21,6 @@ impl Catalog {
             .quest_paths
             .get(&quest_id)
             .ok_or("Unknown QuestID")?;
-        let metadata_path = format!("./assets/data/quest_metadata/{quest_id}.json");
         let reward = candidate
             .quest_reward_sources
             .get(&quest_id.to_string())
@@ -34,7 +33,6 @@ impl Catalog {
                 "character":hash("character_csv", None), "skill":hash("skill_csv", None),
                 "ability":hash("ability_csv", None), "quest_rewards":reward.sha256,
                 "offline_item":hash("offline_item_csv", None),
-                "quest_metadata":hash("quest_metadata_json", Some(&metadata_path))
             },
             "display_metadata_fingerprints":{
                 "character_quest_display":hash("character_quest_display_json", None),
@@ -62,9 +60,6 @@ impl Catalog {
         let readiness = self.quest_ready(&json!(quest_id));
         if readiness["ok"] != true {
             return Ok(json!({"blocked":readiness}));
-        }
-        if !candidate.quest_metadata.contains_key(&quest_id) {
-            return Err("Verified Quest metadata is unavailable".into());
         }
         let entries = crate::quest::checkpoint::input_entries(
             &snapshot,

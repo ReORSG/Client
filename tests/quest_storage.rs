@@ -395,7 +395,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         "party_snapshot":{"members":[{"character_id":1001}]},
         "calculation_master_fingerprints":{
             "character": hash, "skill": hash, "ability": hash,
-            "quest_rewards": hash, "offline_item": hash, "quest_metadata": hash
+            "quest_rewards": hash, "offline_item": hash
         },
         "display_metadata_fingerprints":{"character_quest_display":hash,"skill_quest_display":null},
         "enemy_registration_remaining_seconds":"3fc00000","play_time_enabled":true,
@@ -488,7 +488,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         ("/ally_states/0/character_id", json!(1002)),
         ("/enemy_states/0/state/individual_turn_count", json!(1)),
         (
-            "/calculation_master_fingerprints/quest_metadata",
+            "/calculation_master_fingerprints/offline_item",
             json!("A".repeat(64)),
         ),
         (
@@ -709,7 +709,7 @@ fn enemy_gold_uses_primary_slots_and_the_evaluated_ledger() {
     let status = |gold| {
         serde_json::from_value(json!({
             "attribute":0,"hp":1.0,"attack":0.0,"defense":0.0,"speed":1,
-            "skill1":0,"skill2":0,"gold":gold
+            "skill1":0,"skill2":0,"gold":gold,"objecttype":0,"animationeffect":null
         }))
         .unwrap()
     };
@@ -733,12 +733,13 @@ fn quest_capacity_bounds_auto_gold_and_four_possible_drops_without_a_roll() {
     };
     let enemy = |id, probability, count| Enemy {
         id,
+        bosstype: None,
         drop: [(5, Drop { probability, count })].into(),
     };
     let status = |gold| {
         serde_json::from_value(json!({
             "attribute":0,"hp":1.0,"attack":0.0,"defense":0.0,"speed":1,
-            "skill1":0,"skill2":0,"gold":gold
+            "skill1":0,"skill2":0,"gold":gold,"objecttype":0,"animationeffect":null
         }))
         .unwrap()
     };

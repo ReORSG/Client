@@ -1,6 +1,6 @@
 use super::scheduling::valid_wait_bounds;
 use crate::assets::{game_assets::Sources, skill_code::MainEffect};
-use crate::quest::data::{F32Bits, present_option};
+use crate::quest::data::F32Bits;
 use game_logic::model::{
     AbilityBattleState, AbilityEffectID, BuffDebuffEffectState, BuffDebuffState, CharacterBattle,
     SkillBattleState, StatusAbnormalityID, StatusAbnormalityState,
@@ -24,8 +24,7 @@ pub struct CombatantState {
     buff_debuff_effect: Corrections,
     status_abnormalities: Vec<Status>,
     skill_state: SkillState,
-    #[serde(deserialize_with = "present_option")]
-    uf_skill_state: Option<SkillState>,
+    uf_skill_state: SkillState,
     ability_states: Vec<AbilityState>,
     skill_temporary_effects: Vec<SavedTemporarySkill>,
     skill_reaction_used_effects: Vec<u32>,
@@ -48,6 +47,13 @@ pub(super) enum SpecialCode {
 }
 
 impl SpecialCode {
+    pub(super) const fn duration(self) -> u32 {
+        match self {
+            Self::DamageNullification => 999,
+            _ => 20,
+        }
+    }
+
     pub(super) fn from_main(effect: MainEffect) -> Option<Self> {
         Some(match effect {
             MainEffect::NormalAttackDamage => Self::NormalAttackDamage,
@@ -64,8 +70,7 @@ impl SpecialCode {
 pub(super) struct SavedSpecialSkill {
     pub source_skill_id: u32,
     pub code: SpecialCode,
-    #[serde(deserialize_with = "present_option")]
-    pub remaining_turns: Option<u32>,
+    pub remaining_turns: u32,
 }
 
 #[derive(Default)]
@@ -216,7 +221,8 @@ impl CombatantState {
             })
             .collect::<Result<_, String>>()?;
         actor.skill_state = state.skill_state.into();
-        actor.uf_skill_state = state.uf_skill_state.map(Into::into);
+        actor.uf_skill_state =
+            (state.uf_skill_state.skill_id != 0).then(|| state.uf_skill_state.into());
         actor.ability_states = state
             .ability_states
             .into_iter()
@@ -313,7 +319,7 @@ impl CombatantState {
         sources: &Sources,
     ) -> Result<(), &'static str> {
         if self.skill_state.skill_id != expected.skill1_id.unwrap_or(0)
-            || self.uf_skill_state.as_ref().map(|skill| skill.skill_id) != expected.skill2_id
+            || self.uf_skill_state.skill_id != expected.skill2_id.unwrap_or(0)
         {
             return Err("Saved Quest Skill slots do not match their source");
         }
@@ -323,7 +329,7 @@ impl CombatantState {
                 .get(&id)
                 .and_then(|source| MainEffect::parse(&source.main_effect))
         };
-        for skill in std::iter::once(&self.skill_state).chain(self.uf_skill_state.iter()) {
+        for skill in [&self.skill_state, &self.uf_skill_state] {
             if skill.skill_id == 0 {
                 continue;
             }
@@ -380,10 +386,11 @@ impl CombatantState {
 
     fn validate_usage(&self, ally: bool) -> Result<(), &'static str> {
         let main = self.skill_state.skill_id;
-        let uf = self.uf_skill_state.as_ref().map(|skill| skill.skill_id);
+        let uf = (self.uf_skill_state.skill_id != 0).then_some(self.uf_skill_state.skill_id);
         // Skill gauge cap = 100 × the number of occupied Skill slots.
         let limit = 100 * (u16::from(main != 0) + u16::from(uf.is_some()));
         if (main == 0 && self.skill_state.activation_count != 0)
+            || (uf.is_none() && self.uf_skill_state.activation_count != 0)
             || uf == Some(0)
             || uf == Some(main)
             || self.skill_gauge > limit
@@ -416,14 +423,8 @@ impl CombatantState {
         {
             return Err("Invalid saved Quest Skill reaction usage");
         }
-        let owns = |id| {
-            id != 0
-                && (id == self.skill_state.skill_id
-                    || self
-                        .uf_skill_state
-                        .as_ref()
-                        .is_some_and(|skill| skill.skill_id == id))
-        };
+        let owns =
+            |id| id != 0 && (id == self.skill_state.skill_id || self.uf_skill_state.skill_id == id);
         let mut effects = BTreeSet::new();
         for effect in &self.skill_temporary_effects {
             if !owns(effect.source_skill_id)
@@ -447,12 +448,7 @@ impl CombatantState {
         }
         let mut codes = BTreeSet::new();
         for effect in &self.skill_special_effects {
-            let duration_valid = match effect.code {
-                SpecialCode::DamageNullification => effect.remaining_turns.is_none(),
-                _ => effect
-                    .remaining_turns
-                    .is_some_and(|turns| (1..=20).contains(&turns)),
-            };
+            let duration_valid = (1..=effect.code.duration()).contains(&effect.remaining_turns);
             if !owns(effect.source_skill_id) || !duration_valid || !codes.insert(effect.code) {
                 return Err("Invalid saved Quest special Skill");
             }

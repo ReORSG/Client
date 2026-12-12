@@ -94,7 +94,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             (33, AbilitySource {condition:"ALWAYS".into(),effect_level:2,..ability("SELF_BUFF_FLAT_SKILL_DAMAGE")}),
         ].into(),
         quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
-            "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0
+            "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0,"objecttype":0,"animationeffect":null
         })).unwrap())].into())].into(),
         rewards: [("23".to_owned(), serde_json::from_value(json!([{"item_id":2,"count":10}])).unwrap())].into(),
         skills: reorsg_client::assets::master_source::parse_published_csv(concat!(
@@ -123,7 +123,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             "buff_debuff_state":0,"buff_debuff_effect":{"attack_buff":"00000000","attack_debuff":"00000000",
                 "defense_buff":"00000000","defense_debuff":"00000000"},
             "status_abnormalities":[],"skill_state":{"skill_id":skill_id,"activation_count":0},
-            "uf_skill_state":null,"ability_states":ability_states,"skill_temporary_effects":[],"skill_reaction_used_effects":[],"skill_next_attack_damage":[],"skill_special_effects":[]
+            "uf_skill_state":{"skill_id":0,"activation_count":0},"ability_states":ability_states,"skill_temporary_effects":[],"skill_reaction_used_effects":[],"skill_next_attack_damage":[],"skill_special_effects":[]
         })
     };
     let snapshot = json!({
@@ -175,6 +175,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     for (field, invalid) in [
         ("/skill_gauge", json!(1)),
         ("/skill_state/activation_count", json!(1)),
+        ("/uf_skill_state", Value::Null),
+        ("/uf_skill_state/activation_count", json!(1)),
         (
             "/uf_skill_state",
             json!({"skill_id":1, "activation_count":0}),
@@ -221,7 +223,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         "formation_fingerprint_sha256":hash, "wave_definition_fingerprint_sha256":hash,
         "quest_definition_fingerprint_sha256":hash,
         "calculation_master_fingerprints":{"character":hash,"skill":hash,"ability":hash,
-            "quest_rewards":hash,"offline_item":hash,"quest_metadata":hash},
+            "quest_rewards":hash,"offline_item":hash},
         "display_metadata_fingerprints":{"character_quest_display":null,"skill_quest_display":null},
         "last_ally_attacker_character_id":null, "current_turn":0, "ally_hit_combo":0,
         "opening_abilities_applied":true,"action_queue":[],"skill_queue":[],"reserved_actions":[],
@@ -239,8 +241,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .as_object_mut()
         .unwrap()
         .extend(wave_fields.as_object().unwrap().clone());
-    let definition = r#"{"wave1":{"placement":{"mode":"fixed","slots":{"4":{"id":9,"multi":[5],"drop":{"3":{"probability":1,"count":2},"10":{"probability":1,"count":4294967296}}}}}}}"#;
-    let metadata = r#"{"schema_version":1,"quest_id":23,"enemy_metadata":{"9":{"objecttype":0,"animationeffect":null}},"waves":{"wave1":{"mode":"fixed","slots":{"4":{"bosstype":null}}}}}"#;
+    let definition = r#"{"enemy_status":{"9":{"attribute":0,"hp":100,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0,"objecttype":0,"animationeffect":null}},"wave1":{"placement":{"mode":"fixed","slots":{"4":{"id":9,"bosstype":null,"multi":[5],"drop":{"3":{"probability":1,"count":2},"10":{"probability":1,"count":4294967296}}}}}}}"#;
     let party = serde_json::from_value(resumable["party_snapshot"].clone()).unwrap();
     use reorsg_client::quest::checkpoint::{AutoMode, InitialWaveInput, prepare_initial_wave};
     let mut first = prepare_initial_wave(
@@ -253,7 +254,6 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             party: &party,
             party_revision: 7,
             quest: definition,
-            metadata,
             fingerprints: resumable.clone(),
         },
         &sources,
@@ -384,7 +384,6 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let mut gauge_wave = reorsg_client::quest::checkpoint::restore_wave(
         &gauge_snapshot,
         definition,
-        metadata,
         &sources,
         11,
         22,
@@ -424,7 +423,6 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let mut enemy_wave = reorsg_client::quest::checkpoint::restore_wave(
         &gauge_snapshot,
         definition,
-        metadata,
         &sources,
         11,
         22,
@@ -512,10 +510,9 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         gauge_wave.queues.normal().front().map(|(actor, _)| *actor),
         Some(2)
     );
-    let mut restored = reorsg_client::quest::checkpoint::restore_wave(
-        &resumable, definition, metadata, &sources, 11, 22,
-    )
-    .unwrap();
+    let mut restored =
+        reorsg_client::quest::checkpoint::restore_wave(&resumable, definition, &sources, 11, 22)
+            .unwrap();
     assert_eq!(restored.controls.random.state(), 42);
     assert_eq!(restored.queues.enemy_registration_remaining(), 1.5);
     assert!(restored.queues.normal().is_empty());
@@ -1343,10 +1340,9 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         restored.evaluate_wave_end(readiness(false)).unwrap(),
         WaveEndDecision::Wait
     );
-    let mut defeated = reorsg_client::quest::checkpoint::restore_wave(
-        &resumable, definition, metadata, &sources, 11, 22,
-    )
-    .unwrap();
+    let mut defeated =
+        reorsg_client::quest::checkpoint::restore_wave(&resumable, definition, &sources, 11, 22)
+            .unwrap();
     for target in defeated
         .roster
         .allies
@@ -1438,10 +1434,9 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert!(!defeated.resolve_turn_wake(&mut pending[1]).unwrap());
     assert_eq!(defeated.controls.random.state(), expected_random.state());
     assert_eq!(defeated.battle_view()["current_turn"], turn_before + 1);
-    let mut defeated = reorsg_client::quest::checkpoint::restore_wave(
-        &resumable, definition, metadata, &sources, 11, 22,
-    )
-    .unwrap();
+    let mut defeated =
+        reorsg_client::quest::checkpoint::restore_wave(&resumable, definition, &sources, 11, 22)
+            .unwrap();
     defeated.roster.allies[0].battle.actor.hp.current_hp = 0.0;
     assert_eq!(
         defeated.evaluate_wave_end(readiness(false)).unwrap(),
@@ -1460,10 +1455,9 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         defeated.evaluate_wave_end(readiness(false)).unwrap(),
         WaveEndDecision::Defeat
     );
-    let mut revived = reorsg_client::quest::checkpoint::restore_wave(
-        &resumable, definition, metadata, &sources, 11, 22,
-    )
-    .unwrap();
+    let mut revived =
+        reorsg_client::quest::checkpoint::restore_wave(&resumable, definition, &sources, 11, 22)
+            .unwrap();
     revived.roster.enemies[0].battle.actor.hp.current_hp = 0.0;
     assert_eq!(
         revived.evaluate_wave_end(readiness(false)).unwrap(),
@@ -1488,12 +1482,11 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         WaveEndDecision::ResumeBattle
     );
     assert_eq!(revived.controls.random.state(), random);
-    let rich_metadata = metadata.replace(r#""objecttype":0"#, r#""objecttype":1"#);
+    let rich_definition = definition.replace(r#""objecttype":0"#, r#""objecttype":1"#);
     resumable["final_wave_guaranteed_drop_reserved"] = json!(false);
     let mut rich = reorsg_client::quest::checkpoint::restore_wave(
         &resumable,
-        definition,
-        &rich_metadata,
+        &rich_definition,
         &sources,
         11,
         22,
@@ -1528,14 +1521,11 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .as_array_mut()
         .unwrap()
         .push(next_plan);
-    let mut two_waves: Value = serde_json::from_str(definition).unwrap();
+    let mut two_waves: Value = serde_json::from_str(&rich_definition).unwrap();
     two_waves["wave2"] = two_waves["wave1"].clone();
-    let mut two_meta: Value = serde_json::from_str(&rich_metadata).unwrap();
-    two_meta["waves"]["wave2"] = two_meta["waves"]["wave1"].clone();
     let mut transition = reorsg_client::quest::checkpoint::restore_wave(
         &resumable,
         &two_waves.to_string(),
-        &two_meta.to_string(),
         &sources,
         11,
         22,
@@ -1599,7 +1589,6 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let round_trip = reorsg_client::quest::checkpoint::restore_wave(
         &saved,
         &two_waves.to_string(),
-        &two_meta.to_string(),
         &sources,
         11,
         22,
@@ -1608,7 +1597,6 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let mut attack_wave = reorsg_client::quest::checkpoint::restore_wave(
         &saved,
         &two_waves.to_string(),
-        &two_meta.to_string(),
         &sources,
         11,
         22,
@@ -1691,7 +1679,6 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let mut ramp_wave = reorsg_client::quest::checkpoint::restore_wave(
         &saved,
         &two_waves.to_string(),
-        &two_meta.to_string(),
         &sources,
         11,
         22,
@@ -1721,7 +1708,6 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let mut boosted_wave = reorsg_client::quest::checkpoint::restore_wave(
         &saved,
         &two_waves.to_string(),
-        &two_meta.to_string(),
         &sources,
         11,
         22,
@@ -1763,7 +1749,6 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let mut evasion_wave = reorsg_client::quest::checkpoint::restore_wave(
         &saved,
         &two_waves.to_string(),
-        &two_meta.to_string(),
         &sources,
         11,
         22,
@@ -1807,7 +1792,6 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         let mut attempt = reorsg_client::quest::checkpoint::restore_wave(
             &saved,
             &two_waves.to_string(),
-            &two_meta.to_string(),
             &sources,
             11,
             22,
@@ -2223,20 +2207,14 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
     });
     let last_drop = json!({"1":{"probability":1.0,"count":4294967296u64}});
     let quest = json!({
-        "wave1":{"placement":{"mode":"fixed","slots":{"3":{"id":8,"multi":[1],"drop":early_drops}}}},
+        "enemy_status":{"8":{"attribute":0,"hp":100,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0,"objecttype":1,"animationeffect":null},"9":{"attribute":0,"hp":100,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0,"objecttype":2,"animationeffect":null}},
+        "wave1":{"placement":{"mode":"fixed","slots":{"3":{"id":8,"bosstype":null,"multi":[1],"drop":early_drops}}}},
         "wave2":{"placement":{"mode":"auto","min_count":1,"max_count":1,"candidates":[
-            {"id":9,"drop":last_drop},{"id":9,"drop":last_drop}
+            {"id":9,"bosstype":0,"drop":last_drop},{"id":9,"bosstype":1,"drop":last_drop}
         ]}}
     })
     .to_string();
-    let metadata = json!({"schema_version":1,"quest_id":23,
-        "enemy_metadata":{"8":{"objecttype":1,"animationeffect":null},"9":{"objecttype":2,"animationeffect":null}},"waves":{
-        "wave1":{"mode":"fixed","slots":{"3":{"bosstype":null}}},
-        "wave2":{"mode":"auto","candidates":[{"bosstype":0},{"bosstype":1}]}
-    }})
-    .to_string();
-    let initial =
-        reorsg_client::quest::checkpoint::plan_initial_waves(23, &quest, &metadata, 42, 2).unwrap();
+    let initial = reorsg_client::quest::checkpoint::plan_initial_waves(&quest, 42, 2).unwrap();
     let mut expected = game_logic::pseudorandom::Random::new(42);
     expected.next_bounded(1);
     let candidate = expected.next_bounded(2) as usize;
@@ -2269,7 +2247,7 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
         ],
         "drop_slot_count":4,"final_wave_guaranteed_drop_reserved":true,"final_wave_guaranteed_drop_claimed":true
     });
-    assert!(validate_wave_plans(&snapshot.to_string(), &quest, &metadata).is_ok());
+    assert!(validate_wave_plans(&snapshot.to_string(), &quest).is_ok());
     for (path, invalid) in [
         ("/wave_plans/1/enemies/0/source_candidate_index", json!(0)),
         ("/wave_plans/1/enemies/0/character_instance_id", json!(2)),
@@ -2284,7 +2262,7 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
         let mut changed = snapshot.clone();
         *changed.pointer_mut(path).unwrap() = invalid;
         assert!(
-            validate_wave_plans(&changed.to_string(), &quest, &metadata).is_err(),
+            validate_wave_plans(&changed.to_string(), &quest).is_err(),
             "{path}"
         );
     }
@@ -2300,7 +2278,7 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
     skipped_initial_reward["drop_slot_count"] = json!(3);
     skipped_initial_reward["final_wave_guaranteed_drop_claimed"] = json!(false);
     assert!(
-        validate_wave_plans(&skipped_initial_reward.to_string(), &quest, &metadata)
+        validate_wave_plans(&skipped_initial_reward.to_string(), &quest)
             .unwrap_err()
             .contains("Missing initial HP-zero reward entry")
     );
@@ -2309,7 +2287,7 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
         json!({"wave_index":1,"enemy_position":3,"item_id":4,"count":4});
     stolen_reservation["final_wave_guaranteed_drop_claimed"] = json!(false);
     assert!(
-        validate_wave_plans(&stolen_reservation.to_string(), &quest, &metadata)
+        validate_wave_plans(&stolen_reservation.to_string(), &quest)
             .unwrap_err()
             .contains("reserved slot")
     );
@@ -2332,7 +2310,6 @@ fn checkpoint_inputs_resolve_the_saved_quest_and_optional_display_presence() {
         files: vec![
             entry("quest_json", "./assets/quest/6.json"),
             entry("quest_json", "./assets/quest/7.json"),
-            entry("quest_metadata_json", "./assets/data/quest_metadata/7.json"),
             entry("formation_csv", "./assets/data/formation/formation.csv"),
             entry(
                 "character_csv",
@@ -2349,7 +2326,7 @@ fn checkpoint_inputs_resolve_the_saved_quest_and_optional_display_presence() {
         "quest_definition_fingerprint_sha256":hash,"formation_fingerprint_sha256":hash,
         "calculation_master_fingerprints":{
             "character":hash,"skill":hash,"ability":hash,"quest_rewards":hash,
-            "offline_item":hash,"quest_metadata":hash
+            "offline_item":hash
         },
         "display_metadata_fingerprints":{"character_quest_display":null,"skill_quest_display":null}
     });
@@ -2362,7 +2339,7 @@ fn checkpoint_inputs_resolve_the_saved_quest_and_optional_display_presence() {
     )]
     .into();
     let inputs = input_entries(&snapshot, &manifest, &rewards).unwrap();
-    assert_eq!(inputs.len(), 8);
+    assert_eq!(inputs.len(), 7);
     assert_eq!(inputs[0].path, "./assets/quest/7.json");
     let mut wrong_digest = snapshot.clone();
     wrong_digest["calculation_master_fingerprints"]["quest_rewards"] = json!("b".repeat(64));
@@ -2383,7 +2360,7 @@ fn checkpoint_inputs_resolve_the_saved_quest_and_optional_display_presence() {
     snapshot["display_metadata_fingerprints"]["skill_quest_display"] = json!(hash);
     assert_eq!(
         input_entries(&snapshot, &manifest, &rewards).unwrap().len(),
-        9
+        8
     );
     snapshot["calculation_master_fingerprints"]["quest_metadata"] = json!("b".repeat(64));
     assert!(input_entries(&snapshot, &manifest, &rewards).is_err());
@@ -2456,8 +2433,8 @@ fn enemy_display_bindings_are_quest_and_orientation_specific() {
 
 fn quest() -> Value {
     json!({"enemy_status":{"9":{"attribute":0,"hp":0.5,"attack":0,"defense":2.5,
-        "speed":32,"skill1":1,"skill2":0,"gold":u32::MAX}},
-        "wave1":{"placement":{"mode":"fixed","slots":{"1":{"id":9,"multi":[],"drop":{}}}}}})
+        "speed":32,"skill1":1,"skill2":0,"gold":u32::MAX,"objecttype":0,"animationeffect":null}},
+        "wave1":{"placement":{"mode":"fixed","slots":{"1":{"id":9,"bosstype":null,"multi":[],"drop":{}}}}}})
 }
 
 #[test]
@@ -2493,6 +2470,7 @@ fn enemy_fields_and_wave_references_are_strict() {
         "skill1",
         "skill2",
         "gold",
+        "objecttype",
     ] {
         let mut value = quest();
         value["enemy_status"]["9"]
@@ -2512,6 +2490,8 @@ fn enemy_fields_and_wave_references_are_strict() {
     }
     for (field, invalid) in [
         ("attribute", json!(4)),
+        ("objecttype", json!(3)),
+        ("animationeffect", json!("11")),
         ("hp", json!(-1)),
         ("hp", json!(f64::MAX)),
         ("attack", json!(f64::MAX)),
@@ -2529,6 +2509,17 @@ fn enemy_fields_and_wave_references_are_strict() {
             "{field}"
         );
     }
+    let mut invalid_placement = quest();
+    let slot = &mut invalid_placement["wave1"]["placement"]["slots"]["1"];
+    slot.as_object_mut().unwrap().remove("bosstype");
+    assert!(definition(&invalid_placement.to_string(), &BTreeSet::new()).is_err());
+    invalid_placement["wave1"]["placement"]["slots"]["1"]["bosstype"] = json!(4);
+    assert!(definition(&invalid_placement.to_string(), &BTreeSet::new()).is_err());
+    let mut chests = quest();
+    chests["enemy_status"]["9"]["objecttype"] = json!(2);
+    chests["wave1"]["placement"]["slots"]["2"] = chests["wave1"]["placement"]["slots"]["1"].clone();
+    assert!(definition(&chests.to_string(), &BTreeSet::new()).is_err());
+
     let mut missing = quest();
     missing["enemy_status"] = json!({});
     assert!(definition(&missing.to_string(), &BTreeSet::new()).is_err());
@@ -2629,18 +2620,12 @@ fn unresolved_skill_blocks_only_its_quest() {
     unresolved["enemy_status"]["9"]["skill1"] = json!(2);
     let mut resolved = quest();
     resolved["enemy_status"]["9"]["hp"] = json!(90);
-    let metadata_path = "./assets/data/quest_metadata/2.json";
+    let metadata_path = "./assets/quest/2.json";
     let display_path = "./assets/data/character/character_quest_display.json";
     let skill_display_path = "./assets/data/skill/skill_quest_display.json";
     let character_path = "./assets/data/character/character_master.csv";
     let rewards_path = "./assets/data/rewards.json";
-    let mut metadata = json!({
-        "schema_version":1,"quest_id":2,
-        "enemy_metadata":{"9":{"objecttype":0,"animationeffect":null}},
-        "waves":{"wave1":{"mode":"fixed","slots":{"1":{"bosstype":null}}}}
-    });
     let mut files = BTreeMap::from([
-        (metadata_path.into(), metadata.to_string()),
         (display_path.into(), json!({"schema_version":1,"characters":{"1009":{"animationeffect":17}}}).to_string()),
         (skill_display_path.into(), json!({"schema_version":1,"skills":{
             "1":{"voice":17,"skillcost":null},"3":{"voice":0,"skillcost":100}
@@ -2663,9 +2648,7 @@ fn unresolved_skill_blocks_only_its_quest() {
         .iter()
         .map(|(path, text): (&String, &String)| {
             json!({
-                "path":path,"kind":if path == metadata_path {
-                    "quest_metadata_json"
-                } else if path == display_path {
+                "path":path,"kind":if path == display_path {
                     "character_quest_display_json"
                 } else if path == skill_display_path {
                     "skill_quest_display_json"
@@ -2710,7 +2693,7 @@ fn unresolved_skill_blocks_only_its_quest() {
     assert_eq!(enemy["effect"], "effect_hit_11_r");
     assert!(
         catalog
-            .quest_attack_effect(1, 9, false, effect_input, None)
+            .quest_attack_effect(3, 9, false, effect_input, None)
             .is_err()
     );
     let ready = catalog.quest_ready(&json!(2));
@@ -2802,7 +2785,7 @@ fn unresolved_skill_blocks_only_its_quest() {
     assert_eq!(unavailable["kind"], "unavailable");
     assert_eq!(
         unavailable["blockers"],
-        json!(["unavailable_quest_metadata"])
+        json!(["unavailable_quest_definition"])
     );
     let corrupt_metadata =
         json!({"ok":false,"kind":"corrupt","path":metadata_path,"diagnostic":"hash_mismatch"});
@@ -2816,11 +2799,6 @@ fn unresolved_skill_blocks_only_its_quest() {
         corrupt_metadata
     );
     assert_eq!(partial_catalog.quest_ready(&json!(2)), corrupt_metadata);
-    let corrupt_definition = json!({
-        "ok":false,"kind":"corrupt","path":"./assets/quest/2.json","diagnostic":"hash_mismatch"
-    });
-    assert_eq!(partial_catalog.quest_entries()[1]["wave_count"], 1);
-    partial_catalog.set_status(json!({"failures":[corrupt_definition,corrupt_metadata]}));
     assert!(partial_catalog.quest_entries()[1]["wave_count"].is_null());
     partial_catalog.set_status(json!({"failures":[corrupt_metadata]}));
     assert_eq!(
@@ -2845,7 +2823,7 @@ fn unresolved_skill_blocks_only_its_quest() {
         .unwrap();
     assert_eq!(
         partial_catalog.revision_feature_status(false)["kind"],
-        "unavailable"
+        "missing"
     );
     assert_eq!(partial_catalog.revision_feature_status(true)["ok"], true);
     partial_files.remove("./assets/quest/2.json");
@@ -2886,10 +2864,8 @@ fn unresolved_skill_blocks_only_its_quest() {
     assert_eq!(revision["quest_id"], 1);
     assert_eq!(revision["path"], path);
     assert_eq!(revision["diagnostic"], invalid_quest["diagnostic"]);
-    for path in [
-        "./assets/quest/2.json",
-        "./assets/data/quest_metadata/2.json",
-    ] {
+    {
+        let path = "./assets/quest/2.json";
         let mut undecodable = serde_json::to_value(&complete_files).unwrap();
         undecodable[path] = Value::Null;
         let mut catalog = reorsg_client::assets::catalog::Catalog::default();
@@ -2913,12 +2889,6 @@ fn unresolved_skill_blocks_only_its_quest() {
                 .ends_with(":invalid_utf8")
         );
         assert!(catalog.fixed_feature_diagnostic(path).unwrap().is_some());
-        let companion = if path == metadata_path {
-            "./assets/quest/2.json"
-        } else {
-            metadata_path
-        };
-        assert_eq!(catalog.fixed_feature_diagnostic(companion).unwrap(), None);
     }
     let invalid_manifest = json!({"schema_version":1,"files":invalid_entries}).to_string();
     let checkpoint = json!({"quest_id":1}).to_string();
@@ -2972,8 +2942,7 @@ fn unresolved_skill_blocks_only_its_quest() {
             .unwrap(),
         Value::Null
     );
-    assert!(parsed.quest_blockers[&1].contains("invalid_quest_metadata:manifest_entry_missing"));
-    assert_eq!(parsed.quest_metadata[&2].enemy(9).unwrap().objecttype, 0);
+    assert_eq!(parsed.quest_enemies[&2]["9"].objecttype, 0);
     assert!(parsed.quest_blockers[&1].contains("invalid_offline_reward"));
     assert!(!parsed.rewards.contains_key("1"));
     assert!(!parsed.quest_reward_sources.contains_key("1"));
@@ -2982,23 +2951,6 @@ fn unresolved_skill_blocks_only_its_quest() {
     missing_rewards.insert(rewards_path.into(), json!({"quest_rewards":{}}).to_string());
     let missing = sources(&manifest, &missing_rewards).unwrap();
     assert!(missing.quest_blockers[&2].contains("quest_rewards_entry_missing"));
-    metadata["waves"]["wave1"]["slots"] = json!({"2":{"bosstype":null}});
-    files.insert(metadata_path.into(), metadata.to_string());
-    let mismatched = sources(&manifest, &files).unwrap();
-    assert!(mismatched.quest_blockers[&2].contains("quest_metadata_definition_mismatch"));
-    assert!(!mismatched.quest_metadata.contains_key(&2));
-    metadata["quest_id"] = json!(3);
-    files.insert(metadata_path.into(), metadata.to_string());
-    let invalid = sources(&manifest, &files).unwrap();
-    assert!(
-        invalid.quest_blockers[&2]
-            .contains("invalid_quest_metadata:invalid_quest_metadata_identity")
-    );
-    assert_eq!(invalid.quest_blockers[&1], parsed.quest_blockers[&1]);
-    assert!(!invalid.quest_metadata.contains_key(&2));
-    metadata["quest_id"] = json!(2);
-    metadata["waves"]["wave1"]["slots"] = json!({"1":{"bosstype":null}});
-    files.insert(metadata_path.into(), metadata.to_string());
     files.insert("./assets/quest/1.json".into(), "{}".into());
     let invalid_definition = sources(&manifest, &files).unwrap();
     assert!(
@@ -3062,7 +3014,7 @@ fn quest_combatant_wire_rejects_removed_keys_and_derived_flag_mismatch() {
         "buff_debuff_state":1,"buff_debuff_effect":{"attack_buff":"3f000000",
         "attack_debuff":"00000000","defense_buff":"00000000","defense_debuff":"00000000"},
         "status_abnormalities":[],"skill_state":{"skill_id":1,"activation_count":0},
-        "uf_skill_state":null,"ability_states":[],"skill_temporary_effects":[],"skill_reaction_used_effects":[3,12],
+        "uf_skill_state":{"skill_id":0,"activation_count":0},"ability_states":[],"skill_temporary_effects":[],"skill_reaction_used_effects":[3,12],
         "skill_next_attack_damage":[{"source_skill_id":1,"damage_multiplier":"3f800000"}],"skill_special_effects":[]
     });
     let mut ally = state.clone();

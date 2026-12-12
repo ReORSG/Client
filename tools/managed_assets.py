@@ -43,7 +43,7 @@ def add_character_fallback(source, files, manifest):
 
 def repository_kind(path, classifications):
     for kind in ("character_csv", "skill_csv", "ability_csv", "tactics_csv", "formation_csv",
-                 "quest_metadata_json", "character_quest_display_json", "skill_quest_display_json",
+                 "character_quest_display_json", "skill_quest_display_json",
                  "scene_json", "fallback_asset", "quest_json", "gacha_json"):
         if allowed_path(kind, path):
             return kind
@@ -231,7 +231,7 @@ def allowed_path(kind, path):
         "data/character/character_quest_display.json": "character_quest_display_json",
         "data/skill/skill_quest_display.json": "skill_quest_display_json",
     }
-    expected = "quest_metadata_json" if path.startswith("data/quest_metadata/") else reserved.get(path)
+    expected = reserved.get(path)
     if expected is not None and kind != expected:
         return False
     masters = {name + "_csv": f"data/{name}/{name}_master.csv"
@@ -249,9 +249,6 @@ def allowed_path(kind, path):
         return re.fullmatch(r"quest/(0|[1-9][0-9]*)\.json", path)
     if kind == "gacha_json":
         return re.fullmatch(r"gacha/gacha_(rare|normal)_(0|[1-9][0-9]*)\.json", path)
-    if kind == "quest_metadata_json":
-        match = re.fullmatch(r"data/quest_metadata/(0|[1-9][0-9]{0,9})\.json", path)
-        return match is not None and int(match[1]) <= 4294967295
     if kind in ("character_quest_display_json", "skill_quest_display_json"):
         domain = kind.split("_", 1)[0]
         return path == f"data/{domain}/{domain}_quest_display.json"

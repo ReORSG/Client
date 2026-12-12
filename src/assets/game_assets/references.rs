@@ -111,26 +111,6 @@ pub(super) fn validate_references(
                 continue;
             }
         };
-        let metadata_path = format!("./assets/data/quest_metadata/{id}.json");
-        match files.get(&metadata_path) {
-            None => {
-                if !blockers.contains("unavailable_quest_metadata")
-                    && !blockers.contains("invalid_quest_metadata:invalid_utf8")
-                {
-                    blockers.insert("invalid_quest_metadata:manifest_entry_missing".into());
-                }
-            }
-            Some(_)
-                if result
-                    .quest_metadata
-                    .get(id)
-                    .is_some_and(|metadata| !metadata.matches_definition(&definition)) =>
-            {
-                result.quest_metadata.remove(id);
-                blockers.insert("quest_metadata_definition_mismatch".into());
-            }
-            Some(_) => {}
-        }
         for (enemy_id, enemy) in &definition.enemy_status {
             for (slot, skill) in [("skill1", enemy.skill1), ("skill2", enemy.skill2)] {
                 if let Some(rule) = result
@@ -149,9 +129,6 @@ pub(super) fn validate_references(
         result.quest_waves.insert(*id, definition.waves);
         result.quest_blockers.insert(*id, blockers);
     }
-    result
-        .quest_metadata
-        .retain(|id, _| result.quest_enemies.contains_key(id));
     result.rewards.retain(|key, _| {
         key.parse::<u32>()
             .ok()

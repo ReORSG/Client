@@ -44,7 +44,7 @@ export async function prepareManagedAssets(cache, candidate, scope, contents, on
   try {
     sourceOptions.signal?.throwIfAborted();
     const result = validateCatalog(core, parsed.value.text, files);
-    const deferredQuest = entries.some(entry => ["quest_json", "quest_metadata_json"].includes(entry.kind)
+    const deferredQuest = entries.some(entry => entry.kind === "quest_json"
       && unavailable.has(entry.path.slice(2)));
     const onlyQuestMissing = deferredQuest && result.kind === "missing" &&
       result.blockers?.length === 1 && result.blockers[0] === "missing_quest_json";

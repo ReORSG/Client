@@ -51,7 +51,6 @@ fn auxiliary_kind(path: &str) -> Option<&'static str> {
     match path {
         "data/character/character_quest_display.json" => Some("character_quest_display_json"),
         "data/skill/skill_quest_display.json" => Some("skill_quest_display_json"),
-        _ if path.starts_with("data/quest_metadata/") => Some("quest_metadata_json"),
         _ => None,
     }
 }
@@ -151,9 +150,6 @@ fn validate_entry_kind<'a>(
         "gacha_json" => {
             crate::assets::gacha_source::identity(&entry.path)?;
         }
-        "quest_metadata_json" => {
-            quest_metadata_id(&entry.path)?;
-        }
         "character_quest_display_json" | "skill_quest_display_json" => {
             if auxiliary_kind(path) != Some(entry.kind.as_str()) {
                 return Err("invalid_quest_display_path".into());
@@ -207,13 +203,5 @@ pub fn quest_id(path: &str) -> Result<u32, String> {
         .strip_prefix("./assets/quest/")
         .and_then(|path| path.strip_suffix(".json"))
         .ok_or("invalid_quest_path")?;
-    crate::serialization::json::canonical_u32(id)
-}
-
-pub(in crate::assets) fn quest_metadata_id(path: &str) -> Result<u32, String> {
-    let id = path
-        .strip_prefix("./assets/data/quest_metadata/")
-        .and_then(|name| name.strip_suffix(".json"))
-        .ok_or("invalid_quest_metadata_path")?;
     crate::serialization::json::canonical_u32(id)
 }

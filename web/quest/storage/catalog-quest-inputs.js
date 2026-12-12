@@ -16,15 +16,15 @@ export async function verifyCatalogQuestCheckpoint(wasm, readCatalog, rememberWa
     if (plan.value.blocked) return {...plan.value.blocked, dataType:"game_assets"};
     const input = await readCatalogQuestInputs(wasm, marker, plan.value, {resume: true, current});
     if (!input.ok) return input;
-    const {quest, metadata} = input.value;
+    const {quest} = input.value;
     if (readCatalog().marker !== marker) return fail("照合中にゲームデータが更新されました。");
     if (restore) {
       if (!current()) return fail("クエストの再開操作が更新されました。");
-      const wave = readCatalog().core.restore_quest_wave(checkpoint, quest, metadata);
+      const wave = readCatalog().core.restore_quest_wave(checkpoint, quest);
       rememberWave(wave, {marker, quest});
       return ok(wave);
     }
-    return JSON.parse(readCatalog().core.verify_quest_resume(checkpoint, quest, metadata));
+    return JSON.parse(readCatalog().core.verify_quest_resume(checkpoint, quest));
   });
   return verified.ok ? verified.value : verified;
 }
@@ -39,7 +39,7 @@ async function readQuestInput(entry, clientBuildId) {
 }
 
 export async function readCatalogQuestInputs(wasm, marker, plan, {resume = false, current = () => true} = {}) {
-  let quest, metadata;
+  let quest;
   for (const entry of plan.entries) {
     if (!current()) return fail("クエストデータの準備要求が失効しました。");
     if (marker.unavailable.includes(entry.path)) {
@@ -49,7 +49,6 @@ export async function readCatalogQuestInputs(wasm, marker, plan, {resume = false
     }
     const checked = await readQuestInput(entry, marker.clientBuildId);
     if (!checked.ok) return checked;
-    if (entry.kind === "quest_metadata_json") metadata = DECODER.decode(checked.value);
     if (entry.kind !== "quest_json") continue;
     quest = DECODER.decode(checked.value);
     if (resume) {
@@ -57,7 +56,7 @@ export async function readCatalogQuestInputs(wasm, marker, plan, {resume = false
         return corruptData("game_assets", entry.path, "checkpoint_wave_hash_mismatch");
     }
   }
-  return ok({quest, metadata});
+  return ok({quest});
 }
 
 export async function saveCatalogQuestWave(wasm, context, wave, storage, input, current) {

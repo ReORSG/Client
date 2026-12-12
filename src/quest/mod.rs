@@ -28,6 +28,8 @@ enum PlacementWire {
 struct EnemyWire {
     id: u32,
     drop: BTreeMap<String, Drop>,
+    #[serde(deserialize_with = "data::present_option")]
+    bosstype: Option<u8>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -35,16 +37,22 @@ struct FixedWire {
     id: u32,
     multi: Vec<u8>,
     drop: BTreeMap<String, Drop>,
+    #[serde(deserialize_with = "data::present_option")]
+    bosstype: Option<u8>,
 }
 
 fn enemy(
     id: u32,
     drops: BTreeMap<String, Drop>,
+    bosstype: Option<u8>,
     enemies: &BTreeSet<u32>,
     items: &BTreeSet<u32>,
 ) -> Result<Enemy, String> {
     if !enemies.contains(&id) {
         return Err(format!("unknown EnemyID {id}"));
+    }
+    if bosstype.is_some_and(|value| value > 3) {
+        return Err(format!("EnemyID {id}: invalid bosstype"));
     }
     let mut result = BTreeMap::new();
     for (key, drop) in drops {
@@ -57,7 +65,11 @@ fn enemy(
         }
         result.insert(id, drop);
     }
-    Ok(Enemy { id, drop: result })
+    Ok(Enemy {
+        id,
+        bosstype,
+        drop: result,
+    })
 }
 
 pub struct Definition {
@@ -88,8 +100,10 @@ pub fn definition(text: &str, items: &BTreeSet<u32>) -> Result<Definition, Strin
                 record["skill2"]
             ));
         }
-        let data: data::EnemyData = serde_json::from_value(record).map_err(|e| e.to_string())?;
-        data.validate()?;
+        let data: data::EnemyData =
+            serde_json::from_value(record).map_err(|error| format!("EnemyID {id}: {error}"))?;
+        data.validate()
+            .map_err(|error| format!("EnemyID {id}: {error}"))?;
         enemy_status.insert(id, data);
     }
     if wire.is_empty() {
@@ -117,7 +131,7 @@ pub fn definition(text: &str, items: &BTreeSet<u32>) -> Result<Definition, Strin
                     let slot = u8::try_from(crate::serialization::json::canonical_u32(&key)?)
                         .map_err(|_| "invalid formation slot")?;
                     fixed.push(FixedEnemy {
-                        enemy: enemy(entry.id, entry.drop, &enemies, items)?,
+                        enemy: enemy(entry.id, entry.drop, entry.bosstype, &enemies, items)?,
                         slot,
                         multi: entry.multi,
                     });
@@ -133,11 +147,31 @@ pub fn definition(text: &str, items: &BTreeSet<u32>) -> Result<Definition, Strin
                 max_count,
                 candidates: candidates
                     .into_iter()
-                    .map(|e| enemy(e.id, e.drop, &enemies, items))
+                    .map(|e| enemy(e.id, e.drop, e.bosstype, &enemies, items))
                     .collect::<Result<_, _>>()?,
             },
         };
         placement.validate().map_err(|e| e.to_string())?;
+        let is_chest = |enemy: &Enemy| enemy_status[&enemy.id.to_string()].objecttype != 0;
+        let invalid_chests = match &placement {
+            Placement::Fixed(enemies) => {
+                enemies
+                    .iter()
+                    .filter(|entry| is_chest(&entry.enemy))
+                    .count()
+                    > 1
+            }
+            Placement::Auto {
+                max_count,
+                candidates,
+                ..
+            } => *max_count > 1 && candidates.iter().any(is_chest),
+        };
+        if invalid_chests {
+            return Err(format!(
+                "wave{number}: more than one treasure chest can be placed"
+            ));
+        }
         result.push(placement);
     }
     Ok(Definition {
@@ -318,7 +352,7 @@ pub mod enemy_display;
 pub(crate) mod gacha_storage;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use gacha_storage::error_code as gacha_error_code;
-pub mod metadata;
+mod metadata;
 pub mod party;
 pub mod party_storage;
 pub mod placement;

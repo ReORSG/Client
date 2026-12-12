@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 const INVALID_PUBLISHED_DATA: &str = "invalid_published_data";
-pub(super) const FEATURE_KINDS: [&str; 3] = ["quest_json", "quest_metadata_json", "gacha_json"];
+pub(super) const FEATURE_KINDS: [&str; 2] = ["quest_json", "gacha_json"];
 
 pub(super) fn valid_unavailable_entries(entries: &Value, unavailable: &Value) -> bool {
     let Some(unavailable) = unavailable.as_array() else {

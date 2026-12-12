@@ -7,7 +7,6 @@ impl Catalog {
         &self,
         input: &str,
         quest: &str,
-        metadata: &str,
     ) -> Result<crate::quest::checkpoint::RestoredWave, String> {
         use crate::quest::{
             checkpoint::{self, AutoMode, InitialWaveInput},
@@ -43,7 +42,6 @@ impl Catalog {
                 party: &start.party_snapshot,
                 party_revision: start.party_revision,
                 quest,
-                metadata,
                 fingerprints: start.fingerprints,
             },
             sources,
@@ -51,13 +49,8 @@ impl Catalog {
         )
     }
 
-    pub fn verify_quest_resume(
-        &self,
-        checkpoint: &str,
-        quest: &str,
-        metadata: &str,
-    ) -> Result<Value, String> {
-        let restored = self.restore_quest_wave(checkpoint, quest, metadata)?;
+    pub fn verify_quest_resume(&self, checkpoint: &str, quest: &str) -> Result<Value, String> {
+        let restored = self.restore_quest_wave(checkpoint, quest)?;
         Ok(json!({"ok": true, "value": {"wave_index": restored.wave_index}}))
     }
 
@@ -65,7 +58,6 @@ impl Catalog {
         &self,
         checkpoint: &str,
         quest: &str,
-        metadata: &str,
     ) -> Result<crate::quest::checkpoint::RestoredWave, String> {
         use crate::quest::{checkpoint, runtime};
         let sources = self.verified_quest_sources()?;
@@ -73,7 +65,6 @@ impl Catalog {
         checkpoint::restore_wave_from_snapshot(
             std::borrow::Cow::Owned(snapshot),
             quest,
-            metadata,
             sources,
             u64::from(runtime::ALLY_PLAYER_ID),
             u64::from(runtime::ENEMY_PLAYER_ID),

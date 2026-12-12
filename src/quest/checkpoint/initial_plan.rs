@@ -1,7 +1,7 @@
 use super::{EnemyIdentity, PlannedEnemy, WavePlan};
 use crate::{
     quest::{
-        metadata::{Metadata, Slot, Wave},
+        metadata::Metadata,
         runtime::{PANEL_COUNT, Panel, placement::BOARD_SIZE},
     },
     serialization::json::{self, canonical_u32},
@@ -20,7 +20,6 @@ pub struct InitialPlan {
 
 fn enemy(
     source: &Value,
-    visual: &Slot,
     slot: u8,
     index: Option<usize>,
     instance: &mut u32,
@@ -42,7 +41,7 @@ fn enemy(
         },
         drop: serde::Deserialize::deserialize(&source["drop"])
             .map_err(|_| "Invalid enemy drops")?,
-        bosstype: visual.bosstype,
+        bosstype: super::placement::read_bosstype(source)?,
         source_candidate_index: index,
     };
     *instance = instance
@@ -53,14 +52,12 @@ fn enemy(
 
 /// Plans all Waves before drawing the five panels. Inputs belong to the verified Quest catalog.
 pub fn plan_initial_waves(
-    quest_id: u32,
     definition: &str,
-    metadata: &str,
     seed: u64,
     mut instance: u32,
 ) -> Result<InitialPlan, String> {
     let quest: Value = json::parse(definition)?;
-    let metadata = Metadata::parse(quest_id, metadata)?;
+    let metadata = Metadata::from_quest(&quest)?;
     let wave_count = quest
         .as_object()
         .ok_or("Invalid Quest definition")?
@@ -76,11 +73,8 @@ pub fn plan_initial_waves(
     for index in 1..=wave_count {
         let wave_index = u32::try_from(index).map_err(|_| "Quest Wave index overflow")?;
         let placement = &quest[format!("wave{index}")]["placement"];
-        let visual = metadata
-            .wave(wave_index)
-            .ok_or("Missing Quest Wave metadata")?;
-        let enemies = match (placement["mode"].as_str(), visual) {
-            (Some("fixed"), Wave::Fixed { slots }) => {
+        let enemies = match placement["mode"].as_str() {
+            Some("fixed") => {
                 let mut enemies = Vec::new();
                 for (key, source) in placement["slots"]
                     .as_object()
@@ -88,19 +82,15 @@ pub fn plan_initial_waves(
                 {
                     let slot =
                         u8::try_from(canonical_u32(key)?).map_err(|_| "Invalid fixed slot")?;
-                    enemies.push((
-                        slot,
-                        source,
-                        slots.get(key).ok_or("Missing fixed slot metadata")?,
-                    ));
+                    enemies.push((slot, source));
                 }
-                enemies.sort_by_key(|(slot, _, _)| *slot);
+                enemies.sort_by_key(|(slot, _)| *slot);
                 enemies
                     .into_iter()
-                    .map(|(slot, source, visual)| enemy(source, visual, slot, None, &mut instance))
+                    .map(|(slot, source)| enemy(source, slot, None, &mut instance))
                     .collect::<Result<_, _>>()?
             }
-            (Some("auto"), Wave::Auto { candidates }) => {
+            Some("auto") => {
                 let source = placement["candidates"]
                     .as_array()
                     .ok_or("Missing auto candidates")?;
@@ -109,12 +99,7 @@ pub fn plan_initial_waves(
                 let max =
                     u8::deserialize(&placement["max_count"]).map_err(|_| "Invalid auto maximum")?;
                 let bound = u32::try_from(source.len()).map_err(|_| "Too many auto candidates")?;
-                if min == 0
-                    || min > max
-                    || max > BOARD_SIZE
-                    || bound == 0
-                    || source.len() != candidates.len()
-                {
+                if min == 0 || min > max || max > BOARD_SIZE || bound == 0 {
                     return Err("Invalid Quest auto placement".into());
                 }
                 // N = min + UniformInteger(0, max - min); then draw N candidates and N slots.
@@ -128,23 +113,17 @@ pub fn plan_initial_waves(
                     .map(|index| {
                         let slot =
                             available.remove(random.next_bounded(available.len() as u32) as usize);
-                        enemy(
-                            &source[index],
-                            &candidates[index],
-                            slot,
-                            Some(index),
-                            &mut instance,
-                        )
+                        enemy(&source[index], slot, Some(index), &mut instance)
                     })
                     .collect::<Result<_, _>>()?
             }
-            _ => return Err("Quest placement mode does not match metadata".into()),
+            _ => return Err("Invalid Quest placement mode".into()),
         };
         let plan = WavePlan {
             wave_index,
             enemies,
         };
-        super::placement::validate_wave(&plan, placement, visual, &mut instances)?;
+        super::placement::validate_wave(&plan, placement, &mut instances)?;
         waves.push(plan);
     }
     let mut reserved = false;

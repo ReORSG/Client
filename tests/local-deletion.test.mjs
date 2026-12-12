@@ -2086,7 +2086,7 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
     quest_initial_seed:"1", prng_state:"2", formation_fingerprint_sha256:hash,
     wave_definition_fingerprint_sha256:hash, quest_definition_fingerprint_sha256:hash,
     calculation_master_fingerprints:{character:hash, skill:hash, ability:hash, quest_rewards:hash,
-      offline_item:hash, quest_metadata:hash},
+      offline_item:hash},
     display_metadata_fingerprints:{character_quest_display:null, skill_quest_display:null},
     action_queue:[], skill_queue:[], reserved_actions:[], ally_hit_combo:0,
     opening_abilities_applied:true, quest_auto_mode:"manual", quest_speed_multiplier:1,
@@ -2954,14 +2954,10 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       ["./assets/data/rewards.json", "quest_rewards_json", JSON.stringify({quest_rewards:{1:[
         {item_id:1,count:55},{item_id:2,count:5},{item_id:3,count:1100},
       ]}})],
-      ["./assets/data/quest_metadata/1.json", "quest_metadata_json", JSON.stringify({
-        schema_version:1,quest_id:1,enemy_metadata:{9:{objecttype:0,animationeffect:null}},
-        waves:{wave1:{mode:"fixed",slots:{1:{bosstype:null}}},wave2:{mode:"fixed",slots:{1:{bosstype:null}}}},
-      })],
       ["./assets/quest/1.json", "quest_json", JSON.stringify({
-        enemy_status:{9:{attribute:0,hp:0.25,attack:10000,defense:0,speed:32,skill1:0,skill2:0,gold:3}},
-        wave1:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{}}}}},
-        wave2:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{}}}}},
+        enemy_status:{9:{attribute:0,hp:0.25,attack:10000,defense:0,speed:32,skill1:0,skill2:0,gold:3,objecttype:0,animationeffect:null}},
+        wave1:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{},bosstype:null}}}},
+        wave2:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{},bosstype:null}}}},
       })],
     ];
     for (const [path,,body] of additions) {

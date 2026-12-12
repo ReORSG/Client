@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, BTreeSet};
 mod manifest_schema;
 mod references;
 
-pub(super) use manifest_schema::quest_metadata_id;
 pub use manifest_schema::{Entry, Manifest, manifest, quest_id};
 use references::{validate_display_dictionary, validate_references};
 
@@ -30,8 +29,6 @@ pub struct Sources {
     #[serde(skip)]
     pub skill_voices: BTreeMap<u32, Option<i32>>,
     pub quest_enemies: BTreeMap<u32, BTreeMap<String, crate::quest::data::EnemyData>>,
-    #[serde(skip)]
-    pub quest_metadata: BTreeMap<u32, crate::quest::metadata::Metadata>,
     #[serde(skip)]
     pub quest_waves: BTreeMap<u32, Vec<crate::quest::placement::Placement>>,
     pub quest_blockers: BTreeMap<u32, BTreeSet<String>>,
@@ -155,14 +152,6 @@ fn record_unavailable_source(
             };
             (id, reason)
         }
-        "quest_metadata_json" => {
-            let reason = if invalid_utf8 {
-                "invalid_quest_metadata:invalid_utf8"
-            } else {
-                "unavailable_quest_metadata"
-            };
-            (quest_metadata_id(&entry.path)?, reason)
-        }
         "gacha_json" => {
             let reason = if invalid_utf8 {
                 "invalid_gacha_table:invalid_utf8"
@@ -215,21 +204,6 @@ impl Sources {
 
 fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), String> {
     match entry.kind.as_str() {
-        "quest_metadata_json" => {
-            let id = quest_metadata_id(&entry.path)?;
-            match crate::quest::metadata::Metadata::parse(id, text) {
-                Ok(metadata) => {
-                    result.quest_metadata.insert(id, metadata);
-                }
-                Err(error) => {
-                    result
-                        .quest_blockers
-                        .entry(id)
-                        .or_default()
-                        .insert(format!("invalid_quest_metadata:{error}"));
-                }
-            }
-        }
         "character_quest_display_json" | "skill_quest_display_json" => {}
         "scene_json" => {
             let name = entry

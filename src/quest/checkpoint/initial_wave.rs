@@ -26,7 +26,6 @@ pub struct InitialWaveInput<'a> {
     pub party: &'a Snapshot,
     pub party_revision: u64,
     pub quest: &'a str,
-    pub metadata: &'a str,
     pub fingerprints: Value,
 }
 
@@ -47,15 +46,9 @@ pub fn prepare_initial_wave(
         .quest_enemies
         .get(&input.quest_id)
         .ok_or("Missing Quest enemies")?;
-    let metadata = Metadata::parse(input.quest_id, input.metadata)?;
+    let metadata = Metadata::from_quest(&crate::serialization::json::parse(input.quest)?)?;
     let allies = build_allies(input.party, sources)?;
-    let initial = plan_initial_waves(
-        input.quest_id,
-        input.quest,
-        input.metadata,
-        input.seed,
-        allies.len() as u32 + 1,
-    )?;
+    let initial = plan_initial_waves(input.quest, input.seed, allies.len() as u32 + 1)?;
     let enemies = build_wave_enemies(&initial.waves[0], definitions, u64::from(ENEMY_PLAYER_ID))
         .map_err(|error| error.to_string())?;
     let mut roster = RestoredRoster { allies, enemies };

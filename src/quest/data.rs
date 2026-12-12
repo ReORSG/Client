@@ -14,6 +14,9 @@ pub struct EnemyData {
     pub skill1: u32,
     pub skill2: u32,
     pub gold: u32,
+    pub objecttype: u8,
+    #[serde(deserialize_with = "present_option")]
+    pub animationeffect: Option<i32>,
 }
 
 const MAX_ATTRIBUTE_ID: u8 = 3;
@@ -41,7 +44,8 @@ impl EnemyData {
         if self.skill1 != 0 && self.skill1 == self.skill2 {
             return Err("duplicate enemy SkillID".into());
         }
-        if self.attribute > MAX_ATTRIBUTE_ID
+        if self.objecttype > 2
+            || self.attribute > MAX_ATTRIBUTE_ID
             || self.speed > MAX_SPEED_RANK
             || [self.hp, self.attack, self.defense]
                 .iter()

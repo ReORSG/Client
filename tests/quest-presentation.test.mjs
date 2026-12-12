@@ -1835,9 +1835,9 @@ test("Home Quest recovery repairs a missing result Scene before reopening a save
   await retry.onclick();
   assert.equal(calls.length, 3);
   visit = 2;
-  runtime.questRecovery = {kind:"missing",path:"./assets/data/quest_metadata/7.json"};
+  runtime.questRecovery = {kind:"missing",path:"./assets/quest/7.json"};
   await retry.onclick();
-  assert.deepEqual(calls.slice(-2), ["restore", [true,undefined,["quest_json","quest_metadata_json"]]]);
+  assert.deepEqual(calls.slice(-2), ["restore", [true,undefined,["quest_json"]]]);
 });
 
 test("Home Quest resume keeps the admission timeout reason after returning to Home", async () => {

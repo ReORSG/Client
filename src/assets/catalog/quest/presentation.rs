@@ -21,9 +21,9 @@ impl Catalog {
                 .flatten()
         } else {
             sources
-                .quest_metadata
+                .quest_enemies
                 .get(&quest_id)
-                .and_then(|metadata| metadata.enemy(actor_id))
+                .and_then(|enemies| enemies.get(&actor_id.to_string()))
                 .ok_or("Verified Quest enemy metadata is unavailable")?
                 .animationeffect
         };
@@ -142,7 +142,7 @@ impl Catalog {
     }
 
     pub fn quest_admission_resources(&self, quest_id: u32, party: &str) -> Result<Value, String> {
-        use crate::quest::{metadata::Wave, party::Snapshot, placement::Placement};
+        use crate::quest::{party::Snapshot, placement::Placement};
 
         if self.quest_ready(&json!(quest_id))["ok"] != true {
             return Err("Quest data has unresolved references".into());
@@ -159,31 +159,18 @@ impl Catalog {
             .quest_waves
             .get(&quest_id)
             .ok_or("Missing Quest waves")?;
-        let metadata = sources
-            .quest_metadata
-            .get(&quest_id)
-            .ok_or("Missing Quest metadata")?;
         let mut enemy_variants = BTreeSet::new();
-        for (index, wave) in waves.iter().enumerate() {
-            let visual = metadata.wave(u32::try_from(index + 1).map_err(|_| "Invalid Wave index")?);
-            match (wave, visual) {
-                (Placement::Fixed(enemies), Some(Wave::Fixed { slots })) => {
-                    for enemy in enemies {
-                        let visual = slots
-                            .get(&enemy.slot.to_string())
-                            .ok_or("Missing fixed slot metadata")?;
-                        enemy_variants
-                            .insert((enemy.enemy.id, visual.bosstype.is_some_and(|boss| boss > 1)));
-                    }
+        let variant = |enemy: &crate::quest::placement::Enemy| {
+            (enemy.id, enemy.bosstype.is_some_and(|boss| boss > 1))
+        };
+        for wave in waves {
+            match wave {
+                Placement::Fixed(enemies) => {
+                    enemy_variants.extend(enemies.iter().map(|entry| variant(&entry.enemy)));
                 }
-                (Placement::Auto { candidates, .. }, Some(Wave::Auto { candidates: slots }))
-                    if candidates.len() == slots.len() =>
-                {
-                    enemy_variants.extend(candidates.iter().zip(slots).map(|(enemy, visual)| {
-                        (enemy.id, visual.bosstype.is_some_and(|boss| boss > 1))
-                    }));
+                Placement::Auto { candidates, .. } => {
+                    enemy_variants.extend(candidates.iter().map(variant));
                 }
-                _ => return Err("Quest placement and metadata do not match".into()),
             }
         }
         let enemies: BTreeSet<_> = enemy_variants.iter().map(|&(id, _)| id).collect();

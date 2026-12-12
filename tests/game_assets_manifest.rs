@@ -257,10 +257,6 @@ fn client_display_inputs_use_their_own_manifest_kinds() {
 fn auxiliary_paths_cannot_be_reclassified_as_reward_catalogs() {
     for (kind, path) in [
         (
-            "quest_metadata_json",
-            "./assets/data/quest_metadata/42.json",
-        ),
-        (
             "character_quest_display_json",
             "./assets/data/character/character_quest_display.json",
         ),
@@ -272,7 +268,7 @@ fn auxiliary_paths_cannot_be_reclassified_as_reward_catalogs() {
         assert!(manifest(&entry(kind, path)).is_ok());
         assert!(manifest(&entry("quest_rewards_json", path)).is_err());
     }
-    for id in ["042", "4294967296", "nested/42"] {
+    for id in ["42", "042", "4294967296", "nested/42"] {
         assert!(
             manifest(&entry(
                 "quest_metadata_json",

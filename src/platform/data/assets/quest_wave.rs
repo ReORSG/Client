@@ -282,10 +282,9 @@ impl GameAssetsCore {
         &self,
         input: &str,
         quest: &str,
-        metadata: &str,
     ) -> Result<QuestWaveCore, JsValue> {
         self.0
-            .prepare_initial_quest_wave(input, quest, metadata)
+            .prepare_initial_quest_wave(input, quest)
             .map(QuestWaveCore::new)
             .map_err(|error| JsValue::from_str(&error))
     }
@@ -389,8 +388,8 @@ impl GameAssetsCore {
     pub fn quest_checkpoint_inputs(&self, checkpoint: &str, manifest: &str) -> String {
         crate::platform::response(self.0.quest_checkpoint_inputs(checkpoint, manifest))
     }
-    pub fn verify_quest_resume(&self, checkpoint: &str, quest: &str, metadata: &str) -> String {
-        match self.0.verify_quest_resume(checkpoint, quest, metadata) {
+    pub fn verify_quest_resume(&self, checkpoint: &str, quest: &str) -> String {
+        match self.0.verify_quest_resume(checkpoint, quest) {
             Ok(status) => status.to_string(),
             Err(error) => crate::platform::response(Err(error)),
         }
@@ -399,10 +398,9 @@ impl GameAssetsCore {
         &self,
         checkpoint: &str,
         quest: &str,
-        metadata: &str,
     ) -> Result<QuestWaveCore, JsValue> {
         self.0
-            .restore_quest_wave(checkpoint, quest, metadata)
+            .restore_quest_wave(checkpoint, quest)
             .map(QuestWaveCore::new)
             .map_err(|error| JsValue::from_str(&error))
     }

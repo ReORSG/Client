@@ -1,7 +1,5 @@
 use crate::quest::{
-    checkpoint::DropHistory,
-    metadata::{Metadata, Wave},
-    placement::OccupiedSlots,
+    checkpoint::DropHistory, metadata::Metadata, placement::OccupiedSlots,
     runtime::placement::BOARD_SIZE,
 };
 use crate::serialization::json;
@@ -38,19 +36,17 @@ pub struct PlannedEnemy {
     pub source_candidate_index: Option<usize>,
 }
 
-pub fn validate_wave_plans(snapshot: &str, quest: &str, metadata: &str) -> Result<(), String> {
+pub fn validate_wave_plans(snapshot: &str, quest: &str) -> Result<(), String> {
     let snapshot: Value = json::parse(snapshot)?;
-    restore_wave_inputs(&snapshot, quest, metadata).map(|_| ())
+    restore_wave_inputs(&snapshot, quest).map(|_| ())
 }
 
 pub(super) fn restore_wave_inputs(
     snapshot: &Value,
     quest: &str,
-    metadata: &str,
 ) -> Result<(Vec<WavePlan>, Metadata, DropHistory), String> {
     let quest: Value = json::parse(quest)?;
-    let quest_id = u32::deserialize(&snapshot["quest_id"]).map_err(|_| "Invalid saved QuestID")?;
-    let metadata = Metadata::parse(quest_id, metadata)?;
+    let metadata = Metadata::from_quest(&quest)?;
     let plans =
         Vec::<WavePlan>::deserialize(&snapshot["wave_plans"]).map_err(|error| error.to_string())?;
     let resume =
@@ -83,14 +79,7 @@ pub(super) fn restore_wave_inputs(
             return Err("Quest checkpoint Wave order mismatch".into());
         }
         let key = format!("wave{}", plan.wave_index);
-        validate_wave(
-            plan,
-            &quest[&key]["placement"],
-            metadata
-                .wave(plan.wave_index)
-                .ok_or("Missing saved Quest Wave metadata")?,
-            &mut instances,
-        )?;
+        validate_wave(plan, &quest[&key]["placement"], &mut instances)?;
         if plan.wave_index == resume {
             validate_enemy_states(&snapshot["enemy_states"], plan)?;
         }
@@ -99,10 +88,16 @@ pub(super) fn restore_wave_inputs(
     Ok((plans, metadata, drops))
 }
 
+pub(super) fn read_bosstype(source: &Value) -> Result<Option<u8>, String> {
+    Option::<u8>::deserialize(source.get("bosstype").ok_or("Missing Quest bosstype")?)
+        .ok()
+        .filter(|boss| boss.is_none_or(|value| value <= 3))
+        .ok_or_else(|| "Invalid Quest bosstype".into())
+}
+
 pub(super) fn validate_wave(
     plan: &WavePlan,
     placement: &Value,
-    metadata: &Wave,
     instances: &mut BTreeSet<u32>,
 ) -> Result<(), String> {
     let bad = || {
@@ -143,26 +138,23 @@ pub(super) fn validate_wave(
             return Err(bad());
         }
         let mut slots = vec![id.formation_slot_id];
-        let (source, visual) = match (fixed, metadata, enemy.source_candidate_index) {
-            (true, Wave::Fixed { slots: visual }, None) => {
+        let source = match (fixed, enemy.source_candidate_index) {
+            (true, None) => {
                 let slot = id.formation_slot_id.to_string();
                 let source = &placement["slots"][&slot];
                 let multi: Vec<u8> = Vec::<u8>::deserialize(&source["multi"]).map_err(|_| bad())?;
                 slots.extend(multi);
                 slots.sort_unstable();
-                (source, visual.get(&slot).ok_or_else(bad)?)
+                source
             }
-            (false, Wave::Auto { candidates }, Some(index)) => (
-                &placement["candidates"][index],
-                candidates.get(index).ok_or_else(bad)?,
-            ),
+            (false, Some(index)) => &placement["candidates"][index],
             _ => return Err(bad()),
         };
         let drops = BTreeMap::<String, Drop>::deserialize(&source["drop"]).map_err(|_| bad())?;
         if source["id"].as_u64() != Some(u64::from(id.enemy_id))
             || slots != id.occupied_slots
             || drops != enemy.drop
-            || visual.bosstype != enemy.bosstype
+            || read_bosstype(source)? != enemy.bosstype
         {
             return Err(bad());
         }

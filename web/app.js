@@ -321,7 +321,7 @@ async function start(networkOnly, signal, request, title, reportProgress) {
     (id, revision) => runRepairableSceneAction(() => runtime.startOfflineQuest(id, revision)),
     checkGameDataRevision,
     () => dataRetry.disabled ? fail("ゲームデータを確認中です。")
-      : prepareGameData(true, undefined, ["quest_json", "quest_metadata_json"]));
+      : prepareGameData(true, undefined, ["quest_json"]));
   const partyView = installQuestPartySceneView(runtime, view, () => economyUI.canLeave());
   runtime.registerQuestBattleEntry = prepare => {
     if (typeof prepare !== "function") return fail("クエストの戦闘画面を準備できません。");
