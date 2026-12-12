@@ -102,6 +102,30 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
 
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1).peekable();
+    if args.next_if_eq("--package-manifest").is_some() {
+        let Some(kind) = args.next() else {
+            return ExitCode::FAILURE;
+        };
+        let method = match kind.to_str() {
+            Some("build") => "staticManifestV4",
+            Some("dictionary") => "dictionaryManifestV2",
+            _ => return ExitCode::FAILURE,
+        };
+        let Some(path) = args.next().filter(|_| args.next().is_none()) else {
+            return ExitCode::FAILURE;
+        };
+        return match fs::read_to_string(path)
+            .map_err(|error| error.to_string())
+            .and_then(|text| {
+                browser_policy::dispatch(method, &json!([text])).map_err(str::to_owned)
+            }) {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("圧縮配布目録を検証できませんでした。[PACKAGE_MANIFEST_INVALID] {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args.next_if_eq("--operator-config").is_some() {
         let Some(path) = args.next().filter(|_| args.next().is_none()) else {
             eprintln!("公開用の運営設定ファイルを1つ指定してください。");

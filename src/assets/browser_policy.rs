@@ -10,6 +10,7 @@ mod dictionary_relocation;
 mod dictionary_revision;
 mod distribution;
 mod import;
+mod package_manifests;
 mod paths;
 mod release_manifests;
 mod settings;
@@ -221,6 +222,12 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "staticManifestV2" => static_manifest_v2(a[0].as_str().ok_or("invalid_manifest")?, &a[1]),
         "staticManifestV3" => {
             release_manifests::static_manifest(a[0].as_str().ok_or("invalid_manifest")?)
+        }
+        "staticManifestV4" => {
+            package_manifests::validate(a[0].as_str().ok_or("invalid_manifest")?, false)
+        }
+        "dictionaryManifestV2" => {
+            package_manifests::validate(a[0].as_str().ok_or("invalid_manifest")?, true)
         }
         "projectBuildMetadata" => release_manifests::project_build_metadata(&a[0]),
         "adoptedInitialBuildMatches" => Ok(json!(

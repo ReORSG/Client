@@ -8,6 +8,7 @@ import re
 import sys
 import tempfile
 import unittest
+import zipfile
 from argparse import Namespace
 from unittest.mock import patch
 
@@ -21,10 +22,39 @@ data_spec = importlib.util.spec_from_file_location(
 managed = importlib.util.module_from_spec(data_spec)
 data_spec.loader.exec_module(managed)
 import build
+import distribution_packages
 import publish_dictionary
 
 
 class AssetRouting(unittest.TestCase):
+    def test_build_packages_are_deterministic_and_separate_direct_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            source = root / "source"
+            files = []
+            for name, kind, raw in (("assets/quest/1.json", "quest_json", b'{"quest":1}'),
+                                    ("assets/scene/title.json", "scene_json", b'{"scene":"title"}'),
+                                    ("index.html", "html", b"<title>Test</title>")):
+                target = source / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(raw)
+                files.append({"path":"./" + name, "kind":kind,
+                              "size_bytes":len(raw), "sha256":hashlib.sha256(raw).hexdigest()})
+            first, second = root / "first", root / "second"
+            first.mkdir()
+            second.mkdir()
+            packed = distribution_packages.stage_packages(source, first, {"files":files})
+            self.assertEqual(packed, distribution_packages.stage_packages(source, second, {"files":files}))
+            self.assertEqual([entry["package"] for entry in packed["files"]],
+                             ["packages/quest_0001.zip", "packages/scene_0001.zip", ""])
+            for package, entry in zip(packed["packages"], packed["files"]):
+                archive_path = package["path"]
+                self.assertEqual((first / archive_path).read_bytes(), (second / archive_path).read_bytes())
+                name = entry["path"][2:]
+                with zipfile.ZipFile(first / archive_path) as archive:
+                    self.assertEqual(archive.namelist(), [name])
+                    self.assertEqual(archive.read(name), (source / name).read_bytes())
+
     def test_direct_build_requires_an_explicit_publication_root(self):
         with patch.object(sys, "argv", ["build.py"]), self.assertRaises(SystemExit) as rejected:
             build.main()
