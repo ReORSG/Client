@@ -100,7 +100,8 @@ export async function withRecoveryZip(archive, {signal, onProgress, supports}, u
     throw error;
   } finally {
     if (stage && stopped) {
-      await verifyAssetWriterStopped(stagePath, operation);
+      // Placement may have replaced the drained ZIP ticket with its own ticket.
+      await verifyAssetWriterStopped(stagePath);
       await root.removeEntry(name, {recursive:true});
     }
   }
