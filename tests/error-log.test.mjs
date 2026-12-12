@@ -682,12 +682,13 @@ test("Build trials commit the Build and dictionary together only on a matching s
   assert.equal(state.active.active_revision, 6);
 });
 
-test("the save probe uses an opaque sandbox and refuses to run its worker on the application origin", async () => {
+test("the save probe uses an opaque sandbox and refuses to run on the application origin", async () => {
   const raw = JSON.stringify({schema_version:3, files:[]});
   const hash = createHash("sha256").update(raw).digest("hex");
   const root = "https://client.test/";
   const sw = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
-  const worker = await readFile(new URL("../web/data/client-build/client-build-save-probe.js", import.meta.url), "utf8");
+  const script = (await readFile(new URL("../web/data/client-build/client-build-save-probe.js", import.meta.url), "utf8"))
+    .replace("export async function probeSavedData", "async function probeSavedData");
   const context = createContext({
     URL, TextDecoder, Response, crypto:globalThis.crypto,
     self:{location:new URL("sw.js", root), addEventListener(){}},
@@ -701,12 +702,11 @@ test("the save probe uses an opaque sandbox and refuses to run its worker on the
   assert.match(csp, /default-src 'none'/);
   assert.doesNotMatch(csp, /allow-same-origin|connect-src/);
   assert.match(await frame.text(), /self\.origin !== "null"/);
-  const results = [];
-  const probe = {origin:root.slice(0, -1), postMessage:result => results.push(result)};
-  runInContext(worker, createContext({self:probe}));
-  await probe.onmessage({data:null});
-  assert.equal(results.length, 1);
-  assert.equal(results[0].ok, false);
+  const probe = {origin:root.slice(0, -1)};
+  const inspect = context => runInContext("probeSavedData()", context);
+  const appOrigin = createContext({self:probe});
+  runInContext(script, appOrigin);
+  assert.equal((await inspect(appOrigin)).ok, false);
   probe.origin = "null";
   const ok = JSON.stringify({ok:true});
   const incompatible = JSON.stringify({ok:false});
@@ -721,15 +721,14 @@ test("the save probe uses an opaque sandbox and refuses to run its worker on the
       free() {}
     },
   };
-  // Substitute only the module loader to keep the worker protocol and read checks under test.
-  runInContext(worker.replace("await import(moduleUrl)", "mockCandidate"),
-    createContext({self:probe, mockCandidate:candidate, URL, Blob}));
+  // Substitute only the module loader to keep the read checks under test.
   const saved = {party:null,state:{validHistory:true},characterDisplay:"valid character settings",
     enemyDisplay:"valid enemy settings"};
-  await probe.onmessage({data:{saved}});
-  await probe.onmessage({data:{saved:{...saved,state:{validHistory:false}}}});
-  await probe.onmessage({data:{saved:{...saved,enemyDisplay:"invalid"}}});
-  assert.deepEqual(results.map(result => result.ok),[false,true,false,false]);
+  const sandbox = createContext({self:probe, mockCandidate:candidate, URL, Blob, saved});
+  runInContext(script.replace("await import(moduleUrl)", "mockCandidate"), sandbox);
+  assert.equal((await runInContext("probeSavedData({saved})", sandbox)).ok, true);
+  assert.equal((await runInContext("probeSavedData({saved:{...saved,state:{validHistory:false}}})", sandbox)).ok, false);
+  assert.equal((await runInContext('probeSavedData({saved:{...saved,enemyDisplay:"invalid"}})', sandbox)).ok, false);
 });
 
 test("a title trial serves an opaque canvas and keeps the supervisor on the previous Build", async () => {

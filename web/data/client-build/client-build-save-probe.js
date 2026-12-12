@@ -12,12 +12,8 @@ function validateSavedCatalog(catalog, manifest, files) {
   return catalog.validate_file_entries(manifest, paths, paths.map(path => files[path]));
 }
 
-self.onmessage = async event => {
-  if (self.origin !== "null") {
-    self.postMessage({ok:false});
-    return;
-  }
-  const {moduleBytes, wasm, saved, manifest, files} = event.data;
+export async function probeSavedData({moduleBytes, wasm, saved, manifest, files} = {}) {
+  if (self.origin !== "null") return {ok:false};
   const moduleUrl = URL.createObjectURL(new Blob([moduleBytes], {type:"text/javascript"}));
   try {
     const candidate = await import(moduleUrl);
@@ -39,10 +35,10 @@ self.onmessage = async event => {
     } finally {
       catalog.free();
     }
-    self.postMessage({ok:true});
+    return {ok:true};
   } catch (error) {
-    self.postMessage({ok:false, errorType:error.name});
+    return {ok:false, errorType:error.name};
   } finally {
     URL.revokeObjectURL(moduleUrl);
   }
-};
+}

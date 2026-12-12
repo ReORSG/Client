@@ -1145,7 +1145,7 @@ async function buildSaveProbeFrame(revision) {
   const nonce = crypto.randomUUID();
   return new Response(`<!doctype html><meta charset="utf-8"><title>Save compatibility check</title>
 <script nonce="${nonce}">
-addEventListener("message", function receive(event) {
+addEventListener("message", async function receive(event) {
   if (event.source !== parent || event.ports.length !== 1) return;
   removeEventListener("message", receive);
   const result = event.ports[0];
@@ -1155,26 +1155,20 @@ addEventListener("message", function receive(event) {
   }
   const {runner, ...input} = event.data;
   const program = URL.createObjectURL(new Blob([runner], {type:"text/javascript"}));
-  let worker;
-  function finish(message) {
-    worker?.terminate();
-    URL.revokeObjectURL(program);
-    result.postMessage({ok:message?.ok === true});
-    result.close();
-  }
   try {
-    worker = new Worker(program, {type:"module"});
-    worker.onmessage = event => finish(event.data);
-    worker.onerror = () => finish(null);
-    worker.postMessage(input, [input.wasm, input.moduleBytes]);
+    const {probeSavedData} = await import(program);
+    result.postMessage(await probeSavedData(input));
   } catch {
-    finish(null);
+    result.postMessage({ok:false});
+  } finally {
+    URL.revokeObjectURL(program);
+    result.close();
   }
 });
 if (self.origin === "null") parent.postMessage({type:"isolated-save-probe-ready"}, "*");
 </script>`, {headers:{
     "Content-Type":"text/html; charset=utf-8",
-    "Content-Security-Policy":`sandbox allow-scripts; default-src 'none'; script-src 'nonce-${nonce}' blob: 'wasm-unsafe-eval'; worker-src blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`,
+    "Content-Security-Policy":`sandbox allow-scripts; default-src 'none'; script-src 'nonce-${nonce}' blob: 'wasm-unsafe-eval'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`,
     "Cache-Control":"no-store",
   }});
 }
