@@ -7,6 +7,11 @@ license = "MIT"
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[[example]]
+name = "distribution_decoder"
+path = "tools/distribution_decoder.rs"
+crate-type = ["cdylib"]
+
 [features]
 contract-tests = []
 

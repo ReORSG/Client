@@ -244,6 +244,18 @@ def copy_web_files(web_root, output):
     return paths
 
 
+def build_distribution_decoder(output):
+    subprocess.run(["cargo", "build", "--offline", "--locked", "--release",
+                    "--target", "wasm32-unknown-unknown", "--example", "distribution_decoder"],
+                   cwd=ROOT, check=True)
+    directory = "data/distribution/packages"
+    subprocess.run(["wasm-bindgen", "--target", "web", "--no-typescript",
+                    "--out-dir", str(output / directory),
+                    str(ROOT / "target/wasm32-unknown-unknown/release/examples/distribution_decoder.wasm")],
+                   cwd=ROOT, check=True)
+    return [f"{directory}/distribution_decoder.js", f"{directory}/distribution_decoder_bg.wasm"]
+
+
 def validate_publication_manifest(path, dictionary=None):
     arguments = [str(path.resolve())]
     if dictionary is not None:
@@ -346,6 +358,7 @@ def main():
                         str(ROOT / "target/wasm32-unknown-unknown/release/reorsg_client.wasm")],
                        cwd=ROOT, check=True)
         write_json("runtime_config.json", configuration, output)
+        paths += build_distribution_decoder(output)
         paths += ["LICENSE", "pkg/reorsg_client.js", "pkg/reorsg_client_bg.wasm",
                   SCENE_INDEX, "runtime_config.json"]
         paths += ["assets/scene/" + item["scene_name"] + ".json" for item in entries]

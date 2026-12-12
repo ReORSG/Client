@@ -133,6 +133,22 @@ pub fn central_entry(bytes: &[u8]) -> Result<Entry> {
     })
 }
 
+pub fn package_central_entry(bytes: &[u8]) -> Result<Entry> {
+    let entry = central_entry(bytes)?;
+    let kind = (u32_at(bytes, 38)? >> 16) & 0o170000;
+    if entry.directory
+        || entry.zip64_sizes
+        || entry.flags & DATA_DESCRIPTOR != 0
+        || u16_at(bytes, 30)? != 0
+        || u16_at(bytes, 32)? != 0
+        || u16_at(bytes, 34)? != 0
+        || kind != 0o100000
+    {
+        return Err("Unexpected ZIP package entry metadata");
+    }
+    Ok(entry)
+}
+
 #[derive(Serialize)]
 pub struct Local {
     pub data: u64,
@@ -182,6 +198,14 @@ pub fn validate_local(entry: &Entry, bytes: &[u8], directory_offset: u64) -> Res
         descriptor,
         zip64,
     })
+}
+
+pub fn package_local_entry(entry: &Entry, bytes: &[u8], directory_offset: u64) -> Result<Local> {
+    let local = validate_local(entry, bytes, directory_offset)?;
+    if local.zip64 || local.descriptor || u16_at(bytes, 28)? != 0 {
+        return Err("Unexpected ZIP package local header metadata");
+    }
+    Ok(local)
 }
 
 pub fn descriptor_size(entry: &Entry, bytes: &[u8], zip64: bool) -> Result<usize> {

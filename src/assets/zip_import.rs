@@ -1,13 +1,15 @@
 //! ZIP metadata validation. The browser supplies bounded slices from the selected Blob.
-use crate::serialization::value::MAX_SAFE_INTEGER;
 use serde::Serialize;
 
+#[path = "zip_import/entry.rs"]
 mod entry;
+#[path = "zip_import/inflate.rs"]
 mod inflate;
 pub use entry::{
     CENTRAL_HEADER_SIZE, Entry, LOCAL_HEADER_SIZE, central_entry, central_record_size,
     descriptor_size, local_record_size, validate_local,
 };
+pub use entry::{package_central_entry, package_local_entry};
 pub use inflate::{CHUNK_SIZE, Inflate};
 
 const END_SIGNATURE: u32 = 0x0605_4b50;
@@ -17,6 +19,8 @@ const END_SIZE: usize = 22;
 const LOCATOR_SIZE: usize = 20;
 pub const END_WINDOW: usize = END_SIZE + u16::MAX as usize + LOCATOR_SIZE;
 pub const ZIP64_END_SIZE: usize = 56;
+// JavaScript integers are exact through 2^53 - 1.
+const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 
 pub type Result<T> = std::result::Result<T, &'static str>;
 
@@ -131,6 +135,16 @@ pub fn archive_end(bytes: &[u8], total: u64) -> Result<End> {
         zip64_offset,
         locator_offset,
     })
+}
+
+pub fn package_directory(bytes: &[u8], total: u64) -> Result<Directory> {
+    if bytes.len() != END_SIZE {
+        return Err("Invalid package end record");
+    }
+    match archive_end(bytes, total)? {
+        End::Standard(directory) if directory.count > 0 => Ok(directory),
+        _ => Err("The package must be nonempty, single-disk and non-ZIP64"),
+    }
 }
 
 pub fn zip64_directory(bytes: &[u8], offset: u64, locator: u64) -> Result<Directory> {
