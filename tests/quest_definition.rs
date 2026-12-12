@@ -2491,6 +2491,7 @@ fn enemy_fields_and_wave_references_are_strict() {
     for (field, invalid) in [
         ("attribute", json!(4)),
         ("objecttype", json!(3)),
+        ("animationeffect", Value::Null),
         ("animationeffect", json!("11")),
         ("hp", json!(-1)),
         ("hp", json!(f64::MAX)),
@@ -2563,13 +2564,7 @@ fn character_master_preserves_empty_and_populated_skill_slots() {
     };
     let known = BTreeSet::from([123, 456]);
     for (skill, uf, ids, limit, mapping) in [
-        (
-            "0",
-            "0",
-            vec![],
-            0,
-            json!({"skill1_id":0,"skill2_id":0}),
-        ),
+        ("0", "0", vec![], 0, json!({"skill1_id":0,"skill2_id":0})),
         (
             "123",
             "0",
