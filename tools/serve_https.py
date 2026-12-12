@@ -368,8 +368,13 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     except (OSError, ValueError) as error:
         report_startup_error("HTTPS_DISTRIBUTION_INCOMPLETE",
                              "配信に必要な固定Buildと辞書を確認できませんでした。", error)
+        print(f"配信フォルダー：{root}", file=sys.stderr)
         if isinstance(error, ValueError):
             print(str(error), file=sys.stderr)
+        if not args.build:
+            print("このフォルダーへビルドするには --build を追加してください。"
+                  "ビルド済みの配布物を使う場合は、その配信ルートを --directory で指定してください。",
+                  file=sys.stderr)
         return 1
     for secret in (args.cert.resolve(), args.key.resolve()):
         if secret == root or root in secret.parents:
