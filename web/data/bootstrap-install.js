@@ -13,6 +13,7 @@ import {requestBuildWorker} from "./distribution/distribution-worker.js";
 import {verifyBuildDictionaryCompatibility} from "./dictionary/build-dictionary-compatibility.js";
 import {reportError} from "../shared/error-log.js";
 import {displayInitialProgressScene} from "../scene/startup/initial-progress-scene.js";
+import {fetchDictionaryPolicy, saveOperatorPolicy} from "./dictionary/dictionary-update-policy.js";
 
 export {repairInstalledBuild, prepareReplacementBuild} from "./client-build/bootstrap-build-recovery.js";
 
@@ -29,6 +30,16 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
     const published = await readFixedClientBuild({id, manifestHash:hash}, signal, scope);
     signal?.throwIfAborted();
     if (!published.ok) return published;
+    const operator = await boundary(async () => {
+      const result = await fetchDictionaryPolicy(signal);
+      if (result.ok) await saveOperatorPolicy(result.value.text);
+      return result;
+    });
+    signal?.throwIfAborted();
+    if (!operator.ok || !operator.value.ok) reportError("UPDATE_OPERATOR_POLICY_UNAVAILABLE", {
+      component:"bootstrap", operation:"read_operator_policy", exception:operator.exception ?? operator.value?.exception,
+      detail:{path:"config.cfg", diagnostic:operator.value?.diagnostic},
+    });
     const staged = await stageInitialBuildDictionary({
       id, hash, scope, initialStage:state.initialStage, onProgress, signal,
       supportedSchemas:published.value.generation.supported_dictionary_schema_versions,

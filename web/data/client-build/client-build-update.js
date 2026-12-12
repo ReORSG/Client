@@ -5,7 +5,7 @@ import {stageClientBuild} from "./client-build-candidate.js";
 import {applyClientBuild} from "./client-build-apply.js";
 import {requestBuildWorker} from "../distribution/distribution-worker.js";
 import {discardUncommittedBuild} from "./client-build-storage.js";
-import {saveOperatorPolicy} from "../dictionary/dictionary-update-policy.js";
+import {automaticUpdatesEnabled, saveOperatorPolicy} from "../dictionary/dictionary-update-policy.js";
 import {discoverStartupUpdates, updateManifestChecks} from "./client-build-discovery.js";
 
 function suspendUpdateInput() {
@@ -56,7 +56,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     });
   }
 
-  async function prepareCandidate(candidate, expected, manual) {
+  async function prepareCandidate(candidate, expected, manual, signal) {
     if (!manual && candidate.manifestHash === postponed) return;
     const worker = await requestBuildWorker("distribution-build");
     if (activeBuild !== expected) return;
@@ -67,20 +67,21 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     const scope = (await navigator.serviceWorker.getRegistration())?.scope;
     if (!scope || activeBuild !== expected) return;
     while (true) {
+      if (!manual && (!await automaticUpdatesEnabled() || signal.aborted)) return;
       attempted = candidate;
       showActions();
       show(`更新あり。現在のBuild ${expected.id}、公開Build ${candidate.id}。`);
       const result = await boundary(() => stageClientBuild(candidate, scope, (task, complete, total) => {
         if (activeBuild === expected) show(`${task} ${complete}/${total}（Build ${candidate.id}）`);
-      }));
+      }, {signal}));
       const stage = result.ok ? result.value : result;
-      if (activeBuild !== expected) return;
+      if (activeBuild !== expected || signal.aborted || !manual && !await automaticUpdatesEnabled()) return;
       if (stage.nextCandidate) {
         candidate = stage.nextCandidate;
         continue;
       }
       if (!stage.ok) {
-        const published = await boundary(() => checkPublishedClientBuild(candidate));
+        const published = await boundary(() => checkPublishedClientBuild(candidate, signal));
         if (activeBuild !== expected) return;
         if (published.ok && published.value.ok && published.value.value.changed) {
           candidate = published.value.value;
@@ -97,13 +98,13 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     }
   }
 
-  async function inspect(manual, expected, startupChecks, acceptDictionary) {
-    const checked = startupChecks ?? await Promise.all(updateManifestChecks(expected, manual));
-    if (activeBuild !== expected) return;
+  async function inspect(manual, expected, startupChecks, acceptDictionary, signal) {
+    const checked = startupChecks ?? await Promise.all(updateManifestChecks(expected, manual, signal));
+    if (activeBuild !== expected || signal.aborted || !manual && !await automaticUpdatesEnabled()) return;
     const [revision, policy, dictionary] = checked;
     const workerCheck = boundary(async () => {
       const registration = await navigator.serviceWorker?.getRegistration();
-      if (registration) await registration.update();
+      if (registration && !signal.aborted && (manual || await automaticUpdatesEnabled())) await registration.update();
     });
     if (!manual && dictionary?.ok && dictionary.value.release) acceptDictionary(dictionary.value.release);
     if (policy?.ok && policy.value.ok) {
@@ -152,7 +153,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       }
       prepared = null;
       showActions();
-      await prepareCandidate(candidate, expected, manual);
+      await prepareCandidate(candidate, expected, manual, signal);
     }
     else {
       prepared = null;
@@ -163,14 +164,27 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     }
   }
 
+  let automaticRequest;
+  let startupRequest;
+  const settingsChanges = typeof window.BroadcastChannel === "function" ? new window.BroadcastChannel("reorsg-update-settings") : null;
+  settingsChanges?.addEventListener("message", async () => {
+    if (!await automaticUpdatesEnabled()) {
+      startupRequest?.cancel();
+      automaticRequest?.abort();
+    }
+  });
+
   async function check(manual = false, startup = null) {
     if (applying || peerStopped || peerStopFailed || (!manual && !activeBuild)) return;
+    if (!manual && !await automaticUpdatesEnabled()) return;
     if (checking) {
       if (startup) deferredStartupCheck = {build:activeBuild, discovery:startup};
       else if (!manual) foregroundCheckPending = true;
       return;
     }
     checking = true;
+    const controller = new AbortController();
+    if (!manual) automaticRequest = controller;
     const expected = activeBuild;
     let release;
     for (const button of buttons) button.disabled = true;
@@ -180,17 +194,19 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       if (activeBuild !== expected || startupChecks?.every(result => result === null)) return;
       await navigator.locks.request("reorsg-client-build-check", {ifAvailable:!manual}, async lock => {
         if (lock && activeBuild === expected)
-          await inspect(manual, expected, startupChecks, candidate => { release = candidate; });
+          await inspect(manual, expected, startupChecks, candidate => { release = candidate; }, controller.signal);
       });
     } catch (exception) {
-      if (activeBuild === expected) {
+      if (activeBuild === expected && !controller.signal.aborted) {
         show("Clientの更新を確認できませんでした。");
         logFailure({exception}, "check_lock", expected);
       }
     } finally {
       checking = false;
+      if (automaticRequest === controller) automaticRequest = undefined;
       for (const button of buttons) button.disabled = false;
-      if (release && activeBuild === expected) onDictionaryRelease?.(release);
+      if (release && activeBuild === expected && !controller.signal.aborted && await automaticUpdatesEnabled())
+        onDictionaryRelease?.(release);
       const deferred = deferredStartupCheck;
       deferredStartupCheck = null;
       if (deferred?.build === activeBuild) {
@@ -292,12 +308,15 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       showActions();
     }
     if (request) {
+      startupRequest = request;
       const expected = activeBuild;
       void request.ready.then(({status}) => {
         if (status === "response" && activeBuild === expected) show("更新確認データ取得中…");
       });
-      void check(false, discoverStartupUpdates(activeBuild, request));
+      const discovery = discoverStartupUpdates(activeBuild, request).finally(() => {
+        if (startupRequest === request) startupRequest = undefined;
+      });
+      void check(false, discovery);
     }
-    else void check();
   };
 }

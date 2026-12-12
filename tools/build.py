@@ -269,6 +269,8 @@ def main():
                         help="Additional Scene source directory (default: pinned GameAssets scenes)")
     parser.add_argument("--api-config", type=pathlib.Path,
                         help="Deployment API origins and request/stream budgets (optional)")
+    parser.add_argument("--operator-config", type=pathlib.Path,
+                        help="Publish an explicit Schema 2 operator policy for this deployment")
     parser.add_argument("--game-assets-config", type=pathlib.Path,
                         help="Optional Schema 2 metadata for the pinned GameAssets commit")
     parser.add_argument("--game-assets-manifest", type=pathlib.Path,
@@ -312,6 +314,10 @@ def main():
             tempfile.TemporaryDirectory(prefix="reorsg-scenes-", dir=ROOT)))
         stage_scenes(managed, args.scenes, scene_source)
         paths = copy_web_files(ROOT / "web", output)
+        if args.operator_config is not None:
+            shutil.copyfile(args.operator_config, output / "config.cfg")
+        subprocess.run(["cargo", "run", "--offline", "--locked", "--bin", "check-published-masters",
+                        "--", "--operator-config", str(output / "config.cfg")], cwd=ROOT, check=True)
         entries = scenes(scene_source, destination=output)
         write_json(SCENE_INDEX, {"scenes": entries}, output)
         managed_paths = {item["path"] for item in inventory["files"]}
@@ -345,7 +351,8 @@ def main():
         generation = build_manifest(version, identifier, source["commit_sha"], files, inventory)
         publish_build(args.publication_root, output, generation, validate_publication_manifest,
                       lambda path: validate_publication_manifest(path, dictionary),
-                      lambda document: reserve_build_identity(history / "publications", version, document))
+                      lambda document: reserve_build_identity(history / "publications", version, document),
+                      replace_policy=args.operator_config is not None)
     except SceneInputError as error:
         print(f"{error}\nエラーコード：{error.code}", file=sys.stderr)
         if error.__cause__ is not None:

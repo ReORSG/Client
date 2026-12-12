@@ -7,6 +7,7 @@ import {boundary, fail, ok} from "./shared/io.js";
 import {bootstrapRecoveryUrl} from "./shared/distribution-url.js";
 import {prepareDistribution} from "./data/distribution/distribution.js";
 import {startStartupManifestRequest} from "./data/client-build/client-build-discovery.js";
+import {automaticUpdatesEnabled} from "./data/dictionary/dictionary-update-policy.js";
 import {titlePreparation} from "./data/startup/title-preparation.js";
 import {installClientBuildUpdate} from "./data/client-build/client-build-update.js";
 import {recordActiveClientVersion} from "./data/client-build/client-build-startup.js";
@@ -107,21 +108,16 @@ async function initialize(networkOnly = false, titleRetry = false) {
   if (startupLoadingImage) startupLoadingImage.hidden = false;
   recovery.hidden = true;
   const normal = !initialAcquisition && !networkOnly && !titleRetry;
-  const request = normal && window.isSecureContext && navigator.serviceWorker
-    ? startStartupManifestRequest() : null;
   let titlePreparing = false;
   const title = titlePreparation(controller, () => {
     titlePreparing = true;
     startupTask(controller.signal, "タイトル準備中", 0, null);
   });
-  if (request) {
-    startupTask(controller.signal, "ダウンロードチェック中", 0, null);
-    void request.ready.then(({at}) => title.start(at));
-  } else if (normal || titleRetry || initialAcquisition && !networkOnly) title.start();
+  if (titleRetry || initialAcquisition && !networkOnly) title.start();
   const reportProgress = (task, completed, total, bytes) => {
     if (!normal && !titlePreparing) startupTask(controller.signal, task, completed, total, bytes);
   };
-  const work = boundary(() => start(networkOnly, controller.signal, request, title, reportProgress))
+  const work = boundary(() => start(networkOnly, controller.signal, normal, title, reportProgress))
     .then(result => title.check() ?? (result.ok ? result.value : result));
   const outcome = await Promise.race([work, title.timeout]);
   title.stop();
@@ -181,7 +177,7 @@ const setActiveClientBuild = installClientBuildUpdate(
   stopActiveRuntime,
   release => dictionaryMaintenance.offerRelease(release));
 
-async function start(networkOnly, signal, request, title, reportProgress) {
+async function start(networkOnly, signal, normal, title, reportProgress) {
   // Returning from settings must stop the old Scene before storage or network reads yield.
   stopActiveRuntime();
   const preparedBuild = await prepareStartupBuild(() => {
@@ -192,6 +188,13 @@ async function start(networkOnly, signal, request, title, reportProgress) {
   signal.throwIfAborted();
   if (!preparedBuild.ok) return preparedBuild;
   const {wasm, pageId, versioned, interrupted, validateDistributionSources} = preparedBuild.value;
+  const checkAtStartup = normal && await automaticUpdatesEnabled();
+  signal.throwIfAborted();
+  const request = checkAtStartup ? startStartupManifestRequest() : null;
+  if (request) {
+    startupTask(signal, "ダウンロードチェック中", 0, null);
+    void request.ready.then(({at}) => { if (!signal.aborted) title.start(at); });
+  } else if (normal) title.start();
   setActiveClientBuild(versioned, request);
   const localRecovery = await prepareStartupLocalAssets();
   signal.throwIfAborted();
@@ -468,6 +471,8 @@ const dictionaryMaintenance = installDictionaryMaintenance({
   settingsBusy, stopClientRuntime:stopActiveRuntime, restart:initialize,
 });
 const assetSettingsUI = installDictionarySettingsUI({
+  autoUpdate: document.querySelector("#allow-auto-update"),
+  resetAutoUpdate: document.querySelector("#reset-auto-update"),
   assetSettingsStatus,
   allowDictionaryUpdate: document.querySelector("#allow-dictionary-update"),
   operatorStatus: document.querySelector("#operator-dictionary-policy"),

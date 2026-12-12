@@ -3696,7 +3696,7 @@ async function checkDictionaryGroupActivation(t, keepAllSources) {
     location:new URL(base),
     fetch:async (_url, options) => {
       assert.equal(options.headers["X-ReORSG-Update-Policy"], "1");
-      return new Response(`schema_version: 1\nupdate_asset_dictionary: ${operatorAllowsUpdate}\n`);
+      return new Response(`schema_version: 2\nauto_update_default: false\nupdate_asset_dictionary: ${operatorAllowsUpdate}\n`);
     },
     createImageBitmap:async () => ({close() {}}),
     DOMParser:class {parseFromString(text) {

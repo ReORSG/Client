@@ -1,7 +1,7 @@
 import {boundary} from "../../shared/io.js";
 import {fixedBuildScope} from "../../shared/distribution-url.js";
 import {checkPublishedClientBuild} from "./client-build-manifests.js";
-import {fetchDictionaryPolicy, readDictionaryUpdatePreference} from "../dictionary/dictionary-update-policy.js";
+import {automaticUpdatesEnabled, fetchDictionaryPolicy, readDictionaryUpdatePreference} from "../dictionary/dictionary-update-policy.js";
 import {checkDictionaryRelease} from "../dictionary/dictionary-release.js";
 
 export const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
@@ -59,11 +59,17 @@ export function startStartupManifestRequest() {
     finish(result.ok && !cached ? "response" : "failed");
     return result;
   });
-  return {ready, response, signal:controller.signal};
+  return {ready, response, signal:controller.signal, cancel() {
+    controller.abort();
+    finish("disabled");
+  }};
 }
 
 export async function discoverStartupUpdates(active, request) {
   const {status} = await request.ready;
-  if (status === "timeout") return [null, null, null];
+  if (status === "timeout" || status === "disabled" || !await automaticUpdatesEnabled()) {
+    request.cancel();
+    return [null, null, null];
+  }
   return Promise.all(updateManifestChecks(active, false, request.signal, request.response));
 }

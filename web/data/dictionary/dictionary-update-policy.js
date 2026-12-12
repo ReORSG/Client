@@ -1,4 +1,5 @@
 import {assetPolicy, boundary, fail, fetchBytes, ok} from "../../shared/io.js";
+import {reportError} from "../../shared/error-log.js";
 import {ASSET_STORAGE_WRITE_LOCKS, guardedWrite, withLocks} from "../storage/offline-store.js";
 import {readSettingText, writeValidatedSetting} from "../storage/settings-file.js";
 
@@ -13,16 +14,32 @@ function validated(method, text) {
 }
 
 export async function readDictionaryPolicy() {
-  const [operator, automatic] = await Promise.all([readSettingText(operatorName), readDictionaryUpdatePreference()]);
+  const [operator, override] = await Promise.all([readSettingText(operatorName), readOverride()]);
+  const settings = operator === null ? null : validated("operatorDictionarySettings", operator);
   return {
-    operator:operator === null ? null : validated("operatorDictionarySettings", operator).update_asset_dictionary,
-    automatic,
+    operator:settings?.update_asset_dictionary ?? null,
+    automatic:override.update_asset_dictionary ?? true,
+    autoUpdate:override.auto_update ?? settings?.auto_update_default ?? false,
+    autoUpdateDefault:settings?.auto_update_default ?? null,
   };
 }
 
-export async function readDictionaryUpdatePreference() {
+async function readOverride() {
   const override = await readSettingText(overrideName);
-  return override === null ? true : validated("dictionaryUpdateSettings", override).update_asset_dictionary ?? true;
+  return override === null ? {} : validated("dictionaryUpdateSettings", override);
+}
+
+export async function automaticUpdatesEnabled() {
+  const result = await boundary(readDictionaryPolicy);
+  if (!result.ok) reportError("ASSET_SETTINGS_READ_FAILED", {
+    component:"distribution", operation:"read_automatic_update_settings", exception:result.exception,
+    detail:{path:"settings/config_cfg_override.yaml"},
+  });
+  return result.ok && result.value.autoUpdate;
+}
+
+export async function readDictionaryUpdatePreference() {
+  return (await readOverride()).update_asset_dictionary ?? true;
 }
 
 export async function fetchDictionaryPolicy(signal) {
@@ -47,9 +64,29 @@ export function saveOperatorPolicy(text, {locked = false} = {}) {
 
 export function saveDictionaryUpdatePreference(automatic, epoch) {
   if (typeof automatic !== "boolean") throw new TypeError("Invalid dictionary update preference");
+  return saveUpdatePreference("update_asset_dictionary", automatic, epoch);
+}
+
+export function saveAutomaticUpdatePreference(value, epoch) {
+  if (value !== undefined && typeof value !== "boolean") throw new TypeError("Invalid update preference");
+  return saveUpdatePreference("auto_update", value, epoch).then(saved => {
+    if (saved.ok && typeof BroadcastChannel === "function") {
+      const changes = new BroadcastChannel("reorsg-update-settings");
+      changes.postMessage("changed");
+      changes.close();
+    }
+    return saved;
+  });
+}
+
+function saveUpdatePreference(key, value, epoch) {
   return guardedWrite(epoch, async () => {
+    const override = await readOverride();
+    if (value === undefined) delete override[key];
+    else override[key] = value;
+    const text = Object.entries(override).map(([name, flag]) => `${name}: ${flag}\n`).join("");
     await writeValidatedSetting(overrideName, "config_cfg_override.pending.yaml",
-      `update_asset_dictionary: ${automatic}\n`, saved => validated("dictionaryUpdateSettings", saved));
+      text, saved => validated("dictionaryUpdateSettings", saved));
     return ok(null);
   });
 }

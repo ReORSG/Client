@@ -86,7 +86,8 @@ def publication_version(commit, static_files, managed_inventory):
     return "build-" + hashlib.sha256(raw).hexdigest()
 
 
-def publish_build(root, source, document, validate_manifest, validate_assets=None, reserve_identity=None):
+def publish_build(root, source, document, validate_manifest, validate_assets=None, reserve_identity=None, *,
+                  replace_policy=False):
     manifest = (json.dumps(document, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
     check_artifact_size(MANIFEST, len(manifest))
     check_artifact_size("config.cfg", (source / "config.cfg").stat().st_size)
@@ -142,10 +143,14 @@ def publish_build(root, source, document, validate_manifest, validate_assets=Non
         state.write_bytes((destination / "build-state.js").read_bytes())
         state.replace(root / "build-state.js")
         policy = root / "config.cfg"
-        if not policy.exists():
+        obsolete_policy = policy.is_file() and any(
+            line.partition("#")[0].strip() == "schema_version: 1"
+            for line in policy.read_text(encoding="utf-8").splitlines()
+        )
+        if replace_policy or not policy.exists() or obsolete_policy:
             staged_policy = scratch / "config.cfg"
             staged_policy.write_bytes((source / "config.cfg").read_bytes())
-            staged_policy.rename(policy)
+            staged_policy.replace(policy)
         latest = scratch / MANIFEST
         latest.write_bytes(manifest)
         latest.replace(root / MANIFEST)

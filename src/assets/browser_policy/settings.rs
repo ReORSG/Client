@@ -36,7 +36,7 @@ pub(super) fn dictionary_update_settings(text: &Value) -> Result<Value, &'static
         let (key, value) = line.split_once(':').ok_or("Invalid dictionary settings")?;
         let value = value.trim();
         let value = match key {
-            "update_asset_dictionary" => match value {
+            "auto_update" | "update_asset_dictionary" => match value {
                 "true" => json!(true),
                 "false" => json!(false),
                 _ => return Err("Invalid dictionary update flag"),
@@ -59,16 +59,16 @@ pub(super) fn operator_dictionary_settings(text: &Value) -> Result<Value, &'stat
         }
         let (key, value) = line.split_once(':').ok_or("Invalid operator settings")?;
         let value = match (key, value.trim()) {
-            ("schema_version", "1") => json!(1),
-            ("update_asset_dictionary", "true") => json!(true),
-            ("update_asset_dictionary", "false") => json!(false),
+            ("schema_version", "2") => json!(2),
+            ("update_asset_dictionary" | "auto_update_default", "true") => json!(true),
+            ("update_asset_dictionary" | "auto_update_default", "false") => json!(false),
             _ => return Err("Invalid operator setting"),
         };
         if settings.insert(key.into(), value).is_some() {
             return Err("Duplicate operator setting");
         }
     }
-    if settings.len() != 2 {
+    if settings.len() != 3 {
         return Err("Missing operator setting");
     }
     Ok(Value::Object(settings))
