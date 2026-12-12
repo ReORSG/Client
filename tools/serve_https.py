@@ -111,7 +111,11 @@ def verify_fixed_distribution(root, latest, raw):
         raise ValueError(f"{BUILD_MANIFEST} が固定 Build の目録と一致しません。")
     verify_build_entry(required_file(root, f"{build}/index.html"), build_id)
     required_file(root, "config.cfg")
-    entries = verify_manifest_entries(root, build, latest.get("files"), BUILD_MANIFEST, "固定 Build")
+    if latest.get("schema_version") == 4:
+        from distribution_packages import expand_packages
+        expand_packages(root / build, latest)
+    direct = [entry for entry in latest.get("files", []) if not entry.get("package")]
+    entries = verify_manifest_entries(root, build, direct, BUILD_MANIFEST, "固定 Build")
     for path in ("index.html", "sw.js", "build-state.js", QUEST_RECOVERY_MODULE, *BOOTSTRAP_FILES.values()):
         if path not in entries:
             raise ValueError(f"{build}/{path} が固定 Build の目録にありません。")
@@ -124,7 +128,7 @@ def verify_fixed_distribution(root, latest, raw):
     dictionary_bytes = dictionary_file.read_bytes()
     dictionary = read_manifest(dictionary_bytes, DICTIONARY_MANIFEST)
     version = dictionary.get("dictionary_version")
-    if dictionary.get("schema_version") != 1 or type(version) is not int or not 1 <= version < 1 << 53:
+    if dictionary.get("schema_version") not in (1, 2) or type(version) is not int or not 1 <= version < 1 << 53:
         raise ValueError(f"{DICTIONARY_MANIFEST} の辞書世代が不正です。")
     schemas = latest.get("supported_dictionary_schema_versions")
     dictionary_schema = dictionary.get("dictionary_schema_version")
@@ -133,7 +137,11 @@ def verify_fixed_distribution(root, latest, raw):
     directory = f"dictionaries/{version}"
     if required_file(root, f"{directory}/{DICTIONARY_MANIFEST}").read_bytes() != dictionary_bytes:
         raise ValueError(f"{DICTIONARY_MANIFEST} が固定辞書世代の目録と一致しません。")
-    verify_dictionary_files(root, directory, dictionary)
+    if dictionary.get("schema_version") == 2:
+        from distribution_packages import expand_packages
+        expand_packages(root / directory, dictionary)
+    else:
+        verify_dictionary_files(root, directory, dictionary)
 
 
 def verify_build_entry(index, build_id):
@@ -147,8 +155,8 @@ def verify_build_entry(index, build_id):
 def required_distribution_manifest(root):
     raw = required_file(root, BUILD_MANIFEST).read_bytes()
     manifest = read_manifest(raw, BUILD_MANIFEST)
-    if type(manifest.get("schema_version")) is not int or manifest["schema_version"] != 3:
-        raise ValueError(f"{BUILD_MANIFEST} は現行の固定Build用 Schema 3 が必要です。")
+    if type(manifest.get("schema_version")) is not int or manifest["schema_version"] not in (3, 4):
+        raise ValueError(f"{BUILD_MANIFEST} の固定 Build Schema を確認できません。")
     verify_fixed_distribution(root, manifest, raw)
     return BUILD_MANIFEST
 

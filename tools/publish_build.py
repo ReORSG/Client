@@ -109,9 +109,19 @@ def publish_build(root, source, document, validate_manifest, validate_assets=Non
             raw = artifact.read_bytes()
             if len(raw) != entry["size_bytes"] or hashlib.sha256(raw).hexdigest() != entry["sha256"]:
                 raise ValueError("Build artifact disagrees with its manifest: " + path)
+            if entry.get("package"):
+                continue
             target = candidate / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(raw)
+        if document.get("packages"):
+            from distribution_packages import expand_packages
+            for package in document["packages"]:
+                path = package["path"]
+                target = candidate / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes((source / path).read_bytes())
+            expand_packages(candidate, document)
         for artifact in (*BOOTSTRAP_FILES.values(), "sw.js", "build-state.js", QUEST_RECOVERY_MODULE):
             if not (candidate / artifact).is_file():
                 raise ValueError("Build is missing a required publication artifact: " + artifact)

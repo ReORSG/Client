@@ -142,7 +142,7 @@ pub(crate) fn verify(build: &Path, manifest: &Value, dictionary: &Path) -> Resul
     let dictionary_manifest = dictionary.join("asset_dictionary_manifest.json");
     if dictionary_manifest.is_file() {
         let text = fs::read_to_string(dictionary_manifest).map_err(|error| error.to_string())?;
-        let dictionary_manifest = dispatch("dictionaryManifestV1", &json!([text]))?;
+        let dictionary_manifest = dispatch("distributedDictionaryManifest", &json!([text]))?;
         if !manifest["supported_dictionary_schema_versions"]
             .as_array()
             .is_some_and(|schemas| {

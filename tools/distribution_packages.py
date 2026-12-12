@@ -4,6 +4,7 @@ import hashlib
 import json
 import pathlib
 import re
+import shutil
 import tempfile
 import unicodedata
 import zipfile
@@ -163,6 +164,42 @@ def stage_packages(source, output, inventory, *, dictionary=False):
         else:
             packages.extend(write_group(source, output, group, members))
     return {"packages":sorted(packages, key=lambda package: package["path"]), "files":files}
+
+
+def expand_packages(source, manifest, destination=None):
+    groups = defaultdict(list)
+    for entry in manifest["files"]:
+        name = entry["path"].removeprefix("./")
+        if not safe_member(name):
+            raise ValueError("Unsafe package inventory path")
+        package = entry.get("package")
+        if package:
+            groups[package].append((name, entry))
+        elif destination is not None:
+            target = destination / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source / name, target)
+    if set(groups) != {package["path"] for package in manifest["packages"]}:
+        raise ValueError("Package membership does not match the manifest")
+    for package in manifest["packages"]:
+        path = package["path"]
+        if not safe_member(path) or not path.startswith("packages/"):
+            raise ValueError("Unsafe ZIP path")
+        members = groups[path]
+        total = sum(entry["size_bytes"] for _, entry in members)
+        target = source / path
+        if (total > PACKAGE_MAX_UNCOMPRESSED_SIZE_BYTES or
+                target.stat().st_size > PACKAGE_MAX_SIZE_BYTES or
+                package_descriptor(path, target, total) != package):
+            raise ValueError("ZIP does not match the package manifest: " + path)
+        verify_zip(target, members)
+        if destination is not None:
+            with zipfile.ZipFile(target) as archive:
+                for name, _ in members:
+                    output = destination / name
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                    with archive.open(name) as reader, output.open("wb") as writer:
+                        shutil.copyfileobj(reader, writer, CHUNK_SIZE)
 
 
 def main():

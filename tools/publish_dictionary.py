@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 from build import ROOT, unique_object, validate_publication_manifest
+from distribution_packages import expand_packages, stage_packages
 from managed_assets import dictionary_paths, validate_dictionary_names, validate_dictionary_size
 
 EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "plist", "png", "usm")
@@ -37,8 +38,8 @@ def previous_dictionary_version(raw):
     previous = json.loads(raw, object_pairs_hook=unique_object)
     previous_version = previous.get("dictionary_version") if isinstance(previous, dict) else None
     if (not isinstance(previous, dict)
-            or any(type(previous.get(key)) is not int or previous[key] != 1
-                   for key in ("schema_version", "dictionary_schema_version"))
+            or type(previous.get("schema_version")) is not int or previous["schema_version"] not in (1, 2)
+            or type(previous.get("dictionary_schema_version")) is not int or previous["dictionary_schema_version"] != 1
             or type(previous_version) is not int or not 1 <= previous_version <= MAX_SAFE_INTEGER):
         raise ValueError("Invalid previous dictionary manifest")
     return previous_version
@@ -69,14 +70,23 @@ def publish_dictionary(output, repository, commit, version, previous_manifest=No
         "files": [{"path":path, "size_bytes":len(raw), "sha256":hashlib.sha256(raw).hexdigest()}
                   for path, raw in files],
     }
-    data = manifest_bytes(manifest)
-    if automatic and previous is not None and previous != data:
-        if version == MAX_SAFE_INTEGER:
-            raise ValueError("No higher dictionary version can be represented")
-        version += 1
-        manifest["dictionary_version"] = version
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".dictionary-packages-", dir=output) as folder:
+        root = pathlib.Path(folder)
+        for path, raw in files:
+            target = root / path
+            target.parent.mkdir()
+            target.write_bytes(raw)
+        manifest.update(stage_packages(root, root, manifest, dictionary=True), schema_version=2)
         data = manifest_bytes(manifest)
-    publish_files(output, version, data, files, previous_manifest)
+        if automatic and previous is not None and previous != data:
+            if version == MAX_SAFE_INTEGER:
+                raise ValueError("No higher dictionary version can be represented")
+            version += 1
+            manifest["dictionary_version"] = version
+            data = manifest_bytes(manifest)
+        packed = [(entry["path"], (root / entry["path"]).read_bytes()) for entry in manifest["packages"]]
+        publish_files(output, version, data, packed, previous_manifest)
 
 
 def manifest_bytes(manifest):
@@ -89,6 +99,27 @@ def reuse_dictionary(output, source, version, previous_manifest=None):
     data = marker.read_bytes()
     check_previous_manifest(data, version, data)
     manifest = json.loads(data, object_pairs_hook=unique_object)
+    if manifest.get("schema_version") == 2:
+        expected = [f"{extension}/assets_dict.json" for extension in EXTENSIONS]
+        entries = manifest.get("files")
+        if (set(manifest) != {"schema_version", "dictionary_version", "dictionary_schema_version",
+                              "source_commit_sha", "packages", "files"}
+                or not isinstance(manifest["source_commit_sha"], str)
+                or not re.fullmatch("[0-9a-f]{40}", manifest["source_commit_sha"])
+                or not isinstance(entries, list) or len(entries) != len(expected)):
+            raise ValueError("Invalid packaged dictionary manifest")
+        for entry, path in zip(entries, expected):
+            if (not isinstance(entry, dict) or set(entry) != {"path", "size_bytes", "sha256", "package"}
+                    or entry["path"] != path or entry["package"] != f"packages/{path.split('/')[0]}.zip"):
+                raise ValueError("Invalid packaged dictionary entry: " + path)
+            validate_dictionary_size(path, entry["size_bytes"])
+        with tempfile.TemporaryDirectory(prefix="reorsg-dictionary-") as folder:
+            expanded = pathlib.Path(folder)
+            expand_packages(source, manifest, expanded)
+            for entry in manifest["files"]:
+                validate_dictionary_file((expanded / entry["path"]).read_bytes(), entry["path"])
+        packed = [(entry["path"], (source / entry["path"]).read_bytes()) for entry in manifest["packages"]]
+        return publish_files(output, version, data, packed, previous_manifest)
     commit = manifest.get("source_commit_sha")
     expected = [f"{extension}/assets_dict.json" for extension in EXTENSIONS]
     entries = manifest.get("files")
@@ -131,7 +162,7 @@ def publish_files(output, version, data, files, previous_manifest):
         staged.mkdir()
         for path, raw in files:
             target = staged / path
-            target.parent.mkdir()
+            target.parent.mkdir(exist_ok=True)
             target.write_bytes(raw)
         (staged / MANIFEST).write_bytes(data)
         current_build = output / "static_manifest.json"

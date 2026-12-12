@@ -157,7 +157,8 @@ fn main() -> ExitCode {
         return match fs::read_to_string(&path)
             .map_err(|error| error.to_string())
             .and_then(|text| {
-                browser_policy::dispatch("staticManifestV3", &json!([text])).map_err(str::to_owned)
+                browser_policy::dispatch("distributedBuildManifest", &json!([text]))
+                    .map_err(str::to_owned)
             })
             .and_then(|manifest| {
                 if let Some(root) = dictionary {

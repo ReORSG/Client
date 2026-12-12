@@ -149,7 +149,7 @@ class AssetRouting(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, r"static_manifest\.json"):
                 server.required_distribution_manifest(root)
             build.write_json("static_manifest.json", {"schema_version":2,"client_build_id":7,"files":[]}, root)
-            with self.assertRaisesRegex(ValueError, "固定Build用 Schema 3"):
+            with self.assertRaisesRegex(ValueError, "固定 Build Schema"):
                 server.required_distribution_manifest(root)
 
     def test_server_accepts_bootstrap_with_fixed_build_and_dictionary(self):
@@ -236,6 +236,28 @@ class AssetRouting(unittest.TestCase):
             pinned.write_text(dictionary, encoding="utf-8")
             fixed_entry.write_text('<meta name="client-build-id" content="8">', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "Client Build ID"):
+                server.required_distribution_manifest(root)
+            fixed_entry.write_text(local_files["index.html"], encoding="utf-8")
+            scene_path = "assets/scene/title.json"
+            scene = write("builds/7/" + scene_path, "{}")
+            fixed_files.append({"path":"./" + scene_path, "kind":"scene_json", "size_bytes":2,
+                                "sha256":hashlib.sha256(b"{}").hexdigest()})
+            packed_build = distribution_packages.stage_packages(root / "builds/7", root / "builds/7",
+                {"files":sorted(fixed_files, key=lambda entry: entry["path"])})
+            packed_dictionary = distribution_packages.stage_packages(root / "dictionaries/9", root / "dictionaries/9",
+                {"files":dictionary_entries}, dictionary=True)
+            new_build = json.dumps({**json.loads(build_manifest), **packed_build, "schema_version":4})
+            new_dictionary = json.dumps({**json.loads(dictionary), **packed_dictionary, "schema_version":2})
+            write("static_manifest.json", new_build)
+            write("builds/7/static_manifest.json", new_build)
+            write("asset_dictionary_manifest.json", new_dictionary)
+            write("dictionaries/9/asset_dictionary_manifest.json", new_dictionary)
+            scene.unlink()
+            for entry in dictionary_entries:
+                (root / "dictionaries/9" / entry["path"]).unlink()
+            self.assertEqual(server.required_distribution_manifest(root), "static_manifest.json")
+            write("builds/7/packages/scene_0001.zip", "corrupt")
+            with self.assertRaisesRegex(ValueError, r"packages/scene_0001\.zip"):
                 server.required_distribution_manifest(root)
 
     def test_https_build_uses_the_pinned_dictionary_and_fixed_publication_root(self):
@@ -471,13 +493,15 @@ class AssetRouting(unittest.TestCase):
             with patch.object(publish_dictionary.subprocess, "check_output",
                               side_effect=AssertionError("A reused generation must not read Git")):
                 publish_dictionary.reuse_dictionary(root / "next", source, 9, published)
-                (source / "png/assets_dict.json").write_bytes(b"[]")
-                with self.assertRaisesRegex(ValueError, r"png/assets_dict\.json"):
+                (source / "packages/png.zip").write_bytes(b"[]")
+                with self.assertRaisesRegex(ValueError, r"packages/png\.zip"):
                     publish_dictionary.reuse_dictionary(root / "corrupt", source, 9, published)
             installed = root / "next"
             self.assertEqual((installed / publish_dictionary.MANIFEST).read_bytes(), raw)
             self.assertEqual((installed / "dictionaries/9" / publish_dictionary.MANIFEST).read_bytes(), raw)
-            self.assertEqual((installed / "dictionaries/9/png/assets_dict.json").read_bytes(), b"{}")
+            with zipfile.ZipFile(installed / "dictionaries/9/packages/png.zip") as package:
+                self.assertEqual(package.read("png/assets_dict.json"), b"{}")
+            self.assertFalse((installed / "dictionaries/9/png/assets_dict.json").exists())
             self.assertFalse((root / "corrupt" / publish_dictionary.MANIFEST).exists())
 
     def test_fixed_build_identity_is_reserved_only_after_candidate_validation(self):

@@ -11,6 +11,7 @@ import sys
 import tempfile
 import urllib.parse
 import managed_assets
+from distribution_packages import expand_packages, stage_packages
 from publish_build import build_manifest, publication_version, publish_build, require_separate_publication_root
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -257,11 +258,22 @@ def build_distribution_decoder(output):
 
 
 def validate_publication_manifest(path, dictionary=None):
-    arguments = [str(path.resolve())]
-    if dictionary is not None:
-        arguments.append(str(dictionary.resolve()))
-    subprocess.run(["cargo", "run", "--offline", "--locked", "--bin", "check-published-masters",
-                    "--", "--build-manifest", *arguments], cwd=ROOT, check=True)
+    with ExitStack() as scratch:
+        def expand(root, marker):
+            manifest = read_json(root / marker)
+            if "packages" not in manifest:
+                return root
+            output = pathlib.Path(scratch.enter_context(tempfile.TemporaryDirectory(prefix="reorsg-verified-", dir=ROOT)))
+            expand_packages(root, manifest, output)
+            shutil.copyfile(root / marker, output / marker)
+            return output
+
+        arguments = [str(path.resolve())]
+        if dictionary is not None:
+            arguments = [str((expand(path.parent, path.name) / path.name).resolve()),
+                         str(expand(dictionary, "asset_dictionary_manifest.json").resolve())]
+        subprocess.run(["cargo", "run", "--offline", "--locked", "--bin", "check-published-masters",
+                        "--", "--build-manifest", *arguments], cwd=ROOT, check=True)
 
 
 def published_dictionary_root(root):
@@ -364,12 +376,20 @@ def main():
         paths += ["assets/scene/" + item["scene_name"] + ".json" for item in entries]
         paths += ["game_assets_source.json", "game_assets_manifest.json", "asset_dictionary_sha256.json"]
         files = static_file_entries(output, paths)
+        logical = build_manifest("", 0, source["commit_sha"], files, inventory)
+        packed = stage_packages(output, output, logical)
         version = args.client_version
         if version is None:
-            version = publication_version(source["commit_sha"], files, inventory)
+            identity = json.dumps({**logical, **packed, "schema_version":4},
+                                  ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            version = "build-" + hashlib.sha256(identity).hexdigest()
         identifier = embed_build_identity(version, files, output)
         history = ROOT / ".build-history"
-        generation = build_manifest(version, identifier, source["commit_sha"], files, inventory)
+        for entry in packed["files"]:
+            if entry["path"] in ("./index.html", "./sw.js"):
+                actual = next(item for item in files if "./" + item["path"] == entry["path"])
+                entry.update(size_bytes=actual["size_bytes"], sha256=actual["sha256"])
+        generation = {**logical, **packed, "schema_version":4, "client_version":version, "client_build_id":identifier}
         publish_build(args.publication_root, output, generation, validate_publication_manifest,
                       lambda path: validate_publication_manifest(path, dictionary),
                       lambda document: reserve_build_identity(history / "publications", version, document),
