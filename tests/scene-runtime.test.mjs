@@ -77,7 +77,7 @@ test("the title hides economy controls and Gacha entry waits for verified receip
     readCharacterFallbackImage:async () => ({ok:true,value:{width:40,height:40,close() { imageClosed = true; }}}),
   }, offlineEconomy:{ok:true, value:{
     latestDraw:{gacha_operation_id:12, awarded:[]}, recoveredDraw:null, inventory:{ok:true}, receiptIds:[12,2],
-    owned:[null], balances:{"1":10,"3":100},
+    owned:[{owned_instance_id:0, character_id:0}], balances:{"1":10,"3":100},
   }}};
   const gameAssets = new core.GameAssetsCore();
   t.after(() => gameAssets.free());
@@ -90,7 +90,8 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   const ui = installOfflineEconomyUI(runtime, {current:() => current,
     readDrawReceipt:id => new Promise(resolve => receiptRequests.set(id, resolve)),
     readDrawHistory:async () => inventorySyncFailed
-      ? {owned:null, inventory:{ok:false,error:"Cannot synchronize"}} : ({owned:[null,{character_id:1001,owned_instance_id:3},null,
+      ? {owned:null, inventory:{ok:false,error:"Cannot synchronize"}} : ({owned:[
+      {owned_instance_id:0, character_id:0},{character_id:1001,owned_instance_id:3},{owned_instance_id:0, character_id:0},
       {character_id:1001,owned_instance_id:4}],inventory:{ok:true},receiptIds:[],latestDraw:null,recoveredDraw:null}),
     showError:(_detail, _message, code) => errors.push(code),
     repairGameData:async redownload => {
@@ -380,9 +381,14 @@ test("published Client entry points resolve static dependencies without retired 
 test("trial rendering can request verified asset bytes but has no write operation", async () => {
   const {port1, port2} = new MessageChannel();
   const client = connectTrialAssets(port2);
-  const pending = Promise.withResolvers();
-  const reading = Promise.withResolvers();
-  const released = Promise.withResolvers();
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise(done => { resolve = done; });
+    return {promise, resolve};
+  };
+  const pending = deferred();
+  const reading = deferred();
+  const released = deferred();
   let releaseCount = 0;
   const stop = serveTrialAssets(port1, {
     paths:async () => new Set(["ui/test.png"]),
@@ -656,14 +662,47 @@ test("fixed Build Scene repair requires the durable Active reference and request
     }
   });
   const baseUrl = new URL("https://client.test/game/");
-  const build = {id:7, manifestHash:"a".repeat(64), cacheName:"active-build"};
+  const version = "scene-repair-fixture";
+  const id = createHash("sha256").update(version).digest().readUIntBE(0, 6);
+  const path = "assets/scene/home.json";
+  const file = (path, kind, size_bytes = 1) => ({path:"./" + path, kind, size_bytes, sha256:"b".repeat(64)});
+  const files = [
+    file("LICENSE", "license"),
+    file("assets/fallback_assets/character.png", "fallback_asset"),
+    file(path, "scene_json", 256),
+    file("assets/scene/scene_downloading.json", "scene_json"),
+    file("assets/scene/scene_index.json", "scene_index"),
+    file("assets/scene/title.json", "scene_json"),
+    file("bootstrap/bootstrap.js", "javascript"),
+    file("bootstrap/index.html", "html"),
+    file("build-state.js", "javascript"),
+    file("data/bootstrap-install.js", "javascript"),
+    file("data/bootstrap-quest-recovery.js", "javascript"),
+    file("index.html", "html"),
+    file("manifest.webmanifest", "web_app_manifest"),
+    file("pkg/reorsg_client.js", "javascript"),
+    file("pkg/reorsg_client_bg.wasm", "wasm"),
+    file("sw.js", "service_worker"),
+  ];
+  const fixedManifest = JSON.stringify({schema_version:3, client_version:version, client_build_id:id,
+    game_assets_commit_sha:"a".repeat(40), supported_dictionary_schema_versions:[1], files});
+  const manifestHash = createHash("sha256").update(fixedManifest).digest("hex");
+  const build = {id, manifestHash, cacheName:"active-build"};
   let persisted = {active:build};
   Object.defineProperty(globalThis, "reorsgClientBuildState", {configurable:true, value:async () => persisted});
-  const path = "assets/scene/home.json";
   Object.defineProperty(globalThis, "location", {configurable:true,
-    value:new URL("builds/7/index.html", baseUrl)});
+    value:new URL(`builds/${id}/index.html`, baseUrl)});
+  function directory(parts = []) {
+    return {
+      getDirectoryHandle:async part => directory([...parts, part]),
+      getFileHandle:async name => {
+        assert.deepEqual([...parts, name], ["game", "versions", String(id), "static_manifest.json"]);
+        return {getFile:async () => new Blob([fixedManifest])};
+      },
+    };
+  }
   Object.defineProperty(globalThis, "navigator", {configurable:true,
-    value:{locks:{request:(_name, _options, work) => work({})}}});
+    value:{locks:{request:(_name, _options, work) => work({})}, storage:{getDirectory:async () => directory()}}});
   Object.defineProperty(globalThis, "caches", {configurable:true, value:{open:async name => {
     assert.equal(name, build.cacheName, "Fixed startup must not read the obsolete Active pointer");
     return {match:async () => undefined};
@@ -679,14 +718,13 @@ test("fixed Build Scene repair requires the durable Active reference and request
     }});
   selectClientBuild(build);
   const distribution = createDistributionScenes({cache:{}, baseUrl, activeBuild:build,
-    manifest:{version:build.manifestHash, files:[{path, kind:"scene_json", size_bytes:256},
-      {path:"assets/scene/scene_downloading.json", kind:"scene_json", size_bytes:256}]}});
+    manifest:{version:build.manifestHash, files:files.map(entry => ({...entry, path:entry.path.slice(2)}))}});
   assert.deepEqual([...distribution.scenePaths], [path]);
   assert.equal((await distribution.repairScene("scene_downloading", () => assert.fail("Use Build recovery"))).ok, false);
   assert.equal(fetched, undefined);
   const repaired = await distribution.repairScene("home", () => assert.fail("Missing Scene bytes cannot be validated"));
   assert.equal(repaired.kind, "missing");
-  assert.deepEqual(fetched, {url:new URL(`builds/7/${path}`, baseUrl).href, revision:build.manifestHash});
+  assert.deepEqual(fetched, {url:new URL(`builds/${id}/${path}`, baseUrl).href, revision:build.manifestHash});
   sceneResponse = () => new Response("x".repeat(257));
   const oversized = await distribution.repairScene("home", () => assert.fail("Oversized Scene must not be decoded"));
   assert.equal(oversized.kind, "corrupt");
