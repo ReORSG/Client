@@ -581,10 +581,12 @@ async function serveBootstrapInstallFile(clientId, hash, request) {
 
 async function servePackageWorkerFile(hash, name) {
   const active = (await self.reorsgClientBuildState()).active;
-  const cacheName = active?.manifestHash === hash ? active.cacheName : UPDATE_PREFIX + hash;
-  if (!await caches.has(cacheName)) return Response.error();
+  const activeMatch = active?.manifestHash === hash;
+  const cacheName = activeMatch ? active.cacheName : UPDATE_PREFIX + hash;
+  if (!activeMatch && !await caches.has(cacheName)) return Response.error();
   const cache = await caches.open(cacheName);
-  const manifest = await cachedManifest(cache, hash);
+  const manifest = await cachedManifest(cache, hash) ??
+    (activeMatch ? await restoreFixedManifest(cache, active) : null);
   if (!isFixedManifest(manifest)) return Response.error();
   const relative = "data/distribution/packages/" + name;
   const entry = manifest.files.find(file => file.path === "./" + relative && !file.package);
@@ -592,6 +594,7 @@ async function servePackageWorkerFile(hash, name) {
   const restored = await verifiedBootEntry(cache, entry) ??
     await restoreFixedEntry(cache, manifest.client_build_id, entry);
   if (restored) return restored;
+  if (activeMatch && name.startsWith("user-zip-")) return Response.error();
   const source = await fetch(bootstrapUrl(`builds/${manifest.client_build_id}/${relative}`),
     {cache:"no-store", mode:"same-origin", redirect:"error"});
   const bytes = await readBootstrapBytes(source, entry.size_bytes);
@@ -1037,7 +1040,7 @@ async function activateDistribution(event) {
 async function fetchDistributionFile(request, event) {
   const scope = new URL("./", self.location).href;
   const decoder = request.url.startsWith(scope) &&
-    /^__package_worker\/([a-f0-9]{64})\/(package-worker\.js|package-stage\.js|package-extraction\.js|distribution_decoder\.js|distribution_decoder_bg\.wasm)$/
+    /^__package_worker\/([a-f0-9]{64})\/(package-worker\.js|package-stage\.js|package-extraction\.js|user-zip-worker\.js|user-zip-reader\.js|distribution_decoder\.js|distribution_decoder_bg\.wasm)$/
       .exec(request.url.slice(scope.length));
   if (decoder) return request.method === "GET" ? servePackageWorkerFile(decoder[1], decoder[2]) : Response.error();
   const installer = request.url.startsWith(scope) &&

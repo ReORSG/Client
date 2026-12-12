@@ -32,9 +32,15 @@
       <h2 id="boot-asset-heading">ゲーム素材の取り込み</h2>
       <button id="boot-asset-picker" type="button">素材ファイルを選ぶ</button>
       <input id="boot-asset-files" type="file" multiple accept=".png,.jpg,.hca,.usm,.plist,.exportjson,.json" hidden>
+      <button id="boot-asset-folder-picker" type="button">素材フォルダーを選ぶ</button>
+      <input id="boot-asset-folder" type="file" webkitdirectory multiple hidden>
+      <p id="boot-asset-folder-unavailable" hidden>このブラウザーではフォルダーを選べません。素材ファイルまたは ZIP を選んでください。</p>
+      <button id="boot-asset-zip-picker" type="button">素材 ZIP を選ぶ</button>
+      <input id="boot-asset-zip" type="file" accept=".zip,application/zip" hidden>
       <button id="boot-asset-cancel" type="button" hidden>中止</button>
       <p id="boot-asset-status" role="status"></p>
       <ul id="boot-asset-results"></ul>
+      <button id="boot-asset-save" type="button" hidden>確認した素材を保存する</button>
     </section>
     <details id="boot-update-settings">
       <summary>更新設定</summary>

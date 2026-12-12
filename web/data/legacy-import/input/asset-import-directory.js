@@ -26,8 +26,14 @@ export async function countImportDirectory(directory, signal, onFound = () => {}
       }
       stack.push({directory: handle, path: parent.path + "/" + handle.name, entries: await children(handle, signal)});
     } else {
-      const {name, size, lastModified} = await handle.getFile();
       const path = parent.path + "/" + handle.name;
+      let snapshot;
+      try {
+        snapshot = await handle.getFile();
+      } catch (error) {
+        throw new Error(`フォルダー内のファイルを読み取れませんでした。 ${path}: ${error.message}`, {cause:error});
+      }
+      const {name, size, lastModified} = snapshot;
       files.push({name, size, path, async useFile(use) {
         const current = await handle.getFile();
         if (current.size !== size || current.lastModified !== lastModified)
