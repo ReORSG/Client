@@ -620,7 +620,8 @@ async function prepareBootstrapRecovery(clientId) {
     return {ok:false, reason:"saved_recovery_build_unavailable"};
   bootstrapInstallers.delete(clientId);
   bootstrapRecoveryReaders.set(clientId, active);
-  return {ok:true, id:active.id, hash:active.manifestHash};
+  const assetImportProtocol = manifest.files.some(file => file.path === "./data/recovery-zip-import.js") ? 2 : 1;
+  return {ok:true, id:active.id, hash:active.manifestHash, assetImportProtocol};
 }
 
 async function readBootstrapFile(path) {

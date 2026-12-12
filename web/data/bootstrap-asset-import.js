@@ -50,7 +50,23 @@ export async function checkRecoveryUpdates() {
   return version == null ? summary : `${summary} 公開素材辞書: ${version}`;
 }
 
-export async function importRecoveryAssets(selection, {signal, onProgress, confirmPlan}) {
+// A Bootstrap shell can remain open while the active recovery Build changes.
+export async function importRecoveryAssets(selection, options) {
+  if (!Array.isArray(selection)) return importRecoveryAssetSelection(selection, options);
+  const legacyResults = entries => entries.map(entry => ({...entry, file:entry.file ?? {name:entry.label}}));
+  const entries = await importRecoveryAssetSelection({kind:"file", files:selection}, {
+    ...options,
+    async confirmPlan(entries, validate) {
+      if (!await options.confirmPlan(legacyResults(entries))) return null;
+      const selected = new Set();
+      await validate(selected);
+      return selected;
+    },
+  });
+  return legacyResults(entries);
+}
+
+export async function importRecoveryAssetSelection(selection, {signal, onProgress, confirmPlan}) {
   await init();
   setRustCore(wasm);
   const epoch = await deletionGeneration();

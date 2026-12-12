@@ -27,10 +27,10 @@ const errorLog = import("./shared/error-log.js").then(log => {
 });
 
 function reportBootFailure(operation, failure, build) {
-  void errorLog.then(log => log?.reportError("BOOTSTRAP_FAILED", {
+  void errorLog.then(log => log?.reportError(failure.supportCode ?? "BOOTSTRAP_FAILED", {
     component:"bootstrap", operation, exception:failure.exception ?? (failure instanceof Error ? failure : undefined),
     detail:{...failure.logContext, stage:failure.logContext?.stage ?? operation,
-      path:failure.path ?? failure.logContext?.path,
+      path:failure.path ?? failure.assetPath ?? failure.logContext?.path,
       diagnostic:failure.diagnostic ?? failure.reason ?? failure.logContext?.diagnostic,
       http_status:failure.httpStatus ?? failure.logContext?.http_status,
       expected_build_id:build?.previousId ?? failure.logContext?.expected_build_id,
@@ -414,7 +414,7 @@ checkUpdate?.addEventListener("click", async () => {
   checkUpdate.disabled = true;
   status.textContent = "更新を確認しています…";
   try {
-    const module = await recoveryAssetModule();
+    const {module} = await recoveryAssetModule();
     status.textContent = await module.checkRecoveryUpdates();
   } catch (error) {
     reportBootFailure("check_recovery_updates", error);
@@ -428,7 +428,7 @@ updateSettings?.addEventListener("toggle", async () => {
   if (!updateSettings.open) return;
   try {
     if (!recoverySettings) {
-      const module = await recoveryAssetModule();
+      const {module} = await recoveryAssetModule();
       recoverySettings = await module.openRecoveryUpdateSettings({
         autoUpdate:document.querySelector("#boot-auto-update"),
         resetAutoUpdate:document.querySelector("#boot-reset-auto-update"),
@@ -448,7 +448,34 @@ async function recoveryAssetModule() {
   const prepared = worker && await requestBootstrap(worker, "bootstrap-recovery-prepare");
   if (!prepared?.ok || !/^[a-f0-9]{64}$/.test(prepared.hash))
     throw new Error("有効な素材辞書と復旧用 Build が必要です。初回データの取得または配布データの修復を行ってください。");
-  return import(`./__bootstrap_install/${prepared.hash}/data/bootstrap-asset-import.js`);
+  try {
+    const module = await import(`./__bootstrap_install/${prepared.hash}/data/bootstrap-asset-import.js`);
+    return {module, assetImportProtocol:prepared.assetImportProtocol};
+  } catch (cause) {
+    throw Object.assign(new Error("取り込み機能を読み込めません。使用中の Build を修復してください。", {cause}), {
+      supportCode:"ASSET_IMPORT_MODULE_UNAVAILABLE", reason:"recovery_module_load_failed",
+      logContext:{actual_build_id:prepared.id, manifest_sha256:prepared.hash, path:"data/bootstrap-asset-import.js"},
+    });
+  }
+}
+
+function importFromRecoveryBuild({module, assetImportProtocol}, selection, options) {
+  if (typeof module.importRecoveryAssetSelection === "function")
+    return module.importRecoveryAssetSelection(selection, options);
+  if (assetImportProtocol === 2 && typeof module.importRecoveryAssets === "function")
+    return module.importRecoveryAssets(selection, options);
+  if (typeof module.importRecoveryAssets === "function" && selection.kind !== "zip" && selection.files) {
+    // Older workers omit the capability. Both shipped module signatures can read these inputs.
+    const files = Object.assign([...selection.files], {kind:selection.kind, files:selection.files});
+    return module.importRecoveryAssets(files, {
+      ...options,
+      async confirmPlan(entries, validate) {
+        return options.confirmPlan(entries, validate ?? (async () => {}));
+      },
+    });
+  }
+  throw Object.assign(new Error("使用中の Build はこの取り込み方法に対応していません。素材ファイルを選ぶか、Build を更新してください。"),
+    {supportCode:"ASSET_IMPORT_METHOD_UNAVAILABLE", reason:"recovery_import_protocol_unsupported"});
 }
 
 const directoryInput = assetFolder && "webkitdirectory" in assetFolder;
@@ -493,16 +520,25 @@ async function importAssetSelection(selection) {
   assetCancel.onclick = () => controller.abort();
   assetCancel.hidden = false;
   assetPicker.disabled = assetFolderPicker.disabled = assetZipPicker.disabled = true;
+  const retryDisabled = retry.disabled;
+  retry.disabled = true;
   assetResults.replaceChildren();
   assetStatus.textContent = `${kind}を選択しました。素材辞書を確認中…`;
+  let stage = "load_import_module";
   try {
-    const {importRecoveryAssets} = await recoveryAssetModule();
-    const entries = await importRecoveryAssets(selection, {signal:controller.signal,
+    const recovery = await recoveryAssetModule();
+    stage = "prepare_import";
+    const entries = await importFromRecoveryBuild(recovery, selection, {signal:controller.signal,
       onProgress(task, done, total) {
+        stage = "process_import";
         assetStatus.textContent = `${kind} ${task} ${done}${total == null ? " 件" : "/" + total}`;
       },
-      confirmPlan:(entries, validate) => confirmAssetSelection(entries, validate, controller.signal),
+      confirmPlan:(entries, validate) => {
+        stage = "confirm_import";
+        return confirmAssetSelection(entries, validate, controller.signal);
+      },
     });
+    stage = "render_import_results";
     renderAssetImportResults(entries);
     const saved = entries.filter(entry => ["new_saved", "overwritten"].includes(entry.status)).length;
     assetStatus.textContent = `${kind}の候補 ${entries.length} 件、保存 ${saved} 件。タイトル再試行で使用できるか確認できます。`;
@@ -510,7 +546,9 @@ async function importAssetSelection(selection) {
     retry.hidden = false;
   } catch (exception) {
     if (!controller.signal.aborted || exception.name !== "AbortError") {
-      reportBootFailure("import_assets", exception);
+      reportBootFailure("import_assets", {exception, supportCode:exception.supportCode ?? "ASSET_IMPORT_FAILED",
+        diagnostic:exception.reason, assetPath:exception.assetPath,
+        logContext:{...exception.logContext, stage:exception.logContext?.stage ?? stage, source:selection.kind}});
       assetStatus.textContent = exception.message;
     } else {
       assetStatus.textContent = "素材の取り込みを中止しました。";
@@ -520,6 +558,7 @@ async function importAssetSelection(selection) {
     assetCancel.onclick = null;
     assetPicker.disabled = assetZipPicker.disabled = false;
     assetFolderPicker.disabled = !folderAvailable;
+    retry.disabled = retryDisabled;
     importingAssets = false;
   }
 }
@@ -560,7 +599,8 @@ function renderAssetImportResults(entries, choices = null) {
   const items = document.createDocumentFragment();
   for (const entry of entries) {
     const item = document.createElement("li");
-    const description = [entry.label, labels[entry.status], entry.reason, ...(entry.paths ?? [])]
+    const description = [entry.label ?? (entry.file?.webkitRelativePath || entry.file?.name),
+      labels[entry.status], entry.reason, ...(entry.paths ?? [])]
       .filter(Boolean).join("、");
     if (choices && entry.status === "conflict") {
       const checkbox = document.createElement("input");

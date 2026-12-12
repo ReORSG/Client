@@ -1004,6 +1004,44 @@ test("Bootstrap opens the verified local Build without putting local state behin
   assert.equal(querySelector("#boot-retry").hidden, true);
 });
 
+test("Bootstrap passes file lists to older recovery Builds and selections to ZIP-capable Builds", async () => {
+  const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
+  const nodes = new Map();
+  const context = createContext({
+    URL, document:{querySelector(name) {
+      if (!nodes.has(name)) nodes.set(name, {addEventListener(){}});
+      return nodes.get(name);
+    }},
+    location:{href:"https://client.test/play/"},
+  });
+  runInContext(source.replace(/void boot\(\);\s*$/, ""), context);
+  const dispatch = runInContext("importFromRecoveryBuild", context);
+  const files = [{name:"fixture.png"}];
+  const options = {confirmPlan:async (_entries, validate) => {
+    const choices = new Set();
+    await validate(choices);
+    return choices;
+  }};
+  const oldest = {module:{async importRecoveryAssets(input, settings) {
+    assert.equal(input.length, 1);
+    assert.equal(input[0], files[0]);
+    assert.ok(await settings.confirmPlan([]));
+    return "old";
+  }}};
+  const intermediate = {module:{async importRecoveryAssets(selection, settings) {
+    assert.equal(selection.files, files);
+    const chosen = await settings.confirmPlan([], async () => {});
+    assert.equal(typeof chosen.has, "function");
+    return selection.kind;
+  }}};
+  const current = {module:{importRecoveryAssetSelection:selection => selection.kind}};
+  assert.equal(await dispatch(oldest, {kind:"file", files}, options), "old");
+  assert.equal(await dispatch(intermediate, {kind:"folder", files}, options), "folder");
+  assert.equal(await dispatch({...intermediate, assetImportProtocol:2}, {kind:"zip", files}, options), "zip");
+  assert.equal(dispatch(current, {kind:"zip", files}, options), "zip");
+  assert.throws(() => dispatch(oldest, {kind:"zip", files}, options), {supportCode:"ASSET_IMPORT_METHOD_UNAVAILABLE"});
+});
+
 test("Bootstrap cancels initial acquisition and waits for an explicit retry of the fixed Build", async () => {
   const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
   const nodes = new Map();
