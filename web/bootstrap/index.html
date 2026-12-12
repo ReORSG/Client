@@ -39,7 +39,15 @@
       <input id="boot-asset-zip" type="file" accept=".zip,application/zip" hidden>
       <button id="boot-asset-cancel" type="button" hidden>中止</button>
       <p id="boot-asset-status" role="status"></p>
-      <ul id="boot-asset-results"></ul>
+      <p id="boot-asset-summary" hidden></p>
+      <details id="boot-asset-details" hidden>
+        <summary>取り込みの明細</summary>
+        <label>絞り込み <select id="boot-asset-filter"></select></label>
+        <ul id="boot-asset-results"></ul>
+        <button id="boot-asset-prev" type="button">前へ</button>
+        <span id="boot-asset-page"></span>
+        <button id="boot-asset-next" type="button">次へ</button>
+      </details>
       <button id="boot-asset-save" type="button" hidden>確認した素材を保存する</button>
     </section>
     <details id="boot-update-settings">

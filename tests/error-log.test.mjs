@@ -1042,6 +1042,47 @@ test("Bootstrap passes file lists to older recovery Builds and selections to ZIP
   assert.throws(() => dispatch(oldest, {kind:"zip", files}, options), {supportCode:"ASSET_IMPORT_METHOD_UNAVAILABLE"});
 });
 
+test("Bootstrap summarizes large asset imports without rendering paths or losing choices between pages", async () => {
+  const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
+  const nodes = new Map();
+  const element = () => ({
+    children:[], addEventListener() {},
+    replaceChildren(...children) {this.children = children;},
+    append(...children) {this.children.push(...children);},
+  });
+  const querySelector = selector => {
+    if (!nodes.has(selector)) nodes.set(selector, element());
+    return nodes.get(selector);
+  };
+  const context = createContext({URL, document:{querySelector, createElement:element},
+    location:{href:"https://client.test/play/"}});
+  runInContext(source.replace(/void boot\(\);\s*$/, ""), context);
+  const render = runInContext("renderAssetImportResults", context);
+  const entries = Array.from({length:40000}, (_, index) => ({
+    label:`long/source/folder/file-${index}.png`,
+    paths:[`internal/destination/file-${index}.png`],
+    status:index < 51 ? "replacement" : "matched",
+  }));
+  const choices = new Set();
+  render(entries, choices);
+  assert.match(querySelector("#boot-asset-summary").textContent, /51 件/);
+  const list = querySelector("#boot-asset-results");
+  assert.equal(list.children.length, 50);
+  const [checkbox, label] = list.children[0].children[0].children;
+  assert.match(label, /file-0\.png/);
+  assert.doesNotMatch(label, /long\/source|internal\/destination/);
+  checkbox.checked = true;
+  checkbox.onchange();
+  querySelector("#boot-asset-next").onclick();
+  assert.equal(list.children.length, 1);
+  querySelector("#boot-asset-prev").onclick();
+  assert.equal(list.children[0].children[0].children[0].checked, true);
+  assert.equal(choices.size, 1);
+  render(entries);
+  assert.equal(querySelector("#boot-asset-details").open, false);
+  assert.equal(list.children.length, 50);
+});
+
 test("Bootstrap cancels initial acquisition and waits for an explicit retry of the fixed Build", async () => {
   const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
   const nodes = new Map();
