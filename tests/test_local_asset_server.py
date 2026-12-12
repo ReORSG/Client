@@ -111,10 +111,14 @@ class AssetRouting(unittest.TestCase):
             retired = web / "data/legacy-import"
             retired.mkdir()
             (retired / "asset-import-worker.js").write_text("// fixture", encoding="utf-8")
+            inputs = retired / "input"
+            inputs.mkdir()
+            (inputs / "asset-import-directory.js").write_text("// fixture", encoding="utf-8")
             published = build.copy_web_files(web, output)
-            self.assertEqual(published, ["data/storage/asset-operation-guard.js", "data/storage/legacy-import-journal.js"])
+            self.assertEqual(published, ["data/legacy-import/input/asset-import-directory.js",
+                                         "data/storage/asset-operation-guard.js", "data/storage/legacy-import-journal.js"])
             self.assertFalse((output / "data/asset-import-worker.js").exists())
-            self.assertFalse((output / "data/legacy-import").exists())
+            self.assertFalse((output / "data/legacy-import/asset-import-worker.js").exists())
 
     def test_repository_packaging_rejects_local_character_name_files_before_reading(self):
         path = "Memorial/Json/Collection/CUT.json"

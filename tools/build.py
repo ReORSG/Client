@@ -31,6 +31,7 @@ IMPORT_MODULES = {
     "asset-import-payloads.js", "asset-import-plans.js", "asset-import-records.js",
     "direct-placement/asset-direct-placement-files.js", "direct-placement/asset-direct-placement-repair.js",
     "direct-placement/asset-direct-placement.js", "direct-placement/recovery-dictionary.js",
+    "input/asset-import-directory.js",
 }
 
 class SceneInputError(ValueError):
