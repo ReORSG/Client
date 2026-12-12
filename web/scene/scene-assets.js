@@ -181,7 +181,7 @@ export class SceneAssets {
   }
   #notifyInvalidation(path, oldHash, newHash, oldGeneration, newGeneration, reason, revision) {
     const event = new Event("asset_invalidated");
-    event.detail = Object.freeze({path, old_hash:oldHash, new_hash:newHash,
+    event.detail = Object.freeze({path, old_hash:oldHash ?? "", new_hash:newHash ?? "",
       old_generation:oldGeneration, new_generation:newGeneration, reason, local_change_revision:revision});
     this.assetEvents.dispatchEvent(event);
   }

@@ -104,7 +104,7 @@ function exceptionKind(error) {
 }
 
 function safeStack(stack, origin) {
-  if (typeof stack !== "string" || !origin) return null;
+  if (typeof stack !== "string" || !origin) return "";
   const frames = [];
   for (const match of stack.matchAll(/https?:\/\/[^\s()]+/g)) {
     if (frames.length === 20) break;
@@ -117,7 +117,7 @@ function safeStack(stack, origin) {
         frames.push(`${module[1]}:${frame[2]}:${frame[3]}`);
     } catch { /* No diagnostic location can be verified. */ }
   }
-  return frames.length ? frames.join("\n") : null;
+  return frames.join("\n");
 }
 
 export function createErrorEvent(code, {component, operation, detail, exception, document, origin, activeClientIdentity}) {
@@ -134,9 +134,9 @@ export function createErrorEvent(code, {component, operation, detail, exception,
   if (supportCode) context.support_code = supportCode;
   const internalCode = context.diagnostic ?? supportCode ?? kind;
   return {
-    schema_version:1, timestamp_utc:new Date().toJSON(), level:"ERROR", event_id:crypto.randomUUID(),
-    client_version:activeClientIdentity?.clientVersion ?? null,
-    client_build_id:activeClientIdentity?.buildId ?? (Number.isSafeInteger(buildId) && buildId > 0 ? buildId : null),
+    schema_version:1, timestamp_utc:new Date().toJSON() ?? "", level:"ERROR", event_id:crypto.randomUUID(),
+    client_version:activeClientIdentity?.clientVersion ?? "",
+    client_build_id:activeClientIdentity?.buildId ?? (Number.isSafeInteger(buildId) && buildId > 0 ? buildId : 0),
     component, operation, error_code:internalCode,
     message:Object.hasOwn(messages, context.diagnostic) ? messages[context.diagnostic]
       : `${component} / ${operation}: ${context.diagnostic ?? internalCode}`,

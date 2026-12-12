@@ -109,7 +109,7 @@ test("diagnostics preserve the verified active version and ignore candidate page
   const recorded = createErrorEvent("CLIENT_BUILD_UPDATE_FAILED", {document, activeClientIdentity});
   assert.equal(recorded.client_build_id, 17);
   assert.equal(recorded.client_version, "release-β+001");
-  assert.equal(createErrorEvent("CLIENT_BUILD_UPDATE_FAILED", {document}).client_version, null);
+  assert.equal(createErrorEvent("CLIENT_BUILD_UPDATE_FAILED", {document}).client_version, "");
 });
 
 test("PWA error log sharing starts only from a second tap and keeps a download fallback", async t => {
