@@ -22,7 +22,7 @@ export async function stageImportFiles({sourceKind, label, sources, excludedCoun
   const job = await createImportJob(sourceKind, label, "copy", "stage_only");
   return runAttempt(job, signal, async () => {
     const items = await registerEnumeration(job, [], sources.map(source => ({source})), signal, excludedCount);
-    return stageRegistered(job, items, signal, onResult);
+    return {...await stageRegistered(job, items, signal, onResult), job};
   }, stagedStatus);
 }
 

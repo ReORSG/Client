@@ -3,6 +3,29 @@ use super::{MAX_SAFE_INTEGER, dictionary, hash, import_extension, valid_asset_ba
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(super) fn validate_collection(filename: &Value, text: &Value) -> Result<Value, &'static str> {
+    let filename = filename.as_str().ok_or("Invalid collection filename")?;
+    let text = text.as_str().ok_or("Invalid collection JSON")?;
+    let canonical = super::super::character_source::COLLECTION_FILES
+        .into_iter()
+        .find(|name| name.eq_ignore_ascii_case(filename));
+    if let Some(name) = canonical {
+        return super::super::character_source::parse_name_collection(name, text)
+            .map_err(|_| "Invalid character name collection");
+    }
+    let id = filename
+        .strip_suffix(".json")
+        .and_then(|stem| stem.parse::<u64>().ok().filter(|id| id.to_string() == stem))
+        .filter(|id| *id <= MAX_SAFE_INTEGER)
+        .ok_or("Invalid title collection filename")?;
+    let value: Value =
+        crate::serialization::json::parse(text).map_err(|_| "Invalid collection JSON")?;
+    if !value["name"].is_string() {
+        return Err("Invalid title collection name");
+    }
+    Ok(json!(id))
+}
+
 pub(super) fn import_directory_entries(
     entries: &Value,
     eligible_only: bool,

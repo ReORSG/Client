@@ -65,6 +65,9 @@ pub(super) fn asset_path_key(path: &str) -> Cow<'_, str> {
 
 pub(in crate::assets) fn import_extension(name: &str) -> Option<&'static str> {
     let (_, extension) = name.rsplit_once('.')?;
+    if extension.eq_ignore_ascii_case("json") {
+        return Some("json");
+    }
     DICTIONARY_EXTENSIONS
         .into_iter()
         .find(|allowed| extension.eq_ignore_ascii_case(allowed))

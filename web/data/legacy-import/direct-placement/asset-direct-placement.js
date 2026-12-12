@@ -54,7 +54,7 @@ async function placeOne(target, plan, signal) {
       if (!await assetMatches(saved, file.size, sha256, signal))
         throw new Error("配置した素材の読戻し検証に失敗しました。");
       if (!formatVerified) {
-        await validateImportFormat(saved, file.name.split(".").at(-1));
+        await validateImportFormat(saved, file.name.split(".").at(-1), [path]);
         formatVerified = true;
       }
     }

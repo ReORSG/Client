@@ -1,12 +1,11 @@
 # オフライン版の未確定事項
 
-確認した仕様は `233cc36`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
+確認した仕様は `989ce3f`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
 
 ## 仕様から判断できない事項
 
 | 項目 | 確認したいこと |
 | --- | --- |
-| 元ゲーム由来の実素材・名称の供給 | 新規供給経路が未確定です。画像・音声・構造モデルやCharacterの正式名が既存の参照先にない場合に、どこから供給するかを確認する必要があります。 [基本方針](../../Specifications/design/project_policy.md) |
 | 肩書・BGMの追加採用 | 肩書を採用する場合の合成Character IDと配布辞書の対応、複数BGMから曲を明示選択する場合の登録名と切替条件のみ、追加判断が必要です。 [仕様の残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
 
 ## 本番データまたは受入資料で確認する事項

@@ -1394,11 +1394,11 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
     onResult:(_source, outcome) => staged.push(outcome),
   }));
   assert.deepEqual(staged.map(outcome => outcome.state), ["ready", "failed"]);
-  const payload = `cache/temp/user_import/${staged[0].importId}/payload`;
+  const payload = `cache/temp/asset_import/${staged[0].importId}/payload`;
   assert.deepEqual(Buffer.from(env.files.get(payload)), png);
   assert.equal(env.files.has(payload + ".part"), false);
   assert.equal(deletionPolicy("category", payload, []), null);
-  assert.equal(deletionPolicy("category", "cache/temp/user_import/source-1", []), "cache");
+  assert.equal(deletionPolicy("category", "cache/temp/user_import/source-1", []), null);
   await recoverAssetOperations();
   assert.equal(env.files.has(payload), true);
   const [waiting] = await listWaitingImportJobs();
@@ -1480,7 +1480,7 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
     let payloadPath;
     await withAssetImportJob(moveAssets, await generation(), signal, async (_file, _plan, _preflight, place, readyPlan) => {
       await stageImportFiles({sourceKind:"file", label:"move", sources:[stageSources[0]], excludedCount:0, signal,
-        onResult:(_source, outcome) => { payloadPath = `cache/temp/user_import/${outcome.importId}/payload`; }});
+        onResult:(_source, outcome) => { payloadPath = `cache/temp/asset_import/${outcome.importId}/payload`; }});
       const [job] = await listWaitingImportJobs();
       env.movePaths.add(payloadPath);
       if (index === 1) env.refusedMoves.add(payloadPath);
@@ -1557,7 +1557,7 @@ test("a selected failed placement retries a verified payload without rereading i
   jobs.set(queued.id, {...jobs.get(queued.id), status:"completed_with_issues"});
   const [retry] = await listWaitingImportJobs();
   assert.equal(retry.retryable, 1);
-  const payload = `cache/temp/user_import/${item.import_id}/payload`;
+  const payload = `cache/temp/asset_import/${item.import_id}/payload`;
   env.files.set(payload, "damaged contents");
   await assert.rejects(placeWaitingAssetJob(assets, retry, [item.import_id], {signal, retry:true}),
     {supportCode:"ASSET_PAYLOAD_INVALID"});
@@ -1574,7 +1574,7 @@ test("a selected failed placement retries a verified payload without rereading i
   const failed = [...items.values()].find(record => record.job_id === external.id);
   items.set(failed.import_id, {...failed, state:"finished", result:"failed", reason:"read_failed",
     read_complete:false, content_sha256:null});
-  env.files.delete(`cache/temp/user_import/${failed.import_id}/payload`);
+  env.files.delete(`cache/temp/asset_import/${failed.import_id}/payload`);
   jobs.set(external.id, {...jobs.get(external.id), status:"completed_with_issues"});
   assert.equal((await listWaitingImportJobs())[0].sourceRetry, 1);
   const options = {id:external.id, attemptId:external.attemptId, sourceKind:"file", label:"external retry",
@@ -1692,8 +1692,8 @@ async function checkCommittedImportRepair(t, provideFile) {
   await completeImportEnumeration(job.job_id, 1, 2, 0);
   const signal = new AbortController().signal;
   await withLocks(ASSET_STORAGE_WRITE_LOCKS, () => stageImportPayloads(job, [{item:first, source:sources[0]}], signal));
-  assert.deepEqual(env.writes.filter(path => path.includes(`/user_import/${first.import_id}/`)),
-    [`cache/temp/user_import/${first.import_id}/payload`]);
+  assert.deepEqual(env.writes.filter(path => path.includes(`/asset_import/${first.import_id}/`)),
+    [`cache/temp/asset_import/${first.import_id}/payload`]);
   await recoverAssetOperations();
   env.writes.length = 0;
   const store = env.imports.get("asset_import_items");
@@ -1728,7 +1728,7 @@ async function checkCommittedImportRepair(t, provideFile) {
         ["images/last.png","images/replica.png"]}},
     })}),
   };
-  const committedPayload = `cache/temp/user_import/${last.import_id}/payload`;
+  const committedPayload = `cache/temp/asset_import/${last.import_id}/payload`;
   await withAssetImportJob(dictionary, await generation(), signal, async (_file, _plan, _preflight, place, readyPlan) => {
     const options = {id:waiting.id, attemptId:waiting.attemptId, signal, place, readyPlan,
       onResult:(source, result) => {
@@ -1747,7 +1747,7 @@ async function checkCommittedImportRepair(t, provideFile) {
   assert.equal([...batches.values()][0].phase,"committed");
   env.failures.delete(committedPayload);
   if (mixed) {
-    env.files.delete(`cache/temp/user_import/${first.import_id}/payload`);
+    env.files.delete(`cache/temp/asset_import/${first.import_id}/payload`);
     env.files.delete("assets/images/first.png");
     env.files.delete("assets/images/last.png");
     const verification = env.imports.get("asset_verification");
@@ -1846,7 +1846,7 @@ async function checkCommittedImportRepair(t, provideFile) {
   assert.deepEqual(Buffer.from(env.files.get("assets/images/last.png")), png);
   assert.equal(env.files.has("assets/images/first.png"), false);
   assert.equal(store.get(first.import_id).state, "ready");
-  const payload = `cache/temp/user_import/${first.import_id}/payload`;
+  const payload = `cache/temp/asset_import/${first.import_id}/payload`;
   assert.equal(env.files.has(payload), true);
   const deletion = new LocalDeletion();
   await assert.rejects(deletion.preview({categories:["queued_imports"], assetPaths:[payload]}),

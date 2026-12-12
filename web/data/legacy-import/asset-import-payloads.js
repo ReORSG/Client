@@ -5,7 +5,7 @@ import {trackDestinationWrites} from "../storage/asset-writer-state.js";
 import {allocateLocalId} from "../storage/offline-store.js";
 import {recordStagedImportItems} from "./asset-import-records.js";
 
-const PAYLOAD_ROOT = ["cache", "temp", "user_import"];
+const PAYLOAD_ROOT = ["cache", "temp", "asset_import"];
 const PAYLOAD = "payload";
 
 function checkedImportId(importId) {
@@ -59,7 +59,7 @@ async function removeIfPresent(directory, name) {
   }
 }
 
-async function stageOne(item, source, signal) {
+async function stageOne(item, source, signal, paths) {
   if (source.name !== item.original_filename || source.size !== item.size_bytes)
     throw Object.assign(new Error("登録時と素材の名前またはサイズが異なります。"),
       {supportCode:"ASSET_IMPORT_SOURCE_UNAVAILABLE"});
@@ -73,7 +73,7 @@ async function stageOne(item, source, signal) {
     const snapshot = await handle.getFile();
     if (!await assetMatches(snapshot, item.size_bytes, sha256, signal))
       throw new Error("配置待ち素材の一時保存が一致しません。");
-    await validateImportFormat(snapshot, extension);
+    await validateImportFormat(snapshot, extension, paths ?? [item.original_filename]);
     return {importId:item.import_id, state:"ready", sha256};
   } catch (error) {
     if (error.ioStopUnconfirmed) throw error;
@@ -98,7 +98,7 @@ export async function stageImportPayloads(job, entries, signal) {
       if (signal.aborted) break;
       try {
         const file = source.openDirect ? source.openDirect() : await source.useFile(file => file);
-        outcomes.push(await stageOne(item, file, signal));
+        outcomes.push(await stageOne(item, file, signal, source.destinationPaths));
       } catch (error) {
         if (error.ioStopUnconfirmed || error.supportCode === "ASSET_IMPORT_RECOVERY_REQUIRED") throw error;
         if (signal.aborted || error.name === "QuotaExceededError" || error.supportCode === "ASSET_IMPORT_SOURCE_UNAVAILABLE") {

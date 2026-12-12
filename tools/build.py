@@ -24,6 +24,13 @@ RETIRED_IMPORT_MODULE = re.compile(
     r"|asset-operation-(?:recovery|replacement)|asset-preferences)\.js",
     re.ASCII,
 )
+IMPORT_MODULES = {
+    "asset-import-batches.js", "asset-import-candidate-names.js", "asset-import-confirmation.js",
+    "asset-import-controller.js", "asset-import-dictionaries.js", "asset-import-format.js",
+    "asset-import-payloads.js", "asset-import-plans.js", "asset-import-records.js",
+    "direct-placement/asset-direct-placement-files.js", "direct-placement/asset-direct-placement-repair.js",
+    "direct-placement/asset-direct-placement.js", "direct-placement/recovery-dictionary.js",
+}
 
 class SceneInputError(ValueError):
     def __init__(self, code, message):
@@ -223,7 +230,8 @@ def copy_web_files(web_root, output):
     for source in sorted(path for path in web_root.rglob("*") if path.is_file()):
         relative = source.relative_to(web_root)
         path = relative.as_posix()
-        if path.startswith("data/legacy-import/") or RETIRED_IMPORT_MODULE.fullmatch(path):
+        if (path.startswith("data/legacy-import/") and path.removeprefix("data/legacy-import/") not in IMPORT_MODULES
+                or RETIRED_IMPORT_MODULE.fullmatch(path)):
             continue
         root, _, name = path.partition("/")
         if root.lower() == "assets" and managed_assets.local_collection_path(name):

@@ -10,11 +10,13 @@ const SETTINGS: [&str; 6] = [
     "settings/enemy_display_selections.json",
 ];
 
-const PROTECTED_CACHE_PREFIXES: [&str; 5] = [
+const PROTECTED_CACHE_PREFIXES: [&str; 7] = [
     "cache/game_assets/",
     "cache/obsolete_assets/",
     "cache/temp/asset_ops/",
     "cache/temp/asset_repair/",
+    "cache/temp/asset_import/",
+    "cache/temp/user_import/",
     "cache/unknown_resource/",
 ];
 
@@ -38,7 +40,7 @@ fn user_asset(path: &str, allowed: &BTreeSet<String>) -> bool {
 }
 pub(super) fn category(path: &str, allowed: &BTreeSet<String>) -> Option<&'static str> {
     if let Some((id, name)) = path
-        .strip_prefix("cache/temp/user_import/")
+        .strip_prefix("cache/temp/asset_import/")
         .and_then(|relative| relative.split_once('/'))
         && crate::serialization::json::canonical_u64(id).is_some_and(|value| value > 0)
     {

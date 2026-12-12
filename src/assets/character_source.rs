@@ -12,7 +12,6 @@ pub(super) fn local_collection_path(path: &str) -> bool {
     path == "memorial/json/collection" || path.starts_with("memorial/json/collection/")
 }
 
-#[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) const COLLECTION_FILES: [&str; 4] = ["CUT.json", "STICK.json", "HIT.json", "SHOOT.json"];
 pub(super) const HEADER: [&str; 14] = [
     "ID",
@@ -130,7 +129,6 @@ pub(crate) fn collection_name(character_id: u32, collections: &Value) -> Option<
         .filter(|name| !name.is_empty())
 }
 
-#[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) fn parse_name_collection(filename: &str, text: &str) -> Result<Value, String> {
     if !COLLECTION_FILES.contains(&filename) {
         return Err("未対応のキャラクター名称ファイル名です。".into());

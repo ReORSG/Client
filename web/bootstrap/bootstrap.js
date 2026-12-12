@@ -106,7 +106,7 @@ function requestBootstrap(worker, type, timeout = BOOTSTRAP_RECOVERY_TIMEOUT_MS,
   });
 }
 
-async function boot(forceRecovery = ["build", "quest"].includes(requestedRecovery), firstAcquisition = false) {
+async function boot(forceRecovery = ["build", "quest", "assets"].includes(requestedRecovery), firstAcquisition = false) {
   retry.hidden = true;
   retry.textContent = "再試行";
   install.hidden = true;
@@ -148,7 +148,7 @@ async function boot(forceRecovery = ["build", "quest"].includes(requestedRecover
           : questRequested ? "戦闘の表示を復旧できませんでした。保存済みのクエストを確認できます。"
           : "使用中の配布データを固定世代から修復できます。";
         questRecovery.textContent = "クエストの保存データを確認";
-        if (questRequested && state.ready) retry.textContent = "タイトルへ戻る";
+        if (state.ready) retry.textContent = "タイトル再試行";
         repair.hidden = false;
         questRecovery.hidden = false;
         retry.hidden = false;
@@ -395,6 +395,98 @@ questRecovery.addEventListener("click", () => withQuestRecoveryControls(async ()
     status.textContent = exception.message;
   }
 }));
+
+const assetFiles = document.querySelector("#boot-asset-files");
+const assetCancel = document.querySelector("#boot-asset-cancel");
+const assetStatus = document.querySelector("#boot-asset-status");
+const assetResults = document.querySelector("#boot-asset-results");
+const updateSettings = document.querySelector("#boot-update-settings");
+const checkUpdate = document.querySelector("#boot-check-update");
+checkUpdate?.addEventListener("click", async () => {
+  checkUpdate.disabled = true;
+  status.textContent = "更新を確認しています…";
+  try {
+    const module = await recoveryAssetModule();
+    status.textContent = await module.checkRecoveryUpdates();
+  } catch (error) {
+    reportBootFailure("check_recovery_updates", error);
+    status.textContent = error.message;
+  } finally {
+    checkUpdate.disabled = false;
+  }
+});
+let recoverySettings;
+updateSettings?.addEventListener("toggle", async () => {
+  if (!updateSettings.open) return;
+  try {
+    if (!recoverySettings) {
+      const module = await recoveryAssetModule();
+      recoverySettings = await module.openRecoveryUpdateSettings({
+        autoUpdate:document.querySelector("#boot-auto-update"),
+        resetAutoUpdate:document.querySelector("#boot-reset-auto-update"),
+        allowDictionaryUpdate:document.querySelector("#boot-allow-dictionary-update"),
+        operatorStatus:document.querySelector("#boot-operator-policy"),
+        assetSettingsStatus:document.querySelector("#boot-update-status"),
+      });
+    }
+    await recoverySettings.load();
+  } catch (error) {
+    document.querySelector("#boot-update-status").textContent = error.message;
+  }
+});
+
+async function recoveryAssetModule() {
+  const worker = navigator.serviceWorker?.controller;
+  const prepared = worker && await requestBootstrap(worker, "bootstrap-recovery-prepare");
+  if (!prepared?.ok || !/^[a-f0-9]{64}$/.test(prepared.hash))
+    throw new Error("有効な素材辞書と復旧用 Build が必要です。初回データの取得または配布データの修復を行ってください。");
+  return import(`./__bootstrap_install/${prepared.hash}/data/bootstrap-asset-import.js`);
+}
+
+assetFiles?.addEventListener("change", async () => {
+  const files = [...assetFiles.files];
+  assetFiles.value = "";
+  if (!files.length) return;
+  const controller = new AbortController();
+  assetCancel.onclick = () => controller.abort();
+  assetCancel.hidden = false;
+  assetFiles.disabled = true;
+  assetResults.replaceChildren();
+  assetStatus.textContent = `${files.length} 件を選択しました。素材辞書を確認中…`;
+  try {
+    const {importRecoveryAssets} = await recoveryAssetModule();
+    const entries = await importRecoveryAssets(files, {signal:controller.signal,
+      onProgress(task, done, total) { assetStatus.textContent = `${task} ${done}/${total}`; },
+      confirmPlan(entries) {
+        renderAssetImportResults(entries);
+        return entries.some(entry => entry.status === "matched") &&
+          window.confirm("表示した保存先に素材を取り込みますか？");
+      },
+    });
+    renderAssetImportResults(entries);
+    const saved = entries.filter(entry => ["new_saved", "overwritten"].includes(entry.status)).length;
+    assetStatus.textContent = `選択 ${files.length} 件、保存 ${saved} 件。タイトル再試行で使用できるか確認できます。`;
+  } catch (exception) {
+    if (!controller.signal.aborted) reportBootFailure("import_assets", exception);
+    assetStatus.textContent = controller.signal.aborted ? "素材の取り込みを中止しました。" : exception.message;
+  } finally {
+    assetCancel.hidden = true;
+    assetCancel.onclick = null;
+    assetFiles.disabled = false;
+  }
+});
+
+function renderAssetImportResults(entries) {
+  const labels = {matched:"保存予定", new_saved:"保存済み", overwritten:"差し替え済み", identical:"同じ内容",
+    conflict:"競合のため保全", unmatched:"辞書に未登録", selection_required:"SHA-256 不一致",
+    unsupported_extension:"対象外の形式", invalid:"無効なファイル", failed:"検証または保存に失敗"};
+  assetResults.replaceChildren(...entries.map(entry => {
+    const item = document.createElement("li");
+    item.textContent = [entry.file.name, labels[entry.status], entry.reason, ...(entry.paths ?? [])]
+      .filter(Boolean).join("　");
+    return item;
+  }));
+}
 
 async function showQuestRecovery(recovery) {
   questAction.hidden = true;

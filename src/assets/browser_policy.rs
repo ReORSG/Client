@@ -170,6 +170,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             dictionary_revision::dictionary_publication_record(&a[0], &a[1], &a[2], &a[3], &a[4])
         }
         "dictionaryImportPlan" => dictionary_import_plan(a),
+        "validateImportedCollection" => import::validate_collection(&a[0], &a[1]),
         "dictionaryRelocationEvidence" => dictionary_relocation_evidence(a),
         "dictionaryRelocationSourceMatches" => Ok(Value::Bool(
             dictionary_relocation::relocation_source_matches(&a[0], &a[1], &a[2]),
