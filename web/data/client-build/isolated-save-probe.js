@@ -3,7 +3,8 @@ const SAVE_PROBE_TIMEOUT_MS = 10_000;
 export async function runIsolatedSaveProbe(url, input) {
   const frame = document.createElement("iframe");
   frame.hidden = true;
-  frame.setAttribute("sandbox", "allow-scripts");
+  // Sandboxing the navigation itself bypasses the Service Worker in Chromium.
+  // The probe response supplies CSP sandbox before its script runs.
   frame.src = url;
   const channel = new MessageChannel();
   function deliver(event) {

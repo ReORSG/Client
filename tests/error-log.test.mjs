@@ -1066,6 +1066,8 @@ test("first Build installation reconciles a lost adoption reply against the stor
       reorsgClientBuildState:async update => { state = update?.(state) ?? state; return state; },
       navigator:{serviceWorker:{getRegistration:async () => ({scope:"https://client.test/"})}},
       readFixedClientBuild:async () => ok({generation:{supported_dictionary_schema_versions:[1]}}),
+      fetchDictionaryPolicy:async () => ok({text:"schema_version: 2\nauto_update_default: false\nupdate_asset_dictionary: true\n"}),
+      saveOperatorPolicy:async () => {},
       checkDictionaryRelease:async () => ok({hash:dictionaryHash, manifest:{dictionary_schema_version:1}}),
       stageDictionaryRelease:async () => ok({hash:dictionaryHash, generation:{generationId:3}}),
       requireSettledAssetOperations() {},
@@ -1252,7 +1254,18 @@ test("startup update discovery expires and aborts its requests without waiting f
       if (type === "pageshow") onPageShow = callback;
     }, removeEventListener(type) { if (type === "pageshow") onPageShow = undefined; }},
     document:{querySelectorAll:() => [],querySelector:() => null,addEventListener(){}},
-    navigator:{serviceWorker:{addEventListener(){}}, locks:{request:() => assert.fail("expired discovery requested the lock")}},
+    navigator:{
+      serviceWorker:{addEventListener(){}},
+      locks:{request:() => assert.fail("expired discovery requested the lock")},
+      storage:{async getDirectory() { return {
+        async getDirectoryHandle() { return {
+          async getFileHandle(name) {
+            if (name !== "config_cfg_override.yaml") throw new DOMException("Missing", "NotFoundError");
+            return {async getFile() { return new Blob(["auto_update: true\n"]); }};
+          },
+        }; },
+      }; }},
+    },
     fetch:async (_url, options) => {
       signals.push(options.signal);
       return new Promise(resolve => options.signal.addEventListener("abort", () => resolve(new Response("late"))));

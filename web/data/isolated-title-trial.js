@@ -2,7 +2,7 @@ const TITLE_TRIAL_TIMEOUT_MS = 30_000;
 
 export async function runIsolatedTitleTrial(url, input, assetPort) {
   const frame = document.createElement("iframe");
-  frame.setAttribute("sandbox", "allow-scripts");
+  // The Service Worker response applies the sandbox; an attribute would bypass its synthetic URL.
   frame.title = "Client Build 試験起動";
   frame.width = "640";
   frame.height = "360";
