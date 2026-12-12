@@ -70,7 +70,7 @@ export async function applyPublishedDictionary({
       });
       const cache = await caches.open(build.cacheName);
       const saved = await staticInventory(cache, build.manifestHash, scope);
-      const identity = assetPolicy("staticManifestV3", new TextDecoder("utf-8", {fatal:true}).decode(saved.bytes));
+      const identity = assetPolicy("distributedBuildManifest", new TextDecoder("utf-8", {fatal:true}).decode(saved.bytes));
       if (!identity.ok) return identity;
       const target = {...build, generation:identity.value};
       const compatible = await verifyBuildDictionaryCompatibility(target, scope, plan.next, {

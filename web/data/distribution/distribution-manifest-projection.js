@@ -23,7 +23,7 @@ export async function readBuildGameAssetsManifest(id, manifestHash) {
   if (!limit.ok || file.size > limit.value) throw new Error("Client manifest exceeds the JSON size limit");
   const raw = await file.arrayBuffer();
   if (await digest(raw) !== manifestHash) throw new Error("Client manifest hash mismatch");
-  const parsed = assetPolicy("staticManifestV3", decoder.decode(raw));
+  const parsed = assetPolicy("distributedBuildManifest", decoder.decode(raw));
   if (!parsed.ok || parsed.value.client_build_id !== id) throw new Error("Invalid Client manifest identity");
   return encoder.encode(project(parsed.value).inventory);
 }

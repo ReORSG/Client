@@ -126,9 +126,9 @@ pub(super) fn build_staging_plan(
 
 pub(super) fn static_inventory(text: &str, version: &Value) -> Result<Value, &'static str> {
     let mut document: Value = serde_json::from_str(text).map_err(|_| "invalid_json")?;
-    let fixed = document["schema_version"] == 3;
+    let fixed = document["schema_version"] == 3 || document["schema_version"] == 4;
     let identity = if fixed {
-        super::release_manifests::static_manifest(text)?
+        super::release_manifests::distributed_build_manifest(text)?
     } else {
         static_manifest_v2(text, &Value::Null)?
     };

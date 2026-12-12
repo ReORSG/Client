@@ -1,0 +1,96 @@
+import {assetPolicy, digest, fail, fetchBytes, ok, readOpfsFileIfPresent} from "../../../shared/io.js";
+import {assetMatches} from "../../storage/asset-blob.js";
+import {matchingPackage, readPackageEntry, withFixedPackage} from "../../distribution/packages/fixed-package-source.js";
+import {buildStorageParts, selectedClientBuild} from "../client-build-storage.js";
+
+export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBytes, onProgress, prior}) {
+  const descriptors = new Map((candidate.generation?.packages ?? []).map(entry => [entry.path, entry]));
+  const members = new Map();
+  const paths = new Map();
+  for (const [index, entry] of candidate.files.entries()) {
+    if (!entry.package) continue;
+    const path = entry.path.slice(2);
+    if (!members.has(entry.package)) members.set(entry.package, []);
+    members.get(entry.package).push(entry);
+    paths.set(path, {entry, type:plan.files[index].content_type});
+  }
+  const staged = new Map();
+  const active = prior ?? selectedClientBuild();
+  let previous;
+
+  return {
+    async prepare(path) {
+      const file = paths.get(path);
+      if (!file) return ok(null);
+      const name = file.entry.package;
+      if (!staged.has(name)) staged.set(name, prepareGroup(descriptors.get(name), members.get(name)));
+      return staged.get(name);
+    },
+    totalBytes:[...descriptors.values()].reduce((sum, entry) => sum + entry.size_bytes, 0) +
+      candidate.files.reduce((sum, entry) => sum + (entry.package ? 0 : entry.size_bytes), 0),
+  };
+
+  async function prepareGroup(descriptor, entries) {
+    const marker = new URL(`__verified_package/${descriptor.path}`, scope);
+    const reference = await cache.match(marker);
+    if (reference && (await reference.text()) === descriptor.sha256 &&
+        await copyVerified(entries, candidate.id)) return ok(null);
+    if (active && matchingPackage(await (previous ??= readVerifiedManifest(active)), descriptor, entries) &&
+        await copyVerified(entries, active.id)) {
+      await cache.put(marker, new Response(descriptor.sha256));
+      return ok(null);
+    }
+    const result = await withFixedPackage({
+      scope, prefix:`builds/${candidate.id}/`, descriptor, files:entries, revision:candidate.manifestHash, signal,
+      onBytes:bytes => onBytes(descriptor.path, bytes),
+      onProgress:({count, bytes}) => onProgress("ZIP を展開・検証中", count, entries.length,
+        {expanded:bytes, total:descriptor.uncompressed_size_bytes}),
+    }, async directory => {
+      for (const entry of entries) await cacheEntry(entry, await readPackageEntry(directory, entry));
+    });
+    if (result.ok) await cache.put(marker, new Response(descriptor.sha256));
+    return result;
+  }
+
+  async function copyVerified(entries, buildId) {
+    const verified = [];
+    for (const entry of entries) {
+      const file = await readOpfsFileIfPresent(buildStorageParts(buildId, entry.path.slice(2)));
+      if (!file || !await assetMatches(file, entry.size_bytes, entry.sha256, signal)) return false;
+      verified.push(file);
+    }
+    for (const [index, entry] of entries.entries()) await cacheEntry(entry, verified[index]);
+    return true;
+  }
+
+  function cacheEntry(entry, file) {
+    const spec = paths.get(entry.path.slice(2));
+    return cache.put(new URL(entry.path, scope), new Response(file, {headers:{"Content-Type":spec.type}}));
+  }
+}
+
+async function readVerifiedManifest(active) {
+  const file = await readOpfsFileIfPresent(buildStorageParts(active.id, "static_manifest.json"));
+  if (!file) return null;
+  const bytes = await file.arrayBuffer();
+  if (await digest(bytes) !== active.manifestHash) return null;
+  const manifest = assetPolicy("distributedBuildManifest", new TextDecoder().decode(bytes));
+  return manifest.ok ? manifest.value : null;
+}
+
+export async function readFixedBuildEntry(build, entry, signal) {
+  const path = entry.path.replace(/^\.\//, "");
+  const manifest = await readVerifiedManifest(build);
+  const file = manifest?.files.find(item => item.path === "./" + path);
+  if (!file) return {...fail("固定 Build の対象ファイルを確認できません。"), path, diagnostic:"missing_fixed_manifest_entry"};
+  if (file.size_bytes !== entry.size_bytes || file.sha256 !== entry.sha256)
+    return {...fail("対象ファイルと固定 Build の目録が一致しません。"), path, diagnostic:"fixed_manifest_entry_mismatch"};
+  if (!file.package) return fetchBytes(`builds/${build.id}/${path}`,
+    {updateRevision:build.manifestHash, limit:file.size_bytes, signal});
+  const scope = (await navigator.serviceWorker.getRegistration())?.scope;
+  if (!scope) return {...fail("固定 Build の配布範囲を確認できません。"), path};
+  const descriptor = manifest.packages.find(item => item.path === file.package);
+  return withFixedPackage({scope, prefix:`builds/${build.id}/`, descriptor, revision:build.manifestHash, signal,
+    files:manifest.files.filter(item => item.package === file.package),
+  }, async directory => (await readPackageEntry(directory, file)).arrayBuffer());
+}

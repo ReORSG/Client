@@ -229,6 +229,12 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "dictionaryManifestV2" => {
             package_manifests::validate(a[0].as_str().ok_or("invalid_manifest")?, true)
         }
+        "distributedBuildManifest" => {
+            release_manifests::distributed_build_manifest(a[0].as_str().ok_or("invalid_manifest")?)
+        }
+        "distributedDictionaryManifest" => release_manifests::distributed_dictionary_manifest(
+            a[0].as_str().ok_or("invalid_manifest")?,
+        ),
         "projectBuildMetadata" => release_manifests::project_build_metadata(&a[0]),
         "adoptedInitialBuildMatches" => Ok(json!(
             release_manifests::adopted_initial_build_matches(&a[0], &a[1])

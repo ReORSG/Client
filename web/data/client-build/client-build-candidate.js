@@ -6,10 +6,11 @@ import {validateStaticSources} from "../distribution/static-source-validation.js
 import {cacheDistributionManifest, manifestPlacementInput, storeStaticFile} from "../distribution/distribution-files.js";
 import {checkPublishedClientBuild} from "./client-build-manifests.js";
 import {buildCandidatePrefix, staticManifestPath} from "../distribution/distribution-cache-names.js";
-import {buildStorageParts} from "./client-build-storage.js";
+import {buildStorageParts, selectedClientBuild} from "./client-build-storage.js";
 import {INITIAL_PROGRESS_SCENE, SCENE_INDEX, isOptionalScene} from "../distribution/distribution-plan.js";
 import {prepareFile} from "./staging/build-file.js";
 import {prepareManagedAssets} from "./staging/managed-assets.js";
+import {buildPackageStaging} from "./staging/build-packages.js";
 
 function validateBuildMarkers(candidate, contents) {
   const decoder = new TextDecoder("utf-8", {fatal:true});
@@ -53,6 +54,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
 } = {}) {
   signal?.throwIfAborted();
   let cacheName = buildCandidatePrefix + candidate.manifestHash;
+  let prior;
   if (repairActive) {
     const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
     if (pending || preparing || dictionaryJournal)
@@ -61,6 +63,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     if (active?.id !== candidate.id || active.manifestHash !== candidate.manifestHash)
       return fail("修復するClient Buildが変更されました。");
     cacheName = active.cacheName;
+    prior = active;
   }
   const cache = await caches.open(cacheName);
   const manifest = manifestPlacementInput(candidate.manifestHash, candidate.files);
@@ -82,27 +85,32 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   }
   const contents = new Map();
   const unavailable = new Map();
-  const sourceOptions = {readSource, reuseStored:repairActive || (initial && manifestMatches), signal};
-  const {totalBytes, order} = plan.value;
+  const sourceOptions = {readSource, reuseStored:repairActive || (initial && manifestMatches), signal,
+    priorId:selectedClientBuild()?.id};
+  const {order} = plan.value;
   let received = 0;
   const receivedByFile = new Map();
+  const packages = buildPackageStaging(candidate, scope, cache, plan.value, {signal, onProgress, onBytes:recordBytes, prior});
+  const totalBytes = packages.totalBytes;
   const progress = () => onProgress("Clientを取得・検証中", contents.size, manifest.files.length,
     {received, total:Number.isSafeInteger(totalBytes) ? totalBytes : null});
+  function recordBytes(key, bytes) {
+    const previous = receivedByFile.get(key) ?? 0;
+    if (bytes <= previous) return;
+    received += bytes - previous;
+    receivedByFile.set(key, bytes);
+    progress();
+  }
   progress();
   const entryIndexes = new Map(manifest.files.map((entry, index) => [entry.path, index]));
   async function collect(index) {
     const entry = manifest.files[index];
     if (contents.has(entry.path)) return ok(contents.get(entry.path));
+    const unpacked = await packages.prepare(entry.path);
+    if (!unpacked.ok) return unpacked;
     const saved = await prepareFile(cache, candidate, entry, scope, plan.value.files[index].content_type, {
       ...sourceOptions,
-      onBytes(bytes) {
-        const previous = receivedByFile.get(index) ?? 0;
-        if (bytes <= previous) return;
-        // Count newly received bytes for each file, including when a retry starts from byte zero.
-        received += bytes - previous;
-        receivedByFile.set(index, bytes);
-        progress();
-      },
+      onBytes:bytes => recordBytes(entry.path, bytes),
     });
     signal?.throwIfAborted();
     if (saved.ok) {

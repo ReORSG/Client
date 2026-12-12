@@ -43,6 +43,10 @@ const bootstrapInstallers = new Map();
 const bootstrapRecoveryReaders = new Map();
 let candidatePolicy;
 
+function isFixedManifest(manifest) {
+  return manifest?.schema_version === 3 || manifest?.schema_version === 4;
+}
+
 function manifestUrl() {
   return new URL("./" + MANIFEST, self.location);
 }
@@ -75,7 +79,7 @@ async function cachedManifest(cache, revision) {
 function decodeStoredManifest(bytes) {
   try {
     const manifest = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(bytes));
-    return [2, 3].includes(manifest?.schema_version) && Array.isArray(manifest.files) ? manifest : null;
+    return [2, 3, 4].includes(manifest?.schema_version) && Array.isArray(manifest.files) ? manifest : null;
   } catch {
     return null;
   }
@@ -131,7 +135,7 @@ async function restoreFixedManifest(cache, active, persist = true) {
   const bytes = await readFixedStorage(active.id, MANIFEST, BOOTSTRAP_MANIFEST_LIMIT);
   if (!bytes || await sha256(bytes) !== active.manifestHash) return null;
   const manifest = decodeStoredManifest(bytes);
-  if (manifest?.schema_version !== 3 || manifest.client_build_id !== active.id || !Array.isArray(manifest.files))
+  if (!isFixedManifest(manifest) || manifest.client_build_id !== active.id || !Array.isArray(manifest.files))
     return null;
   if (persist) await cache.put(manifestUrl().href, new Response(bytes, {headers:{
     "Content-Type":"application/json", "X-ReORSG-Manifest-SHA256":active.manifestHash,
@@ -266,7 +270,7 @@ async function readBootstrapState() {
   const cache = await caches.open(active.cacheName);
   const manifest = await cachedManifest(cache, active.manifestHash) ?? await restoreFixedManifest(cache, active);
   const legacy = manifest?.schema_version === 2 && manifest.client_build_id === active.id;
-  const ready = manifest?.schema_version === 3 && manifest.client_build_id === active.id &&
+  const ready = isFixedManifest(manifest) && manifest.client_build_id === active.id &&
     await fixedBuildShellReady(cache, manifest);
   return {ok:true, ready, hasActive:true, pending:Boolean(pending),
     fixedBuildId:ready ? active.id : null, ...(legacy ? {reason:"legacy_build_requires_recovery"} : {})};
@@ -350,7 +354,7 @@ async function parseBootstrapManifest(raw, path, status) {
 }
 
 async function validateBootstrapManifestIdentity(manifest, path, status, context) {
-  if (manifest?.schema_version !== 3 || !validBootstrapBuildId(manifest.client_build_id) ||
+  if (!isFixedManifest(manifest) || !validBootstrapBuildId(manifest.client_build_id) ||
       typeof manifest.client_version !== "string" || !manifest.client_version || !Array.isArray(manifest.files))
     throw bootstrapManifestFailure("invalid_static_manifest_identity", path, status, context);
   // Build ID = unsigned big-endian integer of the first six SHA-256 bytes of the UTF-8 Version.
@@ -495,7 +499,7 @@ async function prepareInitialBootstrapInstall(clientId, signal, onManifestBounda
   const cache = await caches.open(UPDATE_PREFIX + hash);
   const manifest = await cachedManifest(cache, hash) ?? await restoreFixedManifest(cache, stage);
   signal?.throwIfAborted();
-  if (manifest?.schema_version !== 3 || manifest.client_build_id !== id) {
+  if (!isFixedManifest(manifest) || manifest.client_build_id !== id) {
     const fixed = await fixedActiveBootstrapRelease(stage, signal);
     if (!fixed.raw) return fixed;
     signal?.throwIfAborted();
@@ -562,15 +566,38 @@ async function serveBootstrapInstallFile(clientId, hash, request) {
   const entry = manifest?.files.find(file => file.path === "./" + relative);
   if (!entry || !entryUrls([entry]).has(bootstrapUrl(relative))) return Response.error();
   const verified = await verifiedBootEntry(cache, entry) ??
-    (install && manifest.schema_version === 3 ? await restoreFixedEntry(cache, manifest.client_build_id, entry) : null);
+    (install && isFixedManifest(manifest) ? await restoreFixedEntry(cache, manifest.client_build_id, entry) : null);
   if (verified) return verified;
-  if (!install) return manifest.schema_version === 3
+  if (!install) return isFixedManifest(manifest)
     ? await restoreFixedEntry(cache, recovery.id, entry, false) ?? Response.error() : Response.error();
   const source = bootstrapUrl(`builds/${manifest.client_build_id}/${relative}`);
   const received = await fetch(source, {cache:"no-store", mode:"same-origin", redirect:"error"});
   const bytes = await readBootstrapBytes(received, entry.size_bytes);
   if (!await matchesDistributionBytes(bytes, entry)) return Response.error();
   const response = new Response(bytes, {headers:{"Content-Type":received.headers.get("Content-Type") ?? "application/octet-stream"}});
+  await cache.put(bootstrapUrl(relative), response.clone());
+  return response;
+}
+
+async function servePackageWorkerFile(hash, name) {
+  const active = (await self.reorsgClientBuildState()).active;
+  const cacheName = active?.manifestHash === hash ? active.cacheName : UPDATE_PREFIX + hash;
+  if (!await caches.has(cacheName)) return Response.error();
+  const cache = await caches.open(cacheName);
+  const manifest = await cachedManifest(cache, hash);
+  if (!isFixedManifest(manifest)) return Response.error();
+  const relative = "data/distribution/packages/" + name;
+  const entry = manifest.files.find(file => file.path === "./" + relative && !file.package);
+  if (!entry) return Response.error();
+  const restored = await verifiedBootEntry(cache, entry) ??
+    await restoreFixedEntry(cache, manifest.client_build_id, entry);
+  if (restored) return restored;
+  const source = await fetch(bootstrapUrl(`builds/${manifest.client_build_id}/${relative}`),
+    {cache:"no-store", mode:"same-origin", redirect:"error"});
+  const bytes = await readBootstrapBytes(source, entry.size_bytes);
+  if (!await matchesDistributionBytes(bytes, entry)) return Response.error();
+  const response = new Response(bytes, {headers:{"Content-Type":name.endsWith(".wasm")
+    ? "application/wasm" : "text/javascript"}});
   await cache.put(bootstrapUrl(relative), response.clone());
   return response;
 }
@@ -586,7 +613,7 @@ async function prepareBootstrapRecovery(clientId) {
   const manifest = await cachedManifest(cache, active.manifestHash) ?? await restoreFixedManifest(cache, active, false);
   const entry = manifest?.files.find(file => file.path === "./data/bootstrap-quest-recovery.js");
   if (manifest?.client_build_id !== active.id || !entry || (!await bootEntryVerified(cache, entry) &&
-      (manifest.schema_version !== 3 || !await restoreFixedEntry(cache, active.id, entry, false))))
+      (!isFixedManifest(manifest) || !await restoreFixedEntry(cache, active.id, entry, false))))
     return {ok:false, reason:"saved_recovery_build_unavailable"};
   bootstrapInstallers.delete(clientId);
   bootstrapRecoveryReaders.set(clientId, active);
@@ -613,7 +640,7 @@ async function readActiveBootstrapFile(path) {
   const cache = await caches.has(active.cacheName) ? await caches.open(active.cacheName) : null;
   const cached = cache && await cachedManifest(cache, active.manifestHash);
   const manifest = cached ?? await restoreFixedManifest(cache, active, false);
-  if (manifest?.schema_version !== 3 || manifest.client_build_id !== active.id) return null;
+  if (!isFixedManifest(manifest) || manifest.client_build_id !== active.id) return null;
   let selected = null;
   for (const [name, relative] of BOOTSTRAP_FILES) {
     const entry = manifest.files.find(file => file.path === relative);
@@ -647,7 +674,7 @@ async function adoptFixedBuild(candidate, clientId, deadline) {
   const cache = await caches.open(candidate.cacheName);
   const manifest = await cachedManifest(cache, candidate.manifestHash);
   if (manifest?.client_build_id !== candidate.id ||
-      manifest.schema_version !== 3 || !hasFixedBuildShell(manifest))
+      !isFixedManifest(manifest) || !hasFixedBuildShell(manifest))
     return {ok:false, reason:"invalid_candidate_cache"};
   const missingScene = missingFixedEntry(manifest, FIXED_BUILD_STARTUP_SCENES);
   if (missingScene) return {ok:false, reason:"invalid_candidate_cache", path:missingScene[0],
@@ -738,13 +765,13 @@ async function beginClientBuildTrial(clientId, {type, candidate, deadline, expec
   const cache = await caches.open(candidate.cacheName);
   const manifest = await cachedManifest(cache, candidate.manifestHash);
   if (manifest?.client_build_id !== candidate.id ||
-      (manifest.schema_version === 3 && !hasFixedBuildShell(manifest)))
+      (isFixedManifest(manifest) && !hasFixedBuildShell(manifest)))
     return {ok:false, reason:"invalid_candidate_cache"};
-  if (manifest.schema_version === 3 && (!VERSION.test(candidate.dictionary?.manifest_sha256) ||
+  if (isFixedManifest(manifest) && (!VERSION.test(candidate.dictionary?.manifest_sha256) ||
       !Number.isSafeInteger(candidate.dictionary.dictionary_version) || candidate.dictionary.dictionary_version < 1 ||
       !manifest.supported_dictionary_schema_versions?.includes(candidate.dictionary.dictionary_schema_version)))
     return {ok:false, reason:"invalid_candidate_dictionary"};
-  if (manifest.schema_version === 3) {
+  if (isFixedManifest(manifest)) {
     const previous = readiness.active;
     if (!previous || !await caches.has(previous.cacheName)) return {ok:false, reason:"trial_supervisor_unavailable"};
     const previousCache = await caches.open(previous.cacheName);
@@ -766,7 +793,7 @@ async function beginClientBuildTrial(clientId, {type, candidate, deadline, expec
     if (Date.now() >= deadline || current.pending || current.preparing?.owner !== clientId ||
         (current.active?.manifestHash ?? cacheRevision(legacy ?? "")) !== expectedRevision ||
         (current.active?.active_revision ?? 0) !== baseActiveRevision ||
-        (currentVersion && manifest.schema_version === 3 &&
+        (currentVersion && isFixedManifest(manifest) &&
           (nextDictionary.dictionary_version < currentVersion ||
             (nextDictionary.dictionary_version === currentVersion &&
               nextDictionary.manifest_sha256 !== oldDictionary.manifest_sha256))) ||
@@ -1009,6 +1036,10 @@ async function activateDistribution(event) {
 }
 async function fetchDistributionFile(request, event) {
   const scope = new URL("./", self.location).href;
+  const decoder = request.url.startsWith(scope) &&
+    /^__package_worker\/([a-f0-9]{64})\/(package-worker\.js|package-extraction\.js|distribution_decoder\.js|distribution_decoder_bg\.wasm)$/
+      .exec(request.url.slice(scope.length));
+  if (decoder) return request.method === "GET" ? servePackageWorkerFile(decoder[1], decoder[2]) : Response.error();
   const installer = request.url.startsWith(scope) &&
     /^__bootstrap_install\/([a-f0-9]{64})\//.exec(request.url.slice(scope.length));
   if (installer) return serveBootstrapInstallFile(event.clientId, installer[1], request);
@@ -1020,7 +1051,7 @@ async function fetchDistributionFile(request, event) {
   if (titleTrial) return request.mode === "navigate" ? buildTitleTrialFrame(titleTrial[1]) : Response.error();
   if (request.headers.get("X-ReORSG-Dictionary-Release") === "1") {
     const relative = request.url.slice(new URL("./", self.location).href.length);
-    const permitted = /^(?:asset_dictionary_manifest\.json|dictionaries\/[1-9][0-9]*\/(?:asset_dictionary_manifest\.json|(?:css|exportjson|hca|html|jpg|js|json|plist|png|usm)\/assets_dict\.json))$/;
+    const permitted = /^(?:asset_dictionary_manifest\.json|dictionaries\/[1-9][0-9]*\/(?:asset_dictionary_manifest\.json|(?:css|exportjson|hca|html|jpg|js|json|plist|png|usm)\/assets_dict\.json|packages\/(?:css|exportjson|hca|html|jpg|js|json|plist|png|usm)\.zip))$/;
     if (!request.url.startsWith(new URL("./", self.location).href) || !permitted.test(relative)) return Response.error();
     return fetch(request, {cache:"no-store", mode:"same-origin", redirect:"error"});
   }
@@ -1077,7 +1108,7 @@ async function fetchDistributionFile(request, event) {
   const manifest = await cachedManifest(cache, revision) ??
     (fixed ? await restoreFixedManifest(cache, {id:Number(fixed[1]), manifestHash:revision}) : null);
   if (fixed) {
-    if (manifest?.schema_version !== 3 || manifest.client_build_id !== Number(fixed[1])) return Response.error();
+    if (!isFixedManifest(manifest) || manifest.client_build_id !== Number(fixed[1])) return Response.error();
     if (fixed[2] === "manifest.webmanifest") return Response.redirect(new URL(fixed[2], scope).href, 302);
     const logical = new URL(fixed[2] || "index.html", scope);
     if (!logical.href.startsWith(scope)) return Response.error();
@@ -1201,9 +1232,11 @@ async function allowedCandidateUrl(url, revision) {
     const cache = await caches.open(name);
     const manifest = await cachedManifest(cache, revision);
     if (!manifest) return false;
-    const fixedRoot = manifest.schema_version === 3 && Number.isSafeInteger(manifest.client_build_id) &&
+    const fixedRoot = isFixedManifest(manifest) && Number.isSafeInteger(manifest.client_build_id) &&
       manifest.client_build_id > 0 ? new URL(`builds/${manifest.client_build_id}/`, self.registration.scope) : null;
-    candidatePolicy = {revision, cache, urls:entryUrls(manifest.files, "./", fixedRoot ?? manifestUrl()), managed:null,
+    const entries = [...manifest.files.filter(entry => !entry.package),
+      ...(manifest.packages ?? []).map(entry => ({path:"./" + entry.path}))];
+    candidatePolicy = {revision, cache, urls:entryUrls(entries, "./", fixedRoot ?? manifestUrl()), managed:null,
       inventory:manifest.files.find(entry => entry.path === "./" + GAME_ASSETS_MANIFEST)};
   }
   const policy = candidatePolicy;

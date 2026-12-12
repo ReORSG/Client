@@ -18,7 +18,7 @@ export async function checkPublishedClientBuild(activeBuild, signal, pendingResp
   const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(received.value));
   if (!decoded.ok) return {...corruptData("manifest", path, "invalid_json"), exception:decoded.exception,
     logContext:{...measured, stage:"decode_published_manifest"}};
-  const identity = assetPolicy("staticManifestV3", decoded.value);
+  const identity = assetPolicy("distributedBuildManifest", decoded.value);
   if (!identity.ok) return {...corruptData("manifest", path, identity.error),
     logContext:{...measured, stage:"validate_manifest_schema"}};
   const id = identity.value.client_build_id;
@@ -69,7 +69,7 @@ export async function readFixedClientBuild(activeBuild, signal, initialScope) {
   if (actual !== manifestHash) return corrupt("raw_manifest_hash_mismatch");
   const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(received.value));
   if (!decoded.ok) return {...corrupt("invalid_utf8"), exception:decoded.exception};
-  const parsed = assetPolicy("staticManifestV3", decoded.value);
+  const parsed = assetPolicy("distributedBuildManifest", decoded.value);
   if (!parsed.ok) return corrupt(parsed.error);
   if (parsed.value.client_build_id !== id)
     return corrupt("client_build_id_mismatch", {actual_build_id:parsed.value.client_build_id});

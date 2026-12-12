@@ -7,6 +7,7 @@ import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../storage/
 import {staticPrefix} from "./distribution-cache-names.js";
 import {buildStorageParts, isActiveBuildWritable} from "../client-build/client-build-storage.js";
 import {distributionSceneInventory} from "./distribution-plan.js";
+import {readFixedBuildEntry} from "../client-build/staging/build-packages.js";
 
 export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl, control, activeUrl, activeBuild = null}) {
   const unavailable = new Map();
@@ -31,9 +32,8 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
     const result = await boundary(() => withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
       if (!await currentDistribution())
         return fail("使用中の配布集合が変更されました。");
-      const publishedPath = activeBuild ? `builds/${activeBuild.id}/${path}` : path;
-      const bytes = await fetchBytes(publishedPath, {networkOnly:true,
-        updateRevision:activeBuild?.manifestHash, limit:entry.size_bytes});
+      const bytes = activeBuild ? await readFixedBuildEntry(activeBuild, entry)
+        : await fetchBytes(path, {networkOnly:true, limit:entry.size_bytes});
       if (bytes.diagnostic === "size_mismatch")
         return {...corruptData("scene", path, "size_mismatch"), logContext:{
           stage:"fetch_scene", expected_size:entry.size_bytes, actual_size:bytes.actualSize,

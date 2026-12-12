@@ -174,7 +174,7 @@ pub(super) fn stored_dictionary_manifest(
     text: &str,
     active: &Value,
 ) -> Result<Value, &'static str> {
-    let manifest = dictionary_manifest(text)?;
+    let manifest = distributed_dictionary_manifest(text)?;
     if manifest["dictionary_version"] != active["dictionary_version"]
         || manifest["dictionary_schema_version"] != active["dictionary_schema_version"]
         || manifest["source_commit_sha"] != active["commit_sha"]
@@ -197,6 +197,24 @@ pub(super) fn stored_dictionary_manifest(
         }
     }
     Ok(json!(auxiliary))
+}
+
+pub(super) fn distributed_dictionary_manifest(text: &str) -> Result<Value, &'static str> {
+    let value: Value = strict_json::parse(text).map_err(|_| "invalid_json")?;
+    if value["schema_version"] == 2 {
+        super::package_manifests::validate(text, true)
+    } else {
+        dictionary_manifest(text)
+    }
+}
+
+pub(super) fn distributed_build_manifest(text: &str) -> Result<Value, &'static str> {
+    let value: Value = strict_json::parse(text).map_err(|_| "invalid_json")?;
+    if value["schema_version"] == 4 {
+        super::package_manifests::validate(text, false)
+    } else {
+        static_manifest(text)
+    }
 }
 
 fn build_id(version: &str) -> u64 {
@@ -348,9 +366,9 @@ pub(super) fn project_build_metadata(manifest: &Value) -> Result<Value, &'static
         release_tag: Option<&'a str>,
     }
     #[derive(serde::Serialize)]
-    struct Inventory<'a> {
+    struct Inventory {
         schema_version: u8,
-        files: Vec<&'a Value>,
+        files: Vec<Value>,
     }
     let commit_sha = manifest["game_assets_commit_sha"]
         .as_str()
@@ -364,6 +382,13 @@ pub(super) fn project_build_metadata(manifest: &Value) -> Result<Value, &'static
                 .as_str()
                 .and_then(|path| path.strip_prefix("./"))
                 .is_some_and(managed_build_path)
+        })
+        .map(|entry| {
+            let mut file = entry.clone();
+            if let Some(object) = file.as_object_mut() {
+                object.remove("package");
+            }
+            file
         })
         .collect();
     // Preserve the wrapper field order because the projected inventory is hashed when persisted.

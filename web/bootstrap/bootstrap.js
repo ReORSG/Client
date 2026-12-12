@@ -295,8 +295,10 @@ function showAcquisitionProgress(signal, task, done, total, bytes) {
   const determinate = Number.isSafeInteger(total) && total > 0 && Number.isSafeInteger(done) && done >= 0 && done <= total;
   // Percentage = floor(verified files × 100 / total files).
   status.textContent = determinate ? `${task} ${done} / ${total}（${Math.floor(done * 100 / total)}%）` : task;
-  if (Number.isSafeInteger(bytes?.received) && (bytes.received > 0 || Number.isSafeInteger(bytes.total))) {
-    status.textContent += ` ／ 今回受信 ${bytes.received.toLocaleString("ja-JP")} バイト`;
+  const amount = bytes?.expanded ?? bytes?.received;
+  if (Number.isSafeInteger(amount) && (amount > 0 || Number.isSafeInteger(bytes.total))) {
+    const label = bytes.expanded === undefined ? "今回受信" : "展開済み";
+    status.textContent += ` ／ ${label} ${amount.toLocaleString("ja-JP")} バイト`;
     if (Number.isSafeInteger(bytes.total))
       status.textContent += ` ／ 対象 ${bytes.total.toLocaleString("ja-JP")} バイト`;
   }

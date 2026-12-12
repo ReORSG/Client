@@ -22,10 +22,12 @@ export function createStartupProgress({message, progress, count, byteCount}) {
       const determinate = Number.isSafeInteger(total) && total > 0 &&
         Number.isSafeInteger(completed) && completed >= 0 && completed <= total;
       count.hidden = !determinate;
-      if (Number.isSafeInteger(bytes?.received) && bytes.received >= 0) {
+      const amount = bytes?.expanded ?? bytes?.received;
+      if (Number.isSafeInteger(amount) && amount >= 0) {
         const format = new Intl.NumberFormat("ja-JP");
         byteCount.hidden = false;
-        byteCount.textContent = `受信済み ${format.format(bytes.received)} バイト` +
+        const label = bytes.expanded === undefined ? "受信済み" : "展開済み";
+        byteCount.textContent = `${label} ${format.format(amount)} バイト` +
           (Number.isSafeInteger(bytes.total) ? ` ／ 対象 ${format.format(bytes.total)} バイト` : "");
       } else if (!sameTask) {
         byteCount.hidden = true;

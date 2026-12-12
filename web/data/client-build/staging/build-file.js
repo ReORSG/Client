@@ -3,7 +3,7 @@ import {corruptData} from "../../distribution/distribution-errors.js";
 import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "../../distribution/distribution-files.js";
 import {buildStorageParts} from "../client-build-storage.js";
 
-export async function prepareFile(cache, candidate, entry, scope, contentType, {readSource, reuseStored, signal, onBytes}) {
+export async function prepareFile(cache, candidate, entry, scope, contentType, {readSource, reuseStored, priorId, signal, onBytes}) {
   signal?.throwIfAborted();
   const url = new URL(entry.path, scope);
   const parts = buildStorageParts(candidate.id, entry.path);
@@ -13,7 +13,15 @@ export async function prepareFile(cache, candidate, entry, scope, contentType, {
   if (!collected.ok) {
     if (verifiedStored?.ok) collected = verifiedStored;
     else {
+      if (!entry.package && !readSource && priorId && priorId !== candidate.id) {
+        const old = await readOpfsFileIfPresent(buildStorageParts(priorId, entry.path));
+        const reusable = old && await verifiedBytes(old, entry, "static");
+        if (reusable?.ok) collected = reusable;
+      }
+    }
+    if (!collected.ok) {
       const publishedPath = candidate.generation ? `builds/${candidate.id}/${entry.path}` : entry.path;
+      if (entry.package) return collected;
       const downloaded = readSource ? await readSource(entry)
         : await fetchBytes(publishedPath, {updateRevision:candidate.manifestHash, limit:entry.size_bytes, signal, onBytes});
       signal?.throwIfAborted();

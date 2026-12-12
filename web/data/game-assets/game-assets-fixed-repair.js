@@ -5,7 +5,8 @@ import {buildStorageParts, isActiveBuildWritable} from "../client-build/client-b
 import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";
 import {catalogFeatureKinds, decodeFile, isCatalogFeatureKind} from "./game-assets-files.js";
 import {validateCatalog} from "./game-assets-catalog-validation.js";
-import {boundary, fail, fetchBytes, ok} from "../../shared/io.js";
+import {boundary, fail, ok} from "../../shared/io.js";
+import {readFixedBuildEntry} from "../client-build/staging/build-packages.js";
 import {distributionBaseUrl} from "../../shared/distribution-url.js";
 import {corruptData, invalidPublishedData} from "../distribution/distribution-errors.js";
 
@@ -52,9 +53,7 @@ export async function repairFixedFeatureFiles(wasm, build, {
       const cached = await verifyCachedStaticFile(cache, url, entry, "game_assets");
       let verified = cached;
       if (!cached.ok) {
-        const received = await fetchBytes(`builds/${build.id}/${path}`, {
-          updateRevision:build.manifestHash, limit:entry.size_bytes, signal,
-        });
+        const received = await readFixedBuildEntry(build, entry, signal);
         if (received.diagnostic === "size_mismatch")
           return {...corruptData("game_assets", entry.path, received.diagnostic), logContext:{
             stage:"read_file", expected_size:entry.size_bytes, actual_size:received.actualSize,

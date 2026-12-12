@@ -45,9 +45,9 @@ async function streamPackage(response, handle, expectedSize, signal, onBytes) {
   }
 }
 
-function runPackageWorker(archive, descriptor, files, destination, signal, onProgress) {
+function runPackageWorker(archive, descriptor, files, destination, signal, onProgress, workerUrl) {
   signal?.throwIfAborted();
-  const worker = new Worker(new URL("./package-worker.js", import.meta.url), {type:"module"});
+  const worker = new Worker(workerUrl ?? new URL("./package-worker.js", import.meta.url), {type:"module"});
   const cancel = () => worker.postMessage({type:"cancel"});
   return new Promise((resolve, reject) => {
     worker.onmessage = ({data}) => {
@@ -71,12 +71,21 @@ function runPackageWorker(archive, descriptor, files, destination, signal, onPro
 
 // The caller owns the candidate lock and provides its private scratch directory.
 export async function useVerifiedPackage({
-  response, descriptor, files, scratch, signal, onBytes = () => {}, onProgress = () => {},
+  response, descriptor, files, scratch, signal, workerUrl, onBytes = () => {}, onProgress = () => {},
 }, useFiles) {
   signal?.throwIfAborted();
   if (!Number.isSafeInteger(descriptor.size_bytes) || descriptor.size_bytes < 1 ||
       descriptor.size_bytes > MAX_COMPRESSED_SIZE)
     throw transferFailure("verify_package_size", "ZIP の目録サイズが上限を超えました。");
+  if (typeof navigator.storage?.estimate === "function") {
+    const {usage, quota} = await navigator.storage.estimate();
+    // Old and committed data are already counted in usage. During staging, the
+    // compressed ZIP, the expanded files and a copy to the candidate can coexist.
+    const needed = descriptor.size_bytes + 2 * descriptor.uncompressed_size_bytes;
+    if (Number.isFinite(quota) && Number.isFinite(usage) && needed > quota - usage)
+      throw Object.assign(new Error("ZIP を展開するための端末の空き容量が不足しています。"),
+        {name:"QuotaExceededError", stage:"reserve_package_storage"});
+  }
   const name = crypto.randomUUID();
   const stage = await scratch.getDirectoryHandle(name, {create:true});
   let transferError;
@@ -84,7 +93,7 @@ export async function useVerifiedPackage({
     const handle = await stage.getFileHandle("archive.zip", {create:true});
     await streamPackage(await response(), handle, descriptor.size_bytes, signal, onBytes);
     const destination = await stage.getDirectoryHandle("expanded", {create:true});
-    await runPackageWorker(await handle.getFile(), descriptor, files, destination, signal, onProgress);
+    await runPackageWorker(await handle.getFile(), descriptor, files, destination, signal, onProgress, workerUrl);
     await stage.removeEntry("archive.zip");
     signal?.throwIfAborted();
     return await useFiles(destination);
