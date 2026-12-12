@@ -19,16 +19,19 @@ export async function prepareFile(cache, candidate, entry, scope, contentType, {
       signal?.throwIfAborted();
       if (downloaded.diagnostic === "size_mismatch")
         return {...corruptData("static", entry.path, downloaded.diagnostic),
-          logContext:{stage:"read_file", expected_size:entry.size_bytes, actual_size:downloaded.actualSize,
+          logContext:{stage:"read_file", source:"network", expected_size:entry.size_bytes, actual_size:downloaded.actualSize,
             expected_sha256:entry.sha256, http_status:downloaded.httpStatus}};
-      if (!downloaded.ok) return downloaded;
+      if (!downloaded.ok) return {...downloaded, exception:downloaded.exception, path:entry.path,
+        logContext:{stage:"read_file", expected_size:entry.size_bytes, expected_sha256:entry.sha256}};
       collected = await verifiedBytes(downloaded.value, entry, "static");
-      if (!collected.ok) return collected;
+      if (!collected.ok) return {...collected, logContext:{...collected.logContext, stage:"verify_downloaded_file",
+        http_status:downloaded.httpStatus}};
     }
     signal?.throwIfAborted();
     await cacheStaticFile(cache, url, collected.value, contentType);
     collected = await verifyCachedStaticFile(cache, url, entry, "static");
-    if (!collected.ok) return collected;
+    if (!collected.ok) return {...collected, logContext:{...collected.logContext, stage:"verify_cached_file",
+      expected_size:entry.size_bytes, expected_sha256:entry.sha256}};
   }
   if (verifiedStored?.ok) return verifiedStored;
   signal?.throwIfAborted();

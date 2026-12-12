@@ -34,9 +34,10 @@ function reportBootFailure(operation, failure, build) {
       diagnostic:failure.diagnostic ?? failure.reason ?? failure.logContext?.diagnostic,
       http_status:failure.httpStatus ?? failure.logContext?.http_status,
       expected_build_id:build?.previousId ?? failure.logContext?.expected_build_id,
-      expected_sha256:build?.previousHash ?? failure.logContext?.expected_sha256,
+      expected_sha256:failure.logContext?.expected_sha256 ?? build?.previousHash,
       actual_build_id:build?.id ?? failure.logContext?.actual_build_id,
-      actual_sha256:build?.hash ?? failure.logContext?.actual_sha256,
+      actual_sha256:failure.logContext?.actual_sha256,
+      manifest_sha256:failure.logContext?.manifest_sha256 ?? build?.hash,
       sw_state:navigator.serviceWorker?.controller?.state ?? "uncontrolled"},
   }));
 }

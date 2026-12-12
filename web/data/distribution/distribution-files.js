@@ -1,5 +1,5 @@
 import {assetPolicy, digest, ok, opfsDirectory, readBoundedBody} from "../../shared/io.js";
-import {writeAssetBlob, writeAssetBuffer} from "../storage/asset-blob.js";
+import {assetHash, writeAssetBlob, writeAssetBuffer} from "../storage/asset-blob.js";
 import {corruptData, missingData} from "./distribution-errors.js";
 import {staticManifestPath} from "./distribution-cache-names.js";
 
@@ -78,7 +78,15 @@ export async function storeStaticFile(parts, bytes, entry, kind, signal) {
   const {handle} = bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes)
     ? await writeAssetBuffer(parent, parts.at(-1), bytes, signal, entry.sha256)
     : await writeAssetBlob(parent, parts.at(-1), new Blob([bytes]), signal, entry.sha256);
-  return verifiedBytes(await handle.getFile(), entry, kind);
+  const file = await handle.getFile();
+  const logContext = {stage:"verify_opfs_file", source:"opfs", expected_size:entry.size_bytes,
+    actual_size:file.size, expected_sha256:entry.sha256};
+  if (file.size !== entry.size_bytes)
+    return {...corruptData(kind, entry.path, "size_mismatch"), logContext};
+  const actual = await assetHash(file, signal);
+  if (actual !== entry.sha256)
+    return {...corruptData(kind, entry.path, "hash_mismatch"), logContext:{...logContext, actual_sha256:actual}};
+  return ok(bytes instanceof ArrayBuffer ? bytes : await file.arrayBuffer());
 }
 
 export async function storeCachedStaticFile(cache, entry, baseUrl) {
