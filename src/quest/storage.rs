@@ -31,7 +31,7 @@ pub fn initial_state(sources: &crate::assets::game_assets::Sources) -> Result<Va
     if characters.len() > capacity {
         return Err("Initial ownership exceeds capacity");
     }
-    let mut owned = vec![Value::Null; capacity];
+    let mut owned = vec![empty_owned_slot(); capacity];
     for (index, id) in characters.iter().enumerate() {
         // Ascending Character IDs receive consecutive instance IDs, starting at one.
         owned[index] = json!({"owned_instance_id":index + 1,"character_id":id});
@@ -44,6 +44,10 @@ pub fn initial_state(sources: &crate::assets::game_assets::Sources) -> Result<Va
         "next_gacha_operation_id":1,"last_gacha_time_us":"0"}),
     )
 }
+pub(super) fn empty_owned_slot() -> Value {
+    json!({"owned_instance_id":0,"character_id":0})
+}
+
 pub fn economy_inventory(state: &Value) -> Result<&Value, &'static str> {
     let error = "オフライン経済の保存データが不正です。";
     if state["initialized"] != true
@@ -69,12 +73,14 @@ pub fn economy_inventory(state: &Value) -> Result<&Value, &'static str> {
         .filter(|entries| entries.len() == crate::assets::gacha_source::OWNERSHIP_LIMIT as usize)
         .ok_or(error)?;
     let mut ids = std::collections::BTreeSet::new();
-    for entry in entries.iter().filter(|entry| !entry.is_null()) {
-        if count(&entry["owned_instance_id"])
-            .is_none_or(|id| next.is_some_and(|next| id >= next) || !ids.insert(id))
+    let empty = empty_owned_slot();
+    for entry in entries.iter().filter(|entry| **entry != empty) {
+        if entry.as_object().is_none_or(|record| record.len() != 2)
+            || count(&entry["owned_instance_id"])
+                .is_none_or(|id| next.is_some_and(|next| id >= next) || !ids.insert(id))
             || entry["character_id"]
                 .as_u64()
-                .is_none_or(|id| id >= u64::from(u32::MAX))
+                .is_none_or(|id| id == 0 || id >= u64::from(u32::MAX))
         {
             return Err(error);
         }

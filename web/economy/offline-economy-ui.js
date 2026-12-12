@@ -46,7 +46,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
   }
   function renderControls(economy) {
     const snapshot = economy.ok ? economy.value : null;
-    const ownedSlots = snapshot?.owned?.filter(record => record !== null).length;
+    const ownedSlots = snapshot?.owned?.filter(record => record.owned_instance_id > 0).length;
     const free = ownedSlots === undefined ? null : snapshot.owned.length - ownedSlots;
     balanceStatus.textContent = snapshot?.balances && free !== null
       ? `聖王石 ${snapshot.balances["1"]}・騎士ポイント ${snapshot.balances["3"]}・所持 ${ownedSlots} / ${snapshot.owned.length}・空き ${free}`
@@ -95,7 +95,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
   }
   function renderInventory(economy) {
     const snapshot = economy.ok ? economy.value.owned : null;
-    const records = snapshot?.filter(record => record !== null) ?? [];
+    const records = snapshot?.filter(record => record.owned_instance_id > 0) ?? [];
     inventoryReadRetry.hidden = Boolean(snapshot);
     inventoryStatus.textContent = snapshot
       ? records.length ? `所持 ${records.length} / ${snapshot.length}` : "所持キャラクターはいません。"

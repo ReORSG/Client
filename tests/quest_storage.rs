@@ -176,7 +176,7 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     assert!(
         initial["owned_characters"].as_array().unwrap()[2..]
             .iter()
-            .all(Value::is_null)
+            .all(|slot| slot == &json!({"owned_instance_id":0,"character_id":0}))
     );
     let mut funded = initial.clone();
     funded["balances"]["1"] = json!(50);
@@ -271,13 +271,13 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         .is_err()
     );
     let last_ids = apply(last_ids, "allocateGacha", &json!([])).unwrap()["state"].clone();
-    assert!(last_ids["next_gacha_operation_id"].is_null());
+    assert_eq!(last_ids["next_gacha_operation_id"], 0);
     let mut last_draw = draw.clone();
     last_draw[0]["operation_id"] = json!(LAST_ID);
     last_draw[0]["character_ids"] = json!([1003]);
     let last = apply(last_ids, "commitGacha", &last_draw).unwrap();
     assert_eq!(last["answer"]["awarded"][0]["owned_instance_id"], LAST_ID);
-    assert!(last["state"]["next_owned_instance_id"].is_null());
+    assert_eq!(last["state"]["next_owned_instance_id"], 0);
     assert_eq!(
         apply(last["state"].clone(), "commitGacha", &last_draw).unwrap(),
         last
@@ -290,7 +290,7 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         .iter_mut()
         .enumerate()
     {
-        if slot.is_null() {
+        if slot["owned_instance_id"] == 0 {
             *slot = json!({"owned_instance_id":index + 1,"character_id":1003});
         }
     }
@@ -387,9 +387,9 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         "opening_abilities_applied":true,"ally_hit_combo":0,
         "quest_auto_mode":"manual","quest_speed_multiplier":1,
         "panel_slots":[
-            {"index":0,"effect":null},{"index":1,"effect":"skill_gauge_up"},
+            {"index":0,"effect":""},{"index":1,"effect":"skill_gauge_up"},
             {"index":2,"effect":"normal_attack_damage_1_5"},
-            {"index":3,"effect":"normal_attack_damage_2_0"},{"index":4,"effect":null}
+            {"index":3,"effect":"normal_attack_damage_2_0"},{"index":4,"effect":""}
         ],
         "current_turn":0,"last_ally_attacker_character_id":1001,
         "party_snapshot":{"members":[{"character_id":1001}]},
@@ -397,7 +397,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
             "character": hash, "skill": hash, "ability": hash,
             "quest_rewards": hash, "offline_item": hash
         },
-        "display_metadata_fingerprints":{"character_quest_display":hash,"skill_quest_display":null},
+        "display_metadata_fingerprints":{"character_quest_display":hash,"skill_quest_display":""},
         "enemy_registration_remaining_seconds":"3fc00000","play_time_enabled":true,
         "ally_states":[actor.clone()],"enemy_states":[actor]});
     let current = json!([snapshot.to_string()]);
@@ -709,7 +709,7 @@ fn enemy_gold_uses_primary_slots_and_the_evaluated_ledger() {
     let status = |gold| {
         serde_json::from_value(json!({
             "attribute":0,"hp":1.0,"attack":0.0,"defense":0.0,"speed":1,
-            "skill1":0,"skill2":0,"gold":gold,"objecttype":0,"animationeffect":null
+            "skill1":0,"skill2":0,"gold":gold,"objecttype":0,"animationeffect":0
         }))
         .unwrap()
     };
@@ -733,13 +733,13 @@ fn quest_capacity_bounds_auto_gold_and_four_possible_drops_without_a_roll() {
     };
     let enemy = |id, probability, count| Enemy {
         id,
-        bosstype: None,
+        bosstype: 0,
         drop: [(5, Drop { probability, count })].into(),
     };
     let status = |gold| {
         serde_json::from_value(json!({
             "attribute":0,"hp":1.0,"attack":0.0,"defense":0.0,"speed":1,
-            "skill1":0,"skill2":0,"gold":gold,"objecttype":0,"animationeffect":null
+            "skill1":0,"skill2":0,"gold":gold,"objecttype":0,"animationeffect":0
         }))
         .unwrap()
     };

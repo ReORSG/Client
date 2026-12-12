@@ -178,7 +178,7 @@ fn summary(state: &Value, selected: &BTreeSet<String>, confirmed: &[Value]) -> V
                 _ => confirmed.iter().filter(|f| f["category"] == kind).count(),
             };
             let targets = match kind {
-                "ownership" => json!(state["owned_characters"].as_array().unwrap().iter().filter(|v| !v.is_null()).map(|v|json!({"instance":v["owned_instance_id"],"character":v["character_id"]})).collect::<Vec<_>>()),
+                "ownership" => json!(state["owned_characters"].as_array().unwrap().iter().filter(|v| v["owned_instance_id"] != 0).map(|v|json!({"instance":v["owned_instance_id"],"character":v["character_id"]})).collect::<Vec<_>>()),
                 "history" => json!(state["results"].as_object().unwrap().keys().collect::<Vec<_>>()),
                 "episode" => json!(state["episode_pt_by_character_id"].as_object().unwrap().keys().collect::<Vec<_>>()),
                 s if s.starts_with("currency:") => json!([s.strip_prefix("currency:").unwrap()]),

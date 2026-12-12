@@ -109,19 +109,24 @@ pub(super) fn apply_economy(
             .filter(|a| a.len() == OWNERSHIP_LIMIT as usize)
             .ok_or("Invalid ownership snapshot")?;
         let mut ids = BTreeSet::new();
-        for item in owned.iter().filter(|v| !v.is_null()) {
+        let empty = crate::quest::storage::empty_owned_slot();
+        for item in owned.iter().filter(|item| **item != empty) {
             let id =
                 positive_safe_u64(&item["owned_instance_id"]).ok_or("Invalid owned instance")?;
-            if item["character_id"]
-                .as_u64()
-                .is_none_or(|v| v >= u64::from(u32::MAX))
+            if item.as_object().is_none_or(|record| record.len() != 2)
+                || item["character_id"]
+                    .as_u64()
+                    .is_none_or(|v| v == 0 || v >= u64::from(u32::MAX))
                 || !ids.insert(id)
             {
                 return Err("Invalid owned character");
             }
         }
         if !ids.is_empty() {
-            state["owned_characters"] = json!(vec![Value::Null; OWNERSHIP_LIMIT as usize]);
+            state["owned_characters"] = json!(vec![
+                crate::quest::storage::empty_owned_slot();
+                OWNERSHIP_LIMIT as usize
+            ]);
             bump(state, "inventory_revision")?;
         }
     }

@@ -6,7 +6,7 @@ fn state() -> Value {
         "next_gacha_operation_id":5,"last_gacha_time_us":123,"offline_balance_revision":4,
         "inventory_revision":3,"balances":{"1":8,"2":7,"3":6,"4":5},
         "episode_pt_by_character_id":{"1001":12},"results":{"7":{"quest_run_id":7,"reward_applied":true,"reward_receipt_acknowledged":true}},
-        "applied_runs":[7],"owned_characters":vec![Value::Null;1000]});
+        "applied_runs":[7],"owned_characters":vec![json!({"owned_instance_id":0,"character_id":0}); 1000]});
     state["owned_characters"][0] = json!({"owned_instance_id":8,"character_id":1001});
     state
 }
@@ -31,7 +31,7 @@ fn economic_delete_is_atomic_and_preserves_identity_and_unselected_data() {
             .as_array()
             .unwrap()
             .iter()
-            .all(Value::is_null)
+            .all(|slot| slot == &json!({"owned_instance_id":0,"character_id":0}))
     );
     assert_eq!(state["results"], json!({}));
     assert_eq!(state["episode_pt_by_character_id"], json!({}));

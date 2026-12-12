@@ -1870,7 +1870,7 @@ test("committed recovery fixes a recoverable item while preserving an unresolved
 test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {
   const env = browser();
   const copy = "settings/gacha/owned_characters.json";
-  const owned = Array(1000).fill(null);
+  const owned = Array(1000).fill({owned_instance_id:0,character_id:0});
   owned[0] = {owned_instance_id:1, character_id:1001};
   const initial = {initialized:true, balances:{1:5,2:0,3:0,4:0}, results:{}, applied_runs:[],
     episode_pt_by_character_id:{}, gacha_receipts:{}, owned_characters:owned,
@@ -2087,12 +2087,12 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
     wave_definition_fingerprint_sha256:hash, quest_definition_fingerprint_sha256:hash,
     calculation_master_fingerprints:{character:hash, skill:hash, ability:hash, quest_rewards:hash,
       offline_item:hash},
-    display_metadata_fingerprints:{character_quest_display:null, skill_quest_display:null},
+    display_metadata_fingerprints:{character_quest_display:"", skill_quest_display:""},
     action_queue:[], skill_queue:[], reserved_actions:[], ally_hit_combo:0,
     opening_abilities_applied:true, quest_auto_mode:"manual", quest_speed_multiplier:1,
     enemy_registration_remaining_seconds:"3fc00000", play_time_enabled:true,
-    panel_slots:Array.from({length:5}, (_, index) => ({index,effect:null})),
-    current_turn:0, last_ally_attacker_character_id:null, ally_states:[actor], enemy_states:[actor],
+    panel_slots:Array.from({length:5}, (_, index) => ({index,effect:""})),
+    current_turn:0, last_ally_attacker_character_id:0, ally_states:[actor], enemy_states:[actor],
     party_snapshot:{formation_id:1,members:[]}, party_revision:1,
     wave_plans:[{wave_index:1},{wave_index:2}], final_wave_guaranteed_drop_reserved:false,
     final_wave_guaranteed_drop_claimed:false, drop_slot_count:1,
@@ -2955,9 +2955,9 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
         {item_id:1,count:55},{item_id:2,count:5},{item_id:3,count:1100},
       ]}})],
       ["./assets/quest/1.json", "quest_json", JSON.stringify({
-        enemy_status:{9:{attribute:0,hp:0.25,attack:10000,defense:0,speed:32,skill1:0,skill2:0,gold:3,objecttype:0,animationeffect:null}},
-        wave1:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{},bosstype:null}}}},
-        wave2:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{},bosstype:null}}}},
+        enemy_status:{9:{attribute:0,hp:0.25,attack:10000,defense:0,speed:32,skill1:0,skill2:0,gold:3,objecttype:0,animationeffect:0}},
+        wave1:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{},bosstype:0}}}},
+        wave2:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{},bosstype:0}}}},
       })],
     ];
     for (const [path,,body] of additions) {
@@ -3432,7 +3432,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const receivedEconomy = env.records.get("state");
     assert.equal(receivedEconomy.balances[1],55);
     assert.equal(receivedEconomy.balances[3],1100);
-    const ownedCount = records => records.filter(record => record !== null).length;
+    const ownedCount = records => records.filter(record => record.owned_instance_id > 0).length;
     const initialOwned = ownedCount(receivedEconomy.owned_characters);
     for (const [currency, count, cost] of [["rare",1,5],["rare",10,50],["normal",1,100],["normal",10,1000]]) {
       const quote = await newBuild.quoteDraw(currency, 0, count);

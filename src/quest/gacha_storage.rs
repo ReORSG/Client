@@ -76,7 +76,7 @@ fn capacity(
         .ok_or("Invalid Gacha inventory")?
         .iter()
         .enumerate()
-        .filter_map(|(index, item)| item.is_null().then_some(index));
+        .filter_map(|(index, item)| (item["owned_instance_id"] == 0).then_some(index));
     let free: Vec<_> = free_indices.by_ref().take(draws as usize).collect();
     if free.len() < draws as usize {
         return Err(INVENTORY_SHORTAGE);
@@ -177,7 +177,7 @@ fn advance(current: &Value) -> Result<u64, &'static str> {
 
 pub(super) fn next_id(state: &Value, key: &str) -> Result<Option<u64>, &'static str> {
     match state.get(key) {
-        Some(Value::Null) => Ok(None),
+        Some(value) if value.as_u64() == Some(0) => Ok(None),
         Some(value) => positive_safe_u64(value)
             .map(Some)
             .ok_or("Invalid Gacha ID counter"),
@@ -208,7 +208,7 @@ pub(super) fn allocate(state: &mut Value) -> Result<Value, &'static str> {
     super::storage::economy_inventory(state)?;
     let current =
         next_id(state, "next_gacha_operation_id")?.ok_or("Gacha operation IDs exhausted")?;
-    state["next_gacha_operation_id"] = json!(after_id(current));
+    state["next_gacha_operation_id"] = json!(after_id(current).unwrap_or(0));
     Ok(json!(current))
 }
 
@@ -277,7 +277,7 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
     let last = awarded
         .last()
         .and_then(|award| award["owned_instance_id"].as_u64());
-    state["next_owned_instance_id"] = json!(last.and_then(after_id));
+    state["next_owned_instance_id"] = json!(last.and_then(after_id).unwrap_or(0));
     state["last_gacha_time_us"] = json!(draw.time_us);
     state["gacha_receipts"][key] = receipt.clone();
     Ok(receipt)
