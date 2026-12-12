@@ -1,6 +1,6 @@
 # オフライン版の未確定事項
 
-確認した仕様は `631998f`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
+確認した仕様は `fcf28cc`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
 
 ## 仕様から判断できない事項
 
@@ -11,7 +11,7 @@
 
 ## 本番データまたは受入資料で確認する事項
 
-GameAssets `7e9ad5e` で HTTPS テスト用の配布ビルドを実行しました。Quest ID 0 の敵 5114 に必須の `objecttype` がなく、固定報酬 JSON も未収録のため、配布検証で停止しました。Quest JSON の敵定義と配置を現行形式に更新し、Quest ID 0 の報酬エントリを配布目録に含めた状態で再検証する必要があります。 [Quest 入力設計](../../Specifications/design/game/quest_json_ai_spec.md)
+GameAssets `4678205` で HTTPS テスト用の配布ビルドを確認しました。Quest 0 の敵定義は検証を通過しました。固定報酬 JSON が未収録のため、Quest 0 の報酬エントリを配布目録から解決できず、配布検証で停止しました。 [Quest 入力設計](../../Specifications/design/game/quest_json_ai_spec.md)
 
 同一Scene操作の結果共有は、実行中・成功後・失敗後の再通知と旧トークンの拒否を合成入力で検証済みです。通常起動からの結線初期化、正式コードとRegistryが同一Actionを指す場合の一意実行、実ブラウザーでの検証は残っています。 [Scene Asset Manifest](../../Specifications/design/client/scene_asset_manifest.md)
 
