@@ -110,10 +110,10 @@ impl GameAssetsCore {
                 .map(|voice| serde_json::json!(voice)),
         )
     }
-    pub fn quest_reward_capacity(&self, id: &str, party_text: &str) -> String {
+    pub fn quest_reward_capacity(&self, id: &str, party_text: &str, cleared: bool) -> String {
         let result = serde_json::from_str::<u32>(id)
             .map_err(|_| "不正なQuestIDです。".to_owned())
-            .and_then(|id| self.0.quest_reward_capacity(id, party_text));
+            .and_then(|id| self.0.quest_reward_capacity(id, party_text, cleared));
         crate::platform::response(result)
     }
     pub fn party_character_abilities(&self, collections: Vec<String>) -> String {

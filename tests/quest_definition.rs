@@ -223,7 +223,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         "formation_fingerprint_sha256":hash, "wave_definition_fingerprint_sha256":hash,
         "quest_definition_fingerprint_sha256":hash,
         "calculation_master_fingerprints":{"character":hash,"skill":hash,"ability":hash,
-            "quest_rewards":hash,"offline_item":hash},
+            "offline_item":hash},
         "display_metadata_fingerprints":{"character_quest_display":"","skill_quest_display":""},
         "last_ally_attacker_character_id":0, "current_turn":0, "ally_hit_combo":0,
         "opening_abilities_applied":true,"action_queue":[],"skill_queue":[],"reserved_actions":[],
@@ -240,7 +240,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .as_object_mut()
         .unwrap()
         .extend(wave_fields.as_object().unwrap().clone());
-    let definition = r#"{"enemy_status":{"9":{"attribute":0,"hp":100,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0,"objecttype":0,"animationeffect":0}},"wave1":{"placement":{"mode":"fixed","slots":{"4":{"id":9,"bosstype":0,"multi":[5],"drop":{"3":{"probability":1,"count":2},"10":{"probability":1,"count":4294967296}}}}}}}"#;
+    let definition = r#"{"clear_rewards":[],"enemy_status":{"9":{"attribute":0,"hp":100,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0,"objecttype":0,"animationeffect":0}},"wave1":{"placement":{"mode":"fixed","slots":{"4":{"id":9,"bosstype":0,"multi":[5],"drop":{"3":{"probability":1,"count":2},"10":{"probability":1,"count":4294967296}}}}}}}"#;
     let party = serde_json::from_value(resumable["party_snapshot"].clone()).unwrap();
     use reorsg_client::quest::checkpoint::{AutoMode, InitialWaveInput, prepare_initial_wave};
     let mut first = prepare_initial_wave(
@@ -299,7 +299,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             effects_idle: true,
             living_units_idle: true,
         };
-        assert!(first.final_rewards(&sources).is_err());
+        assert!(first.final_rewards(&sources, false).is_err());
         assert_eq!(
             first.evaluate_wave_end(ready()).unwrap(),
             WaveEndDecision::BeginPreparation
@@ -308,9 +308,16 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             first.evaluate_wave_end(ready()).unwrap(),
             WaveEndDecision::QuestClear
         );
-        assert!(first.final_rewards(&sources).is_err());
+        assert!(first.final_rewards(&sources, false).is_err());
         first.retire_remaining_objects().unwrap();
-        let settled = first.final_rewards(&sources).unwrap();
+        let settled = first.final_rewards(&sources, false).unwrap();
+        let repeat = first.final_rewards(&sources, true).unwrap();
+        assert_eq!(repeat["rewards"]["gold_breakdown"]["fixed"], 0);
+        assert_eq!(repeat["rewards"]["drops"], settled["rewards"]["drops"]);
+        assert_eq!(
+            repeat["rewards"]["episode_pt_by_character_id"],
+            settled["rewards"]["episode_pt_by_character_id"]
+        );
         assert_eq!(settled["quest_run_id"], 1);
         assert_eq!(settled["quest_id"], 23);
         assert_eq!(
@@ -327,7 +334,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         );
         use reorsg_client::quest::storage::apply;
         let rewards = &settled["rewards"];
-        let state = json!({"initialized":true,"next_run_id":2,"applied_runs":[],"results":{},
+        let state = json!({"initialized":true,"quest_clear_flags":{},"next_run_id":2,"applied_runs":[],"results":{},
             "offline_balance_revision":0,"episode_pt_by_character_id":{},
             "balances":{"1":0,"2":0,"3":0,"4":0}});
         let finalized = apply(
@@ -2204,7 +2211,7 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
     });
     let last_drop = json!({"1":{"probability":1.0,"count":4294967296u64}});
     let quest = json!({
-        "enemy_status":{"8":{"attribute":0,"hp":100,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0,"objecttype":1,"animationeffect":0},"9":{"attribute":0,"hp":100,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0,"objecttype":2,"animationeffect":0}},
+        "clear_rewards":[], "enemy_status":{"8":{"attribute":0,"hp":100,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0,"objecttype":1,"animationeffect":0},"9":{"attribute":0,"hp":100,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0,"objecttype":2,"animationeffect":0}},
         "wave1":{"placement":{"mode":"fixed","slots":{"3":{"id":8,"bosstype":0,"multi":[1],"drop":early_drops}}}},
         "wave2":{"placement":{"mode":"auto","min_count":1,"max_count":1,"candidates":[
             {"id":9,"bosstype":0,"drop":last_drop},{"id":9,"bosstype":1,"drop":last_drop}
@@ -2288,7 +2295,7 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
 
 #[test]
 fn checkpoint_inputs_resolve_the_saved_quest_and_optional_display_presence() {
-    use reorsg_client::assets::game_assets::{Entry, Manifest, QuestRewardSource};
+    use reorsg_client::assets::game_assets::{Entry, Manifest};
     use reorsg_client::quest::checkpoint::input_entries;
 
     let hash = "a".repeat(64);
@@ -2310,53 +2317,35 @@ fn checkpoint_inputs_resolve_the_saved_quest_and_optional_display_presence() {
             ),
             entry("skill_csv", "./assets/data/skill/skill_master.csv"),
             entry("ability_csv", "./assets/data/ability/ability_master.csv"),
-            entry("quest_rewards_json", "./assets/data/other_rewards.json"),
-            entry("quest_rewards_json", "./assets/data/rewards.json"),
             entry("offline_item_csv", "./assets/data/items.csv"),
         ],
     };
     let mut snapshot = json!({"quest_id":7,
         "quest_definition_fingerprint_sha256":hash,"formation_fingerprint_sha256":hash,
         "calculation_master_fingerprints":{
-            "character":hash,"skill":hash,"ability":hash,"quest_rewards":hash,
+            "character":hash,"skill":hash,"ability":hash,
             "offline_item":hash
         },
         "display_metadata_fingerprints":{"character_quest_display":"","skill_quest_display":""}
     });
-    let rewards = [(
-        "7".to_owned(),
-        QuestRewardSource {
-            path: "./assets/data/rewards.json".to_owned(),
-            sha256: hash.clone(),
-        },
-    )]
-    .into();
-    let inputs = input_entries(&snapshot, &manifest, &rewards).unwrap();
-    assert_eq!(inputs.len(), 7);
+    let inputs = input_entries(&snapshot, &manifest).unwrap();
+    assert_eq!(inputs.len(), 6);
     assert_eq!(inputs[0].path, "./assets/quest/7.json");
     let mut wrong_digest = snapshot.clone();
-    wrong_digest["calculation_master_fingerprints"]["quest_rewards"] = json!("b".repeat(64));
-    assert!(input_entries(&wrong_digest, &manifest, &rewards).is_err());
+    wrong_digest["quest_definition_fingerprint_sha256"] = json!("b".repeat(64));
+    assert!(input_entries(&wrong_digest, &manifest).is_err());
     wrong_digest = snapshot.clone();
     wrong_digest["calculation_master_fingerprints"]["skill_quest_logic"] = json!("b".repeat(64));
-    assert!(input_entries(&wrong_digest, &manifest, &rewards).is_err());
-    assert!(
-        inputs
-            .iter()
-            .any(|entry| entry.path == "./assets/data/rewards.json")
-    );
+    assert!(input_entries(&wrong_digest, &manifest).is_err());
     manifest.files.push(entry(
         "skill_quest_display_json",
         "./assets/data/skill/skill_quest_display.json",
     ));
-    assert!(input_entries(&snapshot, &manifest, &rewards).is_err());
+    assert!(input_entries(&snapshot, &manifest).is_err());
     snapshot["display_metadata_fingerprints"]["skill_quest_display"] = json!(hash);
-    assert_eq!(
-        input_entries(&snapshot, &manifest, &rewards).unwrap().len(),
-        8
-    );
+    assert_eq!(input_entries(&snapshot, &manifest).unwrap().len(), 7);
     snapshot["calculation_master_fingerprints"]["quest_metadata"] = json!("b".repeat(64));
-    assert!(input_entries(&snapshot, &manifest, &rewards).is_err());
+    assert!(input_entries(&snapshot, &manifest).is_err());
 }
 
 #[test]
@@ -2425,7 +2414,7 @@ fn enemy_display_bindings_are_quest_and_orientation_specific() {
 }
 
 fn quest() -> Value {
-    json!({"enemy_status":{"9":{"attribute":0,"hp":0.5,"attack":0,"defense":2.5,
+    json!({"clear_rewards":[],"enemy_status":{"9":{"attribute":0,"hp":0.5,"attack":0,"defense":2.5,
         "speed":32,"skill1":1,"skill2":0,"gold":u32::MAX,"objecttype":0,"animationeffect":0}},
         "wave1":{"placement":{"mode":"fixed","slots":{"1":{"id":9,"bosstype":0,"multi":[],"drop":{}}}}}})
 }
@@ -2617,7 +2606,6 @@ fn unresolved_skill_blocks_only_its_quest() {
     let display_path = "./assets/data/character/character_quest_display.json";
     let skill_display_path = "./assets/data/skill/skill_quest_display.json";
     let character_path = "./assets/data/character/character_master.csv";
-    let rewards_path = "./assets/data/rewards.json";
     let mut files = BTreeMap::from([
         (display_path.into(), json!({"schema_version":1,"characters":{"1009":{"animationeffect":17}}}).to_string()),
         (skill_display_path.into(), json!({"schema_version":1,"skills":{
@@ -2627,7 +2615,6 @@ fn unresolved_skill_blocks_only_its_quest() {
             "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n",
             "1009,0,0,100,1,1,1,1,0,0,0,0,0,0\n"
         ).into()),
-        (rewards_path.into(), json!({"quest_rewards":{"1":[{"item_id":99,"count":1}],"2":[]}}).to_string()),
         ("./assets/data/skill/skill_master.csv".into(), concat!(
             "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
             "1,,,ENEMY_ONE_ATTACK,,1,0,0\n",
@@ -2647,15 +2634,13 @@ fn unresolved_skill_blocks_only_its_quest() {
                     "skill_quest_display_json"
                 } else if path == character_path {
                     "character_csv"
-                } else if path == rewards_path {
-                    "quest_rewards_json"
                 } else if path.ends_with(".csv") {"skill_csv"} else {"quest_json"},
                 "sha256":"a".repeat(64),"size_bytes":text.len()
             })
         })
         .collect();
     let manifest_text = json!({"schema_version":1,"files":entries}).to_string();
-    let mut manifest = manifest(&manifest_text).unwrap();
+    let manifest = manifest(&manifest_text).unwrap();
     let parsed = sources(&manifest, &files).unwrap();
     let mut catalog = reorsg_client::assets::catalog::Catalog::default();
     catalog
@@ -2936,14 +2921,28 @@ fn unresolved_skill_blocks_only_its_quest() {
         Value::Null
     );
     assert_eq!(parsed.quest_enemies[&2]["9"].objecttype, 0);
-    assert!(parsed.quest_blockers[&1].contains("invalid_offline_reward"));
-    assert!(!parsed.rewards.contains_key("1"));
-    assert!(!parsed.quest_reward_sources.contains_key("1"));
-    assert!(parsed.rewards.contains_key("2"));
-    let mut missing_rewards = files.clone();
-    missing_rewards.insert(rewards_path.into(), json!({"quest_rewards":{}}).to_string());
-    let missing = sources(&manifest, &missing_rewards).unwrap();
-    assert!(missing.quest_blockers[&2].contains("quest_rewards_entry_missing"));
+    assert!(parsed.rewards["2"].is_empty());
+    for bad in [
+        None,
+        Some(Value::Null),
+        Some(json!([{"item_id":99,"count":1}])),
+    ] {
+        let mut missing_rewards = files.clone();
+        let mut invalid = resolved.clone();
+        match bad {
+            Some(value) => invalid["clear_rewards"] = value,
+            None => {
+                invalid.as_object_mut().unwrap().remove("clear_rewards");
+            }
+        }
+        missing_rewards.insert("./assets/quest/2.json".into(), invalid.to_string());
+        let missing = sources(&manifest, &missing_rewards).unwrap();
+        assert!(
+            missing.quest_blockers[&2]
+                .iter()
+                .any(|reason| reason.contains("clear_rewards"))
+        );
+    }
     files.insert("./assets/quest/1.json".into(), "{}".into());
     let invalid_definition = sources(&manifest, &files).unwrap();
     assert!(
@@ -2954,35 +2953,6 @@ fn unresolved_skill_blocks_only_its_quest() {
     assert!(invalid_definition.quest_blockers[&2].is_empty());
     assert!(!invalid_definition.quest_enemies.contains_key(&1));
     assert!(!invalid_definition.quest_waves.contains_key(&1));
-    let other = "./assets/data/another_catalog.json";
-    let other_text = json!({"quest_rewards":{"1":[]}}).to_string();
-    manifest
-        .files
-        .push(reorsg_client::assets::game_assets::Entry {
-            path: other.into(),
-            kind: "quest_rewards_json".into(),
-            sha256: "b".repeat(64),
-            size_bytes: other_text.len() as u64,
-        });
-    files.insert(other.into(), other_text);
-    assert!(
-        sources(&manifest, &files)
-            .err()
-            .unwrap()
-            .contains("duplicate_catalog_id: QuestID 1")
-    );
-    files.insert(
-        rewards_path.into(),
-        json!({"quest_rewards":{"2":[],"999":[{"item_id":99,"count":1}]}}).to_string(),
-    );
-    let split = sources(&manifest, &files).unwrap();
-    assert_eq!(split.quest_reward_sources["1"].path, other);
-    assert_eq!(split.quest_reward_sources["1"].sha256, "b".repeat(64));
-    assert_eq!(split.quest_reward_sources["2"].path, rewards_path);
-    assert_eq!(split.quest_reward_sources["2"].sha256, "a".repeat(64));
-    assert!(split.quest_blockers[&2].is_empty());
-    assert!(!split.rewards.contains_key("999"));
-    assert!(!split.quest_reward_sources.contains_key("999"));
     let sources = parsed;
     assert!(
         sources.quest_blockers[&1]

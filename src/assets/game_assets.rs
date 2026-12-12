@@ -34,15 +34,8 @@ pub struct Sources {
     pub quest_blockers: BTreeMap<u32, BTreeSet<String>>,
     pub items: BTreeMap<String, crate::quest::data::OfflineItem>,
     pub rewards: BTreeMap<String, Vec<crate::quest::data::Reward>>,
-    #[serde(skip)]
-    pub quest_reward_sources: BTreeMap<String, QuestRewardSource>,
     pub quest_paths: BTreeMap<u32, String>,
     pub blockers: BTreeSet<String>,
-}
-
-pub struct QuestRewardSource {
-    pub path: String,
-    pub sha256: String,
 }
 
 pub fn is_catalog_text(kind: &str) -> bool {
@@ -103,7 +96,6 @@ pub(super) fn sources_with_invalid_text(
         "tactics_csv",
         "formation_csv",
         "quest_json",
-        "quest_rewards_json",
         "offline_item_csv",
     ] {
         if !kinds.contains(required) {
@@ -258,30 +250,6 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
         }
         "offline_item_csv" => {
             result.items = crate::assets::offline_item_source::parse(text)?;
-        }
-        "quest_rewards_json" => {
-            let catalog: crate::quest::data::RewardCatalog =
-                crate::serialization::json::parse(text)?;
-            for (quest, rewards) in catalog.quest_rewards {
-                crate::serialization::json::canonical_u32(&quest)?;
-                if let std::collections::btree_map::Entry::Vacant(slot) =
-                    result.rewards.entry(quest.clone())
-                {
-                    slot.insert(rewards);
-                    result.quest_reward_sources.insert(
-                        quest,
-                        QuestRewardSource {
-                            path: entry.path.clone(),
-                            sha256: entry.sha256.clone(),
-                        },
-                    );
-                } else {
-                    return Err(format!(
-                        "duplicate_catalog_id: QuestID {quest} in {}",
-                        entry.path
-                    ));
-                }
-            }
         }
         "quest_json" => {
             result

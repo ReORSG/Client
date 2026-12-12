@@ -247,12 +247,6 @@ impl<'de> Deserialize<'de> for U64Decimal {
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct RewardCatalog {
-    pub quest_rewards: BTreeMap<String, Vec<Reward>>,
-}
-
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct Reward {
     pub item_id: u32,
     pub count: u64,
@@ -268,24 +262,6 @@ pub struct OfflineItem {
     pub description: String,
 }
 
-impl RewardCatalog {
-    pub fn validate(&self, quests: &BTreeSet<u32>, items: &BTreeSet<u32>) -> Result<(), String> {
-        for (key, rewards) in &self.quest_rewards {
-            if !quests.contains(&crate::serialization::json::canonical_u32(key)?) {
-                return Err("unknown QuestID in rewards".into());
-            }
-            for reward in rewards {
-                if reward.item_id == 0
-                    || !(1..=MAX_OFFLINE_AMOUNT).contains(&reward.count)
-                    || !items.contains(&reward.item_id)
-                {
-                    return Err("invalid offline reward".into());
-                }
-            }
-        }
-        Ok(())
-    }
-}
 pub(crate) fn present_option<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,

@@ -58,14 +58,21 @@ export class CatalogQuestSession {
   changeActiveQuestOption(option, now) { this.#questClock.changeOption(option, now); }
   resumeQuestWave(checkpointDigest, current) {
     return resumeQuestCheckpoint(checkpointDigest,
-      checkpoint => this.verifyQuestCheckpoint(checkpoint, {restore: true, current}), current);
+      async (checkpoint, storage) => {
+        const saved = JSON.parse(checkpoint);
+        const party = JSON.stringify({schema_version:3, ...saved.party_snapshot, revision:saved.party_revision});
+        const capacity = await storage.checkRewardCapacity(
+          cleared => this.#questRewardCapacity(saved.quest_id, party, cleared), saved.quest_id);
+        if (!capacity.ok) return capacity;
+        return this.verifyQuestCheckpoint(checkpoint, {restore:true, current});
+      }, current);
   }
   startQuestWave(questId, readStartInputs, options) {
     return startCatalogQuestWave({
       wasm:this.#wasm,
       readCatalog:() => this.#readCatalog(),
       questReady:id => this.#questReady(id),
-      questRewardCapacity:(id, party) => this.#questRewardCapacity(id, party),
+      questRewardCapacity:(id, party, cleared) => this.#questRewardCapacity(id, party, cleared),
       saveWave:(wave, storage, input, current) => this.#saveQuestWave(wave, storage, input, current),
       waves:this.#questWaves,
     }, questId, readStartInputs, options);
@@ -117,7 +124,7 @@ export class CatalogQuestSession {
       saveWave:(wave, storage, input, current) => this.#saveQuestWave(wave, storage, input, current),
       detachClock:wave => this.detachQuestClock(wave),
       readMarker:this.#readMarker,
-      questRewardCapacity:(id, party) => this.#questRewardCapacity(id, party),
+      questRewardCapacity:(id, party, cleared) => this.#questRewardCapacity(id, party, cleared),
       verifyQuestCheckpoint:(checkpoint, options) => this.verifyQuestCheckpoint(checkpoint, options),
       forgetWave:wave => this.#questWaves.delete(wave),
     };

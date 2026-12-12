@@ -1872,7 +1872,7 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
   const copy = "settings/gacha/owned_characters.json";
   const owned = Array(1000).fill({owned_instance_id:0,character_id:0});
   owned[0] = {owned_instance_id:1, character_id:1001};
-  const initial = {initialized:true, balances:{1:5,2:0,3:0,4:0}, results:{}, applied_runs:[],
+  const initial = {initialized:true,quest_clear_flags:{}, balances:{1:5,2:0,3:0,4:0}, results:{}, applied_runs:[],
     episode_pt_by_character_id:{}, gacha_receipts:{}, owned_characters:owned,
     next_run_id:1, next_owned_instance_id:2, next_gacha_operation_id:1,
     offline_balance_revision:0, inventory_revision:0, last_gacha_time_us:0};
@@ -2075,7 +2075,7 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
 test("Quest checkpoint save waits for asynchronous input and readback checks", async t => {
   const env = browser();
   t.after(() => env.restore());
-  env.records.set("state", {initialized:true, balances:{}, applied_runs:[], results:{},
+  env.records.set("state", {initialized:true,quest_clear_flags:{}, balances:{}, applied_runs:[], results:{},
     episode_pt_by_character_id:{}, offline_balance_revision:0, next_run_id:3});
   const path = ".cache/quest.json";
   const hash = "a".repeat(64);
@@ -2085,7 +2085,7 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   const text = JSON.stringify({schema_version:4, quest_run_id:1, quest_id:1, resume_wave_index:1,
     quest_initial_seed:"1", prng_state:"2", formation_fingerprint_sha256:hash,
     wave_definition_fingerprint_sha256:hash, quest_definition_fingerprint_sha256:hash,
-    calculation_master_fingerprints:{character:hash, skill:hash, ability:hash, quest_rewards:hash,
+    calculation_master_fingerprints:{character:hash, skill:hash, ability:hash,
       offline_item:hash},
     display_metadata_fingerprints:{character_quest_display:"", skill_quest_display:""},
     action_queue:[], skill_queue:[], reserved_actions:[], ally_hit_combo:0,
@@ -2316,7 +2316,7 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
   const path = ".cache/quest.json";
   const result = {quest_run_id:1,quest_id:9,result_finalized:true,reward_applied:false,
     reward_receipt_acknowledged:false,fixed_rewards:[],drops:[],gold_reward:{item_id:2,count:30}};
-  const state = {initialized:true,balances:{2:Number.MAX_SAFE_INTEGER - 20},applied_runs:[],offline_balance_revision:0,
+  const state = {initialized:true,quest_clear_flags:{},balances:{2:Number.MAX_SAFE_INTEGER - 20},applied_runs:[],offline_balance_revision:0,
     next_run_id:3,results:{1:result}};
   try {
     assert.deepEqual((await readQuestRecovery()).value,{kind:"home"});
@@ -2950,10 +2950,9 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
         "ID,Name,Description,TP,Target,LimitType,Limit,Effect,EffectLevel,Talent\n1,,,0,PARTY_ALL,Time,5,BUFF_ATK_DEF,7,0\n"],
       ["./assets/data/formation/formation.csv", "formation_csv",
         "ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,GridID4,Effect,GridID5,Effect\n1,Example,,1,BATTLE_ALL_ATKUP1,,,,,,,,\n"],
-      ["./assets/data/rewards.json", "quest_rewards_json", JSON.stringify({quest_rewards:{1:[
-        {item_id:1,count:55},{item_id:2,count:5},{item_id:3,count:1100},
-      ]}})],
       ["./assets/quest/1.json", "quest_json", JSON.stringify({
+        clear_rewards:[        {item_id:1,count:55},{item_id:2,count:5},{item_id:3,count:1100},
+        ],
         enemy_status:{9:{attribute:0,hp:0.25,attack:10000,defense:0,speed:32,skill1:0,skill2:0,gold:3,objecttype:0,animationeffect:0}},
         wave1:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{},bosstype:0}}}},
         wave2:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{},bosstype:0}}}},
@@ -3395,6 +3394,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.deepEqual(receipt.gold_reward,{item_id:2,count:11});
     assert.deepEqual(receipt.gold_breakdown,{enemy:6,fixed:5,drop:0});
     assert.deepEqual(receipt.fixed_rewards,[{item_id:1,count:55},{item_id:3,count:1100}]);
+    assert.deepEqual(env.records.get("state").quest_clear_flags,{});
     assert.equal(env.records.get("state").balances[1],0);
     assert.equal(env.records.get("state").balances[3],0);
     const originalGold = env.records.get("state").balances[2];
@@ -3429,6 +3429,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(rewardPanel.hidden,true);
     assert.equal((await readQuestRecovery()).value.kind,"home");
     const receivedEconomy = env.records.get("state");
+    assert.deepEqual(receivedEconomy.quest_clear_flags,{"1.json":true});
     assert.equal(receivedEconomy.balances[1],55);
     assert.equal(receivedEconomy.balances[3],1100);
     const ownedCount = records => records.filter(record => record.owned_instance_id > 0).length;
@@ -3587,7 +3588,7 @@ test("managed data switch waits for checkpoints and unacknowledged Quest rewards
     env.files.delete(".cache/quest.json");
     const result = {quest_run_id:1, quest_id:1, result_finalized:true, reward_applied:false,
       reward_receipt_acknowledged:false, fixed_rewards:[], drops:[]};
-    const state = {initialized:true, balances:{}, next_run_id:2, applied_runs:[], results:{"1":result}};
+    const state = {initialized:true,quest_clear_flags:{}, balances:{}, next_run_id:2, applied_runs:[], results:{"1":result}};
     env.records.set("state", state);
     assert.equal(await questBlocksDataSwitch(), true);
     env.records.set("state", {...state, applied_runs:[1],

@@ -75,29 +75,8 @@ pub(super) fn validate_references(
         .keys()
         .map(|id| crate::serialization::json::canonical_u32(id))
         .collect::<Result<BTreeSet<_>, _>>()?;
-    result.rewards.retain(|key, _| {
-        key.parse::<u32>()
-            .is_ok_and(|id| result.quest_paths.contains_key(&id))
-    });
-    for (key, rewards) in &result.rewards {
-        let id = crate::serialization::json::canonical_u32(key)?;
-        if rewards.iter().any(|reward| {
-            reward.item_id == 0
-                || !(1..=crate::quest::data::MAX_OFFLINE_AMOUNT).contains(&reward.count)
-                || !item_ids.contains(&reward.item_id)
-        }) {
-            result
-                .quest_blockers
-                .entry(id)
-                .or_default()
-                .insert("invalid_offline_reward".into());
-        }
-    }
     for (id, path) in &result.quest_paths {
         let mut blockers = result.quest_blockers.remove(id).unwrap_or_default();
-        if !result.rewards.contains_key(&id.to_string()) {
-            blockers.insert("quest_rewards_entry_missing".into());
-        }
         let Some(text) = files.get(path) else {
             result.quest_blockers.insert(*id, blockers);
             continue;
@@ -124,19 +103,13 @@ pub(super) fn validate_references(
                 }
             }
         }
+        result
+            .rewards
+            .insert(id.to_string(), definition.clear_rewards);
         result.quest_enemies.insert(*id, definition.enemy_status);
         result.quest_waves.insert(*id, definition.waves);
         result.quest_blockers.insert(*id, blockers);
     }
-    result.rewards.retain(|key, _| {
-        key.parse::<u32>()
-            .ok()
-            .and_then(|id| result.quest_blockers.get(&id))
-            .is_none_or(|reasons| !reasons.contains("invalid_offline_reward"))
-    });
-    result
-        .quest_reward_sources
-        .retain(|id, _| result.rewards.contains_key(id));
     Ok(())
 }
 

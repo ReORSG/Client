@@ -33,10 +33,13 @@ export async function finalizeQuest(context, wave, storage, onRetired) {
     const retired = await presentQuestRetirement(context.retirements, wave, true, onRetired);
     if (!retired.ok) return retired;
     if (input.marker !== context.readCatalog().marker) return fail(QUEST_DATA_CHANGED);
-    const result = JSON.parse(context.readCatalog().core.final_quest_rewards(wave));
-    if (!result.ok) return result;
-    const {quest_id, quest_run_id, rewards} = result.value;
-    const saved = await storage.finalize(quest_run_id, quest_id, rewards,
+    const run = JSON.parse(wave.quest_run_id());
+    if (!run.ok) return run;
+    const rewards = cleared => {
+      const result = JSON.parse(context.readCatalog().core.final_quest_rewards(wave, cleared));
+      return result.ok ? {ok:true, value:result.value.rewards} : result;
+    };
+    const saved = await storage.finalize(run.value, wave.quest_id(), rewards,
       checkpoint => JSON.parse(wave.matches_committed_checkpoint(checkpoint)));
     if (saved.ok) {
       context.detachClock(wave);

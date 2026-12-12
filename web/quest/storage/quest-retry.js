@@ -29,9 +29,8 @@ async function saveQuestRetry(context, storage, identity, marker, current = () =
   const active = () => current() && marker === context.readMarker();
   try {
     const {quest_id, party} = identity;
-    const capacity = context.questRewardCapacity(quest_id, JSON.stringify(party));
-    if (!capacity.ok) return capacity;
-    const saved = await storage.retryCheckpoint(identity, capacity.value, async checkpoint => {
+    const capacity = cleared => context.questRewardCapacity(quest_id, JSON.stringify(party), cleared);
+    const saved = await storage.retryCheckpoint(identity, capacity, async checkpoint => {
       if (marker !== context.readMarker()) return fail(QUEST_DATA_CHANGED);
       if (prepared?.text === checkpoint) return beforeAllocation?.verifyLocked?.() ?? ok(null);
       const restored = await context.verifyQuestCheckpoint(checkpoint, {restore:true});

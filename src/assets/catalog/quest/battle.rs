@@ -100,9 +100,10 @@ impl Catalog {
     pub fn final_quest_rewards(
         &self,
         wave: &crate::quest::checkpoint::RestoredWave,
+        cleared: bool,
     ) -> Result<Value, String> {
         let sources = self.verified_quest_sources()?;
-        wave.final_rewards(sources)
+        wave.final_rewards(sources, cleared)
     }
 
     #[cfg(target_arch = "wasm32")]

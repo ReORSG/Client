@@ -2,7 +2,7 @@ use reorsg_client::quest::deletion as d;
 use serde_json::{Value, json};
 
 fn state() -> Value {
-    let mut state = json!({"initialized":true,"next_run_id":8,"next_owned_instance_id":9,
+    let mut state = json!({"initialized":true,"quest_clear_flags":{"23.json":true},"next_run_id":8,"next_owned_instance_id":9,
         "next_gacha_operation_id":5,"last_gacha_time_us":123,"offline_balance_revision":4,
         "inventory_revision":3,"balances":{"1":8,"2":7,"3":6,"4":5},
         "episode_pt_by_character_id":{"1001":12},"results":{"7":{"quest_run_id":7,"reward_applied":true,"reward_receipt_acknowledged":true}},
@@ -34,6 +34,7 @@ fn economic_delete_is_atomic_and_preserves_identity_and_unselected_data() {
             .all(|slot| slot == &json!({"owned_instance_id":0,"character_id":0}))
     );
     assert_eq!(state["results"], json!({}));
+    assert_eq!(state["quest_clear_flags"], json!({"23.json":true}));
     assert_eq!(state["episode_pt_by_character_id"], json!({}));
     for key in [
         "initialized",

@@ -210,6 +210,10 @@ impl QuestWaveCore {
     pub fn wave_index(&self) -> u32 {
         self.wave.wave_index
     }
+    pub fn quest_run_id(&self) -> String {
+        crate::platform::response(self.wave.quest_run_id().map(serde_json::Value::from))
+    }
+
     pub fn quest_id(&self) -> u32 {
         self.wave.quest_id()
     }
@@ -382,8 +386,8 @@ impl GameAssetsCore {
             None => serde_json::Value::Null,
         }))
     }
-    pub fn final_quest_rewards(&self, wave: &QuestWaveCore) -> String {
-        crate::platform::response(self.0.final_quest_rewards(&wave.wave))
+    pub fn final_quest_rewards(&self, wave: &QuestWaveCore, cleared: bool) -> String {
+        crate::platform::response(self.0.final_quest_rewards(&wave.wave, cleared))
     }
     pub fn quest_checkpoint_inputs(&self, checkpoint: &str, manifest: &str) -> String {
         crate::platform::response(self.0.quest_checkpoint_inputs(checkpoint, manifest))

@@ -45,8 +45,7 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
     if (!active()) return fail("クエストの開始操作が更新されました。");
     const {party_snapshot, party_revision, settings} = inputs.value;
     const party = {schema_version:3, ...party_snapshot, revision:party_revision};
-    const capacity = context.questRewardCapacity(questId, JSON.stringify(party));
-    if (!capacity.ok) return capacity;
+    const capacity = cleared => context.questRewardCapacity(questId, JSON.stringify(party), cleared);
     const verify = async () => {
       const partyCheck = verifyParty ? await verifyParty(party_revision) : ok(null);
       return partyCheck.ok && verifyResources ? verifyResources() : partyCheck;
@@ -60,8 +59,8 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
     if (marker !== context.readCatalog().marker) return fail(QUEST_DATA_CHANGED);
     if (!active()) return fail("クエストの開始操作が更新されました。");
     setStage?.("全 Wave の配置と開始状態を準備中", "quest_wave_preparation");
-    const allocated = await storage.allocateRun(capacity.value, {
-      current:active, verify,
+    const allocated = await storage.allocateRun(capacity, {
+      current:active, verify, questId,
     });
     if (!allocated.ok) return allocated;
     if (marker !== context.readCatalog().marker) return fail(QUEST_DATA_CHANGED);

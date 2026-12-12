@@ -49,7 +49,7 @@ export class GameAssets {
       readCore:() => this.#core,
       readMarker:() => this.#published,
       questReady:id => this.questReady(id),
-      questRewardCapacity:(id, party) => this.questRewardCapacity(id, party),
+      questRewardCapacity:(id, party, cleared) => this.questRewardCapacity(id, party, cleared),
     });
     this.#displayModels = new DisplayModelSessions(wasm);
     this.#characterFallback = new CharacterFallback(wasm, source, signal => this.#distributionManifest(signal), clientBuild?.id);
@@ -102,8 +102,8 @@ export class GameAssets {
     return readOfflineHomeProgress(state => JSON.parse(this.#core.home_progress(JSON.stringify(state), collections)));
   }
   offlineItemLabel(id) { return this.#core.offline_item_label(id); }
-  questRewardCapacity(id, partyText) {
-    const result = JSON.parse(this.#core.quest_reward_capacity(JSON.stringify(id) ?? "null", partyText));
+  questRewardCapacity(id, partyText, cleared) {
+    const result = JSON.parse(this.#core.quest_reward_capacity(JSON.stringify(id) ?? "null", partyText, cleared));
     if (!result.ok && result.error?.startsWith("blocked_spec:")) {
       return {...result, kind:"blocked_spec", code:"QUEST_SKILL_BLOCKED_SPEC",
         diagnostic:result.error, error:"編成に実行条件が未確定のSkillが含まれています。"};

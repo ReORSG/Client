@@ -365,7 +365,7 @@ fn party_edits_require_the_current_revision() {
 #[test]
 fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     assert!(apply(Value::Null, "allocateRun", &json!([])).is_err());
-    let initialized = json!({"initialized":true,"applied_runs":[],"next_run_id":1,"offline_balance_revision":0,
+    let initialized = json!({"initialized":true,"quest_clear_flags":{},"applied_runs":[],"next_run_id":1,"offline_balance_revision":0,
         "balances":{"4":9007199254740990u64},"episode_pt_by_character_id":{},"results":{}});
     let capacity = json!([{"item_amounts":{"4":1},"episode_pt_by_character_id":{"1001":100}}]);
     let excess = json!([{"item_amounts":{"4":2},"episode_pt_by_character_id":{"1001":100}}]);
@@ -395,7 +395,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         "party_snapshot":{"members":[{"character_id":1001}]},
         "calculation_master_fingerprints":{
             "character": hash, "skill": hash, "ability": hash,
-            "quest_rewards": hash, "offline_item": hash
+            "offline_item": hash
         },
         "display_metadata_fingerprints":{"character_quest_display":hash,"skill_quest_display":""},
         "enemy_registration_remaining_seconds":"3fc00000","play_time_enabled":true,
@@ -517,6 +517,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         {"1001":125,"1002":100},{"item_id":2,"count":315}]);
     let finalized = apply(state, "finalize", &args).unwrap();
     let state = finalized["state"].clone();
+    assert_eq!(state["quest_clear_flags"], json!({}));
     assert_eq!(
         apply(state.clone(), "finalize", &args).unwrap()["answer"],
         finalized["answer"]
@@ -532,6 +533,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     let first = apply(state, "receive", &json!([1])).unwrap();
     let again = apply(first["state"].clone(), "receive", &json!([1])).unwrap();
     assert_eq!(first, again);
+    assert_eq!(again["state"]["quest_clear_flags"], json!({"23.json":true}));
     let mut unverified = first["state"].clone();
     unverified["applied_runs"] = json!([]);
     assert!(apply(unverified.clone(), "receive", &json!([1])).is_err());
@@ -563,9 +565,22 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         .is_err()
     );
     let acknowledged = apply(again["state"].clone(), "acknowledge", &json!([1])).unwrap();
+    let replay = apply(acknowledged["state"].clone(), "allocateRun", &capacity).unwrap();
+    assert_eq!(replay["answer"], 2);
+    let mut duplicate_fixed = args.clone();
+    duplicate_fixed[0] = json!(2);
+    assert!(apply(replay["state"].clone(), "finalize", &duplicate_fixed).is_err());
+    let repeat = apply(
+        replay["state"].clone(),
+        "finalize",
+        &json!([2,23,[],[{"item_id":4,"count":2}]]),
+    )
+    .unwrap();
+    let received = apply(repeat["state"].clone(), "receive", &json!([2])).unwrap();
+    assert_eq!(received["state"]["balances"]["4"], 7);
     assert_eq!(
-        apply(acknowledged["state"].clone(), "allocateRun", &capacity).unwrap()["answer"],
-        2
+        received["state"]["quest_clear_flags"],
+        json!({"23.json":true})
     );
     let mut erased = acknowledged["state"].clone();
     erased["results"] = json!({});
@@ -576,8 +591,35 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
 }
 
 #[test]
+fn empty_first_clear_sets_the_flag_only_at_receipt_and_rejects_damaged_flags() {
+    use reorsg_client::quest::storage::apply;
+
+    let state = json!({"initialized":true,"quest_clear_flags":{},"applied_runs":[],"next_run_id":2,
+        "offline_balance_revision":0,"balances":{},"results":{}});
+    let pending = apply(state.clone(), "finalize", &json!([1, 101, [], []])).unwrap();
+    assert_eq!(pending["state"]["quest_clear_flags"], json!({}));
+    let received = apply(pending["state"].clone(), "receive", &json!([1])).unwrap();
+    assert_eq!(
+        received["state"]["quest_clear_flags"],
+        json!({"101.json":true})
+    );
+    for flags in [
+        Value::Null,
+        json!({"0101.json":true}),
+        json!({"101.json":false}),
+    ] {
+        let mut invalid = state.clone();
+        invalid["quest_clear_flags"] = flags;
+        assert!(apply(invalid, "questCleared", &json!([101])).is_err());
+    }
+    let mut missing = state;
+    missing.as_object_mut().unwrap().remove("quest_clear_flags");
+    assert!(apply(missing, "questCleared", &json!([101])).is_err());
+}
+
+#[test]
 fn reward_balance_overflow_is_rejected_at_the_safe_integer_boundary() {
-    let mut state = json!({"initialized":true,"applied_runs":[],"next_run_id":2,"offline_balance_revision":0,"balances":{"1":0,"2":9007199254740991u64},"results":{"1":{
+    let mut state = json!({"initialized":true,"quest_clear_flags":{},"applied_runs":[],"next_run_id":2,"offline_balance_revision":0,"balances":{"1":0,"2":9007199254740991u64},"results":{"1":{
         "quest_run_id":1,"quest_id":7,"result_finalized":true,"reward_applied":false,"reward_receipt_acknowledged":false,
         "fixed_rewards":[{"item_id":1,"count":2}],"drops":[],"gold_reward":{"item_id":2,"count":1}}}});
     assert_eq!(
@@ -745,6 +787,7 @@ fn quest_capacity_bounds_auto_gold_and_four_possible_drops_without_a_roll() {
         .unwrap()
     };
     let definition = Definition {
+        clear_rewards: vec![],
         enemy_status: [
             ("1".to_string(), status(20)),
             ("2".to_string(), status(100)),

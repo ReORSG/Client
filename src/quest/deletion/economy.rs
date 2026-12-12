@@ -75,6 +75,7 @@ pub(super) fn apply_economy(
     selected: &BTreeSet<String>,
     items: &BTreeSet<u32>,
 ) -> Result<(), &'static str> {
+    crate::quest::storage::quest_clear_flags(state)?;
     let mut balance_changed = false;
     for &id in items {
         let key = id.to_string();

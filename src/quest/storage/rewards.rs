@@ -1,5 +1,7 @@
 use super::reward_capacity::{amount_shortage, offline_balance};
-use super::{MAX_SAFE, applied, count, episode_points, integer, results};
+use super::{
+    MAX_SAFE, applied, count, episode_points, integer, quest_clear_key, quest_cleared, results,
+};
 use crate::quest::data::MAX_DROP_SLOTS;
 use crate::quest::reward_totals::{GOLD_ITEM_ID, checked_reward_sum};
 use crate::serialization::value::incrementable_safe_u64;
@@ -102,6 +104,15 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
     }
     if applied(state, run)? {
         return Err("Quest result was deleted; this Run is already applied");
+    }
+    if super::pending(state)? {
+        return Err("A prior Quest reward must be confirmed");
+    }
+    if quest_cleared(state, &a[1])?
+        && (!a[2].as_array().is_some_and(Vec::is_empty)
+            || breakdown.is_some_and(|gold| gold["fixed"] != 0))
+    {
+        return Err("Fixed clear rewards already granted for this Quest");
     }
     let mut result = json!({"quest_run_id":run,"quest_id":a[1],"result_finalized":true,"reward_applied":false,
         "reward_receipt_acknowledged":false,"fixed_rewards":a[2],"drops":a[3],
@@ -225,6 +236,7 @@ fn receive_with_reductions(
     if applied(state, run)? {
         return Err("Quest Run reward was already applied");
     }
+    let flag = quest_clear_key(&result["quest_id"])?;
     let mut result = result.clone();
     let (totals, reductions) = match recovery {
         Some(plan) => (plan.item_totals, Some(plan.reductions)),
@@ -241,6 +253,7 @@ fn receive_with_reductions(
         result["recovery_reductions"] = reductions;
     }
     state["results"][key] = result.clone();
+    state["quest_clear_flags"][flag] = json!(true);
     state["applied_runs"]
         .as_array_mut()
         .ok_or("Invalid applied Run ledger")?

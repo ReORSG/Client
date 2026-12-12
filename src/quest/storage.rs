@@ -38,7 +38,7 @@ pub fn initial_state(sources: &crate::assets::game_assets::Sources) -> Result<Va
     }
     Ok(
         json!({"initialized":true,"next_run_id":1,"offline_balance_revision":0,
-        "balances":{"1":0,"2":0,"3":0,"4":0},"results":{},"applied_runs":[],
+        "balances":{"1":0,"2":0,"3":0,"4":0},"results":{},"applied_runs":[],"quest_clear_flags":{},
         "episode_pt_by_character_id":{},"gacha_receipts":{},"owned_characters":owned,
         "next_owned_instance_id":characters.len() + 1,"inventory_revision":0,
         "next_gacha_operation_id":1,"last_gacha_time_us":"0"}),
@@ -49,6 +49,7 @@ pub(super) fn empty_owned_slot() -> Value {
 }
 
 pub fn economy_inventory(state: &Value) -> Result<&Value, &'static str> {
+    quest_clear_flags(state)?;
     let error = "オフライン経済の保存データが不正です。";
     if state["initialized"] != true
         || ["1", "2", "3", "4"]
@@ -96,6 +97,34 @@ fn episode_points(value: &Value) -> Result<&serde_json::Map<String, Value>, &'st
     }
     Ok(points)
 }
+pub(crate) fn quest_clear_flags(
+    state: &Value,
+) -> Result<&serde_json::Map<String, Value>, &'static str> {
+    let invalid = "Invalid Quest clear flags; saved data was preserved";
+    let flags = state["quest_clear_flags"].as_object().ok_or(invalid)?;
+    if flags.iter().any(|(key, value)| {
+        *value != true
+            || key
+                .strip_suffix(".json")
+                .is_none_or(|id| canonical_u32(id).is_err())
+    }) {
+        return Err(invalid);
+    }
+    Ok(flags)
+}
+
+fn quest_clear_key(id: &Value) -> Result<String, &'static str> {
+    let id = id
+        .as_u64()
+        .and_then(|id| u32::try_from(id).ok())
+        .ok_or("Invalid Quest ID")?;
+    Ok(format!("{id}.json"))
+}
+
+fn quest_cleared(state: &Value, id: &Value) -> Result<bool, &'static str> {
+    Ok(quest_clear_flags(state)?.contains_key(&quest_clear_key(id)?))
+}
+
 fn results(state: &Value) -> Result<&serde_json::Map<String, Value>, &'static str> {
     state["results"].as_object().ok_or("保存データが不正です")
 }
@@ -205,6 +234,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
     if !state.is_object() || state["initialized"] != true || !state["balances"].is_object() {
         return Err("保存データが不正です".into());
     }
+    quest_clear_flags(&state)?;
     results(&state)?;
     let answer = match operation {
         "economyInventory" => economy_inventory(&state)?.clone(),
@@ -247,6 +277,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             }
             Value::Null
         }
+        "questCleared" => json!(quest_cleared(&state, &a[0])?),
         "results" => state.clone(),
         "finalize" => rewards::finalize(&mut state, a)?,
         "finalizeDefeat" => finalize_defeat(&mut state, &a[0])?,

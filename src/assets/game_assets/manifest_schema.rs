@@ -158,15 +158,6 @@ fn validate_entry_kind<'a>(
         "quest_json" => {
             quest_id(&entry.path)?;
         }
-        "quest_rewards_json" => {
-            if !path.ends_with(".json")
-                || ["scene/", "master_data/", "fallback_assets/"]
-                    .iter()
-                    .any(|prefix| path.starts_with(prefix))
-            {
-                return Err("invalid_catalog_path".into());
-            }
-        }
         "asset_dictionary"
             if [
                 "dict/png/assets_dict.json",

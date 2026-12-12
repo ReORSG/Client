@@ -27,6 +27,14 @@ function reduce(state, operation, ...args) {
   return ok(result.value.answer);
 }
 
+function withClearStatus(state, questId, calculate, apply) {
+  if (typeof calculate !== "function") return apply(calculate);
+  const cleared = reduce(state, "questCleared", questId);
+  if (!cleared.ok) return cleared;
+  const result = calculate(cleared.value);
+  return result.ok ? apply(result.value) : result;
+}
+
 async function transaction(change, mode = "readwrite") {
   const result=await boundary(()=>offlineTransaction((state,control)=>{
     deletionPolicy("guard",control,null);
@@ -103,7 +111,7 @@ export async function resumeQuestCheckpoint(expectedDigest, restore, current = (
     if (recovery.value.kind !== "resume_confirmation" || recovery.checkpointDigest !== expectedDigest)
       return fail("保存データが更新されました。再試行して確認してください。");
     if (!current()) return fail("クエストの再開操作が更新されました。");
-    const restored = await restore(recovery.value.checkpoint);
+    const restored = await restore(recovery.value.checkpoint, storage);
     return restored.ok ? ok({wave: restored.value, storage}) : restored;
   });
   const resumed = attempt.ok ? attempt.value : attempt;
@@ -141,16 +149,17 @@ class QuestStorage {
     }
     finally { this.#busy = false; }
   }
-  allocateRun(capacity, {current = () => true, verify = () => ok(null)} = {}) {
+  allocateRun(capacity, {current = () => true, verify = () => ok(null), questId} = {}) {
     return this.#exclusive(async () => {
       const checked = await verify();
       if (!checked.ok) return checked;
-      return transaction(state => current() ? reduce(state, "allocateRun", capacity)
+      return transaction(state => current() ? withClearStatus(state, questId, capacity, bounds => reduce(state, "allocateRun", bounds))
         : fail("クエストの開始操作が更新されました。"));
     });
   }
-  checkRewardCapacity(capacity) {
-    return this.#exclusive(() => transaction(state => reduce(state, "checkRewardCapacity", capacity), "readonly"));
+  checkRewardCapacity(capacity, questId) {
+    return this.#exclusive(() => transaction(state => withClearStatus(state, questId, capacity,
+      bounds => reduce(state, "checkRewardCapacity", bounds)), "readonly"));
   }
   results() { return this.#exclusive(() => transaction(state => reduce(state, "results"), "readonly")); }
   finalize(runId, questId, rewards, matchesCheckpoint) {
@@ -165,8 +174,13 @@ class QuestStorage {
         const verified = await matchesCheckpoint(text);
         if (!verified.ok) return verified;
       }
-      return transaction(state => reduce(state, "finalize", runId, questId, rewards.fixed_rewards,
-        rewards.drops, rewards.episode_pt_by_character_id, rewards.gold_reward, rewards.gold_breakdown));
+      return transaction(state => {
+        const finalize = lines => reduce(state, "finalize", runId, questId, lines.fixed_rewards,
+          lines.drops, lines.episode_pt_by_character_id, lines.gold_reward, lines.gold_breakdown);
+        const saved = state.results?.[runId];
+        if (typeof rewards === "function" && saved) return finalize(saved);
+        return withClearStatus(state, questId, rewards, finalize);
+      });
     });
   }
   finalizeDefeat(identity, matchesCheckpoint) {
@@ -312,7 +326,8 @@ class QuestStorage {
       const previous = checkpointDecoder.decode(previousBytes);
       const verified = await validate(previous);
       if (!verified.ok) return verified;
-      const next = await transaction(state => current() ? reduce(state, "retryCheckpoint", previous, identity, capacity)
+      const next = await transaction(state => current() ? withClearStatus(state, identity.quest_id, capacity,
+        bounds => reduce(state, "retryCheckpoint", previous, identity, bounds))
         : expired());
       if (!next.ok) return next;
       const saved = await writeCheckpoint(directory, next.value, validate, previousBytes, null, current);

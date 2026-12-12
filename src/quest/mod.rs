@@ -76,12 +76,29 @@ fn enemy(
 }
 
 pub struct Definition {
+    pub clear_rewards: Vec<data::Reward>,
     pub enemy_status: BTreeMap<String, data::EnemyData>,
     pub waves: Vec<Placement>,
 }
 
 pub fn definition(text: &str, items: &BTreeSet<u32>) -> Result<Definition, String> {
     let mut wire: BTreeMap<String, serde_json::Value> = crate::serialization::json::parse(text)?;
+    let clear_rewards: Vec<data::Reward> = serde_json::from_value(
+        wire.remove("clear_rewards")
+            .ok_or("missing clear_rewards")?,
+    )
+    .map_err(|error| format!("invalid clear_rewards: {error}"))?;
+    for (index, reward) in clear_rewards.iter().enumerate() {
+        if reward.item_id == 0
+            || !items.contains(&reward.item_id)
+            || !(1..=data::MAX_OFFLINE_AMOUNT).contains(&reward.count)
+        {
+            return Err(format!(
+                "invalid clear_rewards[{index}]: ItemID {} or count {}",
+                reward.item_id, reward.count
+            ));
+        }
+    }
     let records: BTreeMap<String, serde_json::Value> =
         serde_json::from_value(wire.remove("enemy_status").ok_or("missing enemy_status")?)
             .map_err(|e| e.to_string())?;
@@ -178,6 +195,7 @@ pub fn definition(text: &str, items: &BTreeSet<u32>) -> Result<Definition, Strin
         result.push(placement);
     }
     Ok(Definition {
+        clear_rewards,
         enemy_status,
         waves: result,
     })

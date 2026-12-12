@@ -69,17 +69,10 @@ def publication_kind(path, classifications):
     return kind
 
 
-def classify_repository_data(path, raw, unique_object):
+def classify_repository_data(path, raw):
     if allowed_path("offline_item_csv", path):
         if raw.decode("utf-8-sig").splitlines()[:1] == ["ID,Name,Description"]:
             return "offline_item_csv"
-    if allowed_path("quest_rewards_json", path):
-        try:
-            document = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique_object)
-        except (UnicodeError, ValueError):
-            return "repository_data"
-        if isinstance(document, dict) and "quest_rewards" in document:
-            return "quest_rewards_json"
     return "repository_data"
 
 
@@ -129,7 +122,7 @@ def prepare_repository(client_root, root, classification_path, tag, unique_objec
         kind = publication_kind(path, classifications)
         raw = git(root, "cat-file", "blob", object_id)
         if kind == "repository_data":
-            kind = classify_repository_data(path, raw, unique_object)
+            kind = classify_repository_data(path, raw)
         if not raw and kind != "repository_data":
             raise ValueError("GameAssets の必須形式ファイルが空です: " + path)
         output_path = "assets/" + path
@@ -252,8 +245,6 @@ def allowed_path(kind, path):
     if kind in ("character_quest_display_json", "skill_quest_display_json"):
         domain = kind.split("_", 1)[0]
         return path == f"data/{domain}/{domain}_quest_display.json"
-    if kind == "quest_rewards_json":
-        return path.endswith(".json") and not path.startswith(("scene/", "master_data/", "fallback_assets/"))
     if kind == "display_dictionary":
         return path.endswith(".json") and not path.startswith(("scene/", "data/", "quest/", "gacha/", "fallback_assets/", "dict/"))
     return False

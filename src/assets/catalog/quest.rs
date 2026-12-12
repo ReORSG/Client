@@ -14,10 +14,6 @@ pub(super) fn invalid_quest_input<'a>(
         .filter(|reason| {
             reason.starts_with("invalid_quest_definition:")
                 || reason.starts_with("unresolved_enemy_skill:")
-                || matches!(
-                    reason.as_str(),
-                    "invalid_offline_reward" | "quest_rewards_entry_missing"
-                )
         })
         .min_by_key(|reason| !reason.starts_with("invalid_quest_definition:"))
 }
@@ -172,7 +168,12 @@ fn blocked_skill_readiness(diagnostic: &str) -> Value {
 }
 
 impl Catalog {
-    pub fn quest_reward_capacity(&self, id: u32, party_text: &str) -> Result<Value, String> {
+    pub fn quest_reward_capacity(
+        &self,
+        id: u32,
+        party_text: &str,
+        cleared: bool,
+    ) -> Result<Value, String> {
         use crate::quest::reward_capacity::{equipped_rewards, upper_bound_for};
 
         let sources = self
@@ -198,7 +199,13 @@ impl Catalog {
         let snapshot = party.snapshot();
         sources.validate_party_skill_logic(&snapshot)?;
         let (levels, members) = equipped_rewards(&snapshot, sources)?;
-        let capacity = upper_bound_for(waves, enemies, fixed, &levels, &members)?;
+        let capacity = upper_bound_for(
+            waves,
+            enemies,
+            if cleared { &[] } else { fixed },
+            &levels,
+            &members,
+        )?;
         serde_json::to_value(capacity).map_err(|error| error.to_string())
     }
 }

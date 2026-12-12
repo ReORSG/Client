@@ -12,7 +12,13 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 impl RestoredWave {
-    pub fn final_rewards(&self, sources: &Sources) -> Result<Value, String> {
+    pub fn quest_run_id(&self) -> Result<u64, String> {
+        self.checkpoint_basis["quest_run_id"]
+            .as_u64()
+            .ok_or_else(|| "Missing Quest run ID".into())
+    }
+
+    pub fn final_rewards(&self, sources: &Sources, cleared: bool) -> Result<Value, String> {
         if self.ending.outcome != Some(WaveEndDecision::QuestClear) || !self.ending.retirement_done
         {
             return Err("Quest clear retirement has not finished".into());
@@ -27,9 +33,7 @@ impl RestoredWave {
             .ok_or("Missing Quest fixed rewards")?;
         let party = Snapshot::deserialize(&self.checkpoint_basis["party_snapshot"])
             .map_err(|error| error.to_string())?;
-        let run_id = self.checkpoint_basis["quest_run_id"]
-            .as_u64()
-            .ok_or("Missing Quest run ID")?;
+        let run_id = self.quest_run_id()?;
         let evaluated: BTreeSet<_> = self
             .drops
             .drop_evaluated_enemies
@@ -49,7 +53,7 @@ impl RestoredWave {
                 .map(|enemy| enemy.identity.enemy_id)
                 .ok_or("Reward enemy is missing from the wave plan")
         })?;
-        let fixed = fixed.iter().map(|line| RewardLine {
+        let fixed = fixed.iter().filter(|_| !cleared).map(|line| RewardLine {
             item_id: line.item_id,
             count: line.count,
         });

@@ -21,17 +21,13 @@ impl Catalog {
             .quest_paths
             .get(&quest_id)
             .ok_or("Unknown QuestID")?;
-        let reward = candidate
-            .quest_reward_sources
-            .get(&quest_id.to_string())
-            .ok_or("Quest reward source is unavailable")?;
         let fingerprints = json!({
             "quest_id":quest_id,
             "formation_fingerprint_sha256":hash("formation_csv", None),
             "quest_definition_fingerprint_sha256":hash("quest_json", Some(quest_path)),
             "calculation_master_fingerprints":{
                 "character":hash("character_csv", None), "skill":hash("skill_csv", None),
-                "ability":hash("ability_csv", None), "quest_rewards":reward.sha256,
+                "ability":hash("ability_csv", None),
                 "offline_item":hash("offline_item_csv", None),
             },
             "display_metadata_fingerprints":{
@@ -39,11 +35,7 @@ impl Catalog {
                 "skill_quest_display":hash("skill_quest_display_json", None).unwrap_or("")
             }
         });
-        let entries = crate::quest::checkpoint::input_entries(
-            &fingerprints,
-            &manifest,
-            &candidate.quest_reward_sources,
-        )?;
+        let entries = crate::quest::checkpoint::input_entries(&fingerprints, &manifest)?;
         Ok(json!({"entries":entries,"fingerprints":fingerprints}))
     }
 
@@ -61,11 +53,7 @@ impl Catalog {
         if readiness["ok"] != true {
             return Ok(json!({"blocked":readiness}));
         }
-        let entries = crate::quest::checkpoint::input_entries(
-            &snapshot,
-            &manifest,
-            &candidate.quest_reward_sources,
-        )?;
+        let entries = crate::quest::checkpoint::input_entries(&snapshot, &manifest)?;
         crate::quest::checkpoint::validate_saved_party(&snapshot, candidate)?;
         let party = crate::quest::party::Snapshot::deserialize(&snapshot["party_snapshot"])
             .map_err(|error| error.to_string())?;
