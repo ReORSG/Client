@@ -86,6 +86,7 @@ impl RestoredWave {
             );
         }
         let mut snapshot = self.checkpoint_basis.clone();
+        snapshot["last_ally_attacker_character_id"] = json!(self.last_ally_attacker);
         snapshot["resume_wave_index"] = json!(self.wave_index);
         snapshot["wave_definition_fingerprint_sha256"] = json!(wave_digest);
         snapshot["prng_state"] = json!(U64Decimal(self.controls.random.state()));
@@ -101,10 +102,10 @@ impl RestoredWave {
                 .enumerate()
                 .map(|(index, panel)| {
                     let effect = match panel {
-                        Panel::None => None,
-                        Panel::SkillGaugeUp => Some("skill_gauge_up"),
-                        Panel::DamageOneAndHalf => Some("normal_attack_damage_1_5"),
-                        Panel::DamageDouble => Some("normal_attack_damage_2_0"),
+                        Panel::None => "",
+                        Panel::SkillGaugeUp => "skill_gauge_up",
+                        Panel::DamageOneAndHalf => "normal_attack_damage_1_5",
+                        Panel::DamageDouble => "normal_attack_damage_2_0",
                     };
                     json!({"index":index,"effect":effect})
                 })

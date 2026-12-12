@@ -35,8 +35,8 @@ impl Catalog {
                 "offline_item":hash("offline_item_csv", None),
             },
             "display_metadata_fingerprints":{
-                "character_quest_display":hash("character_quest_display_json", None),
-                "skill_quest_display":hash("skill_quest_display_json", None)
+                "character_quest_display":hash("character_quest_display_json", None).unwrap_or(""),
+                "skill_quest_display":hash("skill_quest_display_json", None).unwrap_or("")
             }
         });
         let entries = crate::quest::checkpoint::input_entries(

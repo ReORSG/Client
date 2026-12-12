@@ -85,7 +85,7 @@ pub fn prepare_initial_wave(
         "quest_definition_fingerprint_sha256":input.fingerprints["quest_definition_fingerprint_sha256"],
         "calculation_master_fingerprints":input.fingerprints["calculation_master_fingerprints"],
         "display_metadata_fingerprints":input.fingerprints["display_metadata_fingerprints"],
-        "last_ally_attacker_character_id":null,"opening_abilities_applied":true,
+        "last_ally_attacker_character_id":0,"opening_abilities_applied":true,
         "action_queue":[],"skill_queue":[],"reserved_actions":[],"ally_hit_combo":0
     });
     Ok(RestoredWave {
@@ -114,6 +114,7 @@ pub fn prepare_initial_wave(
         quest_id: input.quest_id,
         awaiting_wave_checkpoint: true,
         checkpoint_basis: basis,
+        last_ally_attacker: 0,
         reserved_skills: Default::default(),
         active_skill: None,
         active_normal: None,

@@ -3,8 +3,7 @@ use std::collections::BTreeSet;
 
 #[test]
 fn standalone_uf_keeps_its_slot_and_uses_common_eligibility() {
-    let mapping: SkillMapping =
-        serde_json::from_str(r#"{"skill1_id":null,"skill2_id":7}"#).unwrap();
+    let mapping: SkillMapping = serde_json::from_str(r#"{"skill1_id":0,"skill2_id":7}"#).unwrap();
     mapping.validate(&BTreeSet::from([7])).unwrap();
     assert_eq!(mapping.gauge_limit(), 100);
     assert_eq!(mapping.select(99, |_| true), None);
@@ -12,7 +11,7 @@ fn standalone_uf_keeps_its_slot_and_uses_common_eligibility() {
     assert_eq!(mapping.select(100, |_| false), None);
     assert!(
         serde_json::from_str::<SkillMapping>(
-            r#"{"skill1_id":null,"skill2_id":7,"skill2_condition_id":3}"#
+            r#"{"skill1_id":0,"skill2_id":7,"skill2_condition_id":3}"#
         )
         .is_err()
     );

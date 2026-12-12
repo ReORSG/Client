@@ -94,11 +94,11 @@ pub(super) fn validated_wave_schedule(
     let attacker = snapshot
         .get("last_ally_attacker_character_id")
         .ok_or(error)?;
-    if !attacker.is_null() {
-        let id = attacker
-            .as_u64()
-            .filter(|id| u32::try_from(*id).is_ok())
-            .ok_or(error)?;
+    let id = attacker
+        .as_u64()
+        .filter(|id| u32::try_from(*id).is_ok())
+        .ok_or(error)?;
+    if id != 0 {
         for roster in [
             &snapshot["party_snapshot"]["members"],
             &snapshot["ally_states"],

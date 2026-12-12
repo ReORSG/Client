@@ -31,21 +31,18 @@ impl CalculationFingerprints {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct DisplayFingerprints {
-    #[serde(deserialize_with = "crate::quest::data::present_option")]
-    pub character_quest_display: Option<String>,
-    #[serde(deserialize_with = "crate::quest::data::present_option")]
-    pub skill_quest_display: Option<String>,
+    pub character_quest_display: String,
+    pub skill_quest_display: String,
 }
 
 impl DisplayFingerprints {
     pub(super) fn valid(&self) -> bool {
         [
-            self.character_quest_display.as_deref(),
-            self.skill_quest_display.as_deref(),
+            self.character_quest_display.as_str(),
+            self.skill_quest_display.as_str(),
         ]
         .into_iter()
-        .flatten()
-        .all(valid_sha256)
+        .all(|hash| hash.is_empty() || valid_sha256(hash))
     }
 }
 
@@ -140,7 +137,7 @@ pub fn input_entries<'a>(
         });
         match (entry, expected.as_str()) {
             (Some(entry), Some(hash)) if entry.sha256 == hash => entries.push(entry),
-            (None, None) if optional && expected.is_null() => {}
+            (None, Some("")) if optional => {}
             _ => return Err(format!("Quest checkpoint input mismatch: {kind}")),
         }
     }

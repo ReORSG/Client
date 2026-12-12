@@ -293,7 +293,7 @@ fn distributed_display_dictionaries_reject_invalid_schema_and_missing_master_ids
     };
     assert!(validate(r#"{"schema_version":1,"skills":{}}"#).is_ok());
     assert_eq!(
-        validate(r#"{"schema_version":1,"skills":{"7":{"voice":null,"skillcost":0}}}"#)
+        validate(r#"{"schema_version":1,"skills":{"7":{"voice":0,"skillcost":0}}}"#)
             .err()
             .as_deref(),
         Some("invalid_display_reference")

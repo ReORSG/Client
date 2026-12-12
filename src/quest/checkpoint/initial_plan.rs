@@ -42,7 +42,8 @@ fn enemy(
         drop: serde::Deserialize::deserialize(&source["drop"])
             .map_err(|_| "Invalid enemy drops")?,
         bosstype: super::placement::read_bosstype(source)?,
-        source_candidate_index: index,
+        // The persisted candidate number is the source offset plus one; zero denotes fixed placement.
+        source_candidate_index: index.map_or(0, |offset| offset + 1),
     };
     *instance = instance
         .checked_add(1)

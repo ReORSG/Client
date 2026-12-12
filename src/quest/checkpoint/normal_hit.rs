@@ -344,6 +344,9 @@ impl RestoredWave {
         let damage = target
             .battle
             .hit_damage(super::damage_math::normal(input, &mut random)?);
+        if action.side == Side::Ally {
+            self.last_ally_attacker = source.battle.actor.id;
+        }
         let survived = super::damage_math::resolves_lethal_survival(
             &mut defender,
             before_hp,

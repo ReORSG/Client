@@ -15,8 +15,7 @@ pub struct EnemyData {
     pub skill2: u32,
     pub gold: u32,
     pub objecttype: u8,
-    #[serde(deserialize_with = "present_option")]
-    pub animationeffect: Option<i32>,
+    pub animationeffect: i32,
 }
 
 const MAX_ATTRIBUTE_ID: u8 = 3;
@@ -67,10 +66,25 @@ pub struct CharacterSkills {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SkillMapping {
-    #[serde(deserialize_with = "present_option")]
+    #[serde(with = "skill_slot")]
     pub skill1_id: Option<u32>,
-    #[serde(deserialize_with = "present_option")]
+    #[serde(with = "skill_slot")]
     pub skill2_id: Option<u32>,
+}
+
+mod skill_slot {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        input: D,
+    ) -> Result<Option<u32>, D::Error> {
+        let id = u32::deserialize(input)?;
+        Ok((id != 0).then_some(id))
+    }
+
+    pub(super) fn serialize<S: Serializer>(id: &Option<u32>, output: S) -> Result<S::Ok, S::Error> {
+        output.serialize_u32(id.unwrap_or(0))
+    }
 }
 
 impl SkillMapping {

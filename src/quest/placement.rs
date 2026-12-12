@@ -29,7 +29,7 @@ impl Drop {
 
 pub struct Enemy {
     pub id: u32,
-    pub bosstype: Option<u8>,
+    pub bosstype: u8,
     pub drop: BTreeMap<u32, Drop>,
 }
 

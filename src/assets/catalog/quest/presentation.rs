@@ -20,12 +20,13 @@ impl Catalog {
                 .copied()
                 .flatten()
         } else {
-            sources
+            let effect = sources
                 .quest_enemies
                 .get(&quest_id)
                 .and_then(|enemies| enemies.get(&actor_id.to_string()))
                 .ok_or("Verified Quest enemy metadata is unavailable")?
-                .animationeffect
+                .animationeffect;
+            Some(effect)
         };
         Ok(animationeffect)
     }
@@ -56,12 +57,7 @@ impl Catalog {
             .plans
             .iter()
             .flat_map(|plan| &plan.enemies)
-            .map(|enemy| {
-                (
-                    enemy.identity.enemy_id,
-                    enemy.bosstype.is_some_and(|boss| boss > 1),
-                )
-            });
+            .map(|enemy| (enemy.identity.enemy_id, enemy.bosstype > 1));
         self.normal_effects_for(wave.quest_id(), allies, enemies)
     }
 
@@ -160,9 +156,7 @@ impl Catalog {
             .get(&quest_id)
             .ok_or("Missing Quest waves")?;
         let mut enemy_variants = BTreeSet::new();
-        let variant = |enemy: &crate::quest::placement::Enemy| {
-            (enemy.id, enemy.bosstype.is_some_and(|boss| boss > 1))
-        };
+        let variant = |enemy: &crate::quest::placement::Enemy| (enemy.id, enemy.bosstype > 1);
         for wave in waves {
             match wave {
                 Placement::Fixed(enemies) => {

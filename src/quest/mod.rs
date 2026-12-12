@@ -28,8 +28,7 @@ enum PlacementWire {
 struct EnemyWire {
     id: u32,
     drop: BTreeMap<String, Drop>,
-    #[serde(deserialize_with = "data::present_option")]
-    bosstype: Option<u8>,
+    bosstype: u8,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -37,21 +36,20 @@ struct FixedWire {
     id: u32,
     multi: Vec<u8>,
     drop: BTreeMap<String, Drop>,
-    #[serde(deserialize_with = "data::present_option")]
-    bosstype: Option<u8>,
+    bosstype: u8,
 }
 
 fn enemy(
     id: u32,
     drops: BTreeMap<String, Drop>,
-    bosstype: Option<u8>,
+    bosstype: u8,
     enemies: &BTreeSet<u32>,
     items: &BTreeSet<u32>,
 ) -> Result<Enemy, String> {
     if !enemies.contains(&id) {
         return Err(format!("unknown EnemyID {id}"));
     }
-    if bosstype.is_some_and(|value| value > 3) {
+    if bosstype > 3 {
         return Err(format!("EnemyID {id}: invalid bosstype"));
     }
     let mut result = BTreeMap::new();

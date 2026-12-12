@@ -57,6 +57,9 @@ impl RestoredWave {
             .iter_mut()
             .find(|placed| placed.instance_id == recipient_id)
             .ok_or(Error::InvalidFormation)?;
+        if action.side == Side::Ally {
+            self.last_ally_attacker = holder.battle.actor.id;
+        }
         let mut victim = recipient.battle.actor.clone();
         let previous_hp = victim.hp.current_hp;
         let damage = recipient.battle.hit_damage(damage);

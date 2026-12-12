@@ -94,7 +94,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             (33, AbilitySource {condition:"ALWAYS".into(),effect_level:2,..ability("SELF_BUFF_FLAT_SKILL_DAMAGE")}),
         ].into(),
         quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
-            "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0,"objecttype":0,"animationeffect":null
+            "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0,"objecttype":0,"animationeffect":0
         })).unwrap())].into())].into(),
         rewards: [("23".to_owned(), serde_json::from_value(json!([{"item_id":2,"count":10}])).unwrap())].into(),
         skills: reorsg_client::assets::master_source::parse_published_csv(concat!(
@@ -224,16 +224,16 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         "quest_definition_fingerprint_sha256":hash,
         "calculation_master_fingerprints":{"character":hash,"skill":hash,"ability":hash,
             "quest_rewards":hash,"offline_item":hash},
-        "display_metadata_fingerprints":{"character_quest_display":null,"skill_quest_display":null},
-        "last_ally_attacker_character_id":null, "current_turn":0, "ally_hit_combo":0,
+        "display_metadata_fingerprints":{"character_quest_display":"","skill_quest_display":""},
+        "last_ally_attacker_character_id":0, "current_turn":0, "ally_hit_combo":0,
         "opening_abilities_applied":true,"action_queue":[],"skill_queue":[],"reserved_actions":[],
         "quest_auto_mode":"manual","quest_speed_multiplier":1,"play_time_enabled":true,
         "enemy_registration_remaining_seconds":"3fc00000",
-        "panel_slots":(0..5).map(|index| json!({"index":index,"effect":null})).collect::<Vec<_>>(),
+        "panel_slots":(0..5).map(|index| json!({"index":index,"effect":""})).collect::<Vec<_>>(),
         "wave_plans":[{"wave_index":1,"enemies":[{"character_instance_id":2,
             "enemy_id":9,"formation_slot_id":4,"occupied_slots":[4,5],
             "drop":{"3":{"probability":1,"count":2},"10":{"probability":1,"count":4294967296u64}},
-            "bosstype":null,"source_candidate_index":null}]}],
+            "bosstype":0,"source_candidate_index":0}]}],
         "drop_slot_count":0,"drop_results":[],"drop_evaluated_enemies":[],
         "final_wave_guaranteed_drop_reserved":true,"final_wave_guaranteed_drop_claimed":false
     });
@@ -241,7 +241,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .as_object_mut()
         .unwrap()
         .extend(wave_fields.as_object().unwrap().clone());
-    let definition = r#"{"enemy_status":{"9":{"attribute":0,"hp":100,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0,"objecttype":0,"animationeffect":null}},"wave1":{"placement":{"mode":"fixed","slots":{"4":{"id":9,"bosstype":null,"multi":[5],"drop":{"3":{"probability":1,"count":2},"10":{"probability":1,"count":4294967296}}}}}}}"#;
+    let definition = r#"{"enemy_status":{"9":{"attribute":0,"hp":100,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0,"objecttype":0,"animationeffect":0}},"wave1":{"placement":{"mode":"fixed","slots":{"4":{"id":9,"bosstype":0,"multi":[5],"drop":{"3":{"probability":1,"count":2},"10":{"probability":1,"count":4294967296}}}}}}}"#;
     let party = serde_json::from_value(resumable["party_snapshot"].clone()).unwrap();
     use reorsg_client::quest::checkpoint::{AutoMode, InitialWaveInput, prepare_initial_wave};
     let mut first = prepare_initial_wave(
@@ -2207,8 +2207,8 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
     });
     let last_drop = json!({"1":{"probability":1.0,"count":4294967296u64}});
     let quest = json!({
-        "enemy_status":{"8":{"attribute":0,"hp":100,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0,"objecttype":1,"animationeffect":null},"9":{"attribute":0,"hp":100,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0,"objecttype":2,"animationeffect":null}},
-        "wave1":{"placement":{"mode":"fixed","slots":{"3":{"id":8,"bosstype":null,"multi":[1],"drop":early_drops}}}},
+        "enemy_status":{"8":{"attribute":0,"hp":100,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0,"objecttype":1,"animationeffect":0},"9":{"attribute":0,"hp":100,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0,"objecttype":2,"animationeffect":0}},
+        "wave1":{"placement":{"mode":"fixed","slots":{"3":{"id":8,"bosstype":0,"multi":[1],"drop":early_drops}}}},
         "wave2":{"placement":{"mode":"auto","min_count":1,"max_count":1,"candidates":[
             {"id":9,"bosstype":0,"drop":last_drop},{"id":9,"bosstype":1,"drop":last_drop}
         ]}}
@@ -2224,7 +2224,7 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
     assert_eq!(initial.panels, panels);
     assert_eq!(
         initial.waves[1].enemies[0].source_candidate_index,
-        Some(candidate)
+        candidate + 1
     );
     assert_eq!(initial.waves[1].enemies[0].identity.formation_slot_id, slot);
     assert_eq!(initial.waves[1].enemies[0].drop["1"].count, 4294967296);
@@ -2234,9 +2234,9 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
         "enemy_states":[{"character_instance_id":3,"enemy_id":9,"formation_slot_id":4,"occupied_slots":[4],"state":{"hp":"00000000"}}],
         "wave_plans":[
             {"wave_index":1,"enemies":[{"character_instance_id":2,"enemy_id":8,"formation_slot_id":3,
-                "occupied_slots":[1,3],"source_candidate_index":null,"bosstype":null,"drop":early_drops}]},
+                "occupied_slots":[1,3],"source_candidate_index":0,"bosstype":0,"drop":early_drops}]},
             {"wave_index":2,"enemies":[{"character_instance_id":3,"enemy_id":9,"formation_slot_id":4,
-                "occupied_slots":[4],"source_candidate_index":1,"bosstype":1,"drop":last_drop}]}
+                "occupied_slots":[4],"source_candidate_index":2,"bosstype":1,"drop":last_drop}]}
         ],
         "drop_evaluated_enemies":[{"wave_index":1,"enemy_position":3},{"wave_index":2,"enemy_position":4}],
         "drop_results":[
@@ -2328,7 +2328,7 @@ fn checkpoint_inputs_resolve_the_saved_quest_and_optional_display_presence() {
             "character":hash,"skill":hash,"ability":hash,"quest_rewards":hash,
             "offline_item":hash
         },
-        "display_metadata_fingerprints":{"character_quest_display":null,"skill_quest_display":null}
+        "display_metadata_fingerprints":{"character_quest_display":"","skill_quest_display":""}
     });
     let rewards = [(
         "7".to_owned(),
@@ -2433,8 +2433,8 @@ fn enemy_display_bindings_are_quest_and_orientation_specific() {
 
 fn quest() -> Value {
     json!({"enemy_status":{"9":{"attribute":0,"hp":0.5,"attack":0,"defense":2.5,
-        "speed":32,"skill1":1,"skill2":0,"gold":u32::MAX,"objecttype":0,"animationeffect":null}},
-        "wave1":{"placement":{"mode":"fixed","slots":{"1":{"id":9,"bosstype":null,"multi":[],"drop":{}}}}}})
+        "speed":32,"skill1":1,"skill2":0,"gold":u32::MAX,"objecttype":0,"animationeffect":0}},
+        "wave1":{"placement":{"mode":"fixed","slots":{"1":{"id":9,"bosstype":0,"multi":[],"drop":{}}}}}})
 }
 
 #[test]
@@ -2568,21 +2568,21 @@ fn character_master_preserves_empty_and_populated_skill_slots() {
             "0",
             vec![],
             0,
-            json!({"skill1_id":null,"skill2_id":null}),
+            json!({"skill1_id":0,"skill2_id":0}),
         ),
         (
             "123",
             "0",
             vec![123],
             100,
-            json!({"skill1_id":123,"skill2_id":null}),
+            json!({"skill1_id":123,"skill2_id":0}),
         ),
         (
             "0",
             "456",
             vec![456],
             100,
-            json!({"skill1_id":null,"skill2_id":456}),
+            json!({"skill1_id":0,"skill2_id":456}),
         ),
         (
             "123",
@@ -2628,7 +2628,7 @@ fn unresolved_skill_blocks_only_its_quest() {
     let mut files = BTreeMap::from([
         (display_path.into(), json!({"schema_version":1,"characters":{"1009":{"animationeffect":17}}}).to_string()),
         (skill_display_path.into(), json!({"schema_version":1,"skills":{
-            "1":{"voice":17,"skillcost":null},"3":{"voice":0,"skillcost":100}
+            "1":{"voice":17,"skillcost":0},"3":{"voice":0,"skillcost":100}
         }}).to_string()),
         (character_path.into(), concat!(
             "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n",

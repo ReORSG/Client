@@ -89,6 +89,7 @@ pub struct RestoredWave {
     quest_id: u32,
     awaiting_wave_checkpoint: bool,
     checkpoint_basis: serde_json::Value,
+    last_ally_attacker: u32,
     reserved_skills: std::collections::BTreeMap<u32, SkillReservation>,
     active_skill: Option<SkillReservation>,
     active_normal: Option<wave_actions::ActiveNormal>,
@@ -199,6 +200,8 @@ pub(crate) fn restore_wave_from_snapshot(
         action_heals: Vec::new(),
         quest_id,
         awaiting_wave_checkpoint: false,
+        last_ally_attacker: u32::deserialize(&snapshot["last_ally_attacker_character_id"])
+            .map_err(|error| error.to_string())?,
         checkpoint_basis: snapshot.into_owned(),
         reserved_skills: Default::default(),
         active_skill: None,
@@ -225,8 +228,7 @@ pub struct Checkpoint<State, WavePlan> {
     pub quest_definition_fingerprint_sha256: String,
     pub calculation_master_fingerprints: CalculationFingerprints,
     pub display_metadata_fingerprints: DisplayFingerprints,
-    #[serde(deserialize_with = "crate::quest::data::present_option")]
-    pub last_ally_attacker_character_id: Option<u32>,
+    pub last_ally_attacker_character_id: u32,
     pub current_turn: u64,
     pub party_snapshot: crate::quest::party::Snapshot,
     pub party_revision: u64,
@@ -271,8 +273,7 @@ pub enum AutoMode {
 #[serde(deny_unknown_fields)]
 pub struct PanelSlot {
     pub index: u8,
-    #[serde(deserialize_with = "crate::quest::data::present_option")]
-    pub effect: Option<PanelEffect>,
+    pub effect: PanelEffect,
 }
 
 fn panels_in_order(panels: &[PanelSlot; crate::quest::runtime::PANEL_COUNT]) -> bool {
@@ -284,6 +285,8 @@ fn panels_in_order(panels: &[PanelSlot; crate::quest::runtime::PANEL_COUNT]) -> 
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 pub enum PanelEffect {
+    #[serde(rename = "")]
+    None,
     #[serde(rename = "skill_gauge_up")]
     SkillGaugeUp,
     #[serde(rename = "normal_attack_damage_1_5")]
@@ -295,10 +298,10 @@ pub enum PanelEffect {
 impl PanelSlot {
     fn runtime_panel(self) -> Panel {
         match self.effect {
-            None => Panel::None,
-            Some(PanelEffect::SkillGaugeUp) => Panel::SkillGaugeUp,
-            Some(PanelEffect::NormalAttackDamageOneAndHalf) => Panel::DamageOneAndHalf,
-            Some(PanelEffect::NormalAttackDamageDouble) => Panel::DamageDouble,
+            PanelEffect::None => Panel::None,
+            PanelEffect::SkillGaugeUp => Panel::SkillGaugeUp,
+            PanelEffect::NormalAttackDamageOneAndHalf => Panel::DamageOneAndHalf,
+            PanelEffect::NormalAttackDamageDouble => Panel::DamageDouble,
         }
     }
 }
@@ -442,14 +445,15 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
         {
             return Err("invalid input fingerprint".into());
         }
-        if self.last_ally_attacker_character_id.is_some_and(|id| {
+        let id = self.last_ally_attacker_character_id;
+        if id != 0 && {
             self.party_snapshot
                 .members
                 .iter()
                 .filter(|member| member.character_id == id)
                 .count()
                 != 1
-        }) {
+        } {
             return Err("invalid last ally attacker".into());
         }
         if !panels_in_order(&self.panel_slots) {

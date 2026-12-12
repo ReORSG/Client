@@ -30,10 +30,8 @@ pub struct PlannedEnemy {
     #[serde(flatten)]
     pub identity: EnemyIdentity,
     pub drop: BTreeMap<String, Drop>,
-    #[serde(deserialize_with = "crate::quest::data::present_option")]
-    pub bosstype: Option<u8>,
-    #[serde(deserialize_with = "crate::quest::data::present_option")]
-    pub source_candidate_index: Option<usize>,
+    pub bosstype: u8,
+    pub source_candidate_index: usize,
 }
 
 pub fn validate_wave_plans(snapshot: &str, quest: &str) -> Result<(), String> {
@@ -88,10 +86,10 @@ pub(super) fn restore_wave_inputs(
     Ok((plans, metadata, drops))
 }
 
-pub(super) fn read_bosstype(source: &Value) -> Result<Option<u8>, String> {
-    Option::<u8>::deserialize(source.get("bosstype").ok_or("Missing Quest bosstype")?)
+pub(super) fn read_bosstype(source: &Value) -> Result<u8, String> {
+    u8::deserialize(source.get("bosstype").ok_or("Missing Quest bosstype")?)
         .ok()
-        .filter(|boss| boss.is_none_or(|value| value <= 3))
+        .filter(|&boss| boss <= 3)
         .ok_or_else(|| "Invalid Quest bosstype".into())
 }
 
@@ -139,7 +137,7 @@ pub(super) fn validate_wave(
         }
         let mut slots = vec![id.formation_slot_id];
         let source = match (fixed, enemy.source_candidate_index) {
-            (true, None) => {
+            (true, 0) => {
                 let slot = id.formation_slot_id.to_string();
                 let source = &placement["slots"][&slot];
                 let multi: Vec<u8> = Vec::<u8>::deserialize(&source["multi"]).map_err(|_| bad())?;
@@ -147,7 +145,7 @@ pub(super) fn validate_wave(
                 slots.sort_unstable();
                 source
             }
-            (false, Some(index)) => &placement["candidates"][index],
+            (false, index) if index != 0 => &placement["candidates"][index - 1],
             _ => return Err(bad()),
         };
         let drops = BTreeMap::<String, Drop>::deserialize(&source["drop"]).map_err(|_| bad())?;

@@ -169,6 +169,9 @@ impl RestoredWave {
             self.controls.random = random;
             return Ok(None);
         }
+        if action.side == Side::Enemy {
+            self.last_ally_attacker = defender.battle.actor.id;
+        }
         let damage = attacker.battle.hit_damage(super::damage_math::secondary(
             attack,
             defense,

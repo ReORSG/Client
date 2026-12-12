@@ -29,11 +29,10 @@ pub(super) fn validate_display_dictionary(
         if record.len() != fields.len()
             || !fields.iter().all(|field| {
                 record.get(*field).is_some_and(|value| {
-                    value.is_null()
-                        || value
-                            .as_i64()
-                            .and_then(|v| i32::try_from(v).ok())
-                            .is_some_and(|v| !skill || v >= 0)
+                    value
+                        .as_i64()
+                        .and_then(|v| i32::try_from(v).ok())
+                        .is_some_and(|v| !skill || v >= 0)
                 })
             })
         {

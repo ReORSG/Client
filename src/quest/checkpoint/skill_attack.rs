@@ -248,6 +248,15 @@ impl RestoredWave {
             Some(attack)
         };
         let mut targets = self.prepare_attack_skill_targets(caster, side, &component)?;
+        if side == Side::Ally {
+            self.last_ally_attacker = self
+                .roster
+                .find(side, caster)
+                .ok_or(Error::InvalidFormation)?
+                .battle
+                .actor
+                .id;
+        }
         let random = component.effect.target_range == SkillTargetRange::Random;
         let repeat_count = if random {
             targets.random_hits_remaining()

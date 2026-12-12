@@ -75,7 +75,7 @@ impl RestoredWave {
                 let actor = &placed.battle.actor;
                 let boss_type = wave.and_then(|plan| plan.enemies.iter()
                     .find(|entry| entry.identity.character_instance_id == placed.instance_id))
-                    .and_then(|entry| entry.bosstype);
+                    .map(|entry| entry.bosstype).unwrap_or(0);
                 // Presentation weapon type = confirmed battle attribute + 1.
                 let arms_type = actor.attribute as u8 + 1;
                 json!({
