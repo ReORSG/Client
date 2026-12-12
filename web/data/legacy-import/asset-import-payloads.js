@@ -59,7 +59,7 @@ async function removeIfPresent(directory, name) {
   }
 }
 
-async function stageOne(item, source, signal, paths) {
+async function stageOne(item, source, signal, paths, validatedSha256) {
   if (source.name !== item.original_filename || source.size !== item.size_bytes)
     throw Object.assign(new Error("登録時と素材の名前またはサイズが異なります。"),
       {supportCode:"ASSET_IMPORT_SOURCE_UNAVAILABLE"});
@@ -70,10 +70,14 @@ async function stageOne(item, source, signal, paths) {
     const sha256 = await writeAssetSource(handle, source, signal);
     if (item.content_sha256 !== null && item.content_sha256 !== sha256)
       throw new Error("再選択した素材が取込時の検証記録と一致しません。");
+    if (validatedSha256 !== undefined && validatedSha256 !== sha256)
+      throw Object.assign(new Error("確認後に素材の内容が変わりました。"),
+        {supportCode:"ASSET_IMPORT_SELECTION_CHANGED"});
     const snapshot = await handle.getFile();
     if (!await assetMatches(snapshot, item.size_bytes, sha256, signal))
       throw new Error("配置待ち素材の一時保存が一致しません。");
-    await validateImportFormat(snapshot, extension, paths ?? [item.original_filename]);
+    if (validatedSha256 === undefined)
+      await validateImportFormat(snapshot, extension, paths ?? [item.original_filename]);
     return {importId:item.import_id, state:"ready", sha256};
   } catch (error) {
     if (error.ioStopUnconfirmed) throw error;
@@ -98,7 +102,7 @@ export async function stageImportPayloads(job, entries, signal) {
       if (signal.aborted) break;
       try {
         const file = source.openDirect ? source.openDirect() : await source.useFile(file => file);
-        outcomes.push(await stageOne(item, file, signal, source.destinationPaths));
+        outcomes.push(await stageOne(item, file, signal, source.destinationPaths, source.validatedSha256));
       } catch (error) {
         if (error.ioStopUnconfirmed || error.supportCode === "ASSET_IMPORT_RECOVERY_REQUIRED") throw error;
         if (signal.aborted || error.name === "QuotaExceededError" || error.supportCode === "ASSET_IMPORT_SOURCE_UNAVAILABLE") {

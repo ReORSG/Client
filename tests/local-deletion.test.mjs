@@ -1200,9 +1200,13 @@ test("asset import uses one validated dictionary per extension and rejects a sta
     },
   };
   await withAssetImportJob(assets, await generation(), new AbortController().signal, async (importFile, plan, preflight) => {
-    assert.deepEqual(await preflight(file.name, file.size), {
+    const unregistered = {name:"unregistered.png", size:file.size,
+      slice:() => assert.fail("A file missing from the dictionary must not be hashed")};
+    const [candidate, unmatched] = await Promise.all([preflight(file.name, file.size), plan(unregistered)]);
+    assert.deepEqual(candidate, {
       status:"matched", paths:["images/example.png"], generationId:3, name:file.name, size:file.size,
     });
+    assert.equal(unmatched.status, "unmatched");
     assert.equal(await preflight("variants.png", file.size), null);
     assert.equal(await preflight("unregistered.png", file.size), null);
     env.files.set("assets/images/example.png", "existing");

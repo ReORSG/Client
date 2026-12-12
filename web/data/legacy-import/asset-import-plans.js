@@ -20,6 +20,11 @@ export function createAssetImportPlans({readDictionary, hashAsset, generation, m
   const plan = async (file, group = null) => {
     signal.throwIfAborted();
     const dictionary = await readDictionary(file.name.split(".").at(-1));
+    if (dictionary?.index) {
+      const candidate = dictionaryPreflight(dictionary, file.name, file.size);
+      if (!candidate.ok) throw new Error(candidate.error);
+      if (["unmatched", "invalid"].includes(candidate.value.status)) return candidate.value;
+    }
     const hash = await hashAsset(file, signal);
     const result = dictionaryPlan(dictionary, file, hash, group);
     if (!result.ok) throw new Error(result.error);
@@ -37,6 +42,20 @@ export function createAssetImportPlans({readDictionary, hashAsset, generation, m
     if (await readFile(paths[0])) return null;
     return {...result.value, generationId: generation, name, size};
   };
+  const inspectDestinations = async (match, size, hash) => {
+    const paths = checkedPaths(match);
+    const retainedPaths = [];
+    const replacements = [];
+    for (const path of paths) {
+      const file = await readFile(path);
+      if (!file) continue;
+      const sha256 = await contentHash(file, signal);
+      if (file.size === size && sha256 === hash) retainedPaths.push(path);
+      else replacements.push([path, sha256, file.size]);
+    }
+    if (replacements.length && !allowOverwrite) return null;
+    return {...match, retainedPaths, replacements};
+  };
   const readyPlan = async (item, group = null) => {
     signal.throwIfAborted();
     const dictionary = await readDictionary(item.original_filename.split(".").at(-1));
@@ -46,18 +65,7 @@ export function createAssetImportPlans({readDictionary, hashAsset, generation, m
     if (!match.ok) throw new Error(match.error);
     if (match.value.status === "selection_required") return match.value;
     if (match.value.status !== "matched") return null;
-    const paths = checkedPaths(match.value);
-    const retainedPaths = [];
-    const replacements = [];
-    for (const path of paths) {
-      const file = await readFile(path);
-      if (!file) continue;
-      const sha256 = await contentHash(file, signal);
-      if (file.size === item.size_bytes && sha256 === item.content_sha256) retainedPaths.push(path);
-      else replacements.push([path, sha256, file.size]);
-    }
-    if (replacements.length && !allowOverwrite) return null;
-    return {...match.value, retainedPaths, replacements};
+    return inspectDestinations(match.value, item.size_bytes, item.content_sha256);
   };
-  return {plan, preflight, readyPlan, candidatePaths};
+  return {plan, preflight, readyPlan, candidatePaths, inspectDestinations};
 }

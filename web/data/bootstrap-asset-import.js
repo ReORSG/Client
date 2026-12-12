@@ -11,6 +11,7 @@ import {managedAssetPathKeys} from "./managed-assets/managed-asset-paths.js";
 import {createAssetImportDictionaries} from "./legacy-import/asset-import-dictionaries.js";
 import {createAssetImportPlans} from "./legacy-import/asset-import-plans.js";
 import {validateImportFormat} from "./legacy-import/asset-import-format.js";
+import {MAX_BATCH_ITEMS} from "./legacy-import/asset-import-records.js";
 import {stageImportFiles, placeReadyImports} from "./legacy-import/asset-import-controller.js";
 import {placeDirectImportBatch, recoverDirectImportBatches} from "./legacy-import/direct-placement/asset-direct-placement.js";
 import {requestBuildWorker} from "./distribution/distribution-worker.js";
@@ -128,20 +129,19 @@ async function processSelection(sources, kind, plans, dictionaries, active, {sig
   });
   signal.throwIfAborted();
   if (!selected) return entries;
-  for (const entry of selected) entry.status = "matched";
-  const pending = entries.filter(entry => entry.status === "matched");
-  for (const [index, entry] of pending.entries()) {
-    signal.throwIfAborted();
-    onProgress("保存・読戻し検証", index + 1, pending.length);
-    entry.status = await placeFile(entry, kind, plans, dictionaries, active, signal);
+  for (const entry of entries) {
+    if (selected.has(entry)) entry.status = "matched";
+    else if (entry.status === "replacement") entry.status = "kept";
   }
+  const pending = entries.filter(entry => entry.status === "matched");
+  await placeSelection(pending, kind, plans, dictionaries, active, signal, onProgress);
   return entries;
 }
 
 async function verifyImportCapacity(entries) {
   let required = 0;
   for (const {file, status, paths, retainedPaths, replacements} of entries) {
-    if (!["matched", "conflict"].includes(status) || retainedPaths.length === paths.length) continue;
+    if (!["matched", "conflict", "replacement"].includes(status) || retainedPaths.length === paths.length) continue;
     // Payload plus each destination copy and each backup can coexist during a write.
     required += file.size * (1 + paths.length - retainedPaths.length) +
       replacements.reduce((bytes, [, , size]) => bytes + size, 0);
@@ -166,84 +166,128 @@ function findConflicts(entries) {
 }
 
 async function inspectSelection(sources, plans, signal, onProgress) {
-  const entries = [];
-  for (const [index, {name, label, open}] of sources.entries()) {
-    signal.throwIfAborted();
-    onProgress("素材の形式・辞書を照合中", index + 1, sources.length);
-    try {
-      const extension = extensionOf(name);
-      if (!extensions.has(extension)) {
-        entries.push({label, status:"unsupported_extension"});
-        continue;
-      }
-      const file = await open();
-      const plan = await plans.plan(file);
-      if (plan.status !== "matched") {
-        entries.push({label, status:plan.status, reason:plan.reason});
-        continue;
-      }
-      const collectionDirectory = "memorial/json/collection/";
-      if (extension === "json" && plan.paths.some(path =>
-        !path.startsWith(collectionDirectory) || path.slice(collectionDirectory.length).includes("/")))
-        throw new Error("キャラクター表示用の名称保存先だけを指定できます。");
-      await validateImportFormat(file, extension, plan.paths);
-      const resolved = await plans.readyPlan({original_filename:file.name, size_bytes:file.size, content_sha256:plan.hash});
-      if (!resolved || resolved.status !== "matched")
-        throw new Error("素材の保存先が検証中に変わりました。");
-      entries.push({file, label, ...plan, ...resolved});
-    } catch (error) {
+  const entries = new Array(sources.length);
+  let next = 0;
+  let done = 0;
+  const inspect = async () => {
+    while (next < sources.length) {
       signal.throwIfAborted();
-      entries.push({label, status:"failed", reason:error.message});
+      const index = next++;
+      entries[index] = await inspectSource(sources[index], plans, signal);
+      onProgress("素材の形式・辞書を照合中", ++done, sources.length);
     }
-  }
+  };
+  // Wait for all OPFS reads to settle before releasing the asset locks or freeing dictionary indexes.
+  const scans = await Promise.allSettled(Array.from({length:Math.min(sources.length, 4)}, inspect));
+  for (const scan of scans) if (scan.status === "rejected") throw scan.reason;
   for (const entry of findConflicts(entries.filter(entry => entry.status === "matched"))) entry.status = "conflict";
   for (const entry of entries) {
-    if (entry.status === "matched" && entry.retainedPaths.length === entry.paths.length)
-      entry.status = "identical";
+    if (entry.status !== "matched") continue;
+    if (entry.retainedPaths.length === entry.paths.length) entry.status = "identical";
+    else if (entry.replacements.length) entry.status = "replacement";
   }
   return entries;
 }
 
-async function placeFile(entry, sourceKind, plans, dictionaries, active, signal) {
-  const {file, label} = entry;
-  const current = await plans.readyPlan({original_filename:file.name, size_bytes:file.size, content_sha256:entry.hash});
-  if (current?.status !== "matched" || JSON.stringify(current.paths) !== JSON.stringify(entry.paths) ||
-    current.replacements.some(replacement => !entry.replacements.some(previous =>
-      JSON.stringify(previous) === JSON.stringify(replacement)))) {
-    entry.reason = "確認後に保存先または既存素材が変わりました。";
-    return "conflict";
+async function inspectSource({name, label, open}, plans, signal) {
+  try {
+    const extension = extensionOf(name);
+    if (!extensions.has(extension)) return {label, status:"unsupported_extension"};
+    const file = await open();
+    const plan = await plans.plan(file);
+    if (plan.status !== "matched") return {label, status:plan.status, reason:plan.reason};
+    const collectionDirectory = "memorial/json/collection/";
+    if (extension === "json" && plan.paths.some(path =>
+      !path.startsWith(collectionDirectory) || path.slice(collectionDirectory.length).includes("/")))
+      throw new Error("キャラクター表示用の名称保存先だけを指定できます。");
+    await validateImportFormat(file, extension, plan.paths);
+    const resolved = await plans.inspectDestinations(plan, file.size, plan.hash);
+    return {file, label, ...resolved};
+  } catch (error) {
+    signal.throwIfAborted();
+    return {label, status:"failed", reason:error.message};
   }
-  if (current.retainedPaths.length === entry.paths.length) return "identical";
-  if (current.replacements.length && !window.confirm(label + " の既存素材を差し替えますか？\n" +
-    current.replacements.map(([path]) => path).join("\n"))) {
-    entry.reason = "差し替えが承認されませんでした。";
-    return "conflict";
+}
+
+async function placeSelection(entries, kind, plans, dictionaries, active, signal, onProgress) {
+  const placedPaths = new Set();
+  let batch = new Map();
+  let batchPaths = new Set();
+  let done = 0;
+  const flush = async () => {
+    if (!batch.size) return;
+    await placeBatch(batch, kind, dictionaries, active, signal, () => onProgress("保存・読戻し検証", ++done, entries.length));
+    for (const entry of batch.values()) {
+      if (["new_saved", "overwritten"].includes(entry.status))
+        for (const path of entry.paths) placedPaths.add(path);
+    }
+    batch = new Map();
+    batchPaths = new Set();
+  };
+  onProgress("保存・読戻し検証", 0, entries.length);
+  for (const entry of entries) {
+    signal.throwIfAborted();
+    const {file} = entry;
+    const key = file.name.toLowerCase();
+    if (batch.size === MAX_BATCH_ITEMS || batch.has(key) || entry.paths.some(path => batchPaths.has(path)))
+      await flush();
+    if (entry.paths.some(path => placedPaths.has(path))) {
+      const current = await plans.readyPlan({original_filename:file.name, size_bytes:file.size, content_sha256:entry.hash});
+      if (!current || current.status !== "matched" ||
+          JSON.stringify(current.paths) !== JSON.stringify(entry.paths) ||
+          current.replacements.some(replacement => !entry.replacements.some(previous =>
+            JSON.stringify(previous) === JSON.stringify(replacement)))) {
+        entry.status = "conflict";
+        entry.reason = "確認後に保存先または既存素材が変わりました。";
+      } else if (current.retainedPaths.length === current.paths.length) {
+        entry.status = "identical";
+      } else {
+        Object.assign(entry, current);
+      }
+      if (entry.status !== "matched") {
+        onProgress("保存・読戻し検証", ++done, entries.length);
+        continue;
+      }
+    }
+    batch.set(key, entry);
+    for (const path of entry.paths) batchPaths.add(path);
   }
-  const expectedReplacements = current.replacements;
-  const path = file.name;
-  const staged = await stageImportFiles({sourceKind, label,
-    sources:[{name:file.name, size:file.size, path, destinationPaths:entry.paths, useFile:use => use(file)}],
-    excludedCount:0, signal, onResult:(_source, result) => { entry.reason = result.reason; }});
-  if (!staged.ready) return "failed";
-  let status = "failed";
-  await placeReadyImports({id:staged.job.job_id, attemptId:staged.job.attempt_id, signal,
-    async readyPlan(item) {
-      if (item.content_sha256 !== entry.hash) return null;
-      const current = await plans.readyPlan(item);
-      return current?.status === "matched" && JSON.stringify(current.paths) === JSON.stringify(entry.paths) &&
-        JSON.stringify(current.replacements) === JSON.stringify(expectedReplacements) ? current : null;
+  await flush();
+}
+
+async function placeBatch(batch, sourceKind, dictionaries, active, signal, onDone) {
+  const lookup = name => batch.get(name.toLowerCase());
+  const complete = (entry, status, reason) => {
+    entry.status = status;
+    entry.reason = reason;
+    onDone();
+  };
+  // Both staging and final placement verify the exact bytes already checked during selection.
+  const sources = [...batch.values()].map(({file, paths, hash}) =>
+    ({name:file.name, size:file.size, path:file.name, destinationPaths:paths, validatedSha256:hash, useFile:use => use(file)}));
+  const staged = await stageImportFiles({sourceKind, label:"素材の取り込み", sources, excludedCount:0, signal,
+    onResult(source, result) {
+      if (result.state === "failed") complete(lookup(source.name), "failed", result.reason);
+    }});
+  if (staged.ready) await placeReadyImports({id:staged.job.job_id, attemptId:staged.job.attempt_id, signal,
+    readyPlan(item) {
+      const entry = lookup(item.original_filename);
+      return item.content_sha256 === entry.hash ? entry : null;
     },
-    approveOverwrite:(_name, receipt) => JSON.stringify(receipt.previous) === JSON.stringify(expectedReplacements),
-    place:(job, targets) => placeDirectImportBatch({job, targets, signal, generationId:active.dictionary.generation_id,
+    approveOverwrite(name, receipt) {
+      return JSON.stringify(receipt.previous) === JSON.stringify(lookup(name).replacements);
+    },
+    place:(job, targets) => placeDirectImportBatch({job, targets, signal, validatedFormat:true,
+      generationId:active.dictionary.generation_id,
       async requireDictionary(generation, items) {
         const current = (await reorsgClientBuildState()).active;
         if (current?.id !== active.id || current.active_revision !== active.active_revision)
           reject("取込中に有効な配布世代が変更されました。");
         await dictionaries.requireDirectDestinations(generation, items);
       }}),
-    onResult:(_source, result) => {
-      status = result.result;
-      entry.reason = result.reason;
-    }});
-  return status;
+    onResult(source, result) { complete(lookup(source.name), result.result, result.reason); },
+  });
+  for (const entry of batch.values()) {
+    if (entry.status === "matched") complete(entry, "failed", "確認時と素材の内容が変わったか、保存を確認できませんでした。");
+  }
 }

@@ -8,18 +8,22 @@ export function dictionaryGenerationChanged() {
 
 export function createAssetImportDictionaries(sceneAssets, generation) {
   const indexes = new Map();
+  const loading = new Map();
   const readDictionary = async extension => {
     const key = extension.toLowerCase();
-    if (!indexes.has(key)) {
+    if (indexes.has(key)) return indexes.get(key);
+    if (!loading.has(key)) loading.set(key, (async () => {
       const dictionary = await sceneAssets.importDictionary(key);
       if ((dictionary?.generationId ?? null) !== generation)
         throw dictionaryGenerationChanged();
-      indexes.set(key, dictionary && {
+      const entry = dictionary && {
         generationId: dictionary.generationId,
         index: new (rustCore().AssetImportIndex)(dictionary.text, key),
-      });
-    }
-    return indexes.get(key);
+      };
+      indexes.set(key, entry);
+      return entry;
+    })().finally(() => loading.delete(key)));
+    return loading.get(key);
   };
   return {
     readDictionary,

@@ -24,11 +24,11 @@ function requireRecovery(cause, operationId = null) {
   });
 }
 
-async function placeOne(target, plan, signal) {
+async function placeOne(target, plan, signal, validatedFormat) {
   const {file} = target;
   const created = [];
   let sha256 = target.item.content_sha256;
-  let formatVerified = false;
+  let formatVerified = validatedFormat && target.item.state === "ready";
   try {
     for (const entry of plan.entries) {
       const path = entry.destination_path;
@@ -79,7 +79,8 @@ async function placeOne(target, plan, signal) {
 }
 
 // The Controller holds the owner and I/O locks for the entire batch.
-export async function placeDirectImportBatch({job, generationId, targets, signal, requireDictionary}) {
+export async function placeDirectImportBatch({job, generationId, targets, signal, requireDictionary,
+  validatedFormat = false}) {
   signal.throwIfAborted();
   await requireDictionary(generationId, targets);
   const managed = await managedAssetPathKeys();
@@ -118,7 +119,8 @@ export async function placeDirectImportBatch({job, generationId, targets, signal
         batch = await transitionPlannedImportBatch(batch);
       }
       for (const [index, target] of targets.entries()) {
-        const outcome = stopped || signal.aborted ? {result: null} : await placeOne(target, batch.items[index], signal);
+        const outcome = stopped || signal.aborted ? {result: null} :
+          await placeOne(target, batch.items[index], signal, validatedFormat);
         stopped ??= outcome.stopped;
         outcomes.push({...outcome, importId: target.item.import_id});
       }
