@@ -225,7 +225,7 @@ import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFile
 import {placeWaitingAssetJob} from "../web/data/legacy-import/asset-ready-placement.js";
 import {stageImportPayloads} from "../web/data/legacy-import/asset-import-payloads.js";
 import {readAssetVerification, recordAssetVerification} from "../web/data/storage/asset-verification.js";
-import {streamZipEntry} from "../web/data/legacy-import/input/asset-import-zip.js";
+import {readZipEntries, streamZipEntry} from "../web/data/legacy-import/input/asset-import-zip.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "../web/data/storage/asset-writer-state.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../web/data/storage/offline-store.js";
@@ -1294,6 +1294,74 @@ test("import enumeration reserves IDs and remains incomplete until all source in
   assert.equal(items.get(first.import_id).content_sha256, outcomes[0].sha256);
   assert.deepEqual(items.get(last.import_id), last);
   await assert.rejects(commitDirectImportBatch(2, 1, outcomes));
+});
+
+test("user ZIP accepts a nested ZIP64 entry with a descriptor and validates exact names and CRC", async () => {
+  function archive(name, crc = 0x3610a686) {
+    const compressed = deflateRawSync("hello");
+    const extra = Buffer.alloc(20);
+    extra.writeUInt16LE(1);
+    extra.writeUInt16LE(16, 2);
+    extra.writeBigUInt64LE(5n, 4);
+    extra.writeBigUInt64LE(BigInt(compressed.length), 12);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50);
+    local.writeUInt16LE(45, 4);
+    local.writeUInt16LE(8, 6);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(0xffffffff, 18);
+    local.writeUInt32LE(0xffffffff, 22);
+    local.writeUInt16LE(name.length, 26);
+    local.writeUInt16LE(extra.length, 28);
+    const descriptor = Buffer.alloc(24);
+    descriptor.writeUInt32LE(0x08074b50);
+    descriptor.writeUInt32LE(crc, 4);
+    descriptor.writeBigUInt64LE(BigInt(compressed.length), 8);
+    descriptor.writeBigUInt64LE(5n, 16);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50);
+    central.writeUInt16LE(45, 6);
+    central.writeUInt16LE(8, 8);
+    central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(0xffffffff, 20);
+    central.writeUInt32LE(0xffffffff, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt16LE(extra.length, 30);
+    const directoryOffset = local.length + name.length + extra.length + compressed.length + descriptor.length;
+    const directorySize = central.length + name.length + extra.length;
+    const end64 = Buffer.alloc(56);
+    end64.writeUInt32LE(0x06064b50);
+    end64.writeBigUInt64LE(44n, 4);
+    end64.writeBigUInt64LE(1n, 24);
+    end64.writeBigUInt64LE(1n, 32);
+    end64.writeBigUInt64LE(BigInt(directorySize), 40);
+    end64.writeBigUInt64LE(BigInt(directoryOffset), 48);
+    const locator = Buffer.alloc(20);
+    locator.writeUInt32LE(0x07064b50);
+    locator.writeBigUInt64LE(BigInt(directoryOffset + directorySize), 8);
+    locator.writeUInt32LE(1, 16);
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50);
+    end.writeUInt16LE(0xffff, 8);
+    end.writeUInt16LE(0xffff, 10);
+    end.writeUInt32LE(0xffffffff, 12);
+    end.writeUInt32LE(0xffffffff, 16);
+    end.writeUInt16LE(7, 20);
+    return new Blob([local, name, extra, compressed, descriptor, central, name, extra, end64, locator, end, "comment"]);
+  }
+
+  const name = Buffer.from([0x82, ...Buffer.from("/fixture.png")]);
+  const source = archive(name);
+  const [location] = await readZipEntries(source);
+  assert.equal(location.entry.path, "é/fixture.png");
+  const output = [];
+  await streamZipEntry(source, location, undefined, chunk => output.push(chunk));
+  assert.equal(Buffer.concat(output).toString(), "hello");
+  await assert.rejects(readZipEntries(archive(Buffer.from("../fixture.png"))), /Unsafe ZIP entry path/);
+  const damaged = archive(name, 0);
+  const [damagedEntry] = await readZipEntries(damaged);
+  await assert.rejects(streamZipEntry(damaged, damagedEntry, undefined, () => {}), /CRC32 mismatch/);
 });
 
 test("file and ZIP direct placement write once and reject invalid format or CRC", async t => {

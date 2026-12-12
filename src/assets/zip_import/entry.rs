@@ -1,4 +1,5 @@
 use super::{Result, offset_end, u16_at, u32_at, u64_at};
+use flate2::Crc;
 use serde::{Deserialize, Serialize};
 
 pub const CENTRAL_HEADER_SIZE: usize = 46;
@@ -8,10 +9,21 @@ const LOCAL_SIGNATURE: u32 = 0x0403_4b50;
 const DESCRIPTOR_SIGNATURE: u32 = 0x0807_4b50;
 const DATA_DESCRIPTOR: u16 = 1 << 3;
 const UTF8_NAMES: u16 = 1 << 11;
+const UNICODE_PATH: u16 = 0x7075;
+const CP437_HIGH: [char; 128] = [
+    'Ç', 'ü', 'é', 'â', 'ä', 'à', 'å', 'ç', 'ê', 'ë', 'è', 'ï', 'î', 'ì', 'Ä', 'Å', 'É', 'æ', 'Æ',
+    'ô', 'ö', 'ò', 'û', 'ù', 'ÿ', 'Ö', 'Ü', '¢', '£', '¥', '₧', 'ƒ', 'á', 'í', 'ó', 'ú', 'ñ', 'Ñ',
+    'ª', 'º', '¿', '⌐', '¬', '½', '¼', '¡', '«', '»', '░', '▒', '▓', '│', '┤', '╡', '╢', '╖', '╕',
+    '╣', '║', '╗', '╝', '╜', '╛', '┐', '└', '┴', '┬', '├', '─', '┼', '╞', '╟', '╚', '╔', '╩', '╦',
+    '╠', '═', '╬', '╧', '╨', '╤', '╥', '╙', '╘', '╒', '╓', '╫', '╪', '┘', '┌', '█', '▄', '▌', '▐',
+    '▀', 'α', 'ß', 'Γ', 'π', 'Σ', 'σ', 'µ', 'τ', 'Φ', 'Θ', 'Ω', 'δ', '∞', 'φ', 'ε', '∩', '≡', '±',
+    '≥', '≤', '⌠', '⌡', '÷', '≈', '°', '∙', '·', '√', 'ⁿ', '²', '■', '\u{a0}',
+];
 
 #[derive(Deserialize, Serialize)]
 pub struct Entry {
     pub path: String,
+    raw_name: Vec<u8>,
     pub directory: bool,
     pub flags: u16,
     pub method: u16,
@@ -39,9 +51,16 @@ pub fn local_record_size(bytes: &[u8]) -> Result<usize> {
     Ok(LOCAL_HEADER_SIZE + usize::from(u16_at(bytes, 26)?) + usize::from(u16_at(bytes, 28)?))
 }
 
-fn extra_zip64(bytes: &[u8]) -> Result<Option<&[u8]>> {
+#[derive(Default)]
+struct Extra<'a> {
+    zip64: &'a [u8],
+    unicode_path: Option<&'a [u8]>,
+}
+
+fn extra_fields(bytes: &[u8]) -> Result<Extra<'_>> {
     let mut remaining = bytes;
     let mut zip64 = None;
+    let mut unicode_path = None;
     while !remaining.is_empty() {
         let tag = u16_at(remaining, 0)?;
         let size = usize::from(u16_at(remaining, 2)?);
@@ -51,9 +70,15 @@ fn extra_zip64(bytes: &[u8]) -> Result<Option<&[u8]>> {
         if tag == 1 && zip64.replace(&record[4..]).is_some() {
             return Err("Duplicate ZIP64 extra field");
         }
+        if tag == UNICODE_PATH && unicode_path.replace(&record[4..]).is_some() {
+            return Err("Duplicate ZIP Unicode path field");
+        }
         remaining = rest;
     }
-    Ok(zip64)
+    Ok(Extra {
+        zip64: zip64.unwrap_or_default(),
+        unicode_path,
+    })
 }
 
 fn dimension(value: u32, zip64: &mut &[u8]) -> Result<u64> {
@@ -65,11 +90,7 @@ fn dimension(value: u32, zip64: &mut &[u8]) -> Result<u64> {
     offset_end(0, result)
 }
 
-fn path(bytes: &[u8], flags: u16) -> Result<(&str, bool)> {
-    if flags & UTF8_NAMES == 0 && !bytes.is_ascii() {
-        return Err("ZIP names require UTF-8 or ASCII");
-    }
-    let path = std::str::from_utf8(bytes).map_err(|_| "Invalid UTF-8 ZIP path")?;
+fn safe_path(path: &str) -> Result<bool> {
     let directory = path.ends_with('/');
     let normalized = path.strip_suffix('/').unwrap_or(path);
     if normalized
@@ -81,7 +102,42 @@ fn path(bytes: &[u8], flags: u16) -> Result<(&str, bool)> {
     {
         return Err("Unsafe ZIP entry path");
     }
-    Ok((path, directory))
+    Ok(directory)
+}
+
+fn utf8(bytes: &[u8]) -> Result<&str> {
+    std::str::from_utf8(bytes).map_err(|_| "Invalid UTF-8 ZIP path")
+}
+
+fn path(raw: &[u8], flags: u16, unicode: Option<&[u8]>) -> Result<(String, bool)> {
+    let utf8_flag = flags & UTF8_NAMES != 0;
+    let raw_path = if utf8_flag {
+        utf8(raw)?.to_owned()
+    } else {
+        raw.iter()
+            .map(|&byte| {
+                if byte.is_ascii() {
+                    char::from(byte)
+                } else {
+                    CP437_HIGH[usize::from(byte - 128)]
+                }
+            })
+            .collect()
+    };
+    let directory = safe_path(&raw_path)?;
+    let Some(unicode) = unicode else {
+        return Ok((raw_path, directory));
+    };
+    let mut crc = Crc::new();
+    crc.update(raw);
+    if unicode.first() != Some(&1) || u32_at(unicode, 1)? != crc.sum() {
+        return Err("Invalid ZIP Unicode path field");
+    }
+    let name = utf8(&unicode[5..])?;
+    if safe_path(name)? != directory || (utf8_flag && name != raw_path) {
+        return Err("ZIP Unicode path disagrees with the encoded entry name");
+    }
+    Ok((name.to_owned(), directory))
 }
 
 pub fn central_entry(bytes: &[u8]) -> Result<Entry> {
@@ -97,7 +153,9 @@ pub fn central_entry(bytes: &[u8]) -> Result<Entry> {
     }
     let name_end = CENTRAL_HEADER_SIZE + usize::from(u16_at(bytes, 28)?);
     let extra_end = name_end + usize::from(u16_at(bytes, 30)?);
-    let (path, directory) = path(&bytes[CENTRAL_HEADER_SIZE..name_end], flags)?;
+    let raw_name = &bytes[CENTRAL_HEADER_SIZE..name_end];
+    let fields = extra_fields(&bytes[name_end..extra_end])?;
+    let (path, directory) = path(raw_name, flags, fields.unicode_path)?;
     let attributes = u32_at(bytes, 38)?;
     let kind = (attributes >> 16) & 0o170000;
     let expected_kind = if directory { 0o040000 } else { 0o100000 };
@@ -107,7 +165,7 @@ pub fn central_entry(bytes: &[u8]) -> Result<Entry> {
     {
         return Err("ZIP entry is not an ordinary file or directory");
     }
-    let mut extra = extra_zip64(&bytes[name_end..extra_end])?.unwrap_or_default();
+    let mut extra = fields.zip64;
     let compressed32 = u32_at(bytes, 20)?;
     let uncompressed32 = u32_at(bytes, 24)?;
     let uncompressed = dimension(uncompressed32, &mut extra)?;
@@ -121,7 +179,8 @@ pub fn central_entry(bytes: &[u8]) -> Result<Entry> {
         return Err("Invalid ZIP entry sizes");
     }
     Ok(Entry {
-        path: path.to_owned(),
+        path,
+        raw_name: raw_name.to_vec(),
         directory,
         flags,
         method,
@@ -166,10 +225,15 @@ pub fn validate_local(entry: &Entry, bytes: &[u8], directory_offset: u64) -> Res
         return Err("ZIP local header disagrees with the central directory");
     }
     let name_end = LOCAL_HEADER_SIZE + usize::from(u16_at(bytes, 26)?);
-    if bytes[LOCAL_HEADER_SIZE..name_end] != *entry.path.as_bytes() {
+    let raw_name = &bytes[LOCAL_HEADER_SIZE..name_end];
+    let fields = extra_fields(&bytes[name_end..])?;
+    if raw_name != entry.raw_name
+        || (fields.unicode_path.is_some()
+            && path(raw_name, entry.flags, fields.unicode_path)?.0 != entry.path)
+    {
         return Err("ZIP local entry name differs from the central directory");
     }
-    let mut extra = extra_zip64(&bytes[name_end..])?.unwrap_or_default();
+    let mut extra = fields.zip64;
     let local_zip64 = extra.len() >= 16;
     let raw_uncompressed = u32_at(bytes, 22)?;
     let raw_compressed = u32_at(bytes, 18)?;

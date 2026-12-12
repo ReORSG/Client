@@ -20,7 +20,7 @@ const LOCATOR_SIZE: usize = 20;
 pub const END_WINDOW: usize = END_SIZE + u16::MAX as usize + LOCATOR_SIZE;
 pub const ZIP64_END_SIZE: usize = 56;
 // JavaScript integers are exact through 2^53 - 1.
-const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
+pub(crate) const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 
 pub type Result<T> = std::result::Result<T, &'static str>;
 

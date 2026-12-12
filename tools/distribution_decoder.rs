@@ -5,10 +5,14 @@
 mod blob_hash;
 
 #[cfg(target_arch = "wasm32")]
-// The Worker uses the strict package subset of the shared ZIP parser.
+// Both Worker entry points use the shared ZIP parser.
 #[allow(dead_code, unused_imports)]
 #[path = "../src/assets/zip_import.rs"]
 mod zip;
+
+#[cfg(target_arch = "wasm32")]
+#[path = "../src/assets/zip_import/bindings.rs"]
+mod user_zip;
 
 #[cfg(target_arch = "wasm32")]
 mod decoder {
