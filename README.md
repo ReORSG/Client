@@ -1,6 +1,6 @@
 # Client
 
-ReHydrangeaOdysseyのRust/WASM製Web Clientです。仕様の正本は[Specifications](https://github.com/ReHydrangeaOdyssey/Specifications)です。
+ReHydrangeaOdysseyのRust/WASM製Web Clientです。仕様の正本は[Specifications](https://github.com/ReORSG/Specifications)です。
 
 - [実装済み・未実装の機能](docs/implementation-status.md)
 - [開発・検証・配布手順](docs/development.md)
