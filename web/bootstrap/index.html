@@ -28,9 +28,10 @@
     <button id="boot-quest-action" type="button" hidden></button>
     <button id="boot-retry" type="button" hidden>再試行</button>
     <button id="boot-check-update" type="button">更新を確認</button>
-    <section aria-label="素材の取り込み">
-      <label for="boot-asset-files">素材を取り込む</label>
-      <input id="boot-asset-files" type="file" multiple accept=".png,.jpg,.hca,.usm,.plist,.exportjson,.json">
+    <section aria-labelledby="boot-asset-heading">
+      <h2 id="boot-asset-heading">ゲーム素材の取り込み</h2>
+      <button id="boot-asset-picker" type="button">素材ファイルを選ぶ</button>
+      <input id="boot-asset-files" type="file" multiple accept=".png,.jpg,.hca,.usm,.plist,.exportjson,.json" hidden>
       <button id="boot-asset-cancel" type="button" hidden>中止</button>
       <p id="boot-asset-status" role="status"></p>
       <ul id="boot-asset-results"></ul>

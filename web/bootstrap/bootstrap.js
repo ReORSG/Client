@@ -397,6 +397,7 @@ questRecovery.addEventListener("click", () => withQuestRecoveryControls(async ()
 }));
 
 const assetFiles = document.querySelector("#boot-asset-files");
+const assetPicker = document.querySelector("#boot-asset-picker");
 const assetCancel = document.querySelector("#boot-asset-cancel");
 const assetStatus = document.querySelector("#boot-asset-status");
 const assetResults = document.querySelector("#boot-asset-results");
@@ -443,6 +444,7 @@ async function recoveryAssetModule() {
   return import(`./__bootstrap_install/${prepared.hash}/data/bootstrap-asset-import.js`);
 }
 
+assetPicker?.addEventListener("click", () => assetFiles.click());
 assetFiles?.addEventListener("change", async () => {
   const files = [...assetFiles.files];
   assetFiles.value = "";
@@ -450,7 +452,7 @@ assetFiles?.addEventListener("change", async () => {
   const controller = new AbortController();
   assetCancel.onclick = () => controller.abort();
   assetCancel.hidden = false;
-  assetFiles.disabled = true;
+  assetPicker.disabled = true;
   assetResults.replaceChildren();
   assetStatus.textContent = `${files.length} 件を選択しました。素材辞書を確認中…`;
   try {
@@ -472,7 +474,7 @@ assetFiles?.addEventListener("change", async () => {
   } finally {
     assetCancel.hidden = true;
     assetCancel.onclick = null;
-    assetFiles.disabled = false;
+    assetPicker.disabled = false;
   }
 });
 
