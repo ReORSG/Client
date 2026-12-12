@@ -13,17 +13,33 @@ pub(super) fn validate_collection(filename: &Value, text: &Value) -> Result<Valu
         return super::super::character_source::parse_name_collection(name, text)
             .map_err(|_| "Invalid character name collection");
     }
-    let id = filename
-        .strip_suffix(".json")
-        .and_then(|stem| stem.parse::<u64>().ok().filter(|id| id.to_string() == stem))
-        .filter(|id| *id <= MAX_SAFE_INTEGER)
-        .ok_or("Invalid title collection filename")?;
+    let id = title_collection_id(filename).ok_or("Invalid title collection filename")?;
     let value: Value =
         crate::serialization::json::parse(text).map_err(|_| "Invalid collection JSON")?;
     if !value["name"].is_string() {
         return Err("Invalid title collection name");
     }
     Ok(json!(id))
+}
+
+fn title_collection_id(filename: &str) -> Option<u64> {
+    filename
+        .strip_suffix(".json")
+        .and_then(|stem| stem.parse::<u64>().ok().filter(|id| id.to_string() == stem))
+        .filter(|id| *id <= MAX_SAFE_INTEGER)
+}
+
+pub(super) fn collection_destination(path: &Value) -> Result<Value, &'static str> {
+    let filename = path
+        .as_str()
+        .and_then(|path| path.strip_prefix("memorial/json/collection/"))
+        .ok_or("Invalid collection destination")?;
+    Ok(json!(
+        super::super::character_source::COLLECTION_FILES
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(filename))
+            || title_collection_id(filename).is_some()
+    ))
 }
 
 pub(super) fn import_directory_entries(

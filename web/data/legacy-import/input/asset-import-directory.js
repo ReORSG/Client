@@ -11,7 +11,7 @@ async function children(directory, signal) {
   return order.value.map(index => handles[index]).values();
 }
 
-export async function countImportDirectory(directory, signal, onFound = () => {}) {
+export async function countImportDirectory(directory, signal, onFound = () => {}, snapshots = true) {
   const stack = [{directory, path: directory.name, entries: await children(directory, signal)}];
   const files = [];
   while (stack.length) {
@@ -27,6 +27,11 @@ export async function countImportDirectory(directory, signal, onFound = () => {}
       stack.push({directory: handle, path: parent.path + "/" + handle.name, entries: await children(handle, signal)});
     } else {
       const path = parent.path + "/" + handle.name;
+      if (!snapshots) {
+        files.push({name:handle.name, path, useFile:async use => use(await handle.getFile())});
+        onFound(files.length);
+        continue;
+      }
       let snapshot;
       try {
         snapshot = await handle.getFile();

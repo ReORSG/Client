@@ -1,7 +1,9 @@
 import {opfsDirectory} from "../shared/io.js";
 import {allocateLocalId} from "./storage/offline-store.js";
 import {verifyAssetWriterStopped, trackDestinationWrites} from "./storage/asset-writer-state.js";
-import {writeAssetBlob, assetMatches} from "./storage/asset-blob.js";
+import {streamImportBlob, writeImportBytes} from "./storage/recovery-import-journal.js";
+import {createZipReader} from "./distribution/packages/user-zip-reader.js";
+import {rustCore} from "../shared/rust-core.js";
 
 const stageParts = ["cache", "temp", "asset_import"];
 
@@ -24,30 +26,27 @@ export async function verifyRecoveryCapacity(required) {
   if (required === 0) return;
   const {quota, usage} = await navigator.storage.estimate();
   if (!Number.isSafeInteger(required) || !Number.isFinite(quota) || !Number.isFinite(usage) || required > quota - usage)
-    throw new Error("素材を取り込むための空き容量を確保できません。");
+    throw new DOMException("素材を取り込むための空き容量を確保できません。", "QuotaExceededError");
 }
 
-async function runZipWorker(request, signal, onProgress) {
+async function inspectZip(archive, signal) {
   signal.throwIfAborted();
   const scope = (await navigator.serviceWorker.getRegistration())?.scope;
   const hash = /\/__bootstrap_install\/([a-f0-9]{64})\//.exec(new URL(import.meta.url).pathname)?.[1];
-  if (!scope || !hash) throw new Error("ZIP 検証用の配布ファイルを確認できません。");
+  if (!scope || !hash) throw new Error("ZIP validation worker is unavailable");
   signal.throwIfAborted();
   const worker = new Worker(new URL(`__package_worker/${hash}/user-zip-worker.js`, scope), {type:"module"});
   const cancel = () => worker.postMessage({type:"cancel"});
   try {
     return await new Promise((resolve, reject) => {
+      const invalid = message => reject(signal.aborted ? signal.reason :
+        Object.assign(new Error(message), {supportCode:"ASSET_IMPORT_ZIP_INVALID"}));
       worker.onmessage = ({data}) => {
-        if (data.type === "progress") onProgress(data.done);
         if (data.type === "complete") resolve(data.entries);
-        if (data.type === "failed") reject(data.cancelled && data.stopped ? signal.reason :
-          Object.assign(new Error(data.error), {ioStopUnconfirmed:!data.stopped,
-            supportCode:"ASSET_IMPORT_ZIP_INVALID"}));
+        if (data.type === "failed") invalid(data.error);
       };
-      const lostWorker = () => reject(Object.assign(new Error("ZIP 展開の終了を確認できません。"),
-        {ioStopUnconfirmed:request.type === "extract"}));
-      worker.onerror = worker.onmessageerror = lostWorker;
-      worker.postMessage(request);
+      worker.onerror = worker.onmessageerror = () => invalid("ZIP validation worker failed");
+      worker.postMessage({type:"inspect", archive});
       signal.addEventListener("abort", cancel, {once:true});
     });
   } finally {
@@ -56,52 +55,49 @@ async function runZipWorker(request, signal, onProgress) {
   }
 }
 
-export async function withRecoveryZip(archive, {signal, onProgress, supports}, use) {
+export async function withRecoveryZip(archive, {signal, onProgress}, use) {
+  onProgress("ZIP の構造を検証中", 0, 1);
+  const locations = await inspectZip(archive, signal);
+  signal.throwIfAborted();
+  onProgress("ZIP の候補を列挙", locations.length, locations.length);
   const operation = await allocateLocalId("operation_id");
   const name = `zip-${operation}`;
-  const stagePath = "./" + [...stageParts, name].join("/");
+  const path = "./" + [...stageParts, name].join("/");
   let root;
-  let stage;
+  let directory;
   let stopped = true;
+  let expanded = 0;
+  const reader = createZipReader(rustCore());
   try {
-    await verifyRecoveryCapacity(archive.size);
-    onProgress("ZIP の構造を検証中", 0, 1);
-    await trackDestinationWrites(operation, [stagePath + "/archive.zip"], async () => {
-      root = await opfsDirectory(stageParts, true);
-      stage = await root.getDirectoryHandle(name, {create:true});
-      const {handle, hash} = await writeAssetBlob(stage, "archive.zip", archive, signal);
-      if (!await assetMatches(await handle.getFile(), archive.size, hash, signal))
-        throw new Error("選択した ZIP の一時保存を検証できません。");
+    const sources = locations.map((location, index) => {
+      const {entry} = location;
+      const stream = (signal, useBytes) => reader.streamZipEntry(archive, location, signal, useBytes);
+      let snapshot;
+      return {name:entry.path.split("/").at(-1), label:entry.path, size:entry.uncompressed,
+        stream:(signal, useBytes) => snapshot ? streamImportBlob(snapshot, signal, useBytes) : stream(signal, useBytes),
+        async open() {
+          if (snapshot) return snapshot;
+          onProgress("照合用の ZIP 素材を展開中", expanded);
+          await verifyRecoveryCapacity(entry.uncompressed);
+          await trackDestinationWrites(operation, [`${path}/${index}`], async () => {
+            root ??= await opfsDirectory(stageParts, true);
+            directory ??= await root.getDirectoryHandle(name, {create:true});
+            const handle = await writeImportBytes(directory, String(index), entry.uncompressed,
+              useBytes => stream(signal, useBytes), signal);
+            snapshot = await handle.getFile();
+          });
+          expanded++;
+          return snapshot;
+        },
+      };
     });
-    const locations = await runZipWorker({type:"inspect", name}, signal);
-    signal.throwIfAborted();
-    onProgress("ZIP 内のファイルを列挙", locations.length, locations.length);
-    const eligible = locations.filter(({entry}) => supports(entry.path.split("/").at(-1)));
-    // All extracted candidates coexist until the user has reviewed the complete selection.
-    await verifyRecoveryCapacity(eligible.reduce((sum, {entry}) => sum + entry.uncompressed, 0));
-    if (eligible.length) {
-      onProgress("ZIP を展開・検証中", 0, eligible.length);
-      await trackDestinationWrites(operation, eligible.map((_, index) => `${stagePath}/${index}`), () =>
-        runZipWorker({type:"extract", name, entries:eligible}, signal,
-          done => onProgress("ZIP を展開・検証中", done, eligible.length)));
-    }
-    signal.throwIfAborted();
-    const output = new Map(eligible.map(({entry}, index) => [entry.path, index]));
-    return await use(locations.map(({entry}) => {
-      const filename = entry.path.split("/").at(-1);
-      return {name:filename, label:entry.path, async open() {
-        const file = await (await stage.getFileHandle(String(output.get(entry.path)))).getFile();
-        if (file.size !== entry.uncompressed) throw new Error("ZIP 展開後のサイズが一致しません。");
-        return new File([file], filename);
-      }};
-    }));
+    return await use(sources);
   } catch (error) {
-    stopped = error.reason !== "writer_stop_unconfirmed";
+    stopped = !error.ioStopUnconfirmed && error.reason !== "writer_stop_unconfirmed";
     throw error;
   } finally {
-    if (stage && stopped) {
-      // Placement may have replaced the drained ZIP ticket with its own ticket.
-      await verifyAssetWriterStopped(stagePath);
+    if (directory && stopped) {
+      await verifyAssetWriterStopped(path);
       await root.removeEntry(name, {recursive:true});
     }
   }

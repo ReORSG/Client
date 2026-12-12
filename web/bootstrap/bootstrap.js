@@ -553,7 +553,7 @@ async function importAssetSelection(selection) {
     stage = "render_import_results";
     renderAssetImportResults(entries);
     const saved = entries.filter(entry => ["new_saved", "overwritten"].includes(entry.status)).length;
-    assetStatus.textContent = `${kind}の候補 ${entries.length} 件、保存 ${saved} 件。タイトル再試行で使用できるか確認できます。`;
+    assetStatus.textContent = `${kind}の候補 ${entries.length} 件、保存 ${saved} 件。素材の形式は使用時に確認します。`;
     retry.textContent = "タイトル再試行";
     retry.hidden = false;
   } catch (exception) {
@@ -652,15 +652,21 @@ function renderAssetImportResults(entries, choices = null) {
 
 function assetResultRow(entry, index, labels, choices) {
   const item = document.createElement("li");
-  const name = entry.file?.name ?? entry.label?.split(/[/\\]/).at(-1) ?? "";
-  const description = `${index + 1}. ${name} — ${labels[entry.status] ?? entry.status}`;
+  const name = entry.name ?? entry.file?.name ?? entry.label?.split(/[/\\]/).at(-1) ?? "";
+  let description = `${index + 1}. ${name} — ${labels[entry.status] ?? entry.status}`;
+  if (entry.status === "failed") {
+    const reason = entry.reasonCode === "ASSET_IMPORT_ZIP_ENTRY_INVALID" ? "ZIP 内の素材のサイズまたは CRC を検証できませんでした。"
+      : entry.reasonCode === "ASSET_IMPORT_MANAGED_PATH" ? "Client が管理する領域には保存できません。"
+        : "読み込みまたは保存を完了できませんでした。";
+    description += ` (${reason})`;
+  }
   if (choices && needsAssetChoice(entry)) {
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.checked = choices.has(entry);
     checkbox.onchange = () => checkbox.checked ? choices.add(entry) : choices.delete(entry);
     const label = document.createElement("label");
-    const size = entry.file?.size;
+    const size = entry.size ?? entry.file?.size;
     label.append(checkbox, " " + description + (size == null ? "" : ` (${size.toLocaleString()} B)`));
     item.append(label);
   } else {

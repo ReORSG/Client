@@ -229,6 +229,10 @@ import {readZipEntries, streamZipEntry} from "../web/data/legacy-import/input/as
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "../web/data/storage/asset-writer-state.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../web/data/storage/offline-store.js";
+import {backupPath, importDestinations, pendingRecoveryImports, persistRecoveryImport,
+  recoverInterruptedImports} from "../web/data/storage/recovery-import-journal.js";
+import {groupRecoveryDestinations, inspectRecoveryDestinations, planRecoverySource} from "../web/data/recovery-import-plan.js";
+import {placeRecoveryBatch} from "../web/data/recovery-import-placement.js";
 
 test("checkpoint-only reset journals an unreadable snapshot without deleting other save files", async t => {
   const env = browser();
@@ -1220,6 +1224,79 @@ test("asset import uses one validated dictionary per extension and rejects a sta
     await assert.rejects(importFile({file, plannedHash:first.hash}), {supportCode:"ASSET_IMPORT_DICTIONARY_CHANGED"});
     assert.equal(env.files.has("assets/images/example.png"), false);
   });
+});
+
+test("recovery import opens no unmatched files and directly saves new single-path bytes without validating their format", async t => {
+  const env = browser();
+  const savedState = globalThis.reorsgClientBuildState;
+  const active = {id:9, active_revision:1, dictionary:{generation_id:3}};
+  globalThis.reorsgClientBuildState = async () => ({active});
+  t.after(() => {
+    env.restore();
+    globalThis.reorsgClientBuildState = savedState;
+  });
+  const index = new core.AssetImportIndex(JSON.stringify({
+    "fixture.png":{path:"images/fixture.png", paths:{}},
+  }), "png");
+  t.after(() => index.free());
+  const dictionaries = {readDictionary:async () => ({index})};
+  const signal = new AbortController().signal;
+  const source = new Blob(["these bytes are not PNG"]);
+  let reads = 0;
+  let chunks = 0;
+  const slice = source.slice.bind(source);
+  source.slice = (...args) => { chunks++; return slice(...args); };
+  const unmatched = await planRecoverySource({name:"absent.png", size:source.size,
+    open:() => assert.fail("Unregistered file was opened")}, dictionaries, new Set(), signal);
+  assert.equal(unmatched.status, "unmatched");
+  const candidate = await planRecoverySource({name:"fixture.png", size:source.size, open:async () => {
+    reads++;
+    return source;
+  }}, dictionaries, new Set(), signal);
+  const destinations = importDestinations();
+  await inspectRecoveryDestinations(await groupRecoveryDestinations([candidate], signal), destinations, signal);
+  assert.equal(reads, 0);
+  await withLocks(ASSET_STORAGE_WRITE_LOCKS, () => placeRecoveryBatch(
+    [candidate], active, destinations, signal, () => {}, () => {}));
+  assert.equal(reads, 1);
+  assert.equal(chunks, 1);
+  assert.equal(candidate.status, "new_saved");
+  assert.deepEqual(env.writes, ["assets/images/fixture.png"]);
+  assert.equal(Buffer.from(env.files.get("assets/images/fixture.png")).toString(), await source.text());
+  assert.equal((await readAssetVerification("./assets/images/fixture.png")).sha256, "");
+  assert.deepEqual(await pendingRecoveryImports(), []);
+
+  const original = new Blob(["existing"]);
+  const member = "./assets/images/existing.png";
+  const added = "./assets/images/second.png";
+  env.files.set(member.slice(2), original);
+  let copies = 0;
+  const broken = {size:source.size, writePaths:[member, added],
+    previous:new Map([[member, original]]), async stream(_signal, use) {
+      await use(new Uint8Array(await source.arrayBuffer()));
+      if (++copies === 2) throw new Error("synthetic ZIP CRC mismatch");
+    }};
+  await withLocks(ASSET_STORAGE_WRITE_LOCKS, () => placeRecoveryBatch(
+    [broken], active, destinations, signal, () => {}, items => assert.equal(items.length, 0)));
+  assert.equal(broken.status, "failed");
+  assert.equal(Buffer.from(env.files.get(member.slice(2))).toString(), "existing");
+  assert.equal(env.files.has(added.slice(2)), false);
+  assert.equal(await readAssetVerification(member), undefined);
+  assert.deepEqual(await pendingRecoveryImports(), []);
+
+  const interrupted = {schema_version:2, operation_id:1000, build_id:active.id,
+    phase:"prepared", generation:active.dictionary.generation_id, revision:active.active_revision,
+    items:[{size:source.size, hash:"", entries:[
+      {destination_path:member, oldSize:original.size}, {destination_path:added, oldSize:null},
+    ]}]};
+  await persistRecoveryImport(interrupted);
+  env.files.set(backupPath(interrupted, 0, 0).slice(2), original);
+  env.files.set(member.slice(2), source);
+  env.files.set(added.slice(2), source);
+  await withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => recoverInterruptedImports(await pendingRecoveryImports()));
+  assert.equal(Buffer.from(env.files.get(member.slice(2))).toString(), "existing");
+  assert.equal(env.files.has(added.slice(2)), false);
+  assert.deepEqual(await pendingRecoveryImports(), []);
 });
 
 test("multi-path import preserves matching bytes while verifying every destination", async t => {
