@@ -235,9 +235,8 @@ def copy_web_files(web_root, output):
         if (path.startswith("data/legacy-import/") and path.removeprefix("data/legacy-import/") not in IMPORT_MODULES
                 or RETIRED_IMPORT_MODULE.fullmatch(path)):
             continue
-        root, _, name = path.partition("/")
-        if root.lower() == "assets" and managed_assets.local_collection_path(name):
-            raise ValueError("Character collection files must be imported locally: " + path)
+        if relative.parts[0].lower() == "assets":
+            raise ValueError("Managed assets must come from the verified GameAssets input: " + path)
         target = output / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)

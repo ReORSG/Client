@@ -119,16 +119,23 @@ class AssetRouting(unittest.TestCase):
                                          "data/storage/asset-operation-guard.js", "data/storage/legacy-import-journal.js"])
             self.assertFalse((output / "data/asset-import-worker.js").exists())
             self.assertFalse((output / "data/legacy-import/asset-import-worker.js").exists())
+            local_assets = web / "Assets"
+            local_assets.mkdir()
+            (local_assets / "fixture.json").write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "verified GameAssets input"):
+                build.copy_web_files(web, output)
+            self.assertFalse((output / "Assets/fixture.json").exists())
 
-    def test_repository_packaging_rejects_local_character_name_files_before_reading(self):
-        path = "Memorial/Json/Collection/CUT.json"
-        tree = f"100644 blob {'b' * 40}\t{path}\0".encode()
-        with patch.object(managed.subprocess, "check_output",
-                          side_effect=[b"a" * 40, b"", tree]) as git:
-            with self.assertRaisesRegex(ValueError, "must be imported locally"):
-                managed.prepare_repository(pathlib.Path("client"), pathlib.Path("assets"),
-                                           None, None, build.unique_object)
-        self.assertEqual(git.call_count, 3)
+    def test_repository_packaging_rejects_local_only_files_before_reading(self):
+        for path in ("Memorial/Json/Collection/CUT.json", "sample/script.JS", "sample/style.CSS"):
+            with self.subTest(path=path):
+                tree = f"100644 blob {'b' * 40}\t{path}\0".encode()
+                with patch.object(managed.subprocess, "check_output",
+                                  side_effect=[b"a" * 40, b"", tree]) as git:
+                    with self.assertRaisesRegex(ValueError, "must be imported locally"):
+                        managed.prepare_repository(pathlib.Path("client"), pathlib.Path("assets"),
+                                                   None, None, build.unique_object)
+                self.assertEqual(git.call_count, 3)
 
     def test_explicit_character_fallback_enters_the_inventory_without_replacing_original(self):
         with tempfile.TemporaryDirectory() as temporary:

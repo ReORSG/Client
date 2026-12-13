@@ -301,6 +301,9 @@ pub(super) fn static_manifest(text: &str) -> Result<Value, &'static str> {
             .ok_or("invalid_static_manifest_path")?;
         if !local_path(path)
             || reserved_build_path(path)
+            || path
+                .split_once('/')
+                .is_some_and(|(root, _)| root != "assets" && root.eq_ignore_ascii_case("assets"))
             || path <= previous
             || !names.insert(path.to_ascii_lowercase())
             || entry.size_bytes > MAX_SAFE_INTEGER

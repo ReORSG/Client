@@ -2869,6 +2869,11 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       game_assets_commit_sha:source.commit_sha, supported_dictionary_schema_versions:[1], files});
     const parsed = assetPolicy("staticManifestV3", fixedManifest);
     assert.equal(parsed.ok, true, JSON.stringify(parsed));
+    const misplacedAsset = {...JSON.parse(fixedManifest), files:[
+      {path:"./Assets/fixture.json", kind:"static_resource", size_bytes:2, sha256:"b".repeat(64)}, ...files,
+    ]};
+    assert.match(assetPolicy("staticManifestV3", JSON.stringify(misplacedAsset)).error,
+      /invalid_static_manifest_entry/);
     const missingProgressScene = {...JSON.parse(fixedManifest),
       files:files.filter(entry => entry.path !== "./assets/scene/scene_downloading.json")};
     assert.match(assetPolicy("staticManifestV3", JSON.stringify(missingProgressScene)).error,
