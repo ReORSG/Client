@@ -11,6 +11,7 @@ pub mod clock;
 pub mod geometry;
 pub mod model_fingerprint;
 pub mod quest;
+pub mod quest_hud;
 pub mod quest_voice;
 pub mod render;
 pub mod revival;

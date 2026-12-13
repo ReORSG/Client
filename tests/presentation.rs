@@ -2,6 +2,74 @@ use reorsg_client::presentation::quest::QuestPresentation;
 use serde_json::json;
 
 #[test]
+fn quest_hud_models_confirmed_glyphs_and_timing() {
+    use reorsg_client::presentation::quest_hud::{
+        HpBar, NumberAnimation, NumberFont, ally_hp_fill, interpolated_hp, number_glyphs,
+        special_damage_effect, status_icon_candidates, wait_mask_position,
+    };
+
+    let glyphs = number_glyphs(NumberFont::MaximumHp, 12.8, 0).unwrap();
+    assert_eq!(
+        glyphs
+            .iter()
+            .map(|glyph| (glyph.frame.as_str(), glyph.x))
+            .collect::<Vec<_>>(),
+        [
+            ("q7_hpup000p.png", -36.0),
+            ("q7_hpup0001.png", 0.0),
+            ("q7_hpup0002.png", 36.0)
+        ]
+    );
+    assert!(
+        number_glyphs(NumberFont::Damage, 30.0, 1 << 2)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        number_glyphs(NumberFont::Damage, 0.0, 0).unwrap()[0].frame,
+        "q7_damage0000.png"
+    );
+    assert_eq!(
+        number_glyphs(NumberFont::Wait, 5.9, 0).unwrap()[0].frame,
+        "q5_bar5005.png"
+    );
+    assert!(number_glyphs(NumberFont::Wait, 6.0, 0).unwrap().is_empty());
+    assert_eq!(wait_mask_position(2.0, 4.0, 80.0), Some(56.0));
+    assert_eq!(wait_mask_position(0.0, 4.0, 80.0), None);
+    assert_eq!(special_damage_effect(7), Some("effect_damage_12"));
+    assert_eq!(special_damage_effect(13), None);
+    assert_eq!(
+        status_icon_candidates(&[8, 5, 4, 4, 2]),
+        [
+            vec!["q7_smark00.png", "q7_smark30.png"],
+            vec!["q7_smark01.png"]
+        ]
+    );
+
+    let mut heal = NumberAnimation::new(NumberFont::Heal, 0.1).unwrap();
+    heal.advance(0.625);
+    assert_eq!((heal.opacity(), heal.y), (Some(0.0), 0.0));
+    heal.advance(0.15);
+    assert_eq!((heal.opacity(), heal.y), (Some(0.5), 7.5));
+    heal.advance(0.15);
+    heal.advance(0.5);
+    assert_eq!((heal.opacity(), heal.y), (Some(1.0), 15.0));
+    heal.advance(0.3);
+    assert_eq!((heal.opacity(), heal.y), (None, 30.0));
+
+    assert_eq!(interpolated_hp(10.0, 2.0, 0.1), 10.0);
+    assert_eq!(interpolated_hp(10.0, 2.0, 0.6), 6.0);
+    assert_eq!(interpolated_hp(2.0, 10.0, 1.1), 10.0);
+    assert_eq!(
+        HpBar::Ally.frames(),
+        ["q7_hpbar_0000.png", "q7_hpbar_0001.png"]
+    );
+    assert_eq!(ally_hp_fill(20, 100), Some((0.2, true)));
+    assert_eq!(ally_hp_fill(21, 100), Some((0.21, false)));
+    assert_eq!(ally_hp_fill(0, 0), None);
+}
+
+#[test]
 fn portrait_geometry_centers_the_scaled_longest_side() {
     use reorsg_client::presentation::geometry::dispatch;
 
