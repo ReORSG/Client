@@ -18,6 +18,7 @@ function extensionOf(name) { return name.split(".").at(-1).toLowerCase(); }
 // Increment the contract for a use when its accepted inputs or decoding rules change.
 const PARSER_CONTRACT = Object.freeze({scene_image:1, scene_animation:1, sprite_atlas:1, bgm:1, se:1, voice:1, usm:1});
 const canonicalPathIndexes = new WeakMap();
+const ownedCardPathIndexes = new WeakMap();
 function pathKey(path) {
   const result = assetPolicy("assetPathKey", path);
   if (!result.ok) throw new Error(result.error);
@@ -287,6 +288,22 @@ export class SceneAssets {
   async canonicalAssetPath(requested, extension, optional = false) {
     const index = await this.#canonicalPathIndex(extension, optional);
     return index.get(pathKey(requested));
+  }
+  async ownedCharacterCard(characterId) {
+    if (!Number.isInteger(characterId) || characterId < 1 || characterId >= 0xffffffff) return null;
+    const name = `card_n_${characterId}_c.png`;
+    const paths = await this.paths("png", true);
+    let index = ownedCardPathIndexes.get(paths);
+    if (!index) {
+      index = new Map();
+      for (const path of paths) {
+        const basename = path.split("/").at(-1).toLowerCase();
+        if (/^card_n_[0-9]+_c\.png$/.test(basename)) index.set(basename, index.has(basename) ? null : path);
+      }
+      ownedCardPathIndexes.set(paths, index);
+    }
+    const path = index.get(name);
+    return path ? this.image({file:"./assets/" + path}) : null;
   }
   async hasCanonicalAssetKey(key, extension) {
     const index = await this.#canonicalPathIndex(extension, false);

@@ -2,9 +2,11 @@ import {boundary, fail, ok} from "../shared/io.js";
 import {explainChangedDrawQuote, inventorySyncError} from "./economy-errors.js";
 import {showOfflineDraw} from "./draw-receipt-panel.js";
 import {characterLists} from "./character-lists.js";
+import {installUnitListOptions} from "./unit-list-options.js";
 import {prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt} from "./offline-economy.js";
 
 export function installOfflineEconomyUI(runtime, {current, showError, repairGameData,
+  selectOwned = null, readOwnedCard = null, readOwnedList = null,
   readDrawReceipt = readOfflineDrawReceipt, readDrawHistory = readOfflineDrawHistory}) {
   const controls = document.querySelector("#offline-gacha-controls");
   const balanceStatus = controls.querySelector("[data-gacha-balances]");
@@ -23,6 +25,20 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
   const inventoryReadRetry = inventory.querySelector("#offline-unit-inventory-retry");
   const enhancementStatus = document.querySelector("#offline-unit-enhancement-status");
   const characters = characterLists(() => runtime.gameAssets, showError, current);
+  const listOptions = readOwnedList ? installUnitListOptions(document.getElementById("offline-unit-order"), async (options, stillCurrent) => {
+    const visit = sceneVisit;
+    if (scene !== "unit_list" || !runtime.offlineEconomy?.value?.owned) return false;
+    const attempted = await boundary(() => readOwnedList(options));
+    const result = attempted.ok ? attempted.value : attempted;
+    if (!current() || sceneVisit !== visit || !stillCurrent()) return false;
+    if (!result.ok) {
+      inventoryStatus.textContent = result.error;
+      return false;
+    }
+    characters.render(owned, result.value, selectOwned, readOwnedCard);
+    inventoryStatus.textContent = `表示 ${result.value.length} 件`;
+    return true;
+  }) : null;
   const renderReceipt = (list, records) => characters.render(list, records);
   drawResult.hidden = true;
   drawResult.open = false;
@@ -102,7 +118,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       : economy.ok && !economy.value.inventory.ok
         ? inventorySyncError(economy.value.inventory, "所持データを同期できませんでした。同期を再試行してください。")
         : "確定済みの所持データを確認できません。";
-    characters.render(owned, records);
+    characters.render(owned, records, selectOwned, readOwnedCard);
   }
   const refreshOfflineEconomy = (operationId = null, viewOnly = false) => {
     const visit = sceneVisit;
@@ -242,6 +258,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     },
     setScene(name) {
       const visit = ++sceneVisit;
+      listOptions?.reset();
       pendingDrawReceipt = null;
       scene = name;
       repairStatus.textContent = "";

@@ -10,6 +10,7 @@ export class SceneRuntime {
   #adapters;
   #readScene;
   #active = null;
+  #sceneStack = [];
   #activations = new Map();
   #bindings = new Map();
   #bindingActions = new Map();
@@ -39,6 +40,7 @@ export class SceneRuntime {
   get loading() { return !!this.#core && this.#flag("loading"); }
   get active() { return this.#active; }
   release() {
+    this.clearSceneStack();
     this.#activations.clear();
     this.#bindingLoad = null;
     this.#active = null;
@@ -57,6 +59,29 @@ export class SceneRuntime {
   setIndex(index) {
     this.#bindingLoad = null;
     return this.#core ? setSceneIndex(this.#core, index) : fail("Scene準備要求が失効しました");
+  }
+  clearSceneStack() {
+    this.#sceneStack.length = 0;
+  }
+  async pushScene(name, {version, generation, selection = null, display = null}) {
+    const origin = this.#active;
+    if (!origin) return fail("復帰元の画面がありません。");
+    const frame = {name:origin.scene, version, generation, selection:structuredClone(selection), display:structuredClone(display)};
+    const result = await this.transition(name, version, generation);
+    if (result.ok && this.#active === result.value) this.#sceneStack.push(frame);
+    return result;
+  }
+  async popScene(version, generation) {
+    const frame = this.#sceneStack.at(-1);
+    if (!frame) return fail("復帰先の画面がありません。");
+    if (frame.version !== version || frame.generation !== generation) {
+      this.clearSceneStack();
+      return fail("配布世代が変わったため復帰先を利用できません。");
+    }
+    const result = await this.transition(frame.name, version, generation);
+    if (!result.ok || this.#sceneStack.at(-1) !== frame || this.#active !== result.value) return result;
+    this.#sceneStack.pop();
+    return ok({scene:result.value, selection:frame.selection, display:frame.display});
   }
   registerBinding(scene, reference, handler) {
     const key = this.#call("bindingKey", scene, reference, typeof handler === "function");

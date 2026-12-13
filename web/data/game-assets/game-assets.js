@@ -1,9 +1,9 @@
 import {CatalogQuestSession} from "../../quest/battle/catalog-quest-session.js";
-import {readCharacterNameCollections} from "./character-name-collections.js";
+import {readCharacterNameCollections, readCharacterRarity} from "./character-name-collections.js";
 import {CharacterFallback} from "./character-fallback.js";
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory} from "../../shared/io.js";
 import {corruptData} from "../distribution/distribution-errors.js";
-import {guardedWrite, generation} from "../storage/offline-store.js";
+import {guardedWrite, generation, offlineTransaction} from "../storage/offline-store.js";
 import {readOfflineHomeProgress} from "../../economy/offline-economy.js";
 import {quoteCatalogDraw, saveCatalogDraw} from "../../economy/gacha-session.js";
 import {DisplayModelSessions} from "../../quest/display-settings/display-model-sessions.js";
@@ -70,11 +70,50 @@ export class GameAssets {
   get questEntries() { return this.#published ? JSON.parse(this.#core.quest_entries()) : []; }
   get questCatalogRevision() { return this.#published?.revision ?? null; }
   validateQuestParty(text) { return JSON.parse(this.#core.party(text)); }
+  validateSavedQuestParties(text, economy, partyId) {
+    const result = JSON.parse(this.#core.saved_quest_parties(text, JSON.stringify(economy ?? null), partyId));
+    return result.ok ? result : {...result, code:result.error === "unsupported Quest party schema"
+      ? "QUEST_PARTY_SCHEMA_UNSUPPORTED" : "QUEST_PARTY_INVALID"};
+  }
+  questRoutes() { return JSON.parse(this.#core.quest_routes()); }
+  validateQuestPartyChanges(previous, text, economy) {
+    return JSON.parse(this.#core.validate_quest_party_changes(previous ?? undefined, text, JSON.stringify(economy ?? null)));
+  }
   async questPartyCharacterAbilities() {
-    return JSON.parse(this.#core.party_character_abilities(await readCharacterNameCollections()));
+    const [economy, names] = await Promise.all([
+      offlineTransaction(state => ({answer:state}), false, {existingOnly:true}),
+      readCharacterNameCollections(),
+    ]);
+    return JSON.parse(this.#core.saved_party_choices(JSON.stringify(economy ?? null), names));
   }
   async characterChoices() {
     return JSON.parse(this.#core.character_choices(await readCharacterNameCollections()));
+  }
+  characterRarity(characterId, sceneAssets) {
+    return readCharacterRarity(sceneAssets, characterId);
+  }
+  async ownedDetail({owned_instance_id, character_id}) {
+    const [economy, names] = await Promise.all([
+      offlineTransaction(state => ({answer:state}), false, {existingOnly:true}),
+      readCharacterNameCollections(),
+    ]);
+    return JSON.parse(this.#core.owned_detail(JSON.stringify(economy ?? null), owned_instance_id, character_id, names));
+  }
+  async ownedList(options, sceneAssets) {
+    const state = await offlineTransaction(state => ({answer:state}), false, {existingOnly:true});
+    const economy = JSON.stringify(state ?? null);
+    if (options.sort === "rarity") {
+      const filtered = JSON.parse(this.#core.owned_list(economy, JSON.stringify({attribute:options.attribute})));
+      if (!filtered.ok) return filtered;
+      const ranks = {};
+      for (const id of new Set(filtered.value.map(row => row.character_id))) {
+        const rank = await this.characterRarity(id, sceneAssets);
+        if (rank === undefined) return fail("レアリティを確認できない個体がいます。");
+        ranks[id] = rank;
+      }
+      options = {...options, ranks};
+    }
+    return JSON.parse(this.#core.owned_list(economy, JSON.stringify(options)));
   }
   questReady(id) { return JSON.parse(this.#core.quest_ready(JSON.stringify(id) ?? "null")); }
   questAttackEffect(questId, actorId, ally, display, available = null) {

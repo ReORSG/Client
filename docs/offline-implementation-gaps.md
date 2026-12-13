@@ -1,11 +1,14 @@
 # オフライン版の未確定事項
 
-確認した仕様は `989ce3f`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
+確認した仕様は `425f213`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
 
 ## 仕様から判断できない事項
 
 | 項目 | 確認したいこと |
 | --- | --- |
+| キャラクター一覧・詳細 | 実 Scene 上の `card_frame` の結線、Skill・UF・Tactics のアイコン参照、復帰時の表示状態、未定義の比較キーと同値・欠落順を確認します。個体別の一覧・詳細遷移、基礎 CharacterID からの rank 読み取り、確定済みの数値ソートと属性絞り込みを実装済みです。 [UI-02〜04](../../Specifications/design/programming/ui_operation_findings.md) |
+| Quest 編成と出撃 | パーティ作成・切替・削除と ID 割当、Formation・個体・Ability 選択の実操作、Quest 辞書の実キーと生成元、出撃選択 Scene の実名・Action、および復帰表示が必要です。Schema 4 の保存・検証・投影、Quest 遷移辞書の配布契約、Scene スタックと出撃時の排他処理を実装済みです。旧経路からの新規出撃は停止しています。 [UI-05〜10](../../Specifications/design/programming/ui_operation_findings.md) |
+| オンライン編成・強化 | Server 所持正本と編成 API の接続、Server 側 rank 検証、個別強化の採用範囲を確認します。 [UI-11〜16](../../Specifications/design/programming/ui_operation_findings.md) |
 | 肩書・BGMの追加採用 | 肩書を採用する場合の合成Character IDと配布辞書の対応、複数BGMから曲を明示選択する場合の登録名と切替条件のみ、追加判断が必要です。 [仕様の残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
 
 ## 本番データまたは受入資料で確認する事項

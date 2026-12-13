@@ -1,0 +1,47 @@
+const sorts = [
+  ["party", "パーティ", false], ["acquisition", "入手時間", true], ["rarity", "レアリティ", true],
+  ["level", "Lv", true], ["ep", "EpLv", true], ["ability", "アビリティ", false],
+  ["limit_break", "限界突破", true], ["bp", "BP", true], ["hp", "HP", true],
+  ["attack", "攻撃", true], ["defense", "防御", true], ["speed", "速度", true],
+  ["name", "名前", false], ["follower", "従者", false], ["total", "総合", false],
+];
+
+export function installUnitListOptions(panel, apply) {
+  if (!panel) return null;
+  const sortOptions = panel.querySelector("[data-unit-sort]");
+  const direction = panel.querySelector("[data-unit-direction]");
+  const attributes = [...panel.querySelectorAll("[data-unit-attribute]")];
+  const defaults = {sort:null, attribute:null, descending:false};
+  let options = defaults;
+  let active;
+  const buttons = sorts.map(([key, label, supported]) => {
+    const button = panel.ownerDocument.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.disabled = !supported;
+    if (!supported) button.title = "比較条件の確定待ち";
+    button.onclick = () => update({...options, sort:key});
+    return [key, button];
+  });
+  sortOptions.replaceChildren(...buttons.map(([, button]) => button));
+  function render() {
+    for (const [key, button] of buttons) button.setAttribute("aria-pressed", String(options.sort === key));
+    for (const button of attributes) button.setAttribute("aria-pressed",
+      String(button.dataset.unitAttribute === (options.attribute === null ? "all" : String(options.attribute))));
+    direction.textContent = options.descending ? "降順" : "昇順";
+  }
+  async function update(requested) {
+    const request = Symbol();
+    active = request;
+    const stillCurrent = () => active === request;
+    if (await apply(requested, stillCurrent) && stillCurrent()) {
+      options = requested;
+      render();
+    }
+  }
+  direction.onclick = () => update({...options, descending:!options.descending});
+  for (const button of attributes) button.onclick = () => update({...options,
+    attribute:button.dataset.unitAttribute === "all" ? null : Number(button.dataset.unitAttribute)});
+  render();
+  return {reset() { active = null; options = defaults; render(); }};
+}

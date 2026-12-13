@@ -275,9 +275,39 @@ async function start(networkOnly, signal, normal, title, reportProgress) {
     signal.throwIfAborted();
   }
   runtime.gameAssets = gameAssets;
-  installGameplayEntry(view, sceneAssets, gameAssets, () => runtime.server?.session);
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text),
-    () => runtime.gameAssets.questCatalogRevision);
+    () => runtime.gameAssets.questCatalogRevision,
+    (...args) => runtime.gameAssets.validateSavedQuestParties(...args),
+    (...args) => runtime.gameAssets.validateQuestPartyChanges(...args));
+  installGameplayEntry(view, sceneAssets, gameAssets, () => runtime.server?.session);
+  let unitSelection = null;
+  let unitDetail = null;
+  const checkGameplay = view.checkEntry;
+  view.checkEntry = async (name, signal) => {
+    const ready = await checkGameplay(name, signal);
+    if (!ready.ok) return ready;
+    if (name === "unit_detail") {
+      const selection = unitSelection;
+      if (!selection || runtime.active?.scene !== "unit_list")
+        return fail("一覧で選択した所持個体を確認できません。");
+      const [detail, rarity] = await Promise.all([
+        gameAssets.ownedDetail(selection),
+        gameAssets.characterRarity(selection.character_id, sceneAssets),
+      ]);
+      signal?.throwIfAborted();
+      if (unitSelection !== selection) return fail("選択した所持個体が変更されました。");
+      if (detail.ok) unitDetail = {...detail.value, rarity};
+      return detail;
+    }
+    if (name !== "quest_select") return ready;
+    const routes = runtime.gameAssets.questRoutes();
+    if (!routes.ok) return routes;
+    const saved = await runtime.questParty.read();
+    signal?.throwIfAborted();
+    if (!saved.ok) return saved;
+    return saved.value?.available_ids.length ? ready :
+      {...fail("使用できる保存パーティがありません。編成を確認してください。"), code:"QUEST_PARTY_NOT_CONFIGURED"};
+  };
   const repairResultScene = () => distribution.value.repairScene("result_quest", (bytes, name) =>
     decodeScene(wasm, bytes, name, {fatal:true}));
   const localControllers = installLocalControllers(runtime, view, audio, showError, {
@@ -293,6 +323,20 @@ async function start(networkOnly, signal, normal, title, reportProgress) {
   });
   const economyUI = installOfflineEconomyUI(runtime, {
     current: isCurrentRuntime, showError,
+    readOwnedCard: id => sceneAssets.ownedCharacterCard(id),
+    readOwnedList: options => gameAssets.ownedList(options, sceneAssets),
+    selectOwned: async selection => {
+      if (!isCurrentRuntime() || runtime.active?.scene !== "unit_list" || runtime.loading || unitSelection) return;
+      unitSelection = selection;
+      try {
+        const opened = await runtime.pushScene("unit_detail", {version:sceneVersion,
+          generation:sceneAssets.dictionaryGenerationId, selection});
+        if (!opened.ok && isCurrentRuntime()) showError(opened.error, "キャラクター詳細を開けませんでした。");
+      } finally {
+        unitSelection = null;
+        if (runtime.active?.scene !== "unit_detail") unitDetail = null;
+      }
+    },
     repairGameData: redownload => {
       if (dataRetry.disabled) return fail("ゲームデータを確認中です。");
       return redownload ? prepareGameData(true, undefined, ["gacha_json"]) : checkGameDataRevision();
@@ -307,6 +351,33 @@ async function start(networkOnly, signal, normal, title, reportProgress) {
   const {setStatus, showQuestRecovery} = questRecoveryUI;
   const checkGameDataRevision = () => checkPublishedGameDataRevision(activeBuild);
   const sceneVersion = distribution.value.version;
+  const detailPanel = document.querySelector("#offline-unit-detail");
+  const detailCard = detailPanel.querySelector("canvas");
+  async function showUnitCard(detail) {
+    const resolved = await boundary(() => sceneAssets.ownedCharacterCard(detail.owned.character_id));
+    const fallback = resolved.ok && resolved.value ? resolved : await gameAssets.readCharacterFallbackImage();
+    if (!fallback.ok) return;
+    const image = fallback.value;
+    try {
+      if (!isCurrentRuntime() || unitDetail !== detail || detailPanel.hidden) return;
+      const context = detailCard.getContext("2d");
+      if (!context) return;
+      // The thumbnail fits proportionally: scale = min(canvas width / image width, canvas height / image height).
+      const scale = Math.min(detailCard.width / image.width, detailCard.height / image.height);
+      const width = image.width * scale;
+      const height = image.height * scale;
+      context.clearRect(0, 0, detailCard.width, detailCard.height);
+      context.drawImage(image, (detailCard.width - width) / 2, (detailCard.height - height) / 2, width, height);
+      detailCard.hidden = false;
+    } finally {
+      image.close?.();
+    }
+  }
+  document.querySelector("#offline-unit-detail-back").onclick = async () => {
+    if (runtime.active?.scene !== "unit_detail" || !isCurrentRuntime()) return;
+    const returned = await runtime.popScene(sceneVersion, sceneAssets.dictionaryGenerationId);
+    if (!returned.ok && isCurrentRuntime()) showError(returned.error, "一覧へ戻れませんでした。");
+  };
   const {enterQuestScene, runAdmission} = prepareQuestAdmissionScene(runtime, view, sceneAssets,
     {sceneVersion, questSceneTransition, showError});
   const returnHome = () => runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId);
@@ -391,11 +462,28 @@ async function start(networkOnly, signal, normal, title, reportProgress) {
     commitEconomyScene(name);
     economyUI.setScene(name);
     homeView.setScene(name);
+    detailPanel.hidden = name !== "unit_detail" || unitDetail === null;
+    detailCard.hidden = true;
+    if (!detailPanel.hidden) {
+      const {owned, master, name, episode_pt, rarity} = unitDetail;
+      const identity = `${name ?? "Character"} ID ${owned.character_id}・所持個体 ${owned.owned_instance_id}`;
+      const stats = master ? `属性 ${master.attribute}・BP ${master.bp}・HP ${master.hp}・攻撃 ${master.attack}・防御 ${master.defense}・速度 ${master.speed}`
+        : "Master未収録";
+      const rank = ["NORMAL", "RARE", "SUPER RARE", "SUPER SUPER RARE", "ULTRA RARE"][rarity];
+      detailPanel.querySelector("[data-unit-detail-status]").textContent =
+        `${identity}・Lv ${owned.level}・限界突破 ${owned.limit_break}・Episode Pt ${episode_pt}・${stats}${rank ? "・" + rank : ""}`;
+      void showUnitCard(unitDetail).catch(error => {
+        if (isCurrentRuntime() && runtime.active?.scene === "unit_detail")
+          showError(error.message, "キャラクター画像を表示できませんでした。");
+      });
+    } else {
+      unitDetail = null;
+      if (name !== "unit_list") runtime.clearSceneStack();
+    }
   };
   installCommit(view, {
     partyView, questSelection,
-    showQuestSelection: () => questSelection.show(runtime.gameAssets.questEntries,
-      typeof prepareQuestBattle === "function", runtime.gameAssets.questCatalogRevision),
+    showQuestSelection: () => questSelection.close(),
     clearCandidate, showQuestRecovery, rewardView, defeatView, isEnteringDefeatRetry,
     restoreQuest, verifyQuestResume,
   });

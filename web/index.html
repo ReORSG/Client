@@ -196,8 +196,25 @@
 <section id="offline-gacha-inventory" aria-labelledby="offline-inventory-title" hidden>
 <h2 id="offline-inventory-title">所持キャラクター</h2>
 <p role="status"></p>
+<details id="offline-unit-order">
+<summary>並び替え・属性</summary>
+<div aria-label="並び順" data-unit-sort></div>
+<button type="button" data-unit-direction>昇順</button>
+<div aria-label="属性">
+<button type="button" data-unit-attribute="all" aria-pressed="true">ALL</button>
+<button type="button" data-unit-attribute="0" aria-pressed="false">斬</button>
+<button type="button" data-unit-attribute="2" aria-pressed="false">打</button>
+<button type="button" data-unit-attribute="1" aria-pressed="false">突</button>
+<button type="button" data-unit-attribute="3" aria-pressed="false">遠</button>
+</div>
+</details>
 <ol></ol>
 <button id="offline-unit-inventory-retry" type="button" hidden>所持データの同期を再試行</button>
+</section>
+<section id="offline-unit-detail" aria-label="キャラクター詳細" hidden>
+<canvas width="96" height="96" aria-hidden="true" hidden></canvas>
+<p data-unit-detail-status role="status"></p>
+<button id="offline-unit-detail-back" type="button">一覧へ戻る</button>
 </section>
 <p id="offline-unit-enhancement-status" role="status" hidden>キャラクター強化は現在利用できません。</p>
 <button id="game-data-retry" hidden>ゲームデータを再ダウンロード</button>

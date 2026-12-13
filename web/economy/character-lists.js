@@ -4,6 +4,7 @@ import {portraitRect} from "../graphics/scene-geometry.js";
 export function characterLists(gameAssets, showError, current) {
   let session;
   const requests = new WeakMap();
+  const observers = new WeakMap();
   function isCurrent(active) {
     const source = gameAssets();
     return current() && session === active && source === active.source &&
@@ -13,21 +14,72 @@ export function characterLists(gameAssets, showError, current) {
     if (session?.imageUrl) URL.revokeObjectURL(session.imageUrl);
     session = null;
   }
-  function display(list, records, labels = null, imageUrl = null) {
-    list.replaceChildren(...records.map(({character_id, owned_instance_id}) => {
+  function display(list, records, labels = null, imageUrl = null, select = null, readCard = null) {
+    observers.get(list)?.disconnect();
+    observers.delete(list);
+    const matches = new Map();
+    const observer = readCard && typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
+      for (const {target, isIntersecting} of entries) {
+        if (!isIntersecting || !matches.has(target)) continue;
+        observer.unobserve(target);
+        const {characterId, card, fallback} = matches.get(target);
+        matches.delete(target);
+        void boundary(() => readCard(characterId)).then(result => {
+          const image = result.ok ? result.value : null;
+          if (!image) return;
+          try {
+            if (!current() || observers.get(list) !== observer || !target.isConnected) return;
+            const context = card.getContext("2d");
+            const rectangle = portraitRect(image, card.width);
+            if (!context || !rectangle.ok) return;
+            context.drawImage(image, ...rectangle.value);
+            card.hidden = false;
+            if (fallback) fallback.hidden = true;
+          } finally {
+            image.close?.();
+          }
+        }).catch(error => {
+          if (current() && observers.get(list) === observer)
+            showError(error.message, "キャラクター画像を表示できませんでした。", "CHARACTER_IMAGE_DISPLAY_FAILED");
+        });
+      }
+    }, {root:list}) : null;
+    list.replaceChildren(...records.map(({character_id, owned_instance_id, level, limit_break}) => {
       const item = document.createElement("li");
+      const target = select ? document.createElement("button") : item;
+      if (select) {
+        target.type = "button";
+        target.onclick = () => select({owned_instance_id, character_id});
+        item.append(target);
+      }
+      let fallback;
       if (imageUrl) {
         const image = document.createElement("img");
         image.src = imageUrl;
         image.alt = "";
         image.width = image.height = 40;
         image.loading = "lazy";
-        item.append(image);
+        target.append(image);
+        fallback = image;
+      }
+      if (observer) {
+        const card = document.createElement("canvas");
+        card.width = card.height = 40;
+        card.hidden = true;
+        card.className = "owned-unit-thumbnail";
+        card.setAttribute("aria-hidden", "true");
+        target.append(card);
+        matches.set(item, {characterId:character_id, card, fallback});
       }
       const label = labels?.get(character_id);
-      item.append(`${label ?? `Character ID ${character_id}`}${labels && !label ? "（Master未収録）" : ""}・所持個体 ${owned_instance_id}`);
+      target.append(`${label ?? `Character ID ${character_id}`}${labels && !label ? "（Master未収録）" : ""}・所持個体 ${owned_instance_id}`);
+      if (level !== undefined && limit_break !== undefined) target.append(`・Lv ${level}・限界突破 ${limit_break}`);
       return item;
     }));
+    if (observer) {
+      observers.set(list, observer);
+      for (const item of matches.keys()) observer.observe(item);
+    }
   }
   async function presentation(active) {
     const [names, image] = await Promise.all([
@@ -62,11 +114,16 @@ export function characterLists(gameAssets, showError, current) {
     } finally { bitmap?.close(); }
   }
   return {
-    clear(list) { requests.delete(list); list.replaceChildren(); },
-    render(list, records) {
+    clear(list) {
+      requests.delete(list);
+      observers.get(list)?.disconnect();
+      observers.delete(list);
+      list.replaceChildren();
+    },
+    render(list, records, select = null, readCard = null) {
       const request = Symbol();
       requests.set(list, request);
-      display(list, records);
+      display(list, records, null, null, select);
       if (!records.length) return;
       const source = gameAssets();
       const revision = source.questCatalogRevision;
@@ -76,7 +133,7 @@ export function characterLists(gameAssets, showError, current) {
       active.ready ??= presentation(active);
       void active.ready.then(result => {
         if (result && isCurrent(active) && requests.get(list) === request)
-          display(list, records, result.labels, result.imageUrl);
+          display(list, records, result.labels, result.imageUrl, select, readCard);
       }).catch(error => {
         if (isCurrent(active)) showError(error.message, "キャラクター画像を表示できませんでした。", "CHARACTER_FALLBACK_LOAD_FAILED");
       });

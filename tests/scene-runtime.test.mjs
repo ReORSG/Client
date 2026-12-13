@@ -2257,6 +2257,15 @@ test("title background taps exclude buttons and wait for home entry validation",
     assert.equal((await action).ok,true);
     assert.equal(runtime.active.scene,"home");
     assert.deepEqual(checked,["title","home","home"]);
+    assert.equal((await runtime.pushScene("title", {version:"version", generation:1, display:{page:2}})).ok,true);
+    ready = false;
+    assert.equal((await runtime.popScene("version",1)).ok,false);
+    assert.equal(runtime.active.scene,"title");
+    ready = true;
+    const restored = await runtime.popScene("version",1);
+    assert.equal(restored.value.scene.scene,"home");
+    assert.deepEqual(restored.value.display,{page:2});
+    assert.equal((await runtime.popScene("version",1)).ok,false);
   } finally { input.destroy(); }
 });
 
