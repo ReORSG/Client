@@ -1,5 +1,5 @@
 import {CatalogQuestSession} from "../../quest/battle/catalog-quest-session.js";
-import {readCharacterNameCollections, readCharacterRarity} from "./character-name-collections.js";
+import {readCharacterNameCollections, readCharacterRarities} from "./character-name-collections.js";
 import {CharacterFallback} from "./character-fallback.js";
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory} from "../../shared/io.js";
 import {corruptData} from "../distribution/distribution-errors.js";
@@ -29,6 +29,7 @@ export class GameAssets {
   #displayModels;
   #published = null;
   #characterFallback;
+  #characterAssets;
   #questSession;
   #build;
   #playerId;
@@ -37,13 +38,15 @@ export class GameAssets {
   #fixedPreparation = Promise.resolve();
   #unreadableFixedFeatures = new Map();
   static #rejectedRevision = null;
-  constructor(wasm, source, build, playerId = () => null, metadata = null, clientBuild = null) {
+  constructor(wasm, source, build, playerId = () => null, metadata = null, clientBuild = null,
+    characterAssets = null) {
     this.#wasm = wasm;
     this.#source = source;
     this.#build = build;
     this.#playerId = playerId;
     this.#metadata = metadata;
     this.#clientBuild = clientBuild;
+    this.#characterAssets = characterAssets;
     this.#core = new wasm.GameAssetsCore();
     this.#questSession = new CatalogQuestSession(wasm, {
       readCore:() => this.#core,
@@ -82,20 +85,20 @@ export class GameAssets {
   async questPartyCharacterAbilities() {
     const [economy, names] = await Promise.all([
       offlineTransaction(state => ({answer:state}), false, {existingOnly:true}),
-      readCharacterNameCollections(),
+      readCharacterNameCollections(this.#characterAssets),
     ]);
     return JSON.parse(this.#core.saved_party_choices(JSON.stringify(economy ?? null), names));
   }
   async characterChoices() {
-    return JSON.parse(this.#core.character_choices(await readCharacterNameCollections()));
+    return JSON.parse(this.#core.character_choices(await readCharacterNameCollections(this.#characterAssets)));
   }
-  characterRarity(characterId, sceneAssets) {
-    return readCharacterRarity(sceneAssets, characterId);
+  async characterRarity(characterId, sceneAssets) {
+    return (await readCharacterRarities(sceneAssets, [characterId])).get(characterId);
   }
   async ownedDetail({owned_instance_id, character_id}) {
     const [economy, names] = await Promise.all([
       offlineTransaction(state => ({answer:state}), false, {existingOnly:true}),
-      readCharacterNameCollections(),
+      readCharacterNameCollections(this.#characterAssets),
     ]);
     return JSON.parse(this.#core.owned_detail(JSON.stringify(economy ?? null), owned_instance_id, character_id, names));
   }
@@ -105,13 +108,10 @@ export class GameAssets {
     if (options.sort === "rarity") {
       const filtered = JSON.parse(this.#core.owned_list(economy, JSON.stringify({attribute:options.attribute})));
       if (!filtered.ok) return filtered;
-      const ranks = {};
-      for (const id of new Set(filtered.value.map(row => row.character_id))) {
-        const rank = await this.characterRarity(id, sceneAssets);
-        if (rank === undefined) return fail("レアリティを確認できない個体がいます。");
-        ranks[id] = rank;
-      }
-      options = {...options, ranks};
+      const ids = new Set(filtered.value.map(row => row.character_id));
+      const ranks = await readCharacterRarities(sceneAssets, ids);
+      if ([...ids].some(id => ranks.get(id) === undefined)) return fail("レアリティを確認できない個体がいます。");
+      options = {...options, ranks:Object.fromEntries(ranks)};
     }
     return JSON.parse(this.#core.owned_list(economy, JSON.stringify(options)));
   }
@@ -137,7 +137,7 @@ export class GameAssets {
   initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
   itemBalances(state) { return JSON.parse(this.#core.item_balances(JSON.stringify(state))); }
   async homeProgress() {
-    const collections = await readCharacterNameCollections();
+    const collections = await readCharacterNameCollections(this.#characterAssets);
     return readOfflineHomeProgress(state => JSON.parse(this.#core.home_progress(JSON.stringify(state), collections)));
   }
   offlineItemLabel(id) { return this.#core.offline_item_label(id); }

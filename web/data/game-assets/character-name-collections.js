@@ -1,40 +1,62 @@
-import {assetPolicy, boundary, opfsDirectory, readDirectoryFile} from "../../shared/io.js";
+import {assetPolicy, boundary} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
 import {DECODER} from "./game-assets-files.js";
 import {verifyStoredAsset} from "../storage/asset-verification.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 
-const rarityPaths = new WeakMap();
+const collectionPaths = new WeakMap();
+const names = ["CUT", "STICK", "HIT", "SHOOT"];
 
-export async function readCharacterRarity(sceneAssets, characterId) {
-  const requested = assetPolicy("characterRarityPath", characterId);
-  if (!requested.ok) return undefined;
-  const checked = await boundary(() => navigator.locks.request("asset-storage-io", {mode:"shared"}, async () => {
-    const generation = sceneAssets.dictionaryGenerationId;
-    let index = rarityPaths.get(sceneAssets);
-    if (!index || index.generation !== generation) {
-      const dictionary = await sceneAssets.importDictionary("json");
-      if (!dictionary || generation !== sceneAssets.dictionaryGenerationId) return undefined;
-      const paths = assetPolicy("dictionaryReleasePathEntries", dictionary.text, "json");
-      if (!paths.ok) return undefined;
-      index = {generation, paths: new Set(paths.value.map(([, path]) => path))};
-      rarityPaths.set(sceneAssets, index);
-    }
-    if (!index.paths.has(requested.value)) return undefined;
-    const path = "./assets/" + requested.value;
-    await requireSettledAssetOperations(path);
-    const file = await sceneAssets.readFile(path.slice(2).split("/"));
-    const limit = assetPolicy("jsonByteLimit");
-    if (!limit.ok || file.size > limit.value) return undefined;
-    await verifyStoredAsset(path, file);
-    const rank = assetPolicy("characterCollectionRarity", DECODER.decode(await file.arrayBuffer()));
-    return rank.ok && rank.value !== null ? rank.value : undefined;
-  }));
-  return checked.ok ? checked.value : undefined;
+async function activeCollectionPaths(sceneAssets) {
+  const generation = await sceneAssets.assetImportDictionaryGeneration();
+  if (generation === null) return null;
+  const cached = collectionPaths.get(sceneAssets);
+  if (cached?.generation === generation) return cached.paths;
+  const dictionary = await sceneAssets.importDictionary("json");
+  if (dictionary?.generationId !== generation) return null;
+  const paths = assetPolicy("dictionaryReleasePathEntries", dictionary.text, "json");
+  if (!paths.ok) throw new Error(paths.error);
+  const index = new Map(paths.value);
+  collectionPaths.set(sceneAssets, {generation, paths:index});
+  return index;
 }
 
-export async function readCharacterNameCollections() {
-  const names = ["CUT", "STICK", "HIT", "SHOOT"];
+async function readCollection(sceneAssets, paths, relative) {
+  const key = assetPolicy("assetPathKey", relative);
+  if (!key.ok) throw new Error(key.error);
+  const canonical = paths?.get(key.value);
+  if (!canonical) return "";
+  const path = "./assets/" + canonical;
+  await requireSettledAssetOperations(path);
+  const file = await sceneAssets.readFile(path.slice(2).split("/"));
+  const limit = assetPolicy("jsonByteLimit");
+  if (!limit.ok || file.size > limit.value) throw new Error("キャラクター表示用JSONが大きすぎます。");
+  await verifyStoredAsset(path, file);
+  return DECODER.decode(await file.arrayBuffer());
+}
+
+export async function readCharacterRarities(sceneAssets, characterIds) {
+  const checked = await boundary(() => navigator.locks.request("asset-storage-io", {mode:"shared"}, async () => {
+    const paths = await activeCollectionPaths(sceneAssets);
+    const ranks = new Map();
+    const byPath = new Map();
+    for (const id of characterIds) {
+      const requested = assetPolicy("characterRarityPath", id);
+      if (!requested.ok) continue;
+      if (!byPath.has(requested.value)) {
+        const checkedRank = await boundary(() => readCollection(sceneAssets, paths, requested.value));
+        const rank = checkedRank.ok ? assetPolicy("characterCollectionRarity", checkedRank.value) : checkedRank;
+        byPath.set(requested.value, rank.ok && rank.value !== null ? rank.value : undefined);
+      }
+      ranks.set(id, byPath.get(requested.value));
+    }
+    return ranks;
+  }));
+  return checked.ok ? checked.value : new Map();
+}
+
+export async function readCharacterNameCollections(sceneAssets) {
+  if (!sceneAssets) return names.map(() => "");
   const unavailable = (exception, source) => {
     if (exception?.name !== "NotFoundError") reportError("CHARACTER_NAME_COLLECTION_READ_FAILED", {
       component:"game_assets", operation:"read_character_names", exception,
@@ -43,19 +65,10 @@ export async function readCharacterNameCollections() {
     return "";
   };
   const read = await boundary(() => navigator.locks.request("asset-storage-io", {mode:"shared"}, async () => {
-    let directory;
-    try {
-      directory = await opfsDirectory(["assets", "memorial", "json", "collection"]);
-    } catch (error) {
-      unavailable(error, "collection_directory");
-      return names.map(() => "");
-    }
-    const limit = assetPolicy("jsonByteLimit");
+    const paths = await activeCollectionPaths(sceneAssets);
     return Promise.all(names.map(async name => {
       try {
-        const file = await readDirectoryFile(directory, name + ".json");
-        if (!limit.ok || file.size > limit.value) throw new Error("名称ファイルが大きすぎます。");
-        return DECODER.decode(await file.arrayBuffer());
+        return await readCollection(sceneAssets, paths, `memorial/json/collection/${name}.json`);
       }
       catch (error) { return unavailable(error, name.toLowerCase()); }
     }));

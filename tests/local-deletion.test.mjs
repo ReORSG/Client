@@ -3207,13 +3207,28 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     available.delete(paths[2]);
     online = false;
     let playerId = null;
-    const resumed = new GameAssets(core, source, "fixture-build", () => playerId);
+    let nameDictionaryGeneration = 1;
+    let nameDictionary = {};
+    const characterAssets = new SceneAssets();
+    characterAssets.assetImportDictionaryGeneration = async () => nameDictionaryGeneration;
+    characterAssets.importDictionary = async () => ({
+      generationId:nameDictionaryGeneration, text:JSON.stringify(nameDictionary),
+    });
+    const resumed = new GameAssets(core, source, "fixture-build", () => playerId, null, null, characterAssets);
     const local = await resumed.prepare();
     assert.equal(local.failures.length, 2);
     assert.ok(local.failures.every(({kind}) => kind === "missing"));
     assert.deepEqual(local.publication, initial.publication);
-    const namesPath = "assets/memorial/json/collection/CUT.json";
+    const namesPath = "assets/memorial/json/collection/cut.JSON";
     const characterLabel = async () => (await resumed.characterChoices()).find(entry => entry.character_id === 1001)?.label;
+    env.files.set(namesPath, JSON.stringify({unitList:[{charaName:"Unregistered name"}]}));
+    let unregisteredReads = 0;
+    env.readbacks.set(namesPath, () => { unregisteredReads++; return new Blob(); });
+    assert.match(await characterLabel(),/^Character ID 1001\b/);
+    assert.equal(unregisteredReads, 0);
+    env.readbacks.delete(namesPath);
+    nameDictionaryGeneration++;
+    nameDictionary = {"CUT.json":{path:namesPath.slice(7),paths:{}}};
     env.files.set(namesPath, new Uint8Array([0xff]));
     assert.match(await characterLabel(),/^Character ID 1001\b/);
     let readOversized = false;
@@ -3228,6 +3243,17 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.match(await characterLabel(),/^Character ID 1001\b/);
     env.files.set(namesPath, JSON.stringify({unitList:[{charaName:"Fixture name"}]}));
     assert.match(await characterLabel(),/^Fixture name \/ ID 1001\b/);
+    const rankPath = "assets/memorial/json/collection/1001.JSON";
+    const rankText = JSON.stringify({rank:"NORMAL"});
+    nameDictionaryGeneration++;
+    nameDictionary["1001.json"] = {path:rankPath.slice(7), paths:{}};
+    env.files.set(rankPath, rankText);
+    assert.equal(await resumed.characterRarity(1001, characterAssets), 0);
+    await recordAssetVerification({import_id:1, original_filename:"1001.json",
+      dictionary_generation_id:nameDictionaryGeneration, approved_at:1}, [{destination_path:"./" + rankPath,
+      new_size_bytes:rankText.length, new_sha256:"b".repeat(64)}]);
+    assert.equal(await resumed.characterRarity(1001, characterAssets), undefined);
+    env.files.delete(rankPath);
     const requestLock = navigator.locks.request;
     try {
       navigator.locks.request = async () => { throw new DOMException("Lock unavailable", "SecurityError"); };
@@ -3237,6 +3263,12 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       navigator.locks.request = requestLock;
       env.readbacks.delete(namesPath);
     }
+    nameDictionaryGeneration++;
+    nameDictionary = {};
+    env.readbacks.set(namesPath, () => { unregisteredReads++; return new Blob(); });
+    assert.match(await characterLabel(),/^Character ID 1001\b/);
+    assert.equal(unregisteredReads, 0);
+    env.readbacks.delete(namesPath);
     env.files.delete(namesPath);
     const installedTable = paths[0].slice(2);
     const savedTable = env.files.get(installedTable);

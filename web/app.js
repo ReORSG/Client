@@ -237,7 +237,7 @@ async function start(networkOnly, signal, normal, title, reportProgress) {
       startupCode: "STARTUP_SCENE_INVALID",
       startupMessage: "起動用の画面設定に問題があります。ゲームデータを再ダウンロードしてください。"};
   const gameAssets = new GameAssets(wasm, source, distribution.value.version,
-    () => activeRuntime?.server?.session.state.player_id ?? null, distribution.value.gameAssetsMetadata, versioned);
+    () => activeRuntime?.server?.session.state.player_id ?? null, distribution.value.gameAssetsMetadata, versioned, recoveryAssets);
   const pendingDeletion = savedDeletion.ok && savedDeletion.value.control.pending;
   const preparedGameData = await prepareStartupGameData({
     gameAssets, files: distribution.value.files, readScene: (name, readSignal) => distribution.value.readScene(name, readSignal),
