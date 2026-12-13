@@ -2,6 +2,25 @@ use reorsg_client::presentation::scene_geometry::dispatch;
 use serde_json::json;
 
 #[test]
+fn background_fills_the_scene_basis_across_texture_sizes() {
+    let geometry = |width, height| {
+        dispatch(
+            "backgroundGeometry",
+            &json!([{"width":width,"height":height}]),
+        )
+        .unwrap()
+    };
+    let baseline = geometry(1920, 1080);
+    assert_eq!(geometry(1024, 576), baseline);
+    assert_eq!(geometry(2560, 1440), baseline);
+    assert_eq!(baseline["width"], 1920.0);
+    assert_eq!(baseline["height"], 1080.0);
+    let cropped = geometry(1024, 768);
+    assert_eq!(cropped["patches"][0]["v0"], 0.125);
+    assert_eq!(cropped["patches"][0]["v1"], 0.875);
+}
+
+#[test]
 fn affine_projection_round_trips_and_singular_matrix_is_not_inverted() {
     let matrix = dispatch(
         "transform",

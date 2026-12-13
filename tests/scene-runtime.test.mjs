@@ -3043,6 +3043,8 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   let discardedIdle = 0;
   const assets={async image(data) {
     reads.push(data.file);
+    if (data.file === "./assets/ui/background.png")
+      return {...imageHandle(),width:1024,height:576};
     if (data.file === "./assets/ui/hidden-idle.png")
       return {...imageHandle(),close() { discardedIdle++; }};
     if (data.file === "./assets/ui/hidden-pressed.png")
@@ -3066,11 +3068,16 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
       "on push":{...sprite,file:"./assets/ui/hidden-pressed.png"},
     }},
   }}]};
-  const scene={assets:{ui:{"toggle button":{a,b}},animation:{},background:{},bgm:{},se:{}},asset_order:refs,critical:refs};
+  const scene={assets:{ui:{"toggle button":{a,b}},animation:{},
+    background:{main:{file:"./assets/ui/background.png"}},bgm:{},se:{}},
+    asset_order:refs,critical:["background.main",...refs]};
   const prepared=await view.prepare(scene,{});
   assert.equal(prepared.ok,true);
   assert.equal(view.commit(prepared.value).ok,true);
   await view.current.models.get(revealed).pending;
+  const background = renderer.nodes.find(node => node.ref === "background.main");
+  assert.equal(background.geometry.width,1920);
+  assert.equal(background.geometry.height,1080);
   assert.equal(view.buttonData(revealed).sx,2);
   assert.deepEqual(renderer.nodes.find(node=>node.ref===revealed).matrix,[2,0,0,0.5,80,0]);
   assert.equal(reads.includes("./assets/ui/hidden-idle.png"),false);

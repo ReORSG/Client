@@ -2,6 +2,9 @@ use super::Outcome;
 use crate::serialization::value::number;
 use serde_json::{Value, json};
 
+const SCENE_WIDTH: f64 = 1920.0;
+const SCENE_HEIGHT: f64 = 1080.0;
+
 fn num(value: &Value) -> Result<f64, &'static str> {
     number(value).ok_or("scene_definition_error: invalid geometry")
 }
@@ -49,6 +52,7 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
             ))
         }
         "imageGeometry" => image(a, &args[1]),
+        "backgroundGeometry" => background(a),
         "windowGeometry" => window(a, &args[1]),
         "portraitRect" => super::geometry::portrait_rect(a, &args[1], &args[2]),
         _ => Err("unknown scene geometry operation"),
@@ -133,6 +137,22 @@ fn image(image: &Value, data: &Value) -> Outcome {
     Ok(
         json!({"width":width,"height":height,"patches":[{"x":0,"y":0,"width":width,"height":height,"u0":u0,"v0":v0,"u1":u1,"v1":v1}]}),
     )
+}
+
+fn background(image: &Value) -> Outcome {
+    let width = num(&image["width"])?;
+    let height = num(&image["height"])?;
+    if width <= 0.0 || height <= 0.0 {
+        return Err("scene_definition_error: invalid background size");
+    }
+    // Cover scale = max(scene width / image width, scene height / image height).
+    // The centered UV span is the scene extent divided by the scaled image extent.
+    let scale = (SCENE_WIDTH / width).max(SCENE_HEIGHT / height);
+    let u0 = (1.0 - (SCENE_WIDTH / (width * scale)).min(1.0)) / 2.0;
+    let v0 = (1.0 - (SCENE_HEIGHT / (height * scale)).min(1.0)) / 2.0;
+    Ok(json!({"width":SCENE_WIDTH,"height":SCENE_HEIGHT,"patches":[
+        {"x":0,"y":0,"width":SCENE_WIDTH,"height":SCENE_HEIGHT,"u0":u0,"v0":v0,"u1":1.0-u0,"v1":1.0-v0}
+    ]}))
 }
 
 fn window(image: &Value, data: &Value) -> Outcome {

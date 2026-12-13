@@ -1,4 +1,4 @@
-import {imageGeometry, windowGeometry} from "../graphics/scene-geometry.js";
+import {backgroundGeometry, imageGeometry, windowGeometry} from "../graphics/scene-geometry.js";
 import {imageSource} from "./scene-image-source.js";
 
 export async function loadSceneModel(view, state, model, assets) {
@@ -26,7 +26,12 @@ export async function loadSceneModel(view, state, model, assets) {
         const image = await assets.image(source, {signal});
         images.push(image);
         if (cancelled()) return;
-        const geometry = model.kind === "window" ? windowGeometry(image, model.data) : imageGeometry(image, source);
+        let geometry;
+        switch (model.kind) {
+          case "background": geometry = backgroundGeometry(image); break;
+          case "window": geometry = windowGeometry(image, model.data); break;
+          default: geometry = imageGeometry(image, source);
+        }
         sprites.set(key, {image, geometry});
       }
       view.renderer.prepareImages(images);
