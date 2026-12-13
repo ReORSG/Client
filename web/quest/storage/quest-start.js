@@ -4,16 +4,21 @@ import {QUEST_DATA_CHANGED, readCatalogQuestInputs} from "./catalog-quest-inputs
 import {acquireQuestLease} from "./quest-storage.js";
 
 export async function startCatalogQuestWave(context, questId, readStartInputs, {current = () => true, verifyParty, verifyResources, setStage, beforeAllocation,
+  selectionStorage = null,
   // Unix epoch microseconds = browser wall-clock milliseconds × 1000.
   readClock = () => BigInt(Date.now()) * 1000n} = {}) {
   if (!current()) return fail("クエストの開始操作が更新されました。");
-  const acquired = await acquireQuestLease();
+  const acquired = selectionStorage ? ok(selectionStorage) : await acquireQuestLease();
   if (!acquired.ok) return acquired;
   const storage = acquired.value;
   const attempt = await boundary(() => prepareQuestStart(context, questId, readStartInputs, storage,
     {current, verifyParty, verifyResources, readClock, setStage, beforeAllocation}));
   const started = attempt.ok ? attempt.value : attempt;
-  if (started.ok) return ok({wave: started.value, storage});
+  if (started.ok) {
+    await storage.finishSelection();
+    return ok({wave: started.value, storage});
+  }
+  if (selectionStorage) return started;
   const released = await boundary(() => storage.release());
   return released.ok ? started : {...started, questCleanupError:released.error};
 }

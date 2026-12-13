@@ -20,7 +20,8 @@ import {installAudioSettings, readAudioSettings} from "../web/audio/audio-settin
 import {QuestStartSettings, readQuestStartSettings} from "../web/quest/admission/quest-start-settings.js";
 import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/storage/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/party/quest-party-storage.js";
-import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint} from "../web/quest/storage/quest-storage.js";
+import {acquireQuestLease, acquireQuestSelectionLease, discardUnavailableCheckpoint, questBlocksDataSwitch,
+  readQuestRecovery, resumeQuestCheckpoint} from "../web/quest/storage/quest-storage.js";
 import {updateQuestReward} from "../web/quest/storage/quest-reward-storage.js";
 import {GameAssets} from "../web/data/game-assets/game-assets.js";
 import {selectClientBuild, selectedClientBuild} from "../web/data/client-build/client-build-storage.js";
@@ -233,6 +234,26 @@ import {backupPath, importDestinations, pendingRecoveryImports, persistRecoveryI
   recoverInterruptedImports} from "../web/data/storage/recovery-import-journal.js";
 import {groupRecoveryDestinations, inspectRecoveryDestinations, planRecoverySource} from "../web/data/recovery-import-plan.js";
 import {placeRecoveryBatch} from "../web/data/recovery-import-placement.js";
+
+test("Quest sortie holds run, economy and party locks in order and keeps run ownership after selection", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const acquired = await acquireQuestSelectionLease();
+  assert.equal(acquired.ok, true);
+  assert.deepEqual([...env.held], ["reorsg-quest-run", "offline-economy-write", "reorsg-quest-party"]);
+  try {
+    assert.equal((await acquireQuestLease()).code, "STORAGE_BUSY");
+    await acquired.value.finishSelection();
+    assert.deepEqual([...env.held], ["reorsg-quest-run", "offline-economy-write"]);
+  } finally {
+    await acquired.value.release();
+  }
+  assert.equal(env.held.size, 0);
+  await withLocks(["reorsg-quest-party"], async () => {
+    assert.equal((await acquireQuestSelectionLease()).code, "STORAGE_BUSY");
+    assert.deepEqual([...env.held], ["reorsg-quest-party"]);
+  });
+});
 
 test("checkpoint-only reset journals an unreadable snapshot without deleting other save files", async t => {
   const env = browser();
@@ -2019,8 +2040,8 @@ test("committed recovery fixes a recoverable item while preserving an unresolved
 test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {
   const env = browser();
   const copy = "settings/gacha/owned_characters.json";
-  const owned = Array(1000).fill({owned_instance_id:0,character_id:0});
-  owned[0] = {owned_instance_id:1, character_id:1001};
+  const owned = Array(1000).fill({owned_instance_id:0,character_id:0,level:0,limit_break:0});
+  owned[0] = {owned_instance_id:1, character_id:1001,level:1,limit_break:0};
   const initial = {initialized:true,quest_clear_flags:{}, balances:{1:5,2:0,3:0,4:0}, results:{}, applied_runs:[],
     episode_pt_by_character_id:{}, gacha_receipts:{}, owned_characters:owned,
     next_run_id:1, next_owned_instance_id:2, next_gacha_operation_id:1,
@@ -2163,7 +2184,7 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     assert.deepEqual(inspected.value.receipt, replayed.value);
     assert.deepEqual(inspected.value.receiptIds, [2]);
     assert.equal(inspected.value.balances["3"], 100);
-    assert.deepEqual(inspected.value.owned[1], {owned_instance_id:2,character_id:1001});
+    assert.deepEqual(inspected.value.owned[1], {owned_instance_id:2,character_id:1001,level:1,limit_break:0});
     assert.equal(inspected.value.repaired, false);
     env.files.delete(copy);
     const repaired = await readOfflineDrawReceipt(draw.operationId, {includeSnapshot:true});
@@ -2172,7 +2193,7 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     const history = await readOfflineDrawHistory();
     assert.deepEqual(history.receiptIds, [2]);
     assert.equal(history.owned.length, 1000);
-    assert.deepEqual(history.owned[1], {owned_instance_id:2,character_id:1001});
+    assert.deepEqual(history.owned[1], {owned_instance_id:2,character_id:1001,level:1,limit_break:0});
     const getDirectory = navigator.storage.getDirectory;
     const unavailable = new DOMException("Inventory storage cannot be opened", "NotReadableError");
     try {
@@ -2200,7 +2221,7 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     await assert.rejects(readOfflineDrawReceipt(3),/not issued/);
     assert.deepEqual(env.records.get("state"),beforeLookup);
     assert.deepEqual(replayed.value,env.records.get("state").gacha_receipts["2"]);
-    assert.deepEqual(JSON.parse(env.files.get(copy))[1],{owned_instance_id:2,character_id:1001});
+    assert.deepEqual(JSON.parse(env.files.get(copy))[1],{owned_instance_id:2,character_id:1001,level:1,limit_break:0});
     assert.equal(await readOfflineHomeProgress(state => state.balances["3"]), 100);
     env.records.delete("state");
     env.files.delete(copy);
@@ -3346,7 +3367,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(saved.value.manifest_sha256,createHash("sha256").update(manifest).digest("hex"));
     assert.equal(env.records.get("state").balances[3],0);
     assert.deepEqual(JSON.parse(env.files.get("settings/gacha/owned_characters.json"))[0],
-      saved.value.awarded[0]);
+      {...saved.value.awarded[0], level:1, limit_break:0});
     online = true;
     available.add(paths[1]);
     const savedCheckpoint = '{"quest_id":1,"quest_run_id":1}';

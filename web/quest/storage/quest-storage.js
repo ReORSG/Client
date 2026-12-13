@@ -2,7 +2,8 @@ import {boundary, digest, fail, ok, opfsDirectory} from "../../shared/io.js";
 
 import {rustCore} from "../../shared/rust-core.js";
 
-import {ASSET_STORAGE_WRITE_LOCKS, offlineTransaction,deletionPolicy,generation,guardedWrite} from "../../data/storage/offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, offlineTransaction, deletionPolicy, generation,
+  guardedWrite} from "../../data/storage/offline-store.js";
 
 import {checkpointDecoder, checkpointName, checkpointWriteJournal, checkpointRecoveryFailure,
   optionalCheckpointBytes, readCheckpointBytes, readCheckpointText, recoverCheckpointWrite,
@@ -80,6 +81,23 @@ export function acquireQuestLease() {
   return acquireQuestRunLock(async lease => new QuestStorage(lease, await generation()));
 }
 
+export function acquireQuestSelectionLease() {
+  return acquireQuestRunLock(async run => {
+    const economy = await acquireQuestRunLock(lease => lease, "offline-economy-write");
+    if (!economy.ok) throw Object.assign(new Error(economy.error), {supportCode:economy.code});
+    let party;
+    try {
+      party = await acquireQuestRunLock(lease => lease, QUEST_PARTY_LOCK);
+      if (!party.ok) throw Object.assign(new Error(party.error), {supportCode:party.code});
+      return new QuestStorage(run, await generation(), economy.value, party.value);
+    } catch (error) {
+      if (party?.ok) await party.value.release();
+      await economy.value.release();
+      throw error;
+    }
+  });
+}
+
 export async function readQuestRecovery() {
   const existing = await boundary(() => offlineTransaction(state => ({answer: state !== undefined})));
   if (!existing.ok) return existing;
@@ -136,18 +154,36 @@ export function expiredRewardAction() {
 
 class QuestStorage {
   #lease;
-  #busy = false;
-  constructor(lease, epoch) { this.#lease = lease; this.#generation = epoch; }
+  #economy;
+  #party;
+  #pending;
+  #closing = false;
+  constructor(lease, epoch, economy = null, party = null) {
+    this.#lease = lease; this.#generation = epoch; this.#economy = economy; this.#party = party;
+  }
   #generation;
-  release() { return this.#lease.release(); }
+  async finishSelection() {
+    await this.#party?.release();
+    this.#party = null;
+  }
+  async release() {
+    this.#closing = true;
+    await this.#pending;
+    await this.finishSelection();
+    await this.#economy?.release();
+    this.#economy = null;
+    return this.#lease.release();
+  }
   async #exclusive(work) {
-    if (this.#busy) return fail("Questの保存処理中です");
-    this.#busy = true;
+    if (this.#closing || this.#pending) return fail("Questの保存処理中です");
+    const locks = this.#economy ? ASSET_STORAGE_WRITE_LOCKS : ["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS];
+    this.#pending = boundary(() => this.#lease.perform(() =>
+      guardedWrite(this.#generation, work, locks)));
     try {
-      const result = await boundary(() => this.#lease.perform(()=>guardedWrite(this.#generation,work,["offline-economy-write",...ASSET_STORAGE_WRITE_LOCKS])));
+      const result = await this.#pending;
       return result.ok ? result.value : result;
     }
-    finally { this.#busy = false; }
+    finally { this.#pending = null; }
   }
   allocateRun(capacity, {current = () => true, verify = () => ok(null), questId} = {}) {
     return this.#exclusive(async () => {
