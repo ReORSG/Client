@@ -1,0 +1,92 @@
+use super::dictionary::{dictionary_name_key, distribution_dictionary};
+use super::{runtime_dictionary_extension, valid_asset_basename};
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+/// Candidates from one verified dictionary content group. Actual file contents
+/// must still be checked before handing them to a viewer.
+pub struct StoryAssetGroup {
+    pub expected_sha256: Option<String>,
+    pub paths: Vec<String>,
+}
+
+/// A name index for one extension in the Active dictionary generation.
+pub struct StoryAssetIndex {
+    entries: BTreeMap<String, Vec<StoryAssetGroup>>,
+}
+
+impl StoryAssetIndex {
+    /// The trusted caller supplies the confirmed story paths for this source.
+    /// A dictionary entry alone does not authorize a path for story use.
+    pub fn from_dictionary(
+        text: &str,
+        extension: &str,
+        is_story_path: impl Fn(&str) -> bool,
+    ) -> Result<Self, &'static str> {
+        if !matches!(extension, "json" | "js" | "css")
+            && runtime_dictionary_extension(extension) != Some(extension)
+        {
+            return Err("unsupported_story_asset_extension");
+        }
+        let data: Value =
+            crate::serialization::json::parse(text).map_err(|_| "invalid_dictionary_json")?;
+        distribution_dictionary(&data, extension)?;
+        let entries = data.as_object().ok_or("invalid_dictionary_object")?;
+        let confirmed_paths = |paths: &[Value]| {
+            paths
+                .iter()
+                .filter_map(Value::as_str)
+                .map(|path| format!("./assets/{path}"))
+                .filter(|path| is_story_path(path))
+                .collect::<Vec<_>>()
+        };
+        let mut index = BTreeMap::new();
+        for (name, entry) in entries {
+            let single = entry["path"].as_str().ok_or("invalid_dictionary_entry")?;
+            let mut groups = Vec::new();
+            if single.is_empty() {
+                for (hash, group) in entry["paths"]
+                    .as_object()
+                    .ok_or("invalid_dictionary_entry")?
+                {
+                    let paths =
+                        confirmed_paths(group.as_array().ok_or("invalid_dictionary_hash_group")?);
+                    if !paths.is_empty() {
+                        groups.push(StoryAssetGroup {
+                            expected_sha256: Some(hash.clone()),
+                            paths,
+                        });
+                    }
+                }
+            } else {
+                let path = format!("./assets/{single}");
+                if is_story_path(&path) {
+                    groups.push(StoryAssetGroup {
+                        expected_sha256: None,
+                        paths: vec![path],
+                    });
+                }
+            }
+            if !groups.is_empty() {
+                index.insert(dictionary_name_key(name).into_owned(), groups);
+            }
+        }
+        Ok(Self { entries: index })
+    }
+
+    /// Accept only the basename extracted by a confirmed reference parser.
+    pub fn resolve(&self, basename: &str) -> Result<&StoryAssetGroup, &'static str> {
+        if !valid_asset_basename(basename) {
+            return Err("invalid_story_asset_name");
+        }
+        match self
+            .entries
+            .get(dictionary_name_key(basename).as_ref())
+            .map(Vec::as_slice)
+        {
+            Some([group]) => Ok(group),
+            Some(_) => Err("ambiguous_story_asset"),
+            None => Err("unavailable_story_asset"),
+        }
+    }
+}

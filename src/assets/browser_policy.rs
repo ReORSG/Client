@@ -14,6 +14,9 @@ mod package_manifests;
 mod paths;
 mod release_manifests;
 mod settings;
+mod story;
+
+pub use story::{StoryAssetGroup, StoryAssetIndex};
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) use dependency::DependencyResolver;
