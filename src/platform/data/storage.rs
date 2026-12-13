@@ -17,6 +17,7 @@ pub fn local_deletion(method: &str, input: &str) -> String {
             match method {
                 "initial" => Ok(d::initial_control()),
                 "options" => Ok(d::options()),
+                "clearedInventory" => d::cleared_inventory(&a[0]),
                 "guard" => d::guard(&a[0], &a[1]),
                 "category" => {
                     d::file_category(a[0].as_str().ok_or("Invalid deletion path")?, &a[1])

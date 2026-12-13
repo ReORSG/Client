@@ -465,13 +465,13 @@ async function start(networkOnly, signal, normal, title, reportProgress) {
     detailPanel.hidden = name !== "unit_detail" || unitDetail === null;
     detailCard.hidden = true;
     if (!detailPanel.hidden) {
-      const {owned, master, name, episode_pt, rarity} = unitDetail;
+      const {owned, master, name, episode_pt, episode_level, rarity} = unitDetail;
       const identity = `${name ?? "Character"} ID ${owned.character_id}・所持個体 ${owned.owned_instance_id}`;
       const stats = master ? `属性 ${master.attribute}・BP ${master.bp}・HP ${master.hp}・攻撃 ${master.attack}・防御 ${master.defense}・速度 ${master.speed}`
         : "Master未収録";
       const rank = ["NORMAL", "RARE", "SUPER RARE", "SUPER SUPER RARE", "ULTRA RARE"][rarity];
       detailPanel.querySelector("[data-unit-detail-status]").textContent =
-        `${identity}・Lv ${owned.level}・限界突破 ${owned.limit_break}・Episode Pt ${episode_pt}・${stats}${rank ? "・" + rank : ""}`;
+        `${identity}・Lv ${owned.level}・限界突破 ${owned.limit_break}・EpLv ${episode_level}（${episode_pt} Pt）・${stats}${rank ? "・" + rank : ""}`;
       void showUnitCard(unitDetail).catch(error => {
         if (isCurrentRuntime() && runtime.active?.scene === "unit_detail")
           showError(error.message, "キャラクター画像を表示できませんでした。");

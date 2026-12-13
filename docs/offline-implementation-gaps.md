@@ -1,6 +1,6 @@
 # オフライン版の未確定事項
 
-確認した仕様は `2375238`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
+確認した仕様は `bcae337`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
 
 ## 仕様から判断できない事項
 
@@ -11,6 +11,8 @@
 | オンライン編成・強化 | Server 所持正本と編成 API の接続、Server 側 rank 検証、個別強化の採用範囲を確認します。 [UI-11〜16](../../Specifications/design/programming/ui_operation_findings.md) |
 | 肩書・BGMの追加採用 | 肩書を採用する場合の合成Character IDと配布辞書の対応、複数BGMから曲を明示選択する場合の登録名と切替条件のみ、追加判断が必要です。 [仕様の残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
 | ストーリー閲覧 | 入口・一覧・復帰と閲覧条件、実素材の許可パス、JSON・JS・CSS の参照構文と実行順、異なる同名素材の識別が必要です。元ファイル名で辞書を検索する Rust の処理は実装済みです。取込・閲覧への接続は仕様確定待ちです。 [STORY-01/02](../../Specifications/design/programming/offline_remaining_issues.md) |
+| 所持モード・Episode Level | 所持9,999枠、3モードの初期所持計算、EpLv の表示と比較を実装済みです。初回選択導線、永続フィールド、削除解除範囲、コンプリートモードの追加取得・追補、未到達時の内部Lvと最大Lv到達後のPt加算は確定待ちです。選択未確定の端末に初期所持を配布しません。 [MODE-01/02](../../Specifications/design/programming/offline_remaining_issues.md) |
+| ストーリー全開放 | 永続フィールド、失効する初期報酬の対象、解除範囲の確定待ちです。Quest の初回報酬資格の変更は適用していません。 [STORY-03](../../Specifications/design/programming/offline_remaining_issues.md) |
 
 ## 本番データまたは受入資料で確認する事項
 

@@ -2040,7 +2040,7 @@ test("committed recovery fixes a recoverable item while preserving an unresolved
 test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {
   const env = browser();
   const copy = "settings/gacha/owned_characters.json";
-  const owned = Array(1000).fill({owned_instance_id:0,character_id:0,level:0,limit_break:0});
+  const owned = Array(9999).fill({owned_instance_id:0,character_id:0,level:0,limit_break:0});
   owned[0] = {owned_instance_id:1, character_id:1001,level:1,limit_break:0};
   const initial = {initialized:true,quest_clear_flags:{}, balances:{1:5,2:0,3:0,4:0}, results:{}, applied_runs:[],
     episode_pt_by_character_id:{}, gacha_receipts:{}, owned_characters:owned,
@@ -2059,7 +2059,7 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     assert.deepEqual(JSON.parse(env.files.get(copy)),owned);
     await checkOfflineDrawStorage();
     const quote = await checkOfflineDrawStorage("HolyStone", 1);
-    assert.deepEqual(quote, {currency_item:"1", cost:5, balance:5, free_slots:999,
+    assert.deepEqual(quote, {currency_item:"1", cost:5, balance:5, free_slots:9998,
       balance_revision:0, inventory_revision:0});
     const changed = structuredClone(initial);
     changed.balances[1] = 10;
@@ -2192,7 +2192,7 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     assert.deepEqual(repaired.value.receipt, inspected.value.receipt);
     const history = await readOfflineDrawHistory();
     assert.deepEqual(history.receiptIds, [2]);
-    assert.equal(history.owned.length, 1000);
+    assert.equal(history.owned.length, 9999);
     assert.deepEqual(history.owned[1], {owned_instance_id:2,character_id:1001,level:1,limit_break:0});
     const getDirectory = navigator.storage.getDirectory;
     const unavailable = new DOMException("Inventory storage cannot be opened", "NotReadableError");

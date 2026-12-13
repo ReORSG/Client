@@ -3,7 +3,7 @@ use game_logic::pseudorandom::Random;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-pub const OWNERSHIP_LIMIT: u32 = 1_000;
+pub const OWNERSHIP_LIMIT: u32 = 9_999;
 const TEN_DRAWS: u32 = 10;
 const HOLY_STONE_ITEM: u32 = 1;
 const KNIGHT_POINT_ITEM: u32 = 3;

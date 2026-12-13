@@ -37,11 +37,11 @@ impl Catalog {
                 Some("acquisition") => owned["owned_instance_id"].as_u64(),
                 Some("level") => owned["level"].as_u64(),
                 Some("limit_break") => owned["limit_break"].as_u64(),
-                Some("ep") => Some(
+                Some("ep") => Some(crate::quest::storage::displayed_episode_level(
                     state["episode_pt_by_character_id"][id.to_string()]
                         .as_u64()
                         .unwrap_or(0),
-                ),
+                )),
                 Some("rarity") => options["ranks"][id.to_string()]
                     .as_u64()
                     .filter(|rank| *rank < 5),
@@ -187,6 +187,7 @@ impl Catalog {
             .as_u64()
             .unwrap_or(0);
         Ok(json!({"owned":record,"master":master,"episode_pt":points,
+            "episode_level":crate::quest::storage::displayed_episode_level(points),
             "name":crate::assets::character_source::collection_name(character, collections)}))
     }
 }

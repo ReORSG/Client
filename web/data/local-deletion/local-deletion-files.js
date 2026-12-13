@@ -52,8 +52,7 @@ export async function removeConfirmedFile(item) {
 }
 
 export async function syncClearedInventory(state) {
-  if(!Array.isArray(state?.owned_characters)||state.owned_characters.length!==1000||state.owned_characters.some(item=>item?.owned_instance_id!==0||item?.character_id!==0))throw new Error("削除後の所持正本が不正です。");
-  const expected=JSON.stringify(state.owned_characters);
+  const expected=JSON.stringify(deletionPolicy("clearedInventory",state));
   await writeFile(await opfsDirectory(["settings","gacha"],true),"owned_characters.json",expected);
   if(await(await file(INVENTORY)).text()!==expected)throw new Error("所持コピーの読戻しが一致しません。");
 }

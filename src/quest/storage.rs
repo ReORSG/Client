@@ -12,8 +12,27 @@ mod rewards;
 pub(crate) use resume::UNSUPPORTED_CHECKPOINT_SCHEMA;
 
 const MAX_SAFE: u64 = super::data::MAX_OFFLINE_AMOUNT;
+const EPISODE_LEVEL_THRESHOLDS: [u64; 5] = [500, 1_500, 3_000, 5_000, 7_500];
+
+pub fn displayed_episode_level(points: u64) -> u64 {
+    // Displayed level = number of cumulative thresholds reached; the saved points are unchanged.
+    EPISODE_LEVEL_THRESHOLDS.partition_point(|&threshold| threshold <= points) as u64
+}
+
+pub enum InitialOwnership<'a> {
+    Standard,
+    FullComplete,
+    UltraRareComplete(&'a std::collections::BTreeMap<u32, u8>),
+}
 
 pub fn initial_state(sources: &crate::assets::game_assets::Sources) -> Result<Value, &'static str> {
+    initial_state_for(sources, InitialOwnership::Standard)
+}
+
+pub fn initial_state_for(
+    sources: &crate::assets::game_assets::Sources,
+    mode: InitialOwnership<'_>,
+) -> Result<Value, &'static str> {
     if sources.characters.is_empty()
         || ["1", "2", "3", "4"]
             .iter()
@@ -21,25 +40,44 @@ pub fn initial_state(sources: &crate::assets::game_assets::Sources) -> Result<Va
     {
         return Err("Validated Character and OfflineItem masters are required");
     }
-    let characters: Vec<_> = sources
-        .characters
-        .iter()
-        .filter(|(_, c)| c.bp == 0)
-        .map(|(id, _)| *id)
-        .collect();
+    let mut characters = Vec::new();
+    for (&id, character) in &sources.characters {
+        let included = match mode {
+            InitialOwnership::Standard => character.bp == 0,
+            InitialOwnership::FullComplete => true,
+            InitialOwnership::UltraRareComplete(ranks) => {
+                let base = crate::assets::character_source::base_character_id(id);
+                let rank = ranks
+                    .get(&base)
+                    .filter(|&&rank| rank <= 4)
+                    .ok_or("All Character ranks must be resolved for UR complete ownership")?;
+                *rank == 4
+            }
+        };
+        if included {
+            characters.push(id);
+        }
+    }
     let capacity = crate::assets::gacha_source::OWNERSHIP_LIMIT as usize;
     if characters.len() > capacity {
         return Err("Initial ownership exceeds capacity");
     }
     let mut owned = vec![empty_owned_slot(); capacity];
+    let mut episode_points = serde_json::Map::new();
     for (index, id) in characters.iter().enumerate() {
         // Ascending Character IDs receive consecutive instance IDs, starting at one.
         owned[index] = owned_slot((index + 1) as u64, *id);
+        if !matches!(mode, InitialOwnership::Standard) {
+            owned[index]["level"] =
+                json!(growth_limit(u64::from(*id)).ok_or("Invalid Character type")?);
+            owned[index]["limit_break"] = json!(3);
+            episode_points.insert(id.to_string(), json!(EPISODE_LEVEL_THRESHOLDS[4]));
+        }
     }
     Ok(
         json!({"initialized":true,"next_run_id":1,"offline_balance_revision":0,
         "balances":{"1":0,"2":0,"3":0,"4":0},"results":{},"applied_runs":[],"quest_clear_flags":{},
-        "episode_pt_by_character_id":{},"gacha_receipts":{},"owned_characters":owned,
+        "episode_pt_by_character_id":episode_points,"gacha_receipts":{},"owned_characters":owned,
         "next_owned_instance_id":characters.len() + 1,"inventory_revision":0,
         "next_gacha_operation_id":1,"last_gacha_time_us":"0"}),
     )
@@ -52,21 +90,27 @@ pub(super) fn owned_slot(instance: u64, character: u32) -> Value {
     json!({"owned_instance_id":instance,"character_id":character,"level":1,"limit_break":0})
 }
 
-fn valid_growth(entry: &Value) -> bool {
-    let Some(character) = entry["character_id"].as_u64() else {
-        return false;
-    };
+fn growth_limit(character: u64) -> Option<u64> {
     // The character type flag is the fifth decimal digit from the right.
-    let maximum = match character / 10_000 % 10 {
-        0 => 99,
-        1 | 2 => 120,
-        _ => return false,
-    };
-    character != 0
-        && character < u64::from(u32::MAX)
-        && entry["level"]
-            .as_u64()
-            .is_some_and(|level| (1..=maximum).contains(&level))
+    if character == 0 || character >= u64::from(u32::MAX) {
+        return None;
+    }
+    match character / 10_000 % 10 {
+        0 => Some(99),
+        1 | 2 => Some(120),
+        _ => None,
+    }
+}
+
+fn valid_growth(entry: &Value) -> bool {
+    entry["character_id"]
+        .as_u64()
+        .and_then(growth_limit)
+        .is_some_and(|maximum| {
+            entry["level"]
+                .as_u64()
+                .is_some_and(|level| (1..=maximum).contains(&level))
+        })
         && entry["limit_break"]
             .as_u64()
             .is_some_and(|limit| limit <= 3)

@@ -20,7 +20,10 @@ fn gacha_button_codes_match_only_the_four_fixed_draws() {
 #[test]
 fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     use reorsg_client::assets::{character_source, game_assets::Sources};
-    use reorsg_client::quest::{data::OfflineItem, storage::initial_state};
+    use reorsg_client::quest::{
+        data::OfflineItem,
+        storage::{InitialOwnership, displayed_episode_level, initial_state, initial_state_for},
+    };
     let header = "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n";
     let duplicate = format!("{header}1009,0,0,100,1,1,1,1,1,0,0,0,0,0\n");
     assert!(
@@ -43,6 +46,39 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         );
     }
     let initial = initial_state(&sources).unwrap();
+    assert_eq!(initial["owned_characters"].as_array().unwrap().len(), 9999);
+    let full = initial_state_for(&sources, InitialOwnership::FullComplete).unwrap();
+    assert_eq!(
+        full["owned_characters"][0],
+        json!({"owned_instance_id":1,"character_id":1002,"level":99,"limit_break":3})
+    );
+    assert_eq!(
+        full["episode_pt_by_character_id"],
+        json!({"1002":7500,"1003":7500,"1009":7500})
+    );
+    let ranks = [(1002, 4), (1003, 0), (1009, 3)].into();
+    let ur = initial_state_for(&sources, InitialOwnership::UltraRareComplete(&ranks)).unwrap();
+    assert_eq!(ur["episode_pt_by_character_id"], json!({"1002":7500}));
+    let missing_rank = [(1002, 4)].into();
+    assert!(
+        initial_state_for(&sources, InitialOwnership::UltraRareComplete(&missing_rank)).is_err()
+    );
+    for (points, level) in [
+        (0, 0),
+        (499, 0),
+        (500, 1),
+        (1499, 1),
+        (1500, 2),
+        (2999, 2),
+        (3000, 3),
+        (4999, 3),
+        (5000, 4),
+        (7499, 4),
+        (7500, 5),
+        (u64::MAX, 5),
+    ] {
+        assert_eq!(displayed_episode_level(points), level);
+    }
     {
         use reorsg_client::quest::{party::SavedParties, storage::economy_inventory};
         let mut state = initial.clone();
@@ -298,12 +334,15 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     future["last_gacha_time_us"] = json!(u64::MAX.to_string());
     assert!(apply(future, "gachaClock", &json!([1.5])).is_err());
     let mut full = issued["state"].clone();
-    for index in 0..991 {
+    for index in 0..9990 {
         full["owned_characters"][index] =
             json!({"owned_instance_id":index + 1,"character_id":1003,"level":1,"limit_break":0});
     }
-    full["next_owned_instance_id"] = json!(992);
-    assert!(apply(full, "commitGacha", &draw).is_err());
+    full["next_owned_instance_id"] = json!(9991);
+    assert!(apply(full.clone(), "commitGacha", &draw).is_err());
+    full["owned_characters"][9989] =
+        json!({"owned_instance_id":0,"character_id":0,"level":0,"limit_break":0});
+    assert!(apply(full, "commitGacha", &draw).is_ok());
     let committed = apply(issued["state"].clone(), "commitGacha", &draw).unwrap();
     let quote_args = json!(["HolyStone", 10]);
     let quote = apply(issued["state"].clone(), "gachaPreflight", &quote_args).unwrap();
@@ -415,7 +454,8 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     assert!(apply(corrupt_receipt.clone(), "latestGachaReceipt", &json!([])).is_err());
     assert!(apply(corrupt_receipt.clone(), "gachaReceipt", &json!([1])).is_err());
     assert!(apply(corrupt_receipt, "commitGacha", &draw).is_err());
-    let rows = (1000..2001)
+    let rows = (0..=2)
+        .flat_map(|flag| (1000..5000).map(move |base| flag * 10_000 + base))
         .map(|id| format!("{id},0,0,100,1,1,1,1,0,0,0,0,0,0\n"))
         .collect::<String>();
     sources.characters = character_source::parse(&format!("{header}{rows}")).unwrap();

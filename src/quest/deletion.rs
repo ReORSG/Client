@@ -11,6 +11,20 @@ pub use journal::{finish, guard, initial_control, progress, resume};
 pub use paths::file_category;
 use paths::{category, parse_asset_allowlist, safe_deletion_path};
 
+pub fn cleared_inventory(state: &Value) -> Result<Value, &'static str> {
+    let inventory = super::storage::owned_inventory(state)?;
+    let empty = super::storage::empty_owned_slot();
+    if !inventory
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|slot| *slot == empty)
+    {
+        return Err("削除後の所持正本が不正です。");
+    }
+    Ok(inventory.clone())
+}
+
 const CATEGORIES: [&str; 14] = [
     "currency:1",
     "currency:2",
