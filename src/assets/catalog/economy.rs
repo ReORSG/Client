@@ -5,6 +5,15 @@ use std::collections::BTreeMap;
 
 impl Catalog {
     pub fn owned_list(&self, state: &Value, options: &Value) -> Result<Value, String> {
+        self.sort_owned(state, options, false)
+    }
+
+    pub(super) fn sort_owned(
+        &self,
+        state: &Value,
+        options: &Value,
+        require_master: bool,
+    ) -> Result<Value, String> {
         let inventory = crate::quest::storage::economy_inventory(state)?;
         let attribute = options["attribute"].as_u64();
         let key = options["sort"].as_str();
@@ -16,8 +25,10 @@ impl Catalog {
             }
             let id = owned["character_id"].as_u64().unwrap() as u32;
             let master = masters.and_then(|table| table.get(&id));
-            if attribute
-                .is_some_and(|value| master.is_none_or(|entry| u64::from(entry.attribute) != value))
+            if require_master && master.is_none()
+                || attribute.is_some_and(|value| {
+                    master.is_none_or(|entry| u64::from(entry.attribute) != value)
+                })
             {
                 continue;
             }

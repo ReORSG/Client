@@ -188,11 +188,17 @@ impl GameAssetsCore {
         })())
     }
 
-    pub fn saved_party_choices(&self, economy: &str, collections: Vec<String>) -> String {
+    pub fn saved_party_choices(
+        &self,
+        economy: &str,
+        collections: Vec<String>,
+        order: Option<String>,
+    ) -> String {
         crate::platform::response((|| {
             let state = crate::serialization::json::parse(economy)?;
+            let order = crate::serialization::json::parse(order.as_deref().unwrap_or("null"))?;
             self.0
-                .saved_party_choices(&state, &Self::name_collections(collections))
+                .saved_party_choices(&state, &Self::name_collections(collections), &order)
         })())
     }
 

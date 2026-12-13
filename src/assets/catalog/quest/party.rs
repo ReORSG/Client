@@ -92,7 +92,12 @@ impl Catalog {
             .collect::<Vec<_>>();
         Ok(json!({"characters":characters,"abilities":abilities,"formations":formations}))
     }
-    pub fn saved_party_choices(&self, state: &Value, collections: &Value) -> Result<Value, String> {
+    pub fn saved_party_choices(
+        &self,
+        state: &Value,
+        collections: &Value,
+        order: &Value,
+    ) -> Result<Value, String> {
         let mut choices = self.party_choices(collections)?;
         let characters: std::collections::BTreeMap<_, _> = choices["characters"]
             .as_array()
@@ -100,7 +105,7 @@ impl Catalog {
             .iter()
             .map(|character| (character["character_id"].as_u64().unwrap(), character))
             .collect();
-        let inventory = crate::quest::storage::economy_inventory(state)?;
+        let inventory = self.sort_owned(state, order, true)?;
         let owned: Vec<_> = inventory
             .as_array()
             .unwrap()

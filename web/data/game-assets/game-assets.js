@@ -82,12 +82,14 @@ export class GameAssets {
   validateQuestPartyChanges(previous, text, economy) {
     return JSON.parse(this.#core.validate_quest_party_changes(previous ?? undefined, text, JSON.stringify(economy ?? null)));
   }
-  async questPartyCharacterAbilities() {
+  async questPartyCharacterAbilities(options = {}) {
     const [economy, names] = await Promise.all([
       offlineTransaction(state => ({answer:state}), false, {existingOnly:true}),
       readCharacterNameCollections(this.#characterAssets),
     ]);
-    return JSON.parse(this.#core.saved_party_choices(JSON.stringify(economy ?? null), names));
+    const read = order => JSON.parse(this.#core.saved_party_choices(JSON.stringify(economy ?? null), names,
+      JSON.stringify(order)));
+    return this.#orderedCharacters(options, this.#characterAssets, read, result => result.characters);
   }
   async characterChoices() {
     return JSON.parse(this.#core.character_choices(await readCharacterNameCollections(this.#characterAssets)));
@@ -105,15 +107,19 @@ export class GameAssets {
   async ownedList(options, sceneAssets) {
     const state = await offlineTransaction(state => ({answer:state}), false, {existingOnly:true});
     const economy = JSON.stringify(state ?? null);
+    const read = order => JSON.parse(this.#core.owned_list(economy, JSON.stringify(order)));
+    return this.#orderedCharacters(options, sceneAssets, read, records => records);
+  }
+  async #orderedCharacters(options, sceneAssets, read, records) {
     if (options.sort === "rarity") {
-      const filtered = JSON.parse(this.#core.owned_list(economy, JSON.stringify({attribute:options.attribute})));
+      const filtered = read({attribute:options.attribute});
       if (!filtered.ok) return filtered;
-      const ids = new Set(filtered.value.map(row => row.character_id));
+      const ids = new Set(records(filtered.value).map(row => row.character_id));
       const ranks = await readCharacterRarities(sceneAssets, ids);
       if ([...ids].some(id => ranks.get(id) === undefined)) return fail("レアリティを確認できない個体がいます。");
       options = {...options, ranks:Object.fromEntries(ranks)};
     }
-    return JSON.parse(this.#core.owned_list(economy, JSON.stringify(options)));
+    return read(options);
   }
   questReady(id) { return JSON.parse(this.#core.quest_ready(JSON.stringify(id) ?? "null")); }
   questAttackEffect(questId, actorId, ally, display, available = null) {
