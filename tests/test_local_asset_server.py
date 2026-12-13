@@ -126,16 +126,15 @@ class AssetRouting(unittest.TestCase):
                 build.copy_web_files(web, output)
             self.assertFalse((output / "Assets/fixture.json").exists())
 
-    def test_repository_packaging_rejects_local_only_files_before_reading(self):
-        for path in ("Memorial/Json/Collection/CUT.json", "sample/script.JS", "sample/style.CSS"):
-            with self.subTest(path=path):
-                tree = f"100644 blob {'b' * 40}\t{path}\0".encode()
-                with patch.object(managed.subprocess, "check_output",
-                                  side_effect=[b"a" * 40, b"", tree]) as git:
-                    with self.assertRaisesRegex(ValueError, "must be imported locally"):
-                        managed.prepare_repository(pathlib.Path("client"), pathlib.Path("assets"),
-                                                   None, None, build.unique_object)
-                self.assertEqual(git.call_count, 3)
+    def test_repository_packaging_rejects_local_character_name_files_before_reading(self):
+        path = "Memorial/Json/Collection/CUT.json"
+        tree = f"100644 blob {'b' * 40}\t{path}\0".encode()
+        with patch.object(managed.subprocess, "check_output",
+                          side_effect=[b"a" * 40, b"", tree]) as git:
+            with self.assertRaisesRegex(ValueError, "must be imported locally"):
+                managed.prepare_repository(pathlib.Path("client"), pathlib.Path("assets"),
+                                           None, None, build.unique_object)
+        self.assertEqual(git.call_count, 3)
 
     def test_explicit_character_fallback_enters_the_inventory_without_replacing_original(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -329,7 +328,7 @@ class AssetRouting(unittest.TestCase):
 
     def test_repository_packaging_keeps_unrecognized_committed_files(self):
         commit = "a" * 40
-        paths = ["dict/" + path for path in managed.DICTIONARY_PATHS] + ["extra/raw"]
+        paths = ["dict/" + path for path in managed.DICTIONARY_PATHS] + ["extra/raw", "extra/project.js", "out/tool.json"]
         objects = {f"{index:040x}": path for index, path in enumerate(paths, 1)}
         tree = b"".join(f"100644 blob {oid}\t{path}\0".encode() for oid, path in objects.items())
         plist = b'{"tc_ef_pvp_base_low_enemy_parts00 2.plist":{"path":"effects/tc_ef_pvp_base_low_enemy_parts00 2.plist","paths":{}}}'
@@ -344,6 +343,7 @@ class AssetRouting(unittest.TestCase):
                 return tree
             if args[0] == "-e":
                 return b""
+            self.assertNotEqual(objects[args[-1]], "out/tool.json")
             return {"extra/raw": b"\x00\xff", "dict/plist/assets_dict.json": plist}.get(objects[args[-1]], b"{}")
 
         with patch.object(managed.subprocess, "check_output", side_effect=git):
@@ -351,6 +351,8 @@ class AssetRouting(unittest.TestCase):
                 pathlib.Path("client"), pathlib.Path("assets"), None, None, build.unique_object)
         self.assertEqual(source, {"schema_version": 2, "commit_sha": commit, "release_tag": None})
         self.assertEqual(dict(files)["assets/extra/raw"], b"\x00\xff")
+        self.assertIn("assets/extra/project.js", dict(files))
+        self.assertNotIn("assets/out/tool.json", dict(files))
         self.assertEqual(dict(files)["assets/dict/plist/assets_dict.json"], plist)
         self.assertIn({"path": "./assets/extra/raw", "kind": "repository_data", "size_bytes": 2,
                        "sha256": hashlib.sha256(b"\x00\xff").hexdigest()}, manifest["files"])

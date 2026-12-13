@@ -63,10 +63,7 @@ def publication_kind(path, classifications):
         raise ValueError("GameAssets に配布できないパスがあります: " + path)
     kind = repository_kind(path, classifications)
     suffix = pathlib.PurePosixPath(path).suffix.lower()
-    if suffix in {".js", ".css"}:
-        raise ValueError("Story scripts and styles must be imported locally: " + path)
-    if suffix in {".hca", ".usm", ".plist", ".exportjson", ".pem", ".key"} or (
-            suffix in {".png", ".jpg", ".jpeg"} and kind != "fallback_asset"):
+    if suffix in {".pem", ".key"}:
         raise ValueError("GameAssets に配布できない素材または鍵があります: " + path)
     return kind
 
@@ -86,6 +83,8 @@ def committed_files(tree):
         metadata, encoded = row.split(b"\t", 1)
         mode, object_type, object_id = metadata.split(b" ")
         path = encoded.decode("utf-8")
+        if path.split("/", 1)[0].lower() == "out":
+            continue
         if object_type != b"blob" or mode not in (b"100644", b"100755"):
             raise ValueError("GameAssets に通常ファイル以外の項目があります: " + path)
         paths[path] = object_id.decode("ascii")

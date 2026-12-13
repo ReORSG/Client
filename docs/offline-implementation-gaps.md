@@ -1,13 +1,13 @@
 # オフライン版の未確定事項
 
-確認した仕様は `5a70ae5`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
+確認した仕様は `2375238`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
 
 ## 仕様から判断できない事項
 
 | 項目 | 確認したいこと |
 | --- | --- |
 | キャラクター一覧・詳細 | 実 Scene 上の `card_frame` の結線、Skill・UF・Tactics のアイコン参照、復帰時の表示状態、未定義の比較キーと同値・欠落順を確認します。個体別の一覧・詳細遷移、基礎 CharacterID からの rank 読み取り、確定済みの数値ソートと属性絞り込みを実装済みです。 [UI-02〜04](../../Specifications/design/programming/ui_operation_findings.md) |
-| Quest 編成と出撃 | パーティ作成・切替・削除と ID 割当、Formation・個体・Ability 選択の実操作、Quest 辞書の実キーと生成元、出撃選択 Scene の実名・Action、および復帰表示が必要です。Schema 4 の保存・検証・投影、Quest 遷移辞書の配布契約、Scene スタックと出撃時の排他処理を実装済みです。旧経路からの新規出撃は停止しています。 [UI-05〜10](../../Specifications/design/programming/ui_operation_findings.md) |
+| Quest 編成と出撃 | 最大8件の名前付き編成を Schema 5 で保存・検証し、候補のソート・絞り込み処理を所持一覧と共用します。最大3列の候補一覧は開始座標・選択操作、Formation の重ね表示は実ボタン結線・表示項目・閉じ方の確定待ちです。パーティ管理・命名操作・ID 採番、Ability 選択、Quest 辞書の実キーと生成元、出撃選択 Scene の実名・Action・復帰表示も確定待ちです。 [UI-04〜10](../../Specifications/design/programming/ui_operation_findings.md) |
 | オンライン編成・強化 | Server 所持正本と編成 API の接続、Server 側 rank 検証、個別強化の採用範囲を確認します。 [UI-11〜16](../../Specifications/design/programming/ui_operation_findings.md) |
 | 肩書・BGMの追加採用 | 肩書を採用する場合の合成Character IDと配布辞書の対応、複数BGMから曲を明示選択する場合の登録名と切替条件のみ、追加判断が必要です。 [仕様の残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
 | ストーリー閲覧 | 入口・一覧・復帰と閲覧条件、実素材の許可パス、JSON・JS・CSS の参照構文と実行順、異なる同名素材の識別が必要です。元ファイル名で辞書を検索する Rust の処理は実装済みです。取込・閲覧への接続は仕様確定待ちです。 [STORY-01/02](../../Specifications/design/programming/offline_remaining_issues.md) |
@@ -16,7 +16,7 @@
 
 ストーリー閲覧のオフライン動作とブラウザー隔離は、対象形式を確定してから合成入力で検証します。 [受入試験](../../Specifications/design/programming/test/test_design.md)
 
-公開ビルドでは素材の配置と辞書登録先との衝突を検査します。配布可能な独自コードと同じ形式で別名保存された原本・派生データや、公開ソースの Fixture の来歴は、公開前に別途確認します。 [公開方針](../../Specifications/design/system/source_publication.md)
+実素材の非配布は GameAssets 外での原本管理に従います。Client は固定コミット・配布目録・SHA-256・配置と辞書登録先の衝突を検証します。 [公開方針](../../Specifications/design/system/source_publication.md)
 
 GameAssets `4678205` で HTTPS テスト用の配布ビルドを確認しました。Quest 0 のルートに必須の `clear_rewards` がないため、配布検証で停止しました。固定報酬なしの Quest は空配列を明示します。 [Quest 入力設計](../../Specifications/design/game/quest_json_ai_spec.md)
 
