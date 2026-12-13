@@ -30,6 +30,11 @@ fn validated_manifest_path<'a>(
     if character_source::local_collection_path(path) {
         return Err("local_character_collection_in_distribution");
     }
+    if path.rsplit_once('.').is_some_and(|(_, extension)| {
+        extension.eq_ignore_ascii_case("js") || extension.eq_ignore_ascii_case("css")
+    }) {
+        return Err("local_story_asset_in_distribution");
+    }
     if path.is_empty()
         || path
             .split('/')

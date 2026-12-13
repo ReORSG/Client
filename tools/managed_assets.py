@@ -63,6 +63,8 @@ def publication_kind(path, classifications):
         raise ValueError("GameAssets に配布できないパスがあります: " + path)
     kind = repository_kind(path, classifications)
     suffix = pathlib.PurePosixPath(path).suffix.lower()
+    if suffix in {".js", ".css"}:
+        raise ValueError("Story scripts and styles must be imported locally: " + path)
     if suffix in {".hca", ".usm", ".plist", ".exportjson", ".pem", ".key"} or (
             suffix in {".png", ".jpg", ".jpeg"} and kind != "fallback_asset"):
         raise ValueError("GameAssets に配布できない素材または鍵があります: " + path)
