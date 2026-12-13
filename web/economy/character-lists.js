@@ -20,20 +20,34 @@ export function characterLists(gameAssets, showError, current) {
     const matches = new Map();
     const observer = readCard && typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
       for (const {target, isIntersecting} of entries) {
-        if (!isIntersecting || !matches.has(target)) continue;
-        observer.unobserve(target);
-        const {characterId, card, fallback} = matches.get(target);
-        matches.delete(target);
+        const thumbnail = matches.get(target);
+        if (!thumbnail) continue;
+        const {characterId, frame, fallback} = thumbnail;
+        if (!isIntersecting) {
+          thumbnail.pending = null;
+          thumbnail.card?.remove();
+          thumbnail.card = null;
+          if (fallback) fallback.hidden = false;
+          continue;
+        }
+        if (thumbnail.pending || thumbnail.card) continue;
+        const ticket = Symbol();
+        thumbnail.pending = ticket;
         void boundary(() => readCard(characterId)).then(result => {
           const image = result.ok ? result.value : null;
           if (!image) return;
           try {
-            if (!current() || observers.get(list) !== observer || !target.isConnected) return;
+            if (!current() || observers.get(list) !== observer || !target.isConnected || thumbnail.pending !== ticket) return;
+            const card = frame.ownerDocument.createElement("canvas");
+            card.width = card.height = 40;
+            card.className = "owned-unit-thumbnail";
+            card.setAttribute("aria-hidden", "true");
             const context = card.getContext("2d");
             const rectangle = portraitRect(image, card.width);
             if (!context || !rectangle.ok) return;
             context.drawImage(image, ...rectangle.value);
-            card.hidden = false;
+            thumbnail.card = card;
+            frame.append(card);
             if (fallback) fallback.hidden = true;
           } finally {
             image.close?.();
@@ -41,6 +55,8 @@ export function characterLists(gameAssets, showError, current) {
         }).catch(error => {
           if (current() && observers.get(list) === observer)
             showError(error.message, "キャラクター画像を表示できませんでした。", "CHARACTER_IMAGE_DISPLAY_FAILED");
+        }).finally(() => {
+          if (thumbnail.pending === ticket) thumbnail.pending = null;
         });
       }
     }, {root:list}) : null;
@@ -52,6 +68,11 @@ export function characterLists(gameAssets, showError, current) {
         target.onclick = () => select({owned_instance_id, character_id});
         item.append(target);
       }
+      const frame = observer ? document.createElement("span") : target;
+      if (observer) {
+        frame.className = "owned-unit-thumbnail-frame";
+        target.append(frame);
+      }
       let fallback;
       if (imageUrl) {
         const image = document.createElement("img");
@@ -59,17 +80,11 @@ export function characterLists(gameAssets, showError, current) {
         image.alt = "";
         image.width = image.height = 40;
         image.loading = "lazy";
-        target.append(image);
+        frame.append(image);
         fallback = image;
       }
       if (observer) {
-        const card = document.createElement("canvas");
-        card.width = card.height = 40;
-        card.hidden = true;
-        card.className = "owned-unit-thumbnail";
-        card.setAttribute("aria-hidden", "true");
-        target.append(card);
-        matches.set(item, {characterId:character_id, card, fallback});
+        matches.set(item, {characterId:character_id, frame, fallback, card:null, pending:null});
       }
       const label = labels?.get(character_id);
       target.append(`${label ?? `Character ID ${character_id}`}${labels && !label ? "（Master未収録）" : ""}・所持個体 ${owned_instance_id}`);
