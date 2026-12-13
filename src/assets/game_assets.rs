@@ -35,6 +35,7 @@ pub struct Sources {
     pub items: BTreeMap<String, crate::quest::data::OfflineItem>,
     pub rewards: BTreeMap<String, Vec<crate::quest::data::Reward>>,
     pub quest_paths: BTreeMap<u32, String>,
+    pub quest_routes: Option<BTreeMap<String, u32>>,
     pub blockers: BTreeSet<String>,
 }
 
@@ -108,6 +109,14 @@ pub(super) fn sources_with_invalid_text(
         .map(|skill| Ok::<_, String>((skill.id, skill.battle_values()?)))
         .collect::<Result<_, _>>()?;
     validate_references(&mut result, files)?;
+    if result.quest_routes.as_ref().is_some_and(|routes| {
+        routes
+            .values()
+            .any(|id| !result.quest_paths.contains_key(id))
+    }) {
+        result.quest_routes = None;
+        result.blockers.insert("invalid_quest_routes".into());
+    }
     for entry in &manifest.files {
         match entry.kind.as_str() {
             "character_quest_display_json" => {
@@ -155,6 +164,10 @@ fn record_unavailable_source(
                 .entry(entry.path.clone())
                 .or_default()
                 .insert(reason.into());
+            return Ok(());
+        }
+        "quest_routes_json" => {
+            result.blockers.insert("unavailable_quest_routes".into());
             return Ok(());
         }
         // Fixed Build Runtime checks installed Scene bytes in the Scene loader.
@@ -255,6 +268,16 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
             result
                 .quest_paths
                 .insert(quest_id(&entry.path)?, entry.path.clone());
+        }
+        "quest_routes_json" => {
+            match crate::serialization::json::parse::<BTreeMap<String, u32>>(text) {
+                Ok(routes) if routes.keys().all(|key| !key.is_empty()) => {
+                    result.quest_routes = Some(routes)
+                }
+                _ => {
+                    result.blockers.insert("invalid_quest_routes".into());
+                }
+            }
         }
         _ => return Err("unsupported_kind".into()),
     }

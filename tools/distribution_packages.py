@@ -17,6 +17,7 @@ COMPRESSION_LEVEL = 6
 CHUNK_SIZE = 1024 * 1024
 GROUPS = {
     "quest_json": "quest",
+    "quest_routes_json": "quest",
     "scene_json": "scene", "scene_index": "scene",
     "gacha_json": "gacha",
     "character_quest_display_json": "display", "skill_quest_display_json": "display",

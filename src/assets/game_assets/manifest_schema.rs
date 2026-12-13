@@ -51,6 +51,7 @@ fn auxiliary_kind(path: &str) -> Option<&'static str> {
     match path {
         "data/character/character_quest_display.json" => Some("character_quest_display_json"),
         "data/skill/skill_quest_display.json" => Some("skill_quest_display_json"),
+        "data/quest/quest_routes.json" => Some("quest_routes_json"),
         _ => None,
     }
 }
@@ -150,7 +151,7 @@ fn validate_entry_kind<'a>(
         "gacha_json" => {
             crate::assets::gacha_source::identity(&entry.path)?;
         }
-        "character_quest_display_json" | "skill_quest_display_json" => {
+        "character_quest_display_json" | "skill_quest_display_json" | "quest_routes_json" => {
             if auxiliary_kind(path) != Some(entry.kind.as_str()) {
                 return Err("invalid_quest_display_path".into());
             }

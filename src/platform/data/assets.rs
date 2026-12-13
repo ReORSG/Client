@@ -155,4 +155,64 @@ impl GameAssetsCore {
         }
         .to_string()
     }
+
+    pub fn quest_routes(&self) -> String {
+        crate::platform::response(self.0.quest_routes())
+    }
+    pub fn owned_list(&self, economy: &str, options: &str) -> String {
+        crate::platform::response((|| {
+            let state = crate::serialization::json::parse(economy)?;
+            let options = crate::serialization::json::parse(options)?;
+            self.0.owned_list(&state, &options)
+        })())
+    }
+    pub fn owned_detail(
+        &self,
+        economy: &str,
+        instance: f64,
+        character: u32,
+        names: Vec<String>,
+    ) -> String {
+        crate::platform::response((|| {
+            let state = crate::serialization::json::parse(economy)?;
+            let id = instance as u64;
+            if id as f64 != instance {
+                return Err("Invalid owned instance ID".into());
+            }
+            self.0.owned_detail(
+                &state,
+                &serde_json::json!(id),
+                character,
+                &Self::name_collections(names),
+            )
+        })())
+    }
+
+    pub fn saved_party_choices(&self, economy: &str, collections: Vec<String>) -> String {
+        crate::platform::response((|| {
+            let state = crate::serialization::json::parse(economy)?;
+            self.0
+                .saved_party_choices(&state, &Self::name_collections(collections))
+        })())
+    }
+
+    pub fn saved_quest_parties(&self, text: &str, economy: &str, party_id: Option<f64>) -> String {
+        crate::platform::response((|| {
+            let state = crate::serialization::json::parse(economy)?;
+            self.0.saved_quest_parties(text, &state, party_id)
+        })())
+    }
+
+    pub fn validate_quest_party_changes(
+        &self,
+        previous: Option<String>,
+        text: &str,
+        economy: &str,
+    ) -> String {
+        crate::platform::response((|| {
+            let state = crate::serialization::json::parse(economy)?;
+            self.0
+                .validate_quest_party_changes(previous.as_deref(), text, &state)
+        })())
+    }
 }

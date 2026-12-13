@@ -4,6 +4,60 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 impl Catalog {
+    pub fn owned_list(&self, state: &Value, options: &Value) -> Result<Value, String> {
+        let inventory = crate::quest::storage::economy_inventory(state)?;
+        let attribute = options["attribute"].as_u64();
+        let key = options["sort"].as_str();
+        let masters = self.candidate.as_ref().map(|source| &source.characters);
+        let mut rows = Vec::new();
+        for owned in inventory.as_array().unwrap() {
+            if owned["owned_instance_id"] == 0 {
+                continue;
+            }
+            let id = owned["character_id"].as_u64().unwrap() as u32;
+            let master = masters.and_then(|table| table.get(&id));
+            if attribute
+                .is_some_and(|value| master.is_none_or(|entry| u64::from(entry.attribute) != value))
+            {
+                continue;
+            }
+            let sort = match key {
+                None => Some(0),
+                Some("acquisition") => owned["owned_instance_id"].as_u64(),
+                Some("level") => owned["level"].as_u64(),
+                Some("limit_break") => owned["limit_break"].as_u64(),
+                Some("ep") => Some(
+                    state["episode_pt_by_character_id"][id.to_string()]
+                        .as_u64()
+                        .unwrap_or(0),
+                ),
+                Some("rarity") => options["ranks"][id.to_string()]
+                    .as_u64()
+                    .filter(|rank| *rank < 5),
+                Some("bp") => master.map(|entry| u64::from(entry.bp)),
+                Some("hp") => master.map(|entry| u64::from(entry.hp)),
+                Some("attack") => master.map(|entry| u64::from(entry.attack)),
+                Some("defense") => master.map(|entry| u64::from(entry.defense)),
+                Some("speed") => master.map(|entry| u64::from(entry.speed)),
+                _ => None,
+            };
+            rows.push((
+                sort.ok_or("比較値が未取得の個体があるため、この並び順を適用できません。")?,
+                owned,
+            ));
+        }
+        if key.is_some() {
+            if options["descending"] == true {
+                rows.sort_by_key(|(sort, _)| std::cmp::Reverse(*sort));
+            } else {
+                rows.sort_by_key(|(sort, _)| *sort);
+            }
+        }
+        Ok(json!(
+            rows.into_iter().map(|(_, owned)| owned).collect::<Vec<_>>()
+        ))
+    }
+
     pub fn initial_economy_state(&self) -> Result<Value, String> {
         let sources = self
             .candidate
@@ -92,5 +146,36 @@ impl Catalog {
         }
         offline_item_source::known_name(id)
             .map_or_else(|| format!("Item #{id}（Master未収録）"), str::to_owned)
+    }
+}
+impl Catalog {
+    pub fn owned_detail(
+        &self,
+        state: &Value,
+        instance: &Value,
+        character: u32,
+        collections: &Value,
+    ) -> Result<Value, String> {
+        let instance = crate::serialization::value::positive_safe_u64(instance)
+            .ok_or("Invalid owned instance ID")?;
+        let inventory = crate::quest::storage::economy_inventory(state)?;
+        let record = inventory
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|slot| {
+                slot["owned_instance_id"].as_u64() == Some(instance)
+                    && slot["character_id"].as_u64() == Some(u64::from(character))
+            })
+            .ok_or("選択した所持個体を確認できません。")?;
+        let master = self
+            .candidate
+            .as_ref()
+            .and_then(|source| source.characters.get(&character));
+        let points = state["episode_pt_by_character_id"][character.to_string()]
+            .as_u64()
+            .unwrap_or(0);
+        Ok(json!({"owned":record,"master":master,"episode_pt":points,
+            "name":crate::assets::character_source::collection_name(character, collections)}))
     }
 }

@@ -20,7 +20,7 @@ fn build_group(kind: &str) -> &'static str {
     match kind {
         "ability_csv" | "character_csv" | "formation_csv" | "offline_item_csv" | "skill_csv"
         | "tactics_csv" => "master",
-        "quest_json" => "quest",
+        "quest_json" | "quest_routes_json" => "quest",
         "scene_json" | "scene_index" => "scene",
         "gacha_json" => "gacha",
         "character_quest_display_json" | "skill_quest_display_json" | "display_dictionary" => {

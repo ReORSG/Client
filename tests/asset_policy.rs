@@ -546,3 +546,72 @@ fn import_resolves_all_paths_of_the_matching_or_explicitly_selected_group() {
         );
     }
 }
+#[test]
+fn character_rarity_uses_the_base_id_and_preserves_unresolved_rank() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    for id in [1234, 11234, 21234, 1301234] {
+        assert_eq!(
+            dispatch("characterRarityPath", &json!([id])).unwrap(),
+            "memorial/json/collection/1234.json"
+        );
+    }
+    assert_eq!(
+        dispatch(
+            "characterCollectionRarity",
+            &json!([r#"{"rank":"NORMAL"}"#])
+        )
+        .unwrap(),
+        0
+    );
+    assert_eq!(
+        dispatch(
+            "characterCollectionRarity",
+            &json!([r#"{"rank":"ULTRA RARE"}"#])
+        )
+        .unwrap(),
+        4
+    );
+    for unresolved in [r#"{"rank":"normal"}"#, r#"{"rank":0}"#, "{}"] {
+        assert!(
+            dispatch("characterCollectionRarity", &json!([unresolved]))
+                .unwrap()
+                .is_null()
+        );
+    }
+}
+
+#[test]
+fn quest_routes_are_scoped_to_owned_manifest_entries_and_fail_per_feature() {
+    use reorsg_client::assets::game_assets::{manifest, sources};
+    use std::collections::BTreeMap;
+
+    let path = "./assets/data/quest/quest_routes.json";
+    let quest = "./assets/quest/5.json";
+    let entry = |path, kind| serde_json::json!({"path":path,"kind":kind,"size_bytes":20,"sha256":"a".repeat(64)});
+    let manifest = manifest(
+        &serde_json::json!({"schema_version":1,"files":[
+            entry(path, "quest_routes_json"), entry(quest, "quest_json"),
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    let read = |text: &str| {
+        sources(
+            &manifest,
+            &BTreeMap::from([(path.to_owned(), text.to_owned())]),
+        )
+        .unwrap()
+    };
+    assert_eq!(read(r#"{"a":5,"b":5}"#).quest_routes.unwrap()["b"], 5);
+    for invalid in [
+        r#"{"a":6}"#,
+        r#"{"":5}"#,
+        r#"{"a":5,"a":5}"#,
+        r#"{"a":null}"#,
+    ] {
+        let result = read(invalid);
+        assert!(result.quest_routes.is_none());
+        assert!(result.blockers.contains("invalid_quest_routes"));
+        assert!(result.quest_paths.contains_key(&5));
+    }
+}

@@ -173,6 +173,21 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "dictionaryImportPlan" => dictionary_import_plan(a),
         "validateImportedCollection" => import::validate_collection(&a[0], &a[1]),
         "assetImportCollectionDestination" => import::collection_destination(&a[0]),
+        "characterCollectionRarity" => Ok(json!(
+            a[0].as_str()
+                .and_then(super::character_source::collection_rarity)
+        )),
+        "characterRarityPath" => {
+            let id = a[0]
+                .as_u64()
+                .and_then(|id| u32::try_from(id).ok())
+                .filter(|id| *id != 0 && *id != u32::MAX)
+                .ok_or("Invalid Character ID")?;
+            Ok(json!(format!(
+                "memorial/json/collection/{}.json",
+                super::character_source::base_character_id(id)
+            )))
+        }
         "dictionaryRelocationEvidence" => dictionary_relocation_evidence(a),
         "dictionaryRelocationSourceMatches" => Ok(Value::Bool(
             dictionary_relocation::relocation_source_matches(&a[0], &a[1], &a[2]),

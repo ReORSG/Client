@@ -44,7 +44,7 @@ def add_character_fallback(source, files, manifest):
 def repository_kind(path, classifications):
     for kind in ("character_csv", "skill_csv", "ability_csv", "tactics_csv", "formation_csv",
                  "character_quest_display_json", "skill_quest_display_json",
-                 "scene_json", "fallback_asset", "quest_json", "gacha_json"):
+                 "scene_json", "fallback_asset", "quest_json", "quest_routes_json", "gacha_json"):
         if allowed_path(kind, path):
             return kind
     if path.startswith("dict/") and path[5:] in DICTIONARY_PATHS:
@@ -223,6 +223,7 @@ def allowed_path(kind, path):
     reserved = {
         "data/character/character_quest_display.json": "character_quest_display_json",
         "data/skill/skill_quest_display.json": "skill_quest_display_json",
+        "data/quest/quest_routes.json": "quest_routes_json",
     }
     expected = reserved.get(path)
     if expected is not None and kind != expected:
@@ -240,6 +241,8 @@ def allowed_path(kind, path):
         return path.startswith("fallback_assets/") and path.endswith((".png", ".jpg"))
     if kind == "quest_json":
         return re.fullmatch(r"quest/(0|[1-9][0-9]*)\.json", path)
+    if kind == "quest_routes_json":
+        return path == "data/quest/quest_routes.json"
     if kind == "gacha_json":
         return re.fullmatch(r"gacha/gacha_(rare|normal)_(0|[1-9][0-9]*)\.json", path)
     if kind in ("character_quest_display_json", "skill_quest_display_json"):

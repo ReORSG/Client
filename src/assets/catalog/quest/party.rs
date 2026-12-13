@@ -4,6 +4,57 @@ use serde_json::{Value, json};
 impl Catalog {
     pub(crate) const PARTY_MASTERS_UNAVAILABLE: &str = "編成を検証するMasterが未取得です。";
 
+    pub fn quest_routes(&self) -> Result<Value, String> {
+        self.candidate
+            .as_ref()
+            .and_then(|source| source.quest_routes.as_ref())
+            .map(|routes| json!(routes))
+            .ok_or_else(|| "Quest遷移辞書を確認できません。".into())
+    }
+
+    pub fn saved_quest_parties(
+        &self,
+        text: &str,
+        state: &Value,
+        party_id: Option<f64>,
+    ) -> Result<Value, String> {
+        let saved = crate::quest::party::SavedParties::parse(text)?;
+        let candidate = self
+            .candidate
+            .as_ref()
+            .filter(|_| self.party_ready)
+            .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
+        if let Some(id) = party_id {
+            let id = crate::serialization::value::positive_safe_u64(&json!(id as u64))
+                .filter(|parsed| *parsed as f64 == id)
+                .ok_or("Invalid Quest party ID")?;
+            return Ok(json!(saved.project(id, state, candidate)?));
+        }
+        Ok(json!({"collection":saved,"available_ids":saved.available_ids(state, candidate)?}))
+    }
+
+    pub fn validate_quest_party_changes(
+        &self,
+        previous: Option<&str>,
+        text: &str,
+        economy: &Value,
+    ) -> Result<Value, String> {
+        use crate::quest::party::SavedParties;
+        let sources = self
+            .candidate
+            .as_ref()
+            .filter(|_| self.party_ready)
+            .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
+        let previous = previous.map(SavedParties::parse).transpose()?;
+        let saved = SavedParties::parse(text)?;
+        let old_revision = previous.as_ref().map_or(0, |old| old.revision);
+        if old_revision.checked_add(1) != Some(saved.revision) {
+            return Err(crate::quest::party_storage::REVISION_CONFLICT.into());
+        }
+        saved.validate_changes(previous.as_ref(), economy, sources)?;
+        Ok(json!(saved))
+    }
+
     pub fn party(&self, text: &str) -> Result<Value, String> {
         let party = crate::quest::party::QuestPartyData::parse_saved(text)?;
         let candidate = self
@@ -40,6 +91,29 @@ impl Catalog {
             })
             .collect::<Vec<_>>();
         Ok(json!({"characters":characters,"abilities":abilities,"formations":formations}))
+    }
+    pub fn saved_party_choices(&self, state: &Value, collections: &Value) -> Result<Value, String> {
+        let mut choices = self.party_choices(collections)?;
+        let characters: std::collections::BTreeMap<_, _> = choices["characters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|character| (character["character_id"].as_u64().unwrap(), character))
+            .collect();
+        let inventory = crate::quest::storage::economy_inventory(state)?;
+        let owned: Vec<_> = inventory
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|owned| {
+                let instance = owned["owned_instance_id"].as_u64().filter(|id| *id != 0)?;
+                let mut character = (*characters.get(&owned["character_id"].as_u64()?)?).clone();
+                character["owned_instance_id"] = json!(instance);
+                Some(character)
+            })
+            .collect();
+        choices["characters"] = json!(owned);
+        Ok(choices)
     }
     pub fn character_choices(&self, collections: &Value) -> Vec<Value> {
         self.candidate

@@ -13,6 +13,18 @@ pub(super) fn local_collection_path(path: &str) -> bool {
 }
 
 pub(crate) const COLLECTION_FILES: [&str; 4] = ["CUT.json", "STICK.json", "HIT.json", "SHOOT.json"];
+
+pub(crate) fn collection_rarity(text: &str) -> Option<u8> {
+    let collection: Value = crate::serialization::json::parse(text).ok()?;
+    match collection["rank"].as_str()? {
+        "NORMAL" => Some(0),
+        "RARE" => Some(1),
+        "SUPER RARE" => Some(2),
+        "SUPER SUPER RARE" => Some(3),
+        "ULTRA RARE" => Some(4),
+        _ => None,
+    }
+}
 pub(super) const HEADER: [&str; 14] = [
     "ID",
     "Attribute",
