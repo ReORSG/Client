@@ -1905,7 +1905,7 @@ test("missing dictionary, invalid dictionary and missing asset report distinct l
   assert.equal(assets.dictionaryGenerationId,null);
 });
 
-test("pointer release activates once and releases browser capture", async () => {
+test("touch release activates once and releases browser capture", async () => {
   const captures=new Set(),activations=[],errors=[],listeners=new Map();
   const canvas={
     addEventListener(type, handler){listeners.set(type, handler);},
@@ -1917,12 +1917,13 @@ test("pointer release activates once and releases browser capture", async () => 
   const state={models:new Map([["button.a",{data:{}}]])};
   const view={renderer:{canvas,nodes:[{interactive:true,ref:"button.a"}],hit:(_node,x)=>x<10},current:state,sequence:0,refresh(){},
     activate(...args){activations.push(args);return {ok:true,value:null};},onError:error=>errors.push(error)};
-  const input=new SceneInput(view),event={pointerId:1,button:0,clientX:0,clientY:0};
+  const input=new SceneInput(view),event={pointerId:1,pointerType:"touch",button:0,clientX:0,clientY:0};
   try {
-    view.renderer.view = {};
+    input.press(event);
     view.renderer.pointerLayoutCurrent = () => false;
-    view.renderer.pointerOrigin = () => assert.fail("A wheel event must not use the previous layout");
-    listeners.get("wheel")({...event, deltaMode:0});
+    input.release(event);
+    assert.equal(captures.size,0);
+    assert.deepEqual(activations,[]);
     delete view.renderer.pointerLayoutCurrent;
     input.press(event);
     assert.equal(input.pointer.ref,"button.a");

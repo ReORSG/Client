@@ -1,6 +1,6 @@
 # オフライン版の未確定事項
 
-確認した仕様は `6dcc7a9`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
+確認した仕様は `5a70ae5`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
 
 ## 仕様から判断できない事項
 
@@ -15,6 +15,8 @@
 ## 本番データまたは受入資料で確認する事項
 
 ストーリー閲覧のオフライン動作とブラウザー隔離は、対象形式を確定してから合成入力で検証します。 [受入試験](../../Specifications/design/programming/test/test_design.md)
+
+公開ビルドでは素材の配置と辞書登録先との衝突を検査します。配布可能な独自コードと同じ形式で別名保存された原本・派生データや、公開ソースの Fixture の来歴は、公開前に別途確認します。 [公開方針](../../Specifications/design/system/source_publication.md)
 
 GameAssets `4678205` で HTTPS テスト用の配布ビルドを確認しました。Quest 0 のルートに必須の `clear_rewards` がないため、配布検証で停止しました。固定報酬なしの Quest は空配列を明示します。 [Quest 入力設計](../../Specifications/design/game/quest_json_ai_spec.md)
 

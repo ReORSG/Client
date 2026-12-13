@@ -72,6 +72,8 @@ git -c "url.git@github.com:.insteadOf=https://github.com/" submodule update --in
 
 WASM検証CIは実素材を使用しないため、GameLogicとvgmstreamだけを取得する。GameAssetsの取得権限は配布ビルド環境で用意する。
 
+Client の操作確認は iPhone・iPad（Safari 16.4 以降）と Android スマートフォン・タブレット（Chrome 120 以降）のタッチ操作で行う。通常ブラウザーとホーム画面から起動した PWA を確認する。PC 上の自動試験は座標変換・入力取消などの回帰検証に使い、実機結果は別に記録する。 [対象環境](../../Specifications/design/client/web_application.md)
+
 [tools/build.py](../tools/build.py)を直接実行する場合は、独立辞書を先に同じ公開先へ出力する。固定BuildのWASM、Webファイル、LICENSE、管理データは配布目録で管理する。
 
 ```sh
