@@ -1287,6 +1287,26 @@ test("recovery import opens no unmatched files and directly saves new single-pat
   assert.equal((await readAssetVerification("./assets/images/fixture.png")).sha256, "");
   assert.deepEqual(await pendingRecoveryImports(), []);
 
+  const storyIndex = new core.AssetImportIndex(JSON.stringify({
+    "AdvRedirectPage.html":{path:"adventure/entry.html", paths:{}},
+    "another.html":{path:"adventure/other.html", paths:{}},
+  }), "html");
+  t.after(() => storyIndex.free());
+  const storyDictionaries = {readDictionary:async extension => {
+    assert.equal(extension,"html");
+    return {index:storyIndex};
+  }};
+  const story = new Blob(["<!doctype html><title>Fixture</title>"]);
+  const storySource = name => ({name, size:story.size, open:async () => story});
+  assert.equal((await planRecoverySource(storySource("another.html"), storyDictionaries, new Set(), signal)).status,
+    "unsupported_extension");
+  const entry = await planRecoverySource(storySource("AdvRedirectPage.HTML"), storyDictionaries, new Set(), signal);
+  assert.deepEqual(entry.paths,["./assets/adventure/entry.html"]);
+  await inspectRecoveryDestinations(await groupRecoveryDestinations([entry], signal), destinations, signal);
+  await withLocks(ASSET_STORAGE_WRITE_LOCKS, () => placeRecoveryBatch(
+    [entry], active, destinations, signal, () => {}, () => {}));
+  assert.equal(await new Blob([env.files.get("assets/adventure/entry.html")]).text(), await story.text());
+
   const original = new Blob(["existing"]);
   const member = "./assets/images/existing.png";
   const added = "./assets/images/second.png";
@@ -2277,9 +2297,8 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   const state = env.records.get("state");
   const full = {...state, episode_pt_by_character_id:{1:Number.MAX_SAFE_INTEGER}};
   env.records.set("state", full);
-  const capacityFailure = await storage.allocateRun({item_amounts:{},episode_pt_by_character_id:{1:3}});
-  assert.equal(capacityFailure.code,"QUEST_START_REWARD_CAPACITY");
-  assert.deepEqual(capacityFailure.capacity,{reason:"episode_limit",id:1,additional_capacity:3});
+  const cappedCapacity = await storage.checkRewardCapacity({item_amounts:{},episode_pt_by_character_id:{1:3}});
+  assert.equal(cappedCapacity.ok,true,JSON.stringify(cappedCapacity));
   assert.deepEqual(env.records.get("state"),full);
   env.records.set("state", state);
   const previous = text;

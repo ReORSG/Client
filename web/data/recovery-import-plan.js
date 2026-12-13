@@ -4,8 +4,6 @@ import {streamImportBlob} from "./storage/recovery-import-journal.js";
 import {dictionaryPlan, dictionaryPreflight} from "./legacy-import/asset-import-dictionaries.js";
 import {requireUserAssetDestinations} from "./legacy-import/asset-import-confirmation.js";
 
-const extensions = new Set(["png", "jpg", "hca", "usm", "plist", "exportjson", "json"]);
-
 function checked(result) {
   if (!result.ok) throw new Error(result.error);
   return result.value;
@@ -13,8 +11,9 @@ function checked(result) {
 
 export async function planRecoverySource(source, dictionaries, managed, signal) {
   const {name, label} = source;
+  const rejected = checked(assetPolicy("assetImportCandidate", name, source.size ?? 1));
+  if (rejected !== null) return {label, status:rejected === "unsupported_extension" ? rejected : "invalid", reason:rejected};
   const extension = name.split(".").at(-1).toLowerCase();
-  if (!extensions.has(extension)) return {label, status:"unsupported_extension"};
   const dictionary = await dictionaries.readDictionary(extension);
   if (!dictionary) return {label, status:"unmatched"};
   let plan = checked(dictionaryPreflight(dictionary, name, source.size ?? 1));

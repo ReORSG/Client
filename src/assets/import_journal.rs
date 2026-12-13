@@ -107,11 +107,15 @@ fn validate_verification(metadata: &Value, entries: &[Value]) -> Result<(), &'st
         return Err("Invalid verification approval");
     }
     for entry in entries {
-        if !import_candidate(filename, &entry["new_size_bytes"])?.is_null()
-            || entry["destination_path"]
-                .as_str()
-                .and_then(import_extension)
-                != Some(extension)
+        let destination = entry["destination_path"].as_str();
+        let destination_matches = if extension == "html" {
+            destination
+                .and_then(|path| path.rsplit_once('.'))
+                .is_some_and(|(_, suffix)| suffix.eq_ignore_ascii_case("html"))
+        } else {
+            destination.and_then(import_extension) == Some(extension)
+        };
+        if !import_candidate(filename, &entry["new_size_bytes"])?.is_null() || !destination_matches
         {
             return Err("Invalid verification destination");
         }

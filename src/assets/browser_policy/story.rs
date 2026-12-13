@@ -3,6 +3,9 @@ use super::{runtime_dictionary_extension, valid_asset_basename};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+pub const STORY_ENTRY_FILENAME: &str = "AdvRedirectPage.html";
+pub const STORY_INDEX: u8 = 0;
+
 /// Candidates from one verified dictionary content group. Actual file contents
 /// must still be checked before handing them to a viewer.
 pub struct StoryAssetGroup {
@@ -23,7 +26,7 @@ impl StoryAssetIndex {
         extension: &str,
         is_story_path: impl Fn(&str) -> bool,
     ) -> Result<Self, &'static str> {
-        if !matches!(extension, "json" | "js" | "css")
+        if !matches!(extension, "html" | "json" | "js" | "css")
             && runtime_dictionary_extension(extension) != Some(extension)
         {
             return Err("unsupported_story_asset_extension");
@@ -42,6 +45,9 @@ impl StoryAssetIndex {
         };
         let mut index = BTreeMap::new();
         for (name, entry) in entries {
+            if extension == "html" && !name.eq_ignore_ascii_case(STORY_ENTRY_FILENAME) {
+                continue;
+            }
             let single = entry["path"].as_str().ok_or("invalid_dictionary_entry")?;
             let mut groups = Vec::new();
             if single.is_empty() {

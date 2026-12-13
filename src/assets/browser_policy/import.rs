@@ -198,7 +198,11 @@ impl DictionaryImportIndex {
     pub fn new(text: &str, extension: &str) -> Result<Self, &'static str> {
         let data: Value =
             crate::serialization::json::parse(text).map_err(|_| "Invalid AssetDictionary JSON")?;
-        dictionary(&data, extension)?;
+        if extension == "html" {
+            super::dictionary::distribution_dictionary(&data, extension)?;
+        } else {
+            dictionary(&data, extension)?;
+        }
         let Value::Object(data) = data else {
             return Err("Invalid AssetDictionary");
         };
