@@ -598,6 +598,31 @@ fn character_rarity_uses_the_base_id_and_preserves_unresolved_rank() {
 
 #[test]
 fn quest_routes_are_scoped_to_owned_manifest_entries_and_fail_per_feature() {
+    use reorsg_client::quest::categories::{StoryPart, grand_key_cost};
+    for (part, incremental, episode, sid) in [
+        (StoryPart::Hortensia1, 111, 1, Some(11101)),
+        (StoryPart::Hortensia3, 151, 1, None),
+        (StoryPart::Hortensia3, 195, 1, Some(19501)),
+        (StoryPart::SideStory1, 251, 2, Some(25102)),
+        (StoryPart::Zero, 0, 1, Some(110001)),
+        (StoryPart::Reloaded, 16, 1, Some(111601)),
+        (StoryPart::Reloaded, 26, 100, None),
+    ] {
+        assert_eq!(part.quest_id(incremental, episode, |_, _, _| true), sid);
+    }
+    assert_eq!(StoryPart::Zero.quest_id(0, 1, |_, _, _| false), None);
+    for (floor, cost) in [
+        (0, None),
+        (1, Some(1)),
+        (20, Some(1)),
+        (21, Some(2)),
+        (40, Some(2)),
+        (41, Some(3)),
+        (60, Some(3)),
+        (61, None),
+    ] {
+        assert_eq!(grand_key_cost(floor), cost);
+    }
     use reorsg_client::assets::game_assets::{manifest, sources};
     use std::collections::BTreeMap;
 

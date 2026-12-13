@@ -1,6 +1,6 @@
 # オフライン版の未確定事項
 
-確認した仕様は `bcae337`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
+確認した仕様は `e9e75eb`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
 
 ## 仕様から判断できない事項
 
@@ -10,8 +10,9 @@
 | Quest 編成と出撃 | 最大8件の名前付き編成を Schema 5 で保存・検証し、候補のソート・絞り込み処理を所持一覧と共用します。最大3列の候補一覧は開始座標・選択操作、Formation の重ね表示は実ボタン結線・表示項目・閉じ方の確定待ちです。パーティ管理・命名操作・ID 採番、Ability 選択、Quest 辞書の実キーと生成元、出撃選択 Scene の実名・Action・復帰表示も確定待ちです。 [UI-04〜10](../../Specifications/design/programming/ui_operation_findings.md) |
 | オンライン編成・強化 | Server 所持正本と編成 API の接続、Server 側 rank 検証、個別強化の採用範囲を確認します。 [UI-11〜16](../../Specifications/design/programming/ui_operation_findings.md) |
 | 肩書・BGMの追加採用 | 肩書を採用する場合の合成Character IDと配布辞書の対応、複数BGMから曲を明示選択する場合の登録名と切替条件のみ、追加判断が必要です。 [仕様の残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
-| ストーリー閲覧 | 入口・一覧・復帰と閲覧条件、実素材の許可パス、JSON・JS・CSS の参照構文と実行順、異なる同名素材の識別が必要です。元ファイル名で辞書を検索する Rust の処理は実装済みです。取込・閲覧への接続は仕様確定待ちです。 [STORY-01/02](../../Specifications/design/programming/offline_remaining_issues.md) |
-| 所持モード・Episode Level | 所持9,999枠、3モードの初期所持計算、EpLv の表示と比較を実装済みです。初回選択導線、永続フィールド、削除解除範囲、コンプリートモードの追加取得・追補、未到達時の内部Lvと最大Lv到達後のPt加算は確定待ちです。選択未確定の端末に初期所持を配布しません。 [MODE-01/02](../../Specifications/design/programming/offline_remaining_issues.md) |
+| ストーリー閲覧 | 起動ページ `AdvRedirectPage.html` の辞書照合と取込に対応しました。入口・一覧・復帰と閲覧条件、HTML での起動パラメータの受け渡し、依存パス・実行順・同名素材の識別は確定待ちです。 [STORY-01/02](../../Specifications/design/programming/offline_remaining_issues.md) |
+| 所持モード・Episode Level | 所持9,999枠、3モードの初期所持計算、EpLv の表示・比較、Quest 報酬の上限7,500を実装済みです。初回選択導線、永続フィールド、削除解除範囲、コンプリートモードの追加取得・追補、未到達時の内部Lvは確定待ちです。 [MODE-01/02](../../Specifications/design/programming/offline_remaining_issues.md) |
+| Quest 分類・挑戦条件 | 採用4系列の採番と、クー館の時間・チャレンジの属性条件・グランの階別鍵数の規則を Rust に追加しました。分類と実在話を供給する正本、イベント解放と鍵消費の保存・復旧、実Sceneは確定待ちです。騎士伝は保留対象です。 [QUEST-01～03](../../Specifications/design/programming/offline_remaining_issues.md) |
 | ストーリー全開放 | 永続フィールド、失効する初期報酬の対象、解除範囲の確定待ちです。Quest の初回報酬資格の変更は適用していません。 [STORY-03](../../Specifications/design/programming/offline_remaining_issues.md) |
 
 ## 本番データまたは受入資料で確認する事項
