@@ -12,7 +12,13 @@ mod rewards;
 pub(crate) use resume::UNSUPPORTED_CHECKPOINT_SCHEMA;
 
 const MAX_SAFE: u64 = super::data::MAX_OFFLINE_AMOUNT;
-const EPISODE_LEVEL_THRESHOLDS: [u64; 5] = [500, 1_500, 3_000, 5_000, 7_500];
+const MAX_EPISODE_PT: u64 = 7_500;
+const EPISODE_LEVEL_THRESHOLDS: [u64; 5] = [500, 1_500, 3_000, 5_000, MAX_EPISODE_PT];
+
+fn episode_reward_increment(current: u64, gross: u64) -> u64 {
+    // Awarded points = min(gross points, max(0, level cap − current points)).
+    gross.min(MAX_EPISODE_PT.saturating_sub(current))
+}
 
 pub fn displayed_episode_level(points: u64) -> u64 {
     // Displayed level = number of cumulative thresholds reached; the saved points are unchanged.
@@ -71,7 +77,7 @@ pub fn initial_state_for(
             owned[index]["level"] =
                 json!(growth_limit(u64::from(*id)).ok_or("Invalid Character type")?);
             owned[index]["limit_break"] = json!(3);
-            episode_points.insert(id.to_string(), json!(EPISODE_LEVEL_THRESHOLDS[4]));
+            episode_points.insert(id.to_string(), json!(MAX_EPISODE_PT));
         }
     }
     Ok(

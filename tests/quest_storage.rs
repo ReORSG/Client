@@ -626,10 +626,14 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     }
     state["balances"]["4"] = json!(0);
     state["balances"]["2"] = json!(10);
-    state["episode_pt_by_character_id"] = json!({"1001":75});
+    state["episode_pt_by_character_id"] = json!({"1001":7490,"1003":7500,"1004":8000});
     let args = json!([1,23,[{"item_id":4,"count":3},{"item_id":5,"count":4294967296u64}],[{"item_id":4,"count":2}],
-        {"1001":125,"1002":100},{"item_id":2,"count":315}]);
+        {"1001":125,"1002":100,"1003":100,"1004":100},{"item_id":2,"count":315}]);
     let finalized = apply(state, "finalize", &args).unwrap();
+    assert_eq!(
+        finalized["answer"]["episode_pt_by_character_id"],
+        json!({"1001":10,"1002":100})
+    );
     let state = finalized["state"].clone();
     assert_eq!(state["quest_clear_flags"], json!({}));
     assert_eq!(
@@ -647,6 +651,10 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     let first = apply(state, "receive", &json!([1])).unwrap();
     let again = apply(first["state"].clone(), "receive", &json!([1])).unwrap();
     assert_eq!(first, again);
+    assert_eq!(
+        apply(first["state"].clone(), "finalize", &args).unwrap()["answer"],
+        first["answer"]
+    );
     assert_eq!(again["state"]["quest_clear_flags"], json!({"23.json":true}));
     let mut unverified = first["state"].clone();
     unverified["applied_runs"] = json!([]);
@@ -658,7 +666,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     assert_eq!(again["state"]["balances"]["5"], 4294967296u64);
     assert_eq!(
         again["state"]["episode_pt_by_character_id"],
-        json!({"1001":200,"1002":100})
+        json!({"1001":7500,"1002":100,"1003":7500,"1004":8000})
     );
     assert_eq!(again["state"]["offline_balance_revision"], 1);
     let cleanup = apply(again["state"].clone(), "recovery", &current).unwrap();

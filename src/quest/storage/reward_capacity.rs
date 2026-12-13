@@ -1,4 +1,4 @@
-use super::{MAX_SAFE, episode_points, integer};
+use super::{MAX_SAFE, episode_points, episode_reward_increment, integer};
 use serde_json::{Value, json};
 
 pub(super) fn amount_shortage(before: u64, increase: u64) -> u64 {
@@ -47,7 +47,7 @@ pub(super) fn reward_capacity_failure(
     for (id, amount) in episode {
         let amount = integer(amount).ok_or("不正なEpisode Pt上界です")?;
         let before = saved.get(id).and_then(integer).unwrap_or(0);
-        let missing = amount_shortage(before, amount);
+        let missing = amount_shortage(before, episode_reward_increment(before, amount));
         if missing > 0 {
             let id = crate::serialization::json::canonical_u32(id)?;
             return Ok(Some(

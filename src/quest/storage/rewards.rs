@@ -1,6 +1,7 @@
 use super::reward_capacity::{amount_shortage, offline_balance};
 use super::{
-    MAX_SAFE, applied, count, episode_points, integer, quest_clear_key, quest_cleared, results,
+    MAX_SAFE, applied, count, episode_points, episode_reward_increment, integer, quest_clear_key,
+    quest_cleared, results,
 };
 use crate::quest::data::MAX_DROP_SLOTS;
 use crate::quest::reward_totals::{GOLD_ITEM_ID, checked_reward_sum};
@@ -86,7 +87,7 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
     let gold = &a[5];
     let breakdown = a.get(6);
     validate_gold_breakdown(breakdown)?;
-    episode_points(episode)?;
+    let gross_episode = episode_points(episode)?;
     reward_totals(&a[2], &a[3], gold)?;
     let existing = &state["results"][&key];
     if !existing.is_null() {
@@ -95,10 +96,16 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
             || existing["fixed_rewards"] != a[2]
             || existing["drops"] != a[3]
             || existing["gold_reward"] != *gold
-            || existing.get("episode_pt_by_character_id").unwrap_or(&empty) != episode
             || existing.get("gold_breakdown") != breakdown
         {
             return Err("確定済み結果と一致しません");
+        }
+        // Once applied, the current totals can no longer reproduce the original capped award.
+        if existing["reward_applied"] != true {
+            let stored = existing.get("episode_pt_by_character_id").unwrap_or(&empty);
+            if stored != episode && *stored != capped_episodes(state, gross_episode)? {
+                return Err("確定済み結果と一致しません");
+            }
         }
         return Ok(existing.clone());
     }
@@ -114,6 +121,7 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
     {
         return Err("Fixed clear rewards already granted for this Quest");
     }
+    let episode = capped_episodes(state, gross_episode)?;
     let mut result = json!({"quest_run_id":run,"quest_id":a[1],"result_finalized":true,"reward_applied":false,
         "reward_receipt_acknowledged":false,"fixed_rewards":a[2],"drops":a[3],
         "gold_reward":gold,"episode_pt_by_character_id":episode});
@@ -122,6 +130,21 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
     }
     state["results"][&key] = result.clone();
     Ok(result)
+}
+
+fn capped_episodes(state: &Value, gross: &Map<String, Value>) -> Result<Value, &'static str> {
+    let mut awards = Map::new();
+    if !gross.is_empty() {
+        episode_points(&state["episode_pt_by_character_id"])?;
+        for (id, amount) in gross {
+            let amount = integer(amount).ok_or("Invalid Episode Pt details")?;
+            let award = episode_reward_increment(saved_episode_points(state, id), amount);
+            if award != 0 {
+                awards.insert(id.clone(), json!(award));
+            }
+        }
+    }
+    Ok(Value::Object(awards))
 }
 pub(super) fn finalized_reward_totals(result: &Value) -> Result<ItemTotals, &'static str> {
     reward_totals(
