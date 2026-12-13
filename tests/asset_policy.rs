@@ -598,7 +598,21 @@ fn character_rarity_uses_the_base_id_and_preserves_unresolved_rank() {
 
 #[test]
 fn quest_routes_are_scoped_to_owned_manifest_entries_and_fail_per_feature() {
-    use reorsg_client::quest::categories::{StoryPart, grand_key_cost};
+    use reorsg_client::assets::game_assets::quest_id;
+    use reorsg_client::quest::categories::{NormalQuestNumber, StoryPart, grand_key_cost};
+    for id in [1_000_001, 1_006_004, 1_100_001, 1_201_010, 1_302_060] {
+        let parsed = NormalQuestNumber::from_id(id).unwrap();
+        assert_eq!(parsed.quest_id(), Some(id));
+        assert_eq!(quest_id(&format!("./assets/quest/{id}.json")), Ok(id));
+    }
+    for id in [
+        1_000_000, 1_007_001, 1_000_005, 1_101_001, 1_204_001, 1_200_011, 1_302_061, 1_400_001,
+        10_000_001,
+    ] {
+        assert!(NormalQuestNumber::from_id(id).is_none());
+        assert!(quest_id(&format!("./assets/quest/{id}.json")).is_err());
+    }
+    assert_eq!(quest_id("./assets/quest/110001.json"), Ok(110001));
     for (part, incremental, episode, sid) in [
         (StoryPart::Hortensia1, 111, 1, Some(11101)),
         (StoryPart::Hortensia3, 151, 1, None),

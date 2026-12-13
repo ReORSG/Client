@@ -52,6 +52,68 @@ pub fn grand_key_cost(floor: u8) -> Option<u8> {
 
 pub const COU_MANOR_DURATION_SECONDS: u64 = 900;
 
+const KIND_FACTOR: u32 = 100_000;
+const GROUP_FACTOR: u32 = 1_000;
+pub const MIN_NORMAL_QUEST_ID: u32 = 1_000_000;
+const MAX_NORMAL_QUEST_ID: u32 = 9_999_999;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum NormalQuestKind {
+    Daily = 10,
+    CouManor = 11,
+    Challenge = 12,
+    GrandEscalier = 13,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NormalQuestNumber {
+    pub kind: NormalQuestKind,
+    pub group: u8,
+    pub number: u16,
+}
+
+impl NormalQuestNumber {
+    pub fn quest_id(self) -> Option<u32> {
+        let valid = match self.kind {
+            NormalQuestKind::Daily => self.group <= 6 && (1..=4).contains(&self.number),
+            NormalQuestKind::CouManor => self.group == 0 && (1..=999).contains(&self.number),
+            NormalQuestKind::Challenge => self.group <= 3 && (1..=10).contains(&self.number),
+            NormalQuestKind::GrandEscalier => self.group <= 3 && (1..=60).contains(&self.number),
+        };
+        if !valid {
+            return None;
+        }
+        // Quest ID = kind × 100,000 + group × 1,000 + individual number.
+        u32::from(self.kind as u8)
+            .checked_mul(KIND_FACTOR)?
+            .checked_add(u32::from(self.group).checked_mul(GROUP_FACTOR)?)?
+            .checked_add(u32::from(self.number))
+    }
+
+    pub fn from_id(id: u32) -> Option<Self> {
+        if !(MIN_NORMAL_QUEST_ID..=MAX_NORMAL_QUEST_ID).contains(&id) {
+            return None;
+        }
+        // The decimal fields are kind = id / 100,000, group = (id / 1,000) % 100, number = id % 1,000.
+        let kind = match id / KIND_FACTOR {
+            value if value == NormalQuestKind::Daily as u32 => NormalQuestKind::Daily,
+            value if value == NormalQuestKind::CouManor as u32 => NormalQuestKind::CouManor,
+            value if value == NormalQuestKind::Challenge as u32 => NormalQuestKind::Challenge,
+            value if value == NormalQuestKind::GrandEscalier as u32 => {
+                NormalQuestKind::GrandEscalier
+            }
+            _ => return None,
+        };
+        let number = Self {
+            kind,
+            group: ((id / GROUP_FACTOR) % (KIND_FACTOR / GROUP_FACTOR)) as u8,
+            number: (id % GROUP_FACTOR) as u16,
+        };
+        (number.quest_id()? == id).then_some(number)
+    }
+}
+
 pub fn challenge_party_matches(
     attribute: game_logic::model::CharacterAttribute,
     party: &[game_logic::model::CharacterAttribute],
