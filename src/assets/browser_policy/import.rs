@@ -23,10 +23,12 @@ pub(super) fn validate_collection(filename: &Value, text: &Value) -> Result<Valu
 }
 
 fn title_collection_id(filename: &str) -> Option<u64> {
-    filename
-        .strip_suffix(".json")
-        .and_then(|stem| stem.parse::<u64>().ok().filter(|id| id.to_string() == stem))
-        .filter(|id| *id <= MAX_SAFE_INTEGER)
+    let (stem, extension) = filename.rsplit_once('.')?;
+    if !extension.eq_ignore_ascii_case("json") {
+        return None;
+    }
+    let id = stem.parse::<u64>().ok()?;
+    (id <= MAX_SAFE_INTEGER && id.to_string() == stem).then_some(id)
 }
 
 pub(super) fn collection_destination(path: &Value) -> Result<Value, &'static str> {

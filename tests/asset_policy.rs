@@ -555,6 +555,22 @@ fn character_rarity_uses_the_base_id_and_preserves_unresolved_rank() {
             "memorial/json/collection/1234.json"
         );
     }
+    for (path, allowed) in [
+        ("memorial/json/collection/1234.JSON", true),
+        ("memorial/json/collection/01234.JSON", false),
+    ] {
+        assert_eq!(
+            dispatch("assetImportCollectionDestination", &json!([path])).unwrap(),
+            allowed
+        );
+    }
+    assert!(
+        dispatch(
+            "assetImportCollectionDestination",
+            &json!(["memorial/JSON/collection/1234.json"])
+        )
+        .is_err()
+    );
     assert_eq!(
         dispatch(
             "characterCollectionRarity",
