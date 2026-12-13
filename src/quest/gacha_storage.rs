@@ -262,7 +262,7 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
         .zip(instance_ids.by_ref())
     {
         let instance = json!({"owned_instance_id":next_instance,"character_id":character_id});
-        state["owned_characters"][index] = instance.clone();
+        state["owned_characters"][index] = super::storage::owned_slot(next_instance, character_id);
         awarded.push(instance);
     }
     let receipt = json!({"gacha_operation_id":draw.operation_id,"seed":draw.seed,

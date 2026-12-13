@@ -8,6 +8,161 @@ pub const MAX_REVISION: u64 = MAX_SAFE_INTEGER;
 pub(crate) const UNSUPPORTED_SCHEMA: &str = "unsupported Quest party schema";
 const SLOT_COUNT: usize = 2;
 
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedParties {
+    schema_version: u32,
+    pub revision: u64,
+    parties: Vec<SavedParty>,
+}
+
+#[derive(Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct SavedParty {
+    party_id: u64,
+    formation_id: u32,
+    members: Vec<SavedMember>,
+}
+
+#[derive(Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct SavedMember {
+    owned_instance_id: u64,
+    character_id: u32,
+    position_no: u8,
+    ability_ids: [u32; SLOT_COUNT],
+}
+
+impl SavedParties {
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let value: serde_json::Value = crate::serialization::json::parse(text)?;
+        if !value.is_object() {
+            return Err("invalid Quest party collection".into());
+        }
+        if value["schema_version"].as_u64() != Some(4) {
+            return Err(UNSUPPORTED_SCHEMA.into());
+        }
+        let saved: Self = serde_json::from_value(value).map_err(|error| error.to_string())?;
+        if !(1..=MAX_REVISION).contains(&saved.revision) {
+            return Err("invalid Quest party collection revision".into());
+        }
+        let mut party_ids = BTreeSet::new();
+        for party in &saved.parties {
+            let mut instances = BTreeSet::new();
+            if !(1..=MAX_SAFE_INTEGER).contains(&party.party_id)
+                || !party_ids.insert(party.party_id)
+                || party.members.iter().any(|member| {
+                    !(1..=MAX_SAFE_INTEGER).contains(&member.owned_instance_id)
+                        || !instances.insert(member.owned_instance_id)
+                })
+            {
+                return Err("invalid or duplicate Quest party or instance ID".into());
+            }
+            party.snapshot().validate_structure()?;
+        }
+        Ok(saved)
+    }
+
+    pub fn available_ids(
+        &self,
+        economy: &serde_json::Value,
+        sources: &crate::assets::game_assets::Sources,
+    ) -> Result<Vec<u64>, String> {
+        let owned = owned_ids(economy)?;
+        Ok(self
+            .parties
+            .iter()
+            .filter_map(|party| party.project(&owned, sources).ok().map(|_| party.party_id))
+            .collect())
+    }
+
+    pub fn project(
+        &self,
+        party_id: u64,
+        economy: &serde_json::Value,
+        sources: &crate::assets::game_assets::Sources,
+    ) -> Result<QuestPartyData, String> {
+        let selected = self
+            .parties
+            .iter()
+            .find(|party| party.party_id == party_id)
+            .ok_or("Quest party is not selected or no longer available")?;
+        let snapshot = selected.project(&owned_ids(economy)?, sources)?;
+        Ok(QuestPartyData {
+            schema_version: SCHEMA_VERSION,
+            revision: self.revision,
+            formation_id: snapshot.formation_id,
+            members: snapshot.members,
+        })
+    }
+
+    pub fn validate_changes(
+        &self,
+        previous: Option<&Self>,
+        economy: &serde_json::Value,
+        sources: &crate::assets::game_assets::Sources,
+    ) -> Result<(), String> {
+        let owned = owned_ids(economy)?;
+        let existing = previous
+            .into_iter()
+            .flat_map(|saved| &saved.parties)
+            .map(|party| (party.party_id, party))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        for party in &self.parties {
+            if existing.get(&party.party_id).copied() != Some(party) {
+                party.project(&owned, sources)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn owned_ids(economy: &serde_json::Value) -> Result<std::collections::BTreeMap<u64, u64>, String> {
+    Ok(super::storage::economy_inventory(economy)?
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|entry| {
+            let id = entry["owned_instance_id"].as_u64()?;
+            (id != 0).then(|| (id, entry["character_id"].as_u64().unwrap()))
+        })
+        .collect())
+}
+
+impl SavedParty {
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            formation_id: self.formation_id,
+            members: self
+                .members
+                .iter()
+                .map(|member| Member {
+                    character_id: member.character_id,
+                    position_no: member.position_no,
+                    ability_ids: member.ability_ids,
+                })
+                .collect(),
+        }
+    }
+
+    fn project(
+        &self,
+        owned: &std::collections::BTreeMap<u64, u64>,
+        sources: &crate::assets::game_assets::Sources,
+    ) -> Result<Snapshot, String> {
+        if self.members.iter().any(|member| {
+            owned.get(&member.owned_instance_id) != Some(&u64::from(member.character_id))
+        }) {
+            return Err(
+                "Quest party references a character instance that is no longer owned".into(),
+            );
+        }
+        let snapshot = self.snapshot();
+        snapshot.validate(sources)?;
+        Ok(snapshot)
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct QuestPartyData {

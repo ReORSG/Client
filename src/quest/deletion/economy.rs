@@ -105,25 +105,10 @@ pub(super) fn apply_economy(
         bump(state, "offline_balance_revision")?;
     }
     if selected.contains("ownership") {
-        let owned = state["owned_characters"]
+        let owned = crate::quest::storage::owned_inventory(state)?
             .as_array()
-            .filter(|a| a.len() == OWNERSHIP_LIMIT as usize)
-            .ok_or("Invalid ownership snapshot")?;
-        let mut ids = BTreeSet::new();
-        let empty = crate::quest::storage::empty_owned_slot();
-        for item in owned.iter().filter(|item| **item != empty) {
-            let id =
-                positive_safe_u64(&item["owned_instance_id"]).ok_or("Invalid owned instance")?;
-            if item.as_object().is_none_or(|record| record.len() != 2)
-                || item["character_id"]
-                    .as_u64()
-                    .is_none_or(|v| v == 0 || v >= u64::from(u32::MAX))
-                || !ids.insert(id)
-            {
-                return Err("Invalid owned character");
-            }
-        }
-        if !ids.is_empty() {
+            .unwrap();
+        if owned.iter().any(|item| item["owned_instance_id"] != 0) {
             state["owned_characters"] = json!(vec![
                 crate::quest::storage::empty_owned_slot();
                 OWNERSHIP_LIMIT as usize

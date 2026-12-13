@@ -43,6 +43,52 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         );
     }
     let initial = initial_state(&sources).unwrap();
+    {
+        use reorsg_client::quest::{party::SavedParties, storage::economy_inventory};
+        let mut state = initial.clone();
+        state["owned_characters"][0]["level"] = json!(100);
+        assert!(economy_inventory(&state).is_err());
+        state["owned_characters"][0]["character_id"] = json!(11003);
+        state["owned_characters"][0]["level"] = json!(120);
+        state["owned_characters"][0]["limit_break"] = json!(3);
+        assert!(economy_inventory(&state).is_ok());
+        state["owned_characters"][0]["limit_break"] = json!(4);
+        assert!(economy_inventory(&state).is_err());
+        state["owned_characters"][0] = json!({"owned_instance_id":1,"character_id":1003});
+        assert!(economy_inventory(&state).is_err());
+
+        sources.formations.insert(
+            1,
+            reorsg_client::assets::formation_source::Formation {
+                name: "Fixture".into(),
+                description: String::new(),
+                positions: [(1, None)].into(),
+            },
+        );
+        let collection = json!({"schema_version":4,"revision":3,"parties":[
+            {"party_id":1,"formation_id":1,"members":[{"owned_instance_id":1,"character_id":1003,
+                "position_no":1,"ability_ids":[0,0]}]},
+            {"party_id":2,"formation_id":1,"members":[{"owned_instance_id":2,"character_id":1003,
+                "position_no":1,"ability_ids":[0,0]}]}
+        ]});
+        let saved = SavedParties::parse(&collection.to_string()).unwrap();
+        assert_eq!(saved.available_ids(&initial, &sources).unwrap(), [1]);
+        let projected =
+            serde_json::to_value(saved.project(1, &initial, &sources).unwrap()).unwrap();
+        assert_eq!(projected["revision"], 3);
+        assert_eq!(
+            projected["members"][0],
+            json!({"character_id":1003,"position_no":1,"ability_ids":[0,0]})
+        );
+        assert!(saved.project(2, &initial, &sources).is_err());
+        assert!(
+            saved
+                .validate_changes(Some(&saved), &initial, &sources)
+                .is_ok()
+        );
+        assert!(saved.validate_changes(None, &initial, &sources).is_err());
+        assert!(SavedParties::parse(r#"{"schema_version":3,"revision":1,"parties":[]}"#).is_err());
+    }
     assert_eq!(initial["balances"], json!({"1":0,"2":0,"3":0,"4":0}));
     for (draws, cost) in [(1, 100), (10, 1000)] {
         let mut points = initial.clone();
@@ -56,11 +102,11 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     }
     assert_eq!(
         initial["owned_characters"][0],
-        json!({"owned_instance_id":1,"character_id":1003})
+        json!({"owned_instance_id":1,"character_id":1003,"level":1,"limit_break":0})
     );
     assert_eq!(
         initial["owned_characters"][1],
-        json!({"owned_instance_id":2,"character_id":1009})
+        json!({"owned_instance_id":2,"character_id":1009,"level":1,"limit_break":0})
     );
     assert_eq!(initial["next_owned_instance_id"], 3);
     let mut catalog = reorsg_client::assets::catalog::Catalog::default();
@@ -176,7 +222,8 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     assert!(
         initial["owned_characters"].as_array().unwrap()[2..]
             .iter()
-            .all(|slot| slot == &json!({"owned_instance_id":0,"character_id":0}))
+            .all(|slot| slot
+                == &json!({"owned_instance_id":0,"character_id":0,"level":0,"limit_break":0}))
     );
     let mut funded = initial.clone();
     funded["balances"]["1"] = json!(50);
@@ -226,7 +273,7 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     let mut full = issued["state"].clone();
     for index in 0..991 {
         full["owned_characters"][index] =
-            json!({"owned_instance_id":index + 1,"character_id":1003});
+            json!({"owned_instance_id":index + 1,"character_id":1003,"level":1,"limit_break":0});
     }
     full["next_owned_instance_id"] = json!(992);
     assert!(apply(full, "commitGacha", &draw).is_err());
@@ -291,7 +338,7 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         .enumerate()
     {
         if slot["owned_instance_id"] == 0 {
-            *slot = json!({"owned_instance_id":index + 1,"character_id":1003});
+            *slot = json!({"owned_instance_id":index + 1,"character_id":1003,"level":1,"limit_break":0});
         }
     }
     let history = apply(at_capacity.clone(), "gachaReceiptHistory", &json!([])).unwrap();
@@ -326,11 +373,11 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     assert!(missing["answer"].is_null());
     assert_eq!(
         committed["state"]["owned_characters"][2],
-        json!({"owned_instance_id":3,"character_id":1003})
+        json!({"owned_instance_id":3,"character_id":1003,"level":1,"limit_break":0})
     );
     assert_eq!(
         committed["state"]["owned_characters"][11],
-        json!({"owned_instance_id":12,"character_id":1003})
+        json!({"owned_instance_id":12,"character_id":1003,"level":1,"limit_break":0})
     );
     assert_eq!(
         apply(committed["state"].clone(), "commitGacha", &draw).unwrap(),
