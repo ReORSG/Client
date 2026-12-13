@@ -651,8 +651,10 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     let first = apply(state, "receive", &json!([1])).unwrap();
     let again = apply(first["state"].clone(), "receive", &json!([1])).unwrap();
     assert_eq!(first, again);
+    let mut committed_args = args.clone();
+    committed_args[4] = first["answer"]["episode_pt_by_character_id"].clone();
     assert_eq!(
-        apply(first["state"].clone(), "finalize", &args).unwrap()["answer"],
+        apply(first["state"].clone(), "finalize", &committed_args).unwrap()["answer"],
         first["answer"]
     );
     assert_eq!(again["state"]["quest_clear_flags"], json!({"23.json":true}));

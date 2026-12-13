@@ -100,12 +100,13 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
         {
             return Err("確定済み結果と一致しません");
         }
-        // Once applied, the current totals can no longer reproduce the original capped award.
-        if existing["reward_applied"] != true {
-            let stored = existing.get("episode_pt_by_character_id").unwrap_or(&empty);
-            if stored != episode && *stored != capped_episodes(state, gross_episode)? {
-                return Err("確定済み結果と一致しません");
-            }
+        let stored = existing.get("episode_pt_by_character_id").unwrap_or(&empty);
+        // After receipt, the caller must replay the stored award because the cumulative points changed.
+        if stored != episode
+            && (existing["reward_applied"] == true
+                || *stored != capped_episodes(state, gross_episode)?)
+        {
+            return Err("確定済み結果と一致しません");
         }
         return Ok(existing.clone());
     }
