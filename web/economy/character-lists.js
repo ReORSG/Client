@@ -1,10 +1,16 @@
 import {boundary, ok} from "../shared/io.js";
 import {portraitRect} from "../graphics/scene-geometry.js";
+import {installUnitCardHold} from "./unit-card-hold.js";
 
 export function characterLists(gameAssets, showError, current) {
   let session;
   const requests = new WeakMap();
   const observers = new WeakMap();
+  const disposeHolds = new WeakMap();
+  function cancelHolds(list) {
+    disposeHolds.get(list)?.();
+    disposeHolds.delete(list);
+  }
   function isCurrent(active) {
     const source = gameAssets();
     return current() && session === active && source === active.source &&
@@ -15,6 +21,8 @@ export function characterLists(gameAssets, showError, current) {
     session = null;
   }
   function display(list, records, labels = null, imageUrl = null, select = null, readCard = null) {
+    cancelHolds(list);
+    const cards = new Map();
     observers.get(list)?.disconnect();
     observers.delete(list);
     const matches = new Map();
@@ -65,7 +73,7 @@ export function characterLists(gameAssets, showError, current) {
       const target = select ? document.createElement("button") : item;
       if (select) {
         target.type = "button";
-        target.onclick = () => select({owned_instance_id, character_id});
+        cards.set(target, {owned_instance_id, character_id});
         item.append(target);
       }
       const frame = observer ? document.createElement("span") : target;
@@ -91,6 +99,14 @@ export function characterLists(gameAssets, showError, current) {
       if (level !== undefined && limit_break !== undefined) target.append(`・Lv ${level}・限界突破 ${limit_break}`);
       return item;
     }));
+    if (cards.size > 0) {
+      disposeHolds.set(list, installUnitCardHold(list, cards, selection => {
+        void boundary(() => select(selection)).then(result => {
+          if (!result.ok && current())
+            showError(result.error, "キャラクター詳細を開けませんでした。", "UNIT_DETAIL_OPEN_FAILED");
+        });
+      }, current));
+    }
     if (observer) {
       observers.set(list, observer);
       for (const item of matches.keys()) observer.observe(item);
@@ -130,6 +146,7 @@ export function characterLists(gameAssets, showError, current) {
   }
   return {
     clear(list) {
+      cancelHolds(list);
       requests.delete(list);
       observers.get(list)?.disconnect();
       observers.delete(list);

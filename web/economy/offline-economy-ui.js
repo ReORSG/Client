@@ -292,6 +292,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       scene = null;
       inventoryRetry.onclick = lookup.onclick = drawResult.ontoggle = inventoryReadRetry.onclick = null;
       repair.onclick = null;
+      characters.clear(owned);
       characters.reset();
     },
   };

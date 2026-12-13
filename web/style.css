@@ -136,6 +136,8 @@ button:disabled { opacity: .5; cursor: wait; }
   height: 100%;
   padding: 4px;
   overflow-wrap: anywhere;
+  -webkit-touch-callout: none;
+  user-select: none;
 }
 #offline-unit-detail canvas { width: 96px; height: 96px; }
 .owned-unit-thumbnail-frame { display: inline-block; width: 40px; height: 40px; }

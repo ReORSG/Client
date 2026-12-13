@@ -18,6 +18,7 @@ import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
 import {invalidateSceneAudio, prepareSceneAudio} from "../web/scene/scene-audio.js";
 import {loadSceneModel} from "../web/scene/scene-resources.js";
 import {SceneInput} from "../web/scene/scene-input.js";
+import {installUnitCardHold} from "../web/economy/unit-card-hold.js";
 import {installQuestForeground} from "../web/quest/battle/quest-foreground.js";
 import {WebGLRenderer} from "../web/graphics/webgl-renderer.js";
 import {installSceneRetry} from "../web/scene/scene-retry.js";
@@ -1904,6 +1905,54 @@ test("missing dictionary, invalid dictionary and missing asset report distinct l
   assert.equal(assets.dictionaryGenerationId,12);
   assets.invalidateDictionaries();
   assert.equal(assets.dictionaryGenerationId,null);
+});
+
+test("owned card details require a continuous one-second touch", () => {
+  const list = new EventTarget();
+  const document = new EventTarget();
+  list.ownerDocument = document;
+  const card = () => ({isConnected:true, contains(target) { return target === this; }, closest() { return this; }});
+  const first = card(), second = card();
+  const identities = new Map([[first,{owned_instance_id:1,character_id:1001}], [second,{owned_instance_id:2,character_id:1001}]]);
+  let hit = first, time = 0, sequence = 0, current = true;
+  document.elementFromPoint = () => hit;
+  const pending = new Map(), selected = [];
+  const dispose = installUnitCardHold(list, identities, identity => selected.push(identity), () => current, {
+    now:() => time,
+    schedule(callback, delay) { const id = ++sequence; pending.set(id, {callback, due:time + delay}); return id; },
+    unschedule:id => pending.delete(id),
+  });
+  function pointer(type, target = hit, pointerType = "touch") {
+    const event = new Event(type);
+    for (const [key, value] of Object.entries({target,pointerType,button:0,pointerId:1,timeStamp:time,clientX:10,clientY:10}))
+      Object.defineProperty(event,key,{value});
+    list.dispatchEvent(event);
+  }
+  function advance(ms) {
+    time += ms;
+    for (const [id, timer] of pending) {
+      if (timer.due > time) continue;
+      pending.delete(id);
+      timer.callback();
+    }
+  }
+  try {
+    pointer("pointerdown"); advance(999); pointer("pointerup"); advance(1);
+    assert.deepEqual(selected,[]);
+    hit = second;
+    pointer("pointerdown"); advance(999);
+    assert.deepEqual(selected,[]);
+    advance(1);
+    assert.deepEqual(selected,[identities.get(second)]);
+    advance(1); pointer("pointerup"); pointer("click",second,"mouse");
+    for (const cancellation of ["scroll", "pointercancel", "lostpointercapture"]) {
+      pointer("pointerdown"); advance(999); pointer(cancellation); advance(1); pointer("pointerup");
+    }
+    pointer("pointerdown"); advance(500); hit = first; pointer("pointermove");
+    hit = second; advance(500); pointer("pointerup");
+    pointer("pointerdown"); current = false; advance(1000); pointer("pointerup");
+    assert.deepEqual(selected,[identities.get(second)]);
+  } finally { dispose(); }
 });
 
 test("touch release activates once and releases browser capture", async () => {
