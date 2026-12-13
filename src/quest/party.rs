@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 pub const SCHEMA_VERSION: u32 = 3;
+const SAVED_COLLECTION_SCHEMA: u64 = 5;
+const MAX_SAVED_PARTIES: usize = 8;
 pub const MAX_REVISION: u64 = MAX_SAFE_INTEGER;
 pub(crate) const UNSUPPORTED_SCHEMA: &str = "unsupported Quest party schema";
 const SLOT_COUNT: usize = 2;
@@ -20,6 +22,7 @@ pub struct SavedParties {
 #[serde(deny_unknown_fields)]
 struct SavedParty {
     party_id: u64,
+    party_name: String,
     formation_id: u32,
     members: Vec<SavedMember>,
 }
@@ -39,12 +42,15 @@ impl SavedParties {
         if !value.is_object() {
             return Err("invalid Quest party collection".into());
         }
-        if value["schema_version"].as_u64() != Some(4) {
+        if value["schema_version"].as_u64() != Some(SAVED_COLLECTION_SCHEMA) {
             return Err(UNSUPPORTED_SCHEMA.into());
         }
         let saved: Self = serde_json::from_value(value).map_err(|error| error.to_string())?;
         if !(1..=MAX_REVISION).contains(&saved.revision) {
             return Err("invalid Quest party collection revision".into());
+        }
+        if saved.parties.len() > MAX_SAVED_PARTIES {
+            return Err("too many saved Quest parties".into());
         }
         let mut party_ids = BTreeSet::new();
         for party in &saved.parties {

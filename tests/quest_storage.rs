@@ -65,10 +65,10 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
                 positions: [(1, None)].into(),
             },
         );
-        let collection = json!({"schema_version":4,"revision":3,"parties":[
-            {"party_id":1,"formation_id":1,"members":[{"owned_instance_id":1,"character_id":1003,
+        let collection = json!({"schema_version":5,"revision":3,"parties":[
+            {"party_id":1,"party_name":"<Fixture>","formation_id":1,"members":[{"owned_instance_id":1,"character_id":1003,
                 "position_no":1,"ability_ids":[0,0]}]},
-            {"party_id":2,"formation_id":1,"members":[{"owned_instance_id":2,"character_id":1003,
+            {"party_id":2,"party_name":"","formation_id":1,"members":[{"owned_instance_id":2,"character_id":1003,
                 "position_no":1,"ability_ids":[0,0]}]}
         ]});
         let saved = SavedParties::parse(&collection.to_string()).unwrap();
@@ -76,6 +76,8 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         let projected =
             serde_json::to_value(saved.project(1, &initial, &sources).unwrap()).unwrap();
         assert_eq!(projected["revision"], 3);
+        assert!(projected.get("party_name").is_none());
+        assert_eq!(serde_json::to_value(&saved).unwrap(), collection);
         assert_eq!(
             projected["members"][0],
             json!({"character_id":1003,"position_no":1,"ability_ids":[0,0]})
@@ -87,7 +89,32 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
                 .is_ok()
         );
         assert!(saved.validate_changes(None, &initial, &sources).is_err());
-        assert!(SavedParties::parse(r#"{"schema_version":3,"revision":1,"parties":[]}"#).is_err());
+        let mut old = collection.clone();
+        old["schema_version"] = json!(4);
+        assert!(SavedParties::parse(&old.to_string()).is_err());
+        let mut missing_name = collection.clone();
+        missing_name["parties"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("party_name");
+        assert!(SavedParties::parse(&missing_name.to_string()).is_err());
+        missing_name["parties"][0]["party_name"] = json!(123);
+        assert!(SavedParties::parse(&missing_name.to_string()).is_err());
+        let mut with_capacity = collection.clone();
+        with_capacity["parties"] = json!(
+            (1..=8)
+                .map(|id| {
+                    let mut party = collection["parties"][0].clone();
+                    party["party_id"] = json!(id);
+                    party
+                })
+                .collect::<Vec<_>>()
+        );
+        assert!(SavedParties::parse(&with_capacity.to_string()).is_ok());
+        let mut ninth = collection["parties"][0].clone();
+        ninth["party_id"] = json!(9);
+        with_capacity["parties"].as_array_mut().unwrap().push(ninth);
+        assert!(SavedParties::parse(&with_capacity.to_string()).is_err());
     }
     assert_eq!(initial["balances"], json!({"1":0,"2":0,"3":0,"4":0}));
     for (draws, cost) in [(1, 100), (10, 1000)] {

@@ -5,6 +5,7 @@ import {rustCore} from "../../shared/rust-core.js";
 import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, generation, guardedWrite, offlineTransaction} from "../../data/storage/offline-store.js";
 
 const FILE = "quest_party.json";
+const COLLECTION_SCHEMA = 5;
 
 const conflict = () => ({...fail("編成の保存状態が変更されています。"), code:"QUEST_PARTY_CONFLICT"});
 
@@ -78,7 +79,7 @@ export class QuestPartyStorage {
       } else if (expectedRevision !== 0) return conflict();
       const validate = candidate => this.#validateCollectionChanges(
         replacementToken === null ? text : null, candidate, state);
-      const proposed = validate(JSON.stringify({schema_version:4, revision:expectedRevision + 1, parties}));
+      const proposed = validate(JSON.stringify({schema_version:COLLECTION_SCHEMA, revision:expectedRevision + 1, parties}));
       if (!proposed.ok) return proposed;
       const saved = await this.#commit(proposed.value, previous.value, currentEdit, validate);
       if (saved.ok && replacementToken !== null) this.#replacement = null;
@@ -121,7 +122,8 @@ export class QuestPartyStorage {
   async checkStartRevision(expected) {
     const saved = await this.#read();
     if (!saved.ok) return saved;
-    return saved.value?.revision === expected ? ok(null) : conflict();
+    const revision = this.#validateCollection ? saved.value?.collection.revision : saved.value?.revision;
+    return revision !== undefined && revision === expected ? ok(null) : conflict();
   }
 
   async #read() {
