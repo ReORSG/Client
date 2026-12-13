@@ -1,10 +1,12 @@
 import {boundary, fail, ok} from "../../shared/io.js";
 import {enterQuestSession} from "./quest-entry.js";
 import {readQuestStartSettings} from "./quest-start-settings.js";
+import {acquireQuestSelectionLease} from "../storage/quest-storage.js";
 
 export function installOfflineQuestEntry(runtime, {
   partyView, current, getHomeVisit, getGeneration, checkReady, getBattleEntry,
-  questPartyMessages, sceneErrors, showError, runAdmission,
+  questPartyMessages, sceneErrors, showError, runAdmission, acquireSelection = acquireQuestSelectionLease,
+  readStartSettings = readQuestStartSettings,
 }) {
   const enterQuest = async (acquire, visit, from = runtime.active, continueTransition, deferAcquisition = false,
     selectionCurrent = () => true) => {
@@ -46,23 +48,34 @@ export function installOfflineQuestEntry(runtime, {
       runtime.offerQuestEntryRecovery?.(result);
     return result;
   };
-  runtime.startOfflineQuest = async (questId, revision, continueTransition) => {
+  const startQuest = async (questId, revision, continueTransition, selection) => {
     if (partyView.editing) return {...fail("編成の編集中です。"), userMessage:"先に編成を保存するか、編成画面を閉じてください。"};
     const scene = runtime.active;
     const visit = getHomeVisit();
-    const selected = () => runtime.gameAssets.questCatalogRevision === revision && !partyView.editing;
-    const checked = await boundary(() => runtime.questParty.snapshot());
+    const selected = () => runtime.gameAssets.questCatalogRevision === revision && !partyView.editing &&
+      (selection?.current() ?? true);
+    const checked = await boundary(async () => {
+      if (!selection) return runtime.questParty.snapshot();
+      if (!selected()) return invalidSortie();
+      const projected = await runtime.questParty.readCollection(selection.partyId);
+      if (!projected.ok) return projected;
+      const party = projected.value;
+      if (!party || party.revision !== selection.partyRevision || !selected()) return invalidSortie();
+      const {formation_id, members, revision:party_revision} = party;
+      return ok({party_snapshot:{formation_id, members}, party_revision});
+    });
     const entrance = checked.ok ? checked.value : checked;
     const started = !entrance.ok ? entrance : await enterQuest((canEnter, admission, beforeAllocation) => {
       const resources = admission?.resources;
       const verifyParty = revision => runtime.questParty.checkStartRevision(revision);
       resources?.registerAssetCheck(() => verifyParty(entrance.value.party_revision));
       return runtime.gameAssets.startQuestWave(questId, async () => {
-        const settings = await readQuestStartSettings();
+        const settings = await readStartSettings();
         if (!canEnter()) return fail("クエストの開始操作が更新されました。");
         return ok({...entrance.value, settings});
       }, {current:canEnter, beforeAllocation, setStage:admission?.setStage,
-        verifyParty:resources ? undefined : verifyParty, verifyResources:resources?.verifyLocked});
+        verifyParty:resources ? undefined : verifyParty, verifyResources:resources?.verifyLocked,
+        selectionStorage:selection?.storage});
     },
     visit, scene, continueTransition, true, selected);
     const sameScreen = runtime.active === scene && getHomeVisit() === visit;
@@ -88,6 +101,103 @@ export function installOfflineQuestEntry(runtime, {
     }
     return started;
   };
-
+  runtime.startOfflineQuest = (questId, revision, continueTransition) => startQuest(questId, revision, continueTransition);
+  installSortie(runtime, {current, getGeneration, acquireSelection, startQuest});
   return enterQuest;
+}
+
+function installSortie(runtime, {current, getGeneration, acquireSelection, startQuest}) {
+  let pendingSortie;
+  let disposed = false;
+  runtime.prepareOfflineQuestSortie = async (routeKey, openSelection) => {
+    if (disposed || pendingSortie) return invalidSortie();
+    const request = boundary(() => prepareSortie(runtime, {routeKey, openSelection, getGeneration, acquireSelection, startQuest,
+      current:() => !disposed && current(), onClosed:() => { if (pendingSortie === request) pendingSortie = null; }}))
+      .then(result => result.ok ? result.value : result);
+    pendingSortie = request;
+    const outcome = await request;
+    if (!outcome.ok) pendingSortie = null;
+    return outcome;
+  };
+  runtime.disposeOfflineQuestSortie = async () => {
+    disposed = true;
+    const outcome = await pendingSortie;
+    if (outcome?.ok) await outcome.value.release(true);
+  };
+
+}
+
+function invalidSortie() {
+  return {...fail("出撃の選択状態が変わりました。クエストを選び直してください。"), code:"QUEST_SORTIE_CHANGED"};
+}
+
+async function prepareSortie(runtime, {routeKey, openSelection, current, getGeneration, acquireSelection, startQuest, onClosed}) {
+  const origin = runtime.active;
+  const assets = runtime.gameAssets;
+  const catalog = assets.questCatalogRevision;
+  const generation = getGeneration();
+  const routes = assets.questRoutes();
+  if (!routes.ok) return routes;
+  if (!current() || origin?.scene !== "quest_select" || typeof routeKey !== "string" ||
+      !Object.hasOwn(routes.value, routeKey) || typeof openSelection !== "function") return invalidSortie();
+  const questId = routes.value[routeKey];
+  const valid = () => current() && runtime.gameAssets === assets && assets.questCatalogRevision === catalog &&
+    getGeneration() === generation;
+  const acquired = await acquireSelection();
+  if (!acquired.ok) return acquired;
+  const storage = acquired.value;
+  let retained = false;
+  try {
+    if (!valid() || runtime.active !== origin) return invalidSortie();
+    const ready = assets.questReady(questId);
+    if (!ready.ok) return ready;
+    const recovery = await storage.recoveryState();
+    if (!recovery.ok) return recovery;
+    if (recovery.value.kind !== "home") return fail("先に保存済みのクエストや報酬を確認してください。");
+    const saved = await runtime.questParty.readCollection();
+    if (!saved.ok) return saved;
+    if (!saved.value?.available_ids.length) return fail("使用できる保存パーティがありません。");
+    if (!valid() || runtime.active !== origin) return invalidSortie();
+    const {collection, available_ids} = saved.value;
+    const ids = new Set(available_ids);
+    const opened = await openSelection({questId, parties:collection.parties.filter(party => ids.has(party.party_id))});
+    if (!opened.ok) return opened;
+    const selectionScene = runtime.active;
+    if (!valid() || !selectionScene || selectionScene === origin) return invalidSortie();
+    const session = sortieSession({runtime, valid, selectionScene, ids, storage, startQuest,
+      questId, catalog, partyRevision:collection.revision, onClosed});
+    retained = true;
+    return ok(session);
+  } finally {
+    if (!retained) await storage.release();
+  }
+}
+
+function sortieSession({runtime, valid, selectionScene, ids, storage, startQuest, questId, catalog, partyRevision, onClosed}) {
+  let starting = null;
+  let releasing = null;
+  let closed = false;
+  const close = () => { closed = true; onClosed(); };
+  return {
+    async start(partyId, continueTransition) {
+      if (closed || starting || releasing || !valid() || runtime.active !== selectionScene || !ids.has(partyId)) return invalidSortie();
+      starting = startQuest(questId, catalog, continueTransition,
+        {partyId, partyRevision, storage, current:() => !closed && valid()});
+      try {
+        const result = await starting;
+        if ((result.ok && result.value != null) || (!result.ok && result.savedWaveIndex !== undefined)) close();
+        return result;
+      } finally {
+        starting = null;
+      }
+    },
+    async release(wait = false) {
+      if (starting && !wait) return fail("クエストの開始処理が終わるまでお待ちください。");
+      if (starting) await boundary(() => starting);
+      if (closed) return ok(null);
+      releasing ??= storage.release().then(() => { close(); return ok(null); })
+        .finally(() => { releasing = null; });
+      return releasing;
+    },
+  };
 }

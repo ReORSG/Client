@@ -446,6 +446,10 @@ async function start(networkOnly, signal, normal, title, reportProgress) {
   });
   const disposeLocal = runtime.disposeLocalControllers;
   runtime.disposeLocalControllers = () => {
+    void boundary(() => runtime.disposeOfflineQuestSortie()).then(result => {
+      if (!result.ok) reportError("QUEST_SORTIE_LEASE_RELEASE_FAILED", {component:"quest", operation:"dispose_sortie",
+        exception:result.exception});
+    });
     questRecoveryUI.dispose();
     economyUI.dispose();
     homeView.dispose();

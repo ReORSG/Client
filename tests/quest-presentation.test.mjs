@@ -1663,6 +1663,58 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   const missing = await runtime.startOfflineQuest(9, "current", () => assert.fail("Missing party must not open loading"));
   assert.equal(missing.code, "QUEST_PARTY_NOT_CONFIGURED");
   assert.equal(readinessChecks, 1);
+
+  const validParty = {party_id:4,party_name:"Fixture",formation_id:3,members:[]};
+  const select = {scene:"quest_select"};
+  runtime.active = select;
+  const events = [];
+  const storage = {recoveryState:async () => ({ok:true,value:{kind:"home"}}),
+    release:async () => { events.push("released"); }};
+  const revision = 7;
+  runtime.questParty.readCollection = async id => {
+    events.push(id === undefined ? "collection checked" : "party rechecked");
+    if (id === undefined) return {ok:true,value:{collection:{revision,parties:[validParty,{party_id:9}]},available_ids:[4]}};
+    assert.equal(id,4);
+    return {ok:true,value:{formation_id:3,members:[],revision}};
+  };
+  gameAssets.questRoutes = () => ({ok:true,value:{"exact route":9}});
+  gameAssets.questReady = id => { assert.equal(id,9); return {ok:true}; };
+  gameAssets.startQuestWave = async (id, read, options) => {
+    assert.equal(id,9);
+    assert.equal(options.selectionStorage,storage);
+    assert.deepEqual(await read(),{ok:true,value:{party_snapshot:{formation_id:3,members:[]},party_revision:7,settings:{}}});
+    events.push("battle got lease");
+    return {ok:true,value:{wave:{},storage}};
+  };
+  gameAssets.activateQuestClock = () => ({ok:true});
+  runtime.questPresentation = {ensureWave:() => ({ok:true})};
+  runtime.attachQuestBattle = session => session;
+  installOfflineQuestEntry(runtime, {
+    partyView:{editing:false}, current:() => true, getHomeVisit:() => null, getGeneration:() => 1,
+    readStartSettings:async () => ({}), acquireSelection:async () => { events.push("leased"); return {ok:true,value:storage}; },
+    getBattleEntry:() => Object.assign(async acquire => {
+      const result = await acquire();
+      return result.ok ? {ok:true,value:{}} : result;
+    }, {supportsDeferredAcquisition:true}),
+    runAdmission:({origin,prepare}) => prepare({origin,valid:() => true}),
+    questPartyMessages:{}, sceneErrors:{}, showError:() => {},
+  });
+  const open = async context => {
+    assert.deepEqual(context,{questId:9,parties:[validParty]});
+    runtime.active = {scene:"fixture_sortie"};
+    events.push("selection opened");
+    return {ok:true};
+  };
+  assert.equal((await runtime.prepareOfflineQuestSortie("exact",open)).ok,false);
+  assert.equal((await runtime.prepareOfflineQuestSortie("exact route", async () => ({ok:false,error:"Scene unavailable"}))).ok,false);
+  const selected = await runtime.prepareOfflineQuestSortie("exact route",open);
+  assert.equal(selected.ok,true);
+  assert.equal((await selected.value.start(9)).ok,false);
+  assert.equal((await selected.value.start(4)).ok,true);
+  assert.equal((await selected.value.start(4)).ok,false);
+  await runtime.disposeOfflineQuestSortie();
+  assert.deepEqual(events,["leased","collection checked","released","leased","collection checked",
+    "selection opened","party rechecked","battle got lease"]);
 });
 
 test("Quest recovery returns through the title only after the saved state can be checked", async t => {
