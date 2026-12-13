@@ -14,14 +14,21 @@ pub(crate) fn valid_draw_count(draws: u32) -> bool {
     matches!(draws, 1 | TEN_DRAWS)
 }
 
-pub fn button_draw(code: &str) -> Option<(&'static str, u32)> {
-    match code {
-        "GACHA_RARE_1" => Some(("rare", 1)),
-        "GACHA_RARE_10" => Some(("rare", TEN_DRAWS)),
-        "GACHA_NORMAL_1" => Some(("normal", 1)),
-        "GACHA_NORMAL_10" => Some(("normal", TEN_DRAWS)),
-        _ => None,
-    }
+const BUTTON_DRAWS: [(&str, &str, u32); 4] = [
+    ("rare_1", "rare", 1),
+    ("rare_10", "rare", TEN_DRAWS),
+    ("normal_1", "normal", 1),
+    ("normal_10", "normal", TEN_DRAWS),
+];
+
+pub fn button_names() -> impl Iterator<Item = &'static str> {
+    BUTTON_DRAWS.into_iter().map(|(name, _, _)| name)
+}
+
+pub fn button_draw(name: &str) -> Option<(&'static str, u32)> {
+    BUTTON_DRAWS
+        .into_iter()
+        .find_map(|(button, kind, draws)| (name == button).then_some((kind, draws)))
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]

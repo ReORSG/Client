@@ -6,10 +6,15 @@ impl GameAssetsCore {
     pub fn gacha_ready(&self, kind: &str, id: u32) -> String {
         self.0.gacha_ready(kind, id).to_string()
     }
-    pub fn gacha_button_draw(&self, code: &str) -> String {
+    pub fn gacha_button_names(&self) -> Vec<String> {
+        crate::assets::gacha_source::button_names()
+            .map(str::to_owned)
+            .collect()
+    }
+    pub fn gacha_button_draw(&self, name: &str) -> String {
         use crate::assets::gacha_source::Currency;
-        let result = crate::assets::gacha_source::button_draw(code)
-            .ok_or_else(|| "Invalid Gacha button code".to_owned())
+        let result = crate::assets::gacha_source::button_draw(name)
+            .ok_or_else(|| "Invalid Gacha button name".to_owned())
             .and_then(|(kind, draws)| {
                 let (item_id, cost) = if kind == "rare" {Currency::HolyStone} else {Currency::KnightPoint}.cost(draws)?;
                 Ok(serde_json::json!({"kind":kind,"id":0,"draws":draws,"item_id":item_id,"cost":cost}))

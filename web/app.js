@@ -425,7 +425,6 @@ async function start(networkOnly, signal, normal, title, reportProgress) {
     enterQuestScene: name => enterQuestScene(name),
     checkReady: name => runtime.checkReady(name, sceneVersion, sceneAssets.dictionaryGenerationId),
     partyView, questSelection,
-    drawGacha: economyUI.drawFromScene,
     receiveRewards: () => rewardView.receive(),
     closeResult: continueTransition => rewardView.visible
       ? rewardView.close(continueTransition) : defeatView.close(continueTransition),
@@ -506,6 +505,10 @@ async function start(networkOnly, signal, normal, title, reportProgress) {
   const indexed = await runtime.setIndex(sceneIndex);
   signal.throwIfAborted();
   if (!indexed.ok) return {...indexed, code: "SCENE_INDEX_INVALID"};
+  runtime.setGachaAction(gameAssets.gachaButtonNames(), activation => economyUI.drawFromScene(activation.name));
+  const bound = await runtime.registerOfflineSceneActions({});
+  signal.throwIfAborted();
+  if (!bound.ok) return {...bound, code:"SCENE_ACTION_BINDINGS_INVALID"};
   const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId ?? 0, undefined, title.stage);
   if (!entered.ok) return {...entered,
     startupCode: entered.code ?? "TITLE_DISPLAY_FAILED",

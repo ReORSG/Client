@@ -2,17 +2,17 @@ use reorsg_client::quest::storage::apply;
 use serde_json::{Value, json};
 
 #[test]
-fn gacha_button_codes_match_only_the_four_fixed_draws() {
+fn gacha_button_names_match_only_the_four_fixed_draws() {
     use reorsg_client::assets::gacha_source::button_draw;
     for (code, kind, draws) in [
-        ("GACHA_RARE_1", "rare", 1),
-        ("GACHA_RARE_10", "rare", 10),
-        ("GACHA_NORMAL_1", "normal", 1),
-        ("GACHA_NORMAL_10", "normal", 10),
+        ("rare_1", "rare", 1),
+        ("rare_10", "rare", 10),
+        ("normal_1", "normal", 1),
+        ("normal_10", "normal", 10),
     ] {
         assert_eq!(button_draw(code), Some((kind, draws)));
     }
-    for code in ["", "GACHA_NORMAL_100", "GACHA_RARE_1 ", "gacha_rare_1"] {
+    for code in ["", "normal_100", "rare_1 ", "RARE_1", "GACHA_RARE_1"] {
         assert_eq!(button_draw(code), None);
     }
 }

@@ -70,10 +70,10 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     const busy = operationInProgress();
     const issues = new Set();
     const summaries = [];
-    const actions = ["GACHA_RARE_1", "GACHA_RARE_10", "GACHA_NORMAL_1", "GACHA_NORMAL_10"];
-    const bound = new Set(actions.filter(code => runtime.hasSceneAction?.("gacha", code)));
-    for (const code of actions) {
-      const input = runtime.gameAssets?.gachaButtonDraw(code);
+    const buttons = runtime.gameAssets?.gachaButtonNames() ?? [];
+    const bound = new Set(buttons.filter(name => runtime.hasSceneAction?.("gacha", name)));
+    for (const name of buttons) {
+      const input = runtime.gameAssets?.gachaButtonDraw(name);
       if (!input?.ok) continue;
       const {kind, id, draws, item_id, cost} = input.value;
       const ready = runtime.gameAssets.gachaReady(kind, id);
@@ -84,7 +84,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
         : free === null || !snapshot?.balances ? "所持・残高未確認"
         : snapshot.balances[item_id] < cost ? "残高不足" : free < draws ? "空き枠不足" : "";
       const description = `${currency}で${draws}連（${cost}）${reason ? "・" + reason : ""}`;
-      if (bound.has(code)) {
+      if (bound.has(name)) {
         const summary = document.createElement("li");
         summary.textContent = description;
         summaries.push(summary);
@@ -92,9 +92,9 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     }
     fixedOptions.replaceChildren(...summaries);
     fixedOptions.hidden = summaries.length === 0;
-    bindingStatus.hidden = bound.size === actions.length;
+    bindingStatus.hidden = bound.size === buttons.length;
     bindingStatus.textContent = bound.size === 0 ? "この配布では抽選ボタンを利用できません。"
-      : bound.size < actions.length ? "この配布では一部の抽選ボタンを利用できません。" : "";
+      : bound.size < buttons.length ? "この配布では一部の抽選ボタンを利用できません。" : "";
     repairMode = ["missing", "corrupt", "unavailable"].some(kind => issues.has(kind)) ? "download"
       : issues.has("invalid_published_data") ? "revision" : null;
     repair.hidden = !repairMode;
@@ -215,7 +215,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       return (scene === "gacha" || scene === "unit_list") && operationInProgress()
         ? fail("所持データまたはガチャの処理が終わるまでお待ちください。") : ok(null);
     },
-    async drawFromScene(code) {
+    async drawFromScene(name) {
       const active = runtime.active;
       const assets = runtime.gameAssets;
       const stillDisplayed = () => current() && active?.scene === "gacha" && runtime.active === active && runtime.gameAssets === assets;
@@ -225,7 +225,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
         const message = "所持データの同期を再試行してから抽選してください。";
         return {...fail(message), code:"GACHA_INVENTORY_SYNC_REQUIRED", userMessage:message};
       }
-      const drawRequest = assets.gachaButtonDraw(code);
+      const drawRequest = assets.gachaButtonDraw(name);
       if (!drawRequest.ok) return drawRequest;
       const {kind, id, draws} = drawRequest.value;
       drawing = true;

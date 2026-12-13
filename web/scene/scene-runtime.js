@@ -16,6 +16,9 @@ export class SceneRuntime {
   #bindingActions = new Map();
   #bindingLoad = null;
   #conditions = new Map();
+  #gachaButtons = new Set();
+  #drawGacha = null;
+  #sceneGeneration = 0;
   #bgmSelector = null;
   #questAuthorization;
   #questLoadingOrigin;
@@ -49,9 +52,15 @@ export class SceneRuntime {
     this.#lifetime.abort();
   }
   hasSceneAction(scene, action) {
+    if (scene === "gacha" && this.#gachaButtons.has(action))
+      return this.#active?.scene === scene && Object.hasOwn(this.#active.assets.ui.button, action);
     const id = this.#index.get(scene);
     return id !== undefined && [...this.#bindingActions].some(([key, name]) =>
       name === action && key.startsWith(id + "/"));
+  }
+  setGachaAction(names, draw) {
+    this.#gachaButtons = new Set(names);
+    this.#drawGacha = draw;
   }
   #bindingFor(scene, reference) {
     return this.#bindings.get(this.#index.get(scene.scene) + "/" + reference);
@@ -84,6 +93,8 @@ export class SceneRuntime {
     return ok({scene:result.value, selection:frame.selection, display:frame.display});
   }
   registerBinding(scene, reference, handler) {
+    if (scene?.scene === "gacha" && reference.startsWith("ui.button.") &&
+        this.#gachaButtons.has(reference.slice("ui.button.".length))) return fail("ガチャボタンの結線が重複しています。");
     const key = this.#call("bindingKey", scene, reference, typeof handler === "function");
     if (!key.ok) return key;
     this.#bindings.set(key.value, handler);
@@ -95,6 +106,9 @@ export class SceneRuntime {
     if (this.loading || this.#flag("activating")) return fail("Scene処理中です");
     const resolved = resolveBindings(registry, scenes, this.#index, handlers);
     if (!resolved.ok) return resolved;
+    const gachaId = this.#index.get("gacha");
+    if ([...this.#gachaButtons].some(name => resolved.value.has(`${gachaId}/ui.button.${name}`)))
+      return fail("ガチャボタンの結線が重複しています。");
     this.#bindings = resolved.value;
     this.#bindingActions = resolved.actions;
     return ok(null);
@@ -256,6 +270,11 @@ export class SceneRuntime {
     const path = "assets/scene/" + name + ".json";
     if (!result.ok) return {...result, code:"SCENE_DATA_INVALID", path};
     const scene = result.value;
+    if (name === "gacha") {
+      const invalid = [...this.#gachaButtons].find(button => scene.assets.ui.button[button]?.transition);
+      if (invalid) return {...fail(`ui.button.${invalid}: ガチャボタンにScene遷移は設定できません。`),
+        code:"SCENE_DATA_INVALID", path, diagnostic:"gacha_button_transition"};
+    }
     const routes = this.#call("transitionIssue", scene, [...this.#conditions.keys()]);
     if (!routes.ok || routes.value) {
       const issue = routes.value;
@@ -317,6 +336,7 @@ export class SceneRuntime {
         if (!result.ok) return result;
         committed = true;
         this.#active = scene;
+        this.#sceneGeneration++;
         this.#activations.clear();
         staged?.publish();
         return ok(scene);
@@ -369,13 +389,22 @@ export class SceneRuntime {
     if (scene.scene === "loading") return fail("クエストの準備中です。");
     if (reference.startsWith("ui.toggle button.")) return this.#activateToggle(scene, reference, context);
     const name = reference.startsWith("ui.button.") ? reference.slice("ui.button.".length) : null;
+    if (name === null) return fail("unknown Scene button");
     const button = this.#adapters.buttonData
       ? this.#adapters.buttonData(reference)
       : scene.assets.ui.button[name];
     if (!button) return fail("unknown Scene button");
+    const directDraw = scene.scene === "gacha" && this.#gachaButtons.has(name) &&
+      Object.hasOwn(scene.assets.ui.button, name);
+    if (directDraw && button.transition) return fail("ガチャボタンにScene遷移は設定できません。");
     const events = await this.#adapters.applyEvents(button.events ?? []);
     if (!events.ok) return events;
     if (!this.#activationCurrent(scene, context)) return fail("Sceneの操作が失効しました");
+    if (directDraw) {
+      const activation = {sceneId:this.#index.get(scene.scene), sceneGeneration:this.#sceneGeneration,
+        activationId:context.activationId, category:"button", name};
+      return this.#activateBinding(() => this.#drawGacha(activation), scene, null, context);
+    }
     const binding = this.#bindingFor(scene, reference);
     if (binding) {
       return this.#activateBinding(binding, scene, button.transition, context);

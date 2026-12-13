@@ -45,7 +45,7 @@ export function createOfflineSceneVisit() {
 
 export function installOfflineSceneActions(runtime, {
   current, enterQuestScene, questSceneTransition, checkReady, partyView,
-  questSelection, receiveRewards, closeResult, retryQuest, drawGacha,
+  questSelection, receiveRewards, closeResult, retryQuest,
 }) {
   runtime.registerOfflineSceneActions = (registry, otherHandlers = new Map()) => {
     const actions = new Map(otherHandlers);
@@ -71,8 +71,6 @@ export function installOfflineSceneActions(runtime, {
       ["receive_quest_rewards", "result_quest", receiveRewards, true],
       ["close_quest_result", "result_quest", ({continueTransition}) => closeResult(continueTransition)],
       ["retry_quest", "result_quest", ({continueTransition}) => retryQuest(continueTransition)],
-      ...["GACHA_RARE_1", "GACHA_RARE_10", "GACHA_NORMAL_1", "GACHA_NORMAL_10"].map(code =>
-        [code, "gacha", () => drawGacha(code), true]),
     ];
     for (const [action, scene, execute, staysOnScene] of handlers) {
       if (actions.has(action)) return Promise.resolve(fail("Actionが重複しています: " + action));

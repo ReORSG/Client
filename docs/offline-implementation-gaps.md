@@ -1,6 +1,6 @@
 # オフライン版の未確定事項
 
-確認した仕様は `e9e75eb`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
+確認した仕様は `76a7564`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
 
 ## 仕様から判断できない事項
 
@@ -12,7 +12,7 @@
 | 肩書・BGMの追加採用 | 肩書を採用する場合の合成Character IDと配布辞書の対応、複数BGMから曲を明示選択する場合の登録名と切替条件のみ、追加判断が必要です。 [仕様の残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
 | ストーリー閲覧 | 起動ページ `AdvRedirectPage.html` の辞書照合と取込に対応しました。入口・一覧・復帰と閲覧条件、HTML での起動パラメータの受け渡し、依存パス・実行順・同名素材の識別は確定待ちです。 [STORY-01/02](../../Specifications/design/programming/offline_remaining_issues.md) |
 | 所持モード・Episode Level | 所持9,999枠、3モードの初期所持計算、EpLv の表示・比較、Quest 報酬の上限7,500を実装済みです。初回選択導線、永続フィールド、削除解除範囲、コンプリートモードの追加取得・追補、未到達時の内部Lvは確定待ちです。 [MODE-01/02](../../Specifications/design/programming/offline_remaining_issues.md) |
-| Quest 分類・挑戦条件 | 採用4系列の採番と、クー館の時間・チャレンジの属性条件・グランの階別鍵数の規則を Rust に追加しました。分類と実在話を供給する正本、イベント解放と鍵消費の保存・復旧、実Sceneは確定待ちです。騎士伝は保留対象です。 [QUEST-01～03](../../Specifications/design/programming/offline_remaining_issues.md) |
+| Quest 分類・挑戦条件 | ストーリー4系列と通常Questの7桁IDの採番を実装しました。実在話と実Sceneの対応、イベント解放と鍵消費の保存・復旧は確定待ちです。騎士伝は保留対象です。 [QUEST-01～03](../../Specifications/design/programming/offline_remaining_issues.md) |
 | ストーリー全開放 | 永続フィールド、失効する初期報酬の対象、解除範囲の確定待ちです。Quest の初回報酬資格の変更は適用していません。 [STORY-03](../../Specifications/design/programming/offline_remaining_issues.md) |
 
 ## 本番データまたは受入資料で確認する事項
@@ -23,12 +23,12 @@
 
 GameAssets `4678205` で HTTPS テスト用の配布ビルドを確認しました。Quest 0 のルートに必須の `clear_rewards` がないため、配布検証で停止しました。固定報酬なしの Quest は空配列を明示します。 [Quest 入力設計](../../Specifications/design/game/quest_json_ai_spec.md)
 
-同一Scene操作の結果共有は、実行中・成功後・失敗後の再通知と旧トークンの拒否を合成入力で検証済みです。通常起動からの結線初期化、正式コードとRegistryが同一Actionを指す場合の一意実行、実ブラウザーでの検証は残っています。 [Scene Asset Manifest](../../Specifications/design/client/scene_asset_manifest.md)
+通常起動時にガチャの直接結線と Controller の Registry 初期化を行います。Quest の実登録名・条件との対応は未確定です。実ブラウザーでの検証は残っています。 [Scene Asset Manifest](../../Specifications/design/client/scene_asset_manifest.md)
 
 | 項目 | 確認したいこと |
 | --- | --- |
-| ガチャの実Buttonと確定コードの対応 | 正式な4コードと抽選条件は確定済みです。固定GameAssetsでID 0の両テーブルのファイル名を確認済みです。現行ClientはRegistry結線を使っており、Pointer確定後に正式コードを直接受理する経路には、実Buttonとコードの対応、コードを返す箇所と受渡し形式が必要です。テーブルの内容と通し抽選は検証が残っています。 [ガチャ仕様](../../Specifications/specification/game/gacha.md) [Scene遷移](../../Specifications/design/client/scene_transition.md) |
-| Questの画面と演出 | 実Sceneの固定ボタン・遷移・条件名と業務処理の対応、および条件の意味が必要です。編成保存・Quest開始・報酬受取のControllerとRegistry検証は実装済みですが、通常起動からRegistryを適用する呼び出しが未接続です。正式なButton返却コードまたは既存Controller宣言から対応を得る経路を確認し、実登録名を推測せずに接続する必要があります。戦闘フィールドと効果のレイヤー・座標変換、同名候補があるSkill効果・SE等の正式な参照も実データで確認します。 [Quest画面](../../Specifications/design/client/quest_scene.md) [Scene遷移](../../Specifications/design/client/scene_transition.md) |
+| ガチャの実Sceneと通し抽選 | ガチャの正式4ボタンは登録名から直接抽選へ接続しました。固定 GameAssets の Scene と排出テーブルを使用した通し抽選・所持反映は検証が残っています。 [ガチャ仕様](../../Specifications/specification/game/gacha.md) [Scene遷移](../../Specifications/design/client/scene_transition.md) |
+| Questの画面と演出 | 通常起動からRegistryを適用します。編成保存・Quest開始・報酬受取への接続には、実Sceneの固定ボタン・遷移・条件名と業務処理の対応、および条件の意味が必要です。戦闘フィールドと効果のレイヤー・座標変換、同名候補があるSkill効果・SE等の正式な参照も実データで確認します。 [Quest画面](../../Specifications/design/client/quest_scene.md) [Scene遷移](../../Specifications/design/client/scene_transition.md) |
 | Quest・Formationの本番データ | Questの本番配布Pathと対象ID、Wave・敵・報酬の参照先、およびFormation CSVの実配布URL・レコード・SHA-256を照合する必要があります。 [未確定の外部入力](../../Specifications/design/programming/undecided.md) |
 | 独立辞書とBuildの互換性 | 独立辞書Manifestと10辞書の実配布物でSize・Raw SHA-256・Schemaを照合し、対象Buildとの互換性と、不一致時に旧Activeを保持する動作を確認する必要があります。 [配布世代](../../Specifications/design/programming/client/distribution_generations.md) |
 | HCA再生の選定と実機確認 | デコーダーの採否に必要なiPhone Safari/WASMでの動作・メモリ使用量・ライセンス確認、鍵探索の参照Revision、および実HCAの復号・出力結果が必要です。 [未確定の外部入力](../../Specifications/design/programming/undecided.md) |

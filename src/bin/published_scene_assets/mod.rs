@@ -179,6 +179,19 @@ pub(crate) fn verify(build: &Path, manifest: &Value, dictionary: &Path) -> Resul
         let text = String::from_utf8(verified_file(build, item)?)
             .map_err(|error| format!("{path}: {error}"))?;
         let scene = Scene::parse(&text, name).map_err(|error| format!("{path}: {error}"))?;
+        if name == "gacha" {
+            for button in reorsg_client::assets::gacha_source::button_names() {
+                let entry =
+                    scene.assets.ui.button.get(button).ok_or_else(|| {
+                        format!("{path}: gacha_button_missing: ui.button.{button}")
+                    })?;
+                if entry.get("transition").is_some() {
+                    return Err(format!(
+                        "{path}: gacha_button_transition: ui.button.{button}"
+                    ));
+                }
+            }
+        }
         let definition =
             serde_json::to_value(&scene).map_err(|error| format!("{path}: {error}"))?;
         View::validate_definition(&definition)
