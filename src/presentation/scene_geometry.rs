@@ -102,16 +102,11 @@ fn viewport(width: f64, height: f64, inset: &Value) -> Outcome {
     if w <= 0.0 || h <= 0.0 {
         return Ok(Value::Null);
     }
-    let portrait = h > w;
-    // Scene -> Client = 2/3; landscape q=h/720; portrait q=min(w/1280,h/720).
-    let q = if portrait {
-        (w / 1280.0).min(h / 720.0)
-    } else {
-        h / 720.0
-    };
-    let game_width = w.min(1280.0 * q);
-    let game_height = if portrait { 720.0 * q } else { h };
-    // Center the clipped 16:9 game area within the available Safe Area.
+    // SHOW_ALL: q = min(safe width / 1280, safe height / 720); Scene -> Client = 2/3.
+    let q = (w / 1280.0).min(h / 720.0);
+    let game_width = 1280.0 * q;
+    let game_height = 720.0 * q;
+    // Each margin = (safe extent - scaled game extent) / 2.
     Ok(json!({"scale":q*2.0/3.0,"cx":left+w/2.0,"cy":top+h/2.0,
         "left":left+(w-game_width)/2.0,"top":top+(h-game_height)/2.0,
         "width":game_width,"height":game_height}))

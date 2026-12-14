@@ -47,6 +47,37 @@ fn viewport_and_nine_slice_keep_authored_geometry() {
     assert_eq!(viewport["top"], json!(447.5));
     assert_eq!(viewport["cy"], json!(650.0));
     assert_eq!(viewport["height"], json!(405.0));
+    for (width, height, left, top, game_width, game_height) in [
+        (1280, 720, 0.0, 0.0, 1280.0, 720.0),
+        (1024, 768, 0.0, 96.0, 1024.0, 576.0),
+        (1920, 1200, 0.0, 60.0, 1920.0, 1080.0),
+        (2520, 1080, 300.0, 0.0, 1920.0, 1080.0),
+        (400, 800, 0.0, 287.5, 400.0, 225.0),
+    ] {
+        let view = dispatch("viewport", &json!([width, height, {}])).unwrap();
+        assert_eq!(view["left"], left);
+        assert_eq!(view["top"], top);
+        assert_eq!(view["width"], game_width);
+        assert_eq!(view["height"], game_height);
+        assert_eq!(
+            reorsg_client::presentation::render::dispatch(
+                "viewportHit",
+                &json!([view, {"left":0,"top":0}, left+1.0, top+1.0])
+            )
+            .unwrap(),
+            true
+        );
+        if left > 0.0 || top > 0.0 {
+            assert_eq!(
+                reorsg_client::presentation::render::dispatch(
+                    "viewportHit",
+                    &json!([view, {"left":0,"top":0}, 0.0, 0.0])
+                )
+                .unwrap(),
+                false
+            );
+        }
+    }
     let geometry = dispatch("windowGeometry", &json!([
         {"width":100,"height":80},
         {"size":{"width":200,"height":160},"slice":{"left":10,"right":10,"top":20,"bottom":20},"fill":"repeat","alpha":"source"}
