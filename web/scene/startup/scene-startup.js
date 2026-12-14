@@ -14,7 +14,11 @@ export async function prepareSceneRuntime(wasm, distribution, {
 }) {
   const showError = (detail, text = "画面を表示できませんでした。", code = "SCENE_DISPLAY_FAILED", failure) => {
     const error = document.querySelector("#error");
-    error.textContent = userError(code, text, detail, {
+    const message = code === "ASSET_LOCAL_MISSING"
+      ? sceneDataMessages.ASSET_LOCAL_MISSING +
+        "タイトルの「設定」から「手元のゲーム素材を取り込む」を開き、取り込み後に復旧画面でタイトルを再試行してください。"
+      : text;
+    error.textContent = userError(code, message, detail, {
       record:code === "SCENE_TRANSITION_TIMEOUT" || failure?.reason === "writer_stop_unconfirmed" ? true : undefined,
       component:"scene", operation:"display", exception:failure?.exception, occurrence:failure?.exception,
       detail:failure ? {...failure.logContext, error:detail, path:failure.path,
