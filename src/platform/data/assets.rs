@@ -119,6 +119,13 @@ impl GameAssetsCore {
     pub fn party_character_abilities(&self, collections: Vec<String>) -> String {
         crate::platform::response(self.0.party_choices(&Self::name_collections(collections)))
     }
+    pub fn quest_party_summary(&self, members: &str) -> String {
+        crate::platform::response(
+            serde_json::from_str::<Vec<u32>>(members)
+                .map_err(|error| error.to_string())
+                .and_then(|members| self.0.quest_party_summary(&members)),
+        )
+    }
     pub fn character_choices(&self, collections: Vec<String>) -> String {
         serde_json::Value::Array(
             self.0

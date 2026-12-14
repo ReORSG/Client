@@ -22,13 +22,16 @@ function options(select, choices, selected, empty) {
 export class QuestPartyView {
   #edit = null;
 
-  constructor(panel, storage, sources, onSaved, catalogRevision = () => null, recoveryReadOnly = () => false) {
+  constructor(panel, storage, sources, onSaved, catalogRevision = () => null, recoveryReadOnly = () => false,
+    summarize) {
     this.panel = panel;
     this.storage = storage;
     this.sources = sources;
     this.onSaved = onSaved;
     this.catalogRevision = catalogRevision;
     this.recoveryReadOnly = recoveryReadOnly;
+    this.summarize = summarize;
+    this.summary = panel.querySelector("[data-party-summary]");
     this.formation = panel.querySelector("select");
     this.members = panel.querySelector("[data-party-members]");
     this.status = panel.querySelector("[role=status]");
@@ -192,6 +195,12 @@ export class QuestPartyView {
       return row;
     });
     this.members.replaceChildren(...rows);
+    if (this.summarize) {
+      const summary = this.summarize(draft.members);
+      this.summary.textContent = summary.ok
+        ? `Rank ${summary.value.rank ?? "—"}・BP ${summary.value.bp}・HP ${summary.value.hp}・攻撃 ${summary.value.attack}・防御 ${summary.value.defense}`
+        : summary.error;
+    }
     this.save.disabled = !draft.members.length || invalid.length > 0;
   }
 

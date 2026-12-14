@@ -94,6 +94,9 @@ export class GameAssets {
   async characterChoices() {
     return JSON.parse(this.#core.character_choices(await readCharacterNameCollections(this.#characterAssets)));
   }
+  questPartySummary(members) {
+    return JSON.parse(this.#core.quest_party_summary(JSON.stringify(members.map(member => member.character_id))));
+  }
   async characterRarity(characterId, sceneAssets) {
     return (await readCharacterRarities(sceneAssets, [characterId])).get(characterId);
   }

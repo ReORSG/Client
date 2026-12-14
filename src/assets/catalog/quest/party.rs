@@ -72,6 +72,52 @@ impl Catalog {
         self.party_choices(&Value::Null)
     }
 
+    pub fn quest_party_summary(&self, members: &[u32]) -> Result<Value, String> {
+        use game_logic::model::{PartyCharacterStatus, SpeedRank};
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
+        let mut totals = [0_u64; 4];
+        let mut statuses = Vec::with_capacity(members.len());
+        for &id in members {
+            let master = sources
+                .characters
+                .get(&id)
+                .ok_or("unknown Quest Character")?;
+            // Each displayed total is the sum of the corresponding unmodified Master values.
+            totals[0] += u64::from(master.bp);
+            totals[1] += u64::from(master.hp);
+            totals[2] += u64::from(master.attack);
+            totals[3] += u64::from(master.defense);
+            statuses.push(PartyCharacterStatus {
+                id,
+                max_hp: master.hp as f32,
+                attack: f32::from(master.attack),
+                defense: f32::from(master.defense),
+                speed: SpeedRank::try_from(u32::from(master.speed))
+                    .map_err(|error| error.to_string())?,
+            });
+        }
+        let rank = if statuses.is_empty() {
+            None
+        } else {
+            Some(
+                format!(
+                    "{:?}",
+                    game_logic::party_rank::calculate(&statuses)
+                        .map_err(|error| error.to_string())?
+                )
+                .to_uppercase()
+                .replace("PLUS", "+")
+                .replace("MINUS", "-"),
+            )
+        };
+        Ok(
+            json!({"rank":rank,"bp":totals[0],"hp":totals[1],"attack":totals[2],"defense":totals[3]}),
+        )
+    }
+
     pub fn party_choices(&self, collections: &Value) -> Result<Value, String> {
         let sources = self
             .candidate

@@ -5,7 +5,7 @@ export function installQuestPartySceneView(runtime, view, canLeaveEconomy) {
   const partyView = new QuestPartyView(document.querySelector("#offline-quest-party"),
     runtime.questParty, () => runtime.gameAssets.questPartyCharacterAbilities(),
     saved => { runtime.questPartyState = saved; }, () => runtime.gameAssets.questCatalogRevision,
-    () => runtime.questRecoveryReadOnly?.());
+    () => runtime.questRecoveryReadOnly?.(), members => runtime.gameAssets.questPartySummary(members));
   const setSceneLoading = view.setLoading.bind(view);
   view.setLoading = (loading, overlay) => {
     partyView.panel.inert = loading;
