@@ -1,14 +1,13 @@
 # オフライン版の未確定事項
 
-確認した仕様は `ea11a82`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
+確認した仕様は `744e9c1`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
 
 ## 仕様から判断できない事項
 
 | 項目 | 確認したいこと |
 | --- | --- |
 | 共通表示 | 全方向でSHOW_ALLの描画・入力範囲を適用します。余白素材の採用・配置・欠落時表示・端数処理は確定待ちです。 [UI-28](../../Specifications/design/programming/ui_operation_findings.md) |
-| 初回所持モード・ゲーム進行全体の初期化 | 3モードの初期配布計算は実装済みです。タイトル前の確認画面と設定の接続には、経済正本でのモードの保存キーと初期値が必要です。全初期化の対象・採番・旧ReceiptとRunの扱いは確定待ちです。 [MODE-02](../../Specifications/design/programming/offline_remaining_issues.md) |
-| ストーリーのリダイレクト | HTML取込は `AdvRedirectPage.html` を対象とします。隔離環境内での `AdvPlayPage` の供給元と解決方法は、実HTML・JSとの照合と仕様確定が必要です。 [STORY-02](../../Specifications/design/programming/offline_remaining_issues.md) |
+| 初回所持モード・ゲーム進行全体の初期化 | 3モードの初期配布計算は実装済みです。タイトル前の確認画面と設定の接続には、経済正本でのモードの保存キーと初期値が必要です。両コンプリートモードの追加取得・売却は許可済みです。追加取得時の育成初期値、売却操作、全初期化の対象・採番・旧ReceiptとRunの扱いは確定待ちです。 [MODE-02](../../Specifications/design/programming/offline_remaining_issues.md) |
 | 画面操作と復旧 | 戦闘開始・操作・結果・復帰はUI-19〜23、設定・素材修復・モデル選択・入力調停はUI-24〜27、他タブによる正本失効とOS離脱時の復旧はUI-29〜30で追跡します。所持も初回ガチャ残高も再開可能Runもなくなった場合の復旧はSPEC-01の判断待ちです。 [残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
 | キャラクター一覧・詳細 | 1秒長押しで同じ所持個体の詳細を開く処理を実装済みです。実 Scene 上の `card_frame` の結線、Skill・UF・Tactics のアイコン参照、復帰時の表示状態、未定義の比較キーと同値・欠落順は確定待ちです。 [UI-02〜04](../../Specifications/design/programming/ui_operation_findings.md) |
 | Quest 戦闘 HUD | 数字のフレーム選択・配置間隔・演出時間、HPバーのフレーム・充填率・瀕死判定・残像補間、待機マスク位置、被弾効果名と状態アイコン候補の選択をRustで実装済みです。描画への接続には、アトラスとフレームの対応、`point_center` の位置、連続数字の変位と蘇生時の表示条件、HPバーの色とクリップ、被弾効果の複数フラグ時の処理、行動可能表示と状態アイコン切替の詳細が必要です。 [UI-17](../../Specifications/design/programming/ui_operation_findings.md) |
@@ -16,13 +15,13 @@
 | Quest 編成と出撃 | 最大8件の名前付き編成を Schema 5 で保存・検証し、候補のソート・絞り込み処理を所持一覧と共用します。出撃準備の入口は辞書の完全一致と保存パーティを検証し、入場前に取得した排他権を戦闘開始へ引き継ぎます。最大3列の候補一覧は開始座標・選択操作、Formation の重ね表示は実ボタン結線・表示項目・閉じ方の確定待ちです。パーティ管理・命名操作・ID 採番、Ability 選択、Quest 辞書の実キーと生成元、出撃選択 Scene の実名・Action・復帰表示も確定待ちです。 [UI-04〜10](../../Specifications/design/programming/ui_operation_findings.md) |
 | オンライン編成・強化 | Server 所持正本と編成 API の接続、Server 側 rank 検証、個別強化の採用範囲を確認します。 [UI-11〜16](../../Specifications/design/programming/ui_operation_findings.md) |
 | 肩書・BGMの追加採用 | 肩書を採用する場合の合成Character IDと配布辞書の対応、複数BGMから曲を明示選択する場合の登録名と切替条件のみ、追加判断が必要です。 [仕様の残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
-| ストーリー閲覧 | 起動ページ `AdvRedirectPage.html` の辞書照合・取込と、遷移前に既読フラグを書き込む処理を実装済みです。入口・一覧・復帰と閲覧条件、HTML での起動パラメータの受け渡し、依存パス・実行順・同名素材の識別は確定待ちです。 [STORY-01/02](../../Specifications/design/programming/offline_remaining_issues.md) |
-| Quest 分類・挑戦条件 | ストーリー4系列と通常Questの7桁IDの採番を実装しました。実在話と実Sceneの対応、イベント解放と鍵消費の保存・復旧は確定待ちです。騎士伝は保留対象です。 [QUEST-01～03](../../Specifications/design/programming/offline_remaining_issues.md) |
+| ストーリー閲覧 | 起動ページ `AdvRedirectPage.html` の辞書照合・取込と、遷移前に既読フラグを書き込む処理を実装済みです。入口・一覧・復帰と閲覧条件は確定待ちです。 [STORY-01](../../Specifications/design/programming/offline_remaining_issues.md) |
+| Quest 分類・挑戦条件 | ストーリー4系列と通常Questの7桁IDの採番を実装しました。曜日の端末タイムゾーン・JST代替と、グランの直前階クリア判定を出撃選択・採番に接続しました。曜日切替時の確定済みRun、チャレンジ解放、鍵の正式ItemID・消費／復旧、実在話とSceneの対応は確定待ちです。騎士伝は保留対象です。 [QUEST-01～03](../../Specifications/design/programming/offline_remaining_issues.md) |
 | ストーリー全開放 | 失効する範囲はストーリー固有初回報酬と全Questの固定初回報酬に確定しました。設定・報酬との接続には全開放と資格喪失の保存キー・初期値が必要です。固有報酬の付与条件と解除時の扱いは確定待ちです。 [STORY-03](../../Specifications/design/programming/offline_remaining_issues.md) |
 
 ## 本番データまたは受入資料で確認する事項
 
-ストーリー閲覧のオフライン動作とブラウザー隔離は、対象形式を確定してから合成入力で検証します。 [受入試験](../../Specifications/design/programming/test/test_design.md)
+元HTMLの記載に従うストーリーの依存解決、遷移先の供給、音声接続、ブラウザー隔離は実装・実素材検証待ちです。本番素材用の追加識別辞書は不要です。 [IMP-09](../../Specifications/design/programming/undecided.md)
 
 実素材の非配布は GameAssets 外での原本管理に従います。Client は固定コミット・配布目録・SHA-256・配置と辞書登録先の衝突を検証します。 [公開方針](../../Specifications/design/system/source_publication.md)
 
