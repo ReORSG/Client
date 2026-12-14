@@ -16,17 +16,15 @@ cargo clippy --offline --locked --all-targets --all-features -- -D warnings
 cargo fmt --check
 ```
 
-WASMの共有契約Fixtureは次で実行する。
+WASMの共有契約とJavaScriptの接続層テストは、CIと同じコマンドで実行する。
 
 ```sh
-cargo build --offline --locked --target wasm32-unknown-unknown --features contract-tests
-wasm-bindgen --target nodejs --no-typescript --out-dir target/contract-wasm target/wasm32-unknown-unknown/debug/reorsg_client.wasm
-node --input-type=commonjs -e "require('node:fs').writeFileSync('target/contract-wasm/package.json', JSON.stringify({type:'commonjs'}))"
-node tests/core-wasm.cjs target/contract-wasm/reorsg_client.js
-node --test tests/server-controller.test.mjs tests/quest-presentation.test.mjs tests/protobuf-stream.test.mjs tests/video.test.mjs tests/animation.test.mjs tests/api-policy.test.mjs tests/scene-runtime.test.mjs tests/audio.test.mjs tests/local-deletion.test.mjs tests/error-log.test.mjs
+npm test
 ```
 
-JavaScriptの接続層テストも生成済みWASMを使用するため、上記のWASM生成後に実行する。認証状態の代替JavaScript実装は使用しない。
+このコマンドはWASMをオフラインでビルドし、共有契約Fixtureと明示列挙したJavaScriptスイートを実行する。起動・保存を再確認するときは、`error-log.test.mjs` の検証済み復旧データでの起動と、`local-deletion.test.mjs` のチェックポイント保存・カタログ再開の各ケース名と結果を確認する。
+
+実機受入では、同じ検証済み配布候補で初回準備を済ませ、通信を遮断してPWAを再起動した後、クエストとストーリーを続けて操作する。
 
 CIでの検査・キャッシュ・WASMサイズ制限は[workflow](../.github/workflows/wasm-size.yml)を参照。
 
