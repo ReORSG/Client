@@ -2823,7 +2823,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
   const masterEntries = [
     ["./assets/data/character/character_master.csv", "character_csv",
       "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n" +
-      [1001,1002,1003,1004].map(id => `${id},0,1,100,1,1,1,1,0,0,0,0,0,0\n`).join("")],
+      [1001,1002,1003,1004].map(id => `${id},0,${id === 1001 ? 0 : 1},100,1,1,1,1,0,0,0,0,0,0\n`).join("")],
     ["./assets/data/items.csv", "offline_item_csv",
       "ID,Name,Description\n" + itemNames.map((name,index) => `${index+1},${name},\n`).join("")],
     ["./assets/data/skill/skill_master.csv", "skill_csv",
@@ -3422,8 +3422,9 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(saved.value.table_path,"./assets/gacha/gacha_normal_0.json");
     assert.equal(saved.value.manifest_sha256,createHash("sha256").update(manifest).digest("hex"));
     assert.equal(env.records.get("state").balances[3],0);
-    assert.deepEqual(JSON.parse(env.files.get("settings/gacha/owned_characters.json"))[0],
-      {...saved.value.awarded[0], level:1, limit_break:0});
+    const inventory = JSON.parse(env.files.get("settings/gacha/owned_characters.json"));
+    assert.deepEqual(inventory[0], {owned_instance_id:1, character_id:1001, level:1, limit_break:0});
+    assert.deepEqual(inventory[1], {...saved.value.awarded[0], level:1, limit_break:0});
     online = true;
     available.add(paths[1]);
     const savedCheckpoint = '{"quest_id":1,"quest_run_id":1}';
