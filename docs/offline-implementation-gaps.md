@@ -1,6 +1,6 @@
 # オフライン版の未確定事項
 
-確認した仕様は `477db1c`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
+確認した仕様は `7aef3de`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
 
 ## 仕様から判断できない事項
 
@@ -20,6 +20,8 @@
 | ストーリー全開放 | 失効する範囲はストーリー固有初回報酬と全Questの固定初回報酬に確定しました。入口はモード確定後の設定です。後から追加されたQuestにも経済正本の資格喪失を適用します。設定・報酬との接続には全開放と資格喪失の保存キー・初期値が必要です。固有報酬の付与条件と解除時の扱いは確定待ちです。 [STORY-03](../../Specifications/design/programming/offline_remaining_issues.md) |
 
 ## 本番データまたは受入資料で確認する事項
+
+Scene v2の座標を1280×720等倍に変更し、可変幅ボタンと押下縮小に対応しました。公開Sceneの現行エディター出力との照合、実アトラスの部品寸法、実機での描画・タップの一致は受入確認に残ります。 [Scene出力](../../Specifications/design/client/scene_json_schema.md)
 
 元HTMLの記載に従うストーリーの依存解決、遷移先の供給、音声接続、ブラウザー隔離は実装・実素材検証待ちです。本番素材用の追加識別辞書は不要です。 [IMP-09](../../Specifications/design/programming/undecided.md)
 
