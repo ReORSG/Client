@@ -4,6 +4,7 @@ use crate::serialization::{
 };
 use serde_json::{Value, json};
 
+mod entry;
 mod resume;
 mod reward_capacity;
 mod rewards;
@@ -90,6 +91,7 @@ pub fn initial_state_for(
     Ok(
         json!({"initialized":true,"next_run_id":1,"offline_balance_revision":0,
         "balances":{"1":0,"2":0,"3":0,"4":0},"results":{},"applied_runs":[],"quest_clear_flags":{},"story_read_flags":{},
+        "kuu_access":null,"quest_entry_pending":null,
         "episode_pt_by_character_id":episode_points,"gacha_receipts":{},"owned_characters":owned,
         "next_owned_instance_id":characters.len() + 1,"inventory_revision":0,
         "next_gacha_operation_id":1,"last_gacha_time_us":"0"}),
@@ -257,6 +259,7 @@ fn quest_admission_restriction(
             }
             Ok(Some("QUEST_GRAND_KEY_UNAVAILABLE"))
         }
+        NormalQuestKind::CouManor => Ok(Some("QUEST_KUU_KEY_UNAVAILABLE")),
         _ => Ok(None),
     }
 }
@@ -373,6 +376,15 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
     quest_clear_flags(&state)?;
     story_read_flags(&state)?;
     results(&state)?;
+    let journal = entry::pending_entry(&state)?;
+    if journal.is_some()
+        && !matches!(
+            operation,
+            "pendingReward" | "pendingQuestEntry" | "finishQuestEntry"
+        )
+    {
+        return Err("未完了のクエスト入場を復旧してください。".into());
+    }
     let answer = match operation {
         "economyInventory" => economy_inventory(&state)?.clone(),
         "economySnapshot" => super::gacha_storage::economy_snapshot(&state)?,
@@ -399,14 +411,34 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             state["next_run_id"] = json!(id + 1);
             json!(id)
         }
-        "retryCheckpoint" => {
-            let (mut snapshot, next_run) = resume::retry_snapshot(&state, &a[0], &a[1])?;
-            if let Some(failure) = reward_capacity::reward_capacity_failure(&state, &a[2])? {
+        "retryCheckpoint" | "commitRetryCheckpoint" => {
+            let (journal, balance, revision) = entry::prepare_continue(&state, &a[0], &a[1])?;
+            let mut after_cost = state.clone();
+            after_cost["balances"]["1"] = json!(balance);
+            after_cost["offline_balance_revision"] = json!(revision);
+            if let Some(failure) = reward_capacity::reward_capacity_failure(&after_cost, &a[2])? {
                 return Ok(json!({"capacity_failure":failure}));
             }
-            state["next_run_id"] = json!(next_run + 1);
-            snapshot["quest_run_id"] = json!(next_run);
-            Value::String(snapshot.to_string())
+            if operation == "commitRetryCheckpoint" {
+                if a[3] != journal {
+                    return Err("コンティニューの確認内容が変わりました。".into());
+                }
+                state["balances"]["1"] = json!(balance);
+                state["offline_balance_revision"] = json!(revision);
+                state["next_run_id"] = json!(journal["new_run_id"].as_u64().unwrap() + 1);
+                state["quest_entry_pending"] = journal.clone();
+            }
+            journal
+        }
+        "pendingQuestEntry" => journal.cloned().unwrap_or(Value::Null),
+        "observeKuuAccess" => entry::observe_kuu_access(&mut state, &a[0], &a[1])?,
+        "finishQuestEntry" => {
+            let journal = journal.ok_or("未完了のクエスト入場がありません。")?;
+            if journal["snapshot_sha256"] != a[0] {
+                return Err("クエスト入場の保存結果が一致しません。".into());
+            }
+            state["quest_entry_pending"] = Value::Null;
+            Value::Null
         }
         "checkRewardCapacity" => {
             if let Some(failure) = reward_capacity::reward_capacity_failure(&state, &a[0])? {

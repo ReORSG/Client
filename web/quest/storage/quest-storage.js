@@ -60,22 +60,23 @@ function checkNewAdmission(state, questId, weekday = questWeekday()) {
     QUEST_DAILY_UNAVAILABLE:"現在の曜日には挑戦できません。",
     QUEST_GRAND_FLOOR_LOCKED:"同じ属性の直前階の報酬を受け取ると解放されます。",
     QUEST_GRAND_KEY_UNAVAILABLE:"グラン・キーによる出撃は準備中です。",
+    QUEST_KUU_KEY_UNAVAILABLE:"クー館の鍵による出撃は準備中です。",
   };
   return {...fail(messages[code]), code};
 }
 
-async function transaction(change, mode = "readwrite") {
+async function transaction(change, mode = "readwrite", questEntryRecovery = false) {
   const result=await boundary(()=>offlineTransaction((state,control)=>{
     deletionPolicy("guard",control,null);
     if(state==null||state.initialized!==true)throw new Error("Offline economy is uninitialized or invalid");
     const answer=change(state);
     if (["QUEST_START_REWARD_CAPACITY", "QUEST_REWARD_PLAN_CHANGED", "QUEST_REWARD_READ_ONLY_RECOVERY",
       "QUEST_REWARD_ACTION_EXPIRED", "QUEST_DAILY_UNAVAILABLE", "QUEST_GRAND_FLOOR_LOCKED",
-      "QUEST_GRAND_KEY_UNAVAILABLE"].includes(answer.code))
+      "QUEST_GRAND_KEY_UNAVAILABLE", "QUEST_KUU_KEY_UNAVAILABLE"].includes(answer.code))
       return {answer};
     if(!answer.ok)throw new Error(answer.error);
     return {state,answer};
-  },mode==="readwrite"));
+  },mode==="readwrite",{questEntryRecovery}));
   return result.ok?result.value:result;
 }
 
@@ -295,6 +296,8 @@ class QuestStorage {
   }
   readCheckpoint() {
     return this.#exclusive(async () => {
+      const recovered = await this.#recoverEntry();
+      if (!recovered.ok) return recovered;
       const result = await boundary(async () => {
         const directory = await opfsDirectory([".cache"]);
         const restored = await recoverCheckpointWrite(directory);
@@ -319,6 +322,9 @@ class QuestStorage {
         }
         return pending;
       }
+      const entry = await this.#recoverEntry();
+      if (!entry.ok) return entry;
+      if (state.value.quest_entry_pending != null) state.value.quest_entry_pending = null;
       const opened = await boundary(async () => {
         try {
           const directory = await opfsDirectory([".cache"]);
@@ -400,11 +406,37 @@ class QuestStorage {
       if (!verified.ok) return verified;
       const next = await transaction(state => current() ? withClearStatus(state, identity.quest_id, capacity,
         bounds => reduce(state, "retryCheckpoint", previous, identity, bounds))
-        : expired());
+        : expired(), "readonly");
       if (!next.ok) return next;
-      const saved = await writeCheckpoint(directory, next.value, validate, previousBytes, null, current);
-      return saved.ok ? ok(next.value) : saved;
+      const prepared = await validate(next.value.snapshot);
+      if (!prepared.ok) return prepared;
+      const committed = await transaction(state => current() ? withClearStatus(state, identity.quest_id, capacity,
+        bounds => reduce(state, "commitRetryCheckpoint", previous, identity, bounds, next.value))
+        : expired());
+      if (!committed.ok) return committed;
+      const saved = await this.#recoverEntry();
+      return saved.ok ? ok(next.value.snapshot) : saved;
     });
+  }
+  async #recoverEntry() {
+    const pending = await transaction(state => reduce(state, "pendingQuestEntry"), "readonly");
+    if (!pending.ok || pending.value === null) return pending;
+    const result = await boundary(async () => {
+      const journal = pending.value;
+      const directory = await opfsDirectory([".cache"]);
+      const restored = await recoverCheckpointWrite(directory);
+      if (!restored.ok) return restored;
+      const previous = await readCheckpointBytes(directory, checkpointName);
+      const observed = await digest(previous);
+      if (observed !== journal.snapshot_sha256) {
+        if (observed !== journal.previous_sha256) return fail("クエスト入場と直前の保存データが一致しません。");
+        const saved = await writeCheckpoint(directory, journal.snapshot, () => ok(null), previous, null);
+        if (!saved.ok) return saved;
+      }
+      return transaction(state => reduce(state, "finishQuestEntry", journal.snapshot_sha256), "readwrite", true);
+    });
+    const recovered = result.ok ? result.value : result;
+    return recovered.ok ? recovered : checkpointRecoveryFailure(recovered, "recover_quest_entry");
   }
   saveCheckpoint(text, validate, confirm = null, current, newQuestId) {
     return this.#exclusive(async () => {

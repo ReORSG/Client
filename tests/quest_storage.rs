@@ -496,7 +496,8 @@ fn party_edits_require_the_current_revision() {
 fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     assert!(apply(Value::Null, "allocateRun", &json!([])).is_err());
     let initialized = json!({"initialized":true,"story_read_flags":{},"quest_clear_flags":{},"applied_runs":[],"next_run_id":1,"offline_balance_revision":0,
-        "balances":{"4":9007199254740990u64},"episode_pt_by_character_id":{},"results":{}});
+        "balances":{"1":1,"4":9007199254740990u64},"episode_pt_by_character_id":{},"results":{},
+        "kuu_access":null,"quest_entry_pending":null});
     let capacity = json!([{"item_amounts":{"4":1},"episode_pt_by_character_id":{"1001":100}}]);
     let excess = json!([{"item_amounts":{"4":2},"episode_pt_by_character_id":{"1001":100}}]);
     assert_eq!(
@@ -558,12 +559,51 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         &json!([snapshot.to_string(), identity, capacity[0]]),
     )
     .unwrap();
-    assert_eq!(retry["state"]["next_run_id"], 3);
+    assert_eq!(retry["state"], defeated);
     assert_eq!(retry["state"]["results"], defeated["results"]);
-    let changed: Value = serde_json::from_str(retry["answer"].as_str().unwrap()).unwrap();
+    let changed: Value =
+        serde_json::from_str(retry["answer"]["snapshot"].as_str().unwrap()).unwrap();
     let mut expected = snapshot.clone();
     expected["quest_run_id"] = json!(2);
     assert_eq!(changed, expected);
+    let paid = apply(
+        defeated.clone(),
+        "commitRetryCheckpoint",
+        &json!([snapshot.to_string(), identity, capacity[0], retry["answer"]]),
+    )
+    .unwrap()["state"]
+        .clone();
+    assert_eq!(paid["next_run_id"], 3);
+    assert_eq!(paid["balances"]["1"], 0);
+    assert_eq!(paid["quest_entry_pending"], retry["answer"]);
+    assert!(apply(paid.clone(), "allocateRun", &capacity).is_err());
+    let finished = apply(
+        paid,
+        "finishQuestEntry",
+        &json!([retry["answer"]["snapshot_sha256"]]),
+    )
+    .unwrap();
+    assert_eq!(finished["state"]["quest_entry_pending"], Value::Null);
+    assert_eq!(finished["state"]["balances"]["1"], 0);
+    let mut kuu = finished["state"].clone();
+    kuu["kuu_access"] =
+        json!({"started_at_ms":1000,"expires_at_ms":901000,"last_observed_ms":1000});
+    let observed = apply(kuu.clone(), "observeKuuAccess", &json!([900999, 901000])).unwrap();
+    assert_eq!(observed["answer"], 0);
+    assert_eq!(
+        observed["state"]["offline_balance_revision"],
+        kuu["offline_balance_revision"]
+    );
+    let before = apply(kuu, "observeKuuAccess", &json!([900999, 900999])).unwrap();
+    assert_eq!(before["answer"], 1);
+    let reversed = apply(
+        before["state"].clone(),
+        "observeKuuAccess",
+        &json!([900000, 900999]),
+    )
+    .unwrap();
+    assert_eq!(reversed["answer"], 0);
+    assert_eq!(reversed["state"]["kuu_access"]["last_observed_ms"], 901000);
     assert!(apply(state.clone(), "retryCheckpoint",
         &json!([snapshot.to_string(), {"quest_run_id":1,"quest_id":23,"wave_index":2}, capacity[0]])).is_err());
     let duplicate = format!(r#"{{"schema_version":4,{}"#, &snapshot.to_string()[1..]);
