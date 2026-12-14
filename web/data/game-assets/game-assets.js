@@ -123,12 +123,11 @@ export class GameAssets {
     } else if (options.sort === "name") {
       const choices = collections === undefined ? await this.characterChoices()
         : JSON.parse(this.#core.character_choices(collections));
-      if (!choices.ok) return choices;
       const collator = new Intl.Collator("ja");
       const hasHan = ({name}) => /\p{Script=Han}/u.test(name);
       const compare = (left, right) => Number(hasHan(left)) - Number(hasHan(right)) ||
         collator.compare(left.name, right.name);
-      const named = choices.value.filter(({name}) => name).sort(compare);
+      const named = choices.filter(({name}) => name).sort(compare);
       let rank = 0;
       const ranks = Object.fromEntries(named.map((character, index) => {
         if (index && compare(named[index - 1], character) !== 0) rank++;

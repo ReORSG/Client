@@ -21,6 +21,7 @@ export function characterLists(gameAssets, showError, current) {
     session = null;
   }
   function display(list, records, labels = null, imageUrl = null, select = null, readCard = null) {
+    const scrollTop = list.scrollTop;
     cancelHolds(list);
     const cards = new Map();
     observers.get(list)?.disconnect();
@@ -68,7 +69,7 @@ export function characterLists(gameAssets, showError, current) {
         });
       }
     }, {root:list}) : null;
-    list.replaceChildren(...records.map(({character_id, owned_instance_id, level, limit_break}) => {
+    list.replaceChildren(...records.map(({character_id, owned_instance_id, level, limit_break, display_value}) => {
       const item = document.createElement("li");
       const target = select ? document.createElement("button") : item;
       if (select) {
@@ -95,10 +96,17 @@ export function characterLists(gameAssets, showError, current) {
         matches.set(item, {characterId:character_id, frame, fallback, card:null, pending:null});
       }
       const label = labels?.get(character_id);
-      target.append(`${label ?? `Character ID ${character_id}`}${labels && !label ? "（Master未収録）" : ""}・所持個体 ${owned_instance_id}`);
-      if (level !== undefined && limit_break !== undefined) target.append(`・Lv ${level}・限界突破 ${limit_break}`);
+      if (select) {
+        const name = label?.name ?? `Character ID ${character_id}`;
+        target.append(display_value === undefined ? name : String(display_value ?? "—"));
+        target.setAttribute("aria-label", name);
+      } else {
+        target.append(`${label?.label ?? `Character ID ${character_id}`}${labels && !label ? "（Master未収録）" : ""}・所持個体 ${owned_instance_id}`);
+        if (level !== undefined && limit_break !== undefined) target.append(`・Lv ${level}・限界突破 ${limit_break}`);
+      }
       return item;
     }));
+    list.scrollTop = scrollTop;
     if (cards.size > 0) {
       disposeHolds.set(list, installUnitCardHold(list, cards, selection => {
         void boundary(() => select(selection)).then(result => {
@@ -141,7 +149,7 @@ export function characterLists(gameAssets, showError, current) {
         }
         else if (isCurrent(active)) showError(thumbnail.error, "キャラクター画像を表示できませんでした。", "CHARACTER_FALLBACK_LOAD_FAILED");
       }
-      return {labels:names.ok && names.value ? new Map(names.value.map(entry => [entry.character_id, entry.label])) : null, imageUrl};
+      return {labels:names.ok && names.value ? new Map(names.value.map(entry => [entry.character_id, entry])) : null, imageUrl};
     } finally { bitmap?.close(); }
   }
   return {

@@ -44,6 +44,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
   drawResult.open = false;
   inventoryRetry.disabled = false;
   let scene = null;
+  let listScroll = 0;
   let sceneVisit = 0;
   let drawing = false;
   let repairing = false;
@@ -257,7 +258,12 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     },
     setScene(name) {
       const visit = ++sceneVisit;
-      listOptions?.reset();
+      const returningToList = scene === "unit_detail" && name === "unit_list";
+      if (scene === "unit_list" && name === "unit_detail") listScroll = owned.scrollTop;
+      else if (!returningToList) {
+        listScroll = 0;
+        listOptions?.reset();
+      }
       pendingDrawReceipt = null;
       scene = name;
       repairStatus.textContent = "";
@@ -281,8 +287,13 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       if (scene === "gacha" || scene === "unit_list") {
         queueMicrotask(async () => {
           if (economyRefresh) await economyRefresh;
-          if (sceneVisit === visit && current() && runtime.active?.scene === name)
+          if (sceneVisit === visit && current() && runtime.active?.scene === name) {
             await refreshOfflineEconomy(null, true);
+            if (returningToList && sceneVisit === visit && current()) {
+              await listOptions?.refresh();
+              if (sceneVisit === visit && current()) owned.scrollTop = listScroll;
+            }
+          }
         });
       }
     },

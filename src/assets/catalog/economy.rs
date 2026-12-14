@@ -5,7 +5,33 @@ use std::collections::BTreeMap;
 
 impl Catalog {
     pub fn owned_list(&self, state: &Value, options: &Value) -> Result<Value, String> {
-        self.sort_owned(state, options, false)
+        let mut rows = self.sort_owned(state, options, false)?;
+        let Some(mode) = options["display"].as_str().filter(|mode| *mode != "name") else {
+            return Ok(rows);
+        };
+        for owned in rows.as_array_mut().unwrap() {
+            let id = owned["character_id"].as_u64().unwrap() as u32;
+            let master = self
+                .candidate
+                .as_ref()
+                .and_then(|sources| sources.characters.get(&id));
+            let value = match mode {
+                "ep" => Some(crate::quest::storage::displayed_episode_level(
+                    state["episode_pt_by_character_id"][id.to_string()]
+                        .as_u64()
+                        .unwrap_or(0),
+                )),
+                "limit_break" | "level" => owned[mode].as_u64(),
+                "hp" => master.map(|entry| u64::from(entry.hp)),
+                "attack" => master.map(|entry| u64::from(entry.attack)),
+                "defense" => master.map(|entry| u64::from(entry.defense)),
+                "speed" => master.map(|entry| u64::from(entry.speed)),
+                "bp" => master.map(|entry| u64::from(entry.bp)),
+                _ => return Err("不正な一覧表示項目です。".into()),
+            };
+            owned["display_value"] = json!(value);
+        }
+        Ok(rows)
     }
 
     pub(super) fn sort_owned(
