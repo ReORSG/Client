@@ -81,7 +81,9 @@ python tools/publish_dictionary.py --output /path/to/publication --commit <固�
 python tools/build.py --publication-root /path/to/publication
 ```
 
-静的ホスティングでは、配信中のディレクトリと分けた作業用ディレクトリで固定Buildと独立辞書を揃え、検証成功後にその成果物を一括でデプロイする。ローカルHTTPSは起動時に検証したBuild・辞書の世代を配信する。新しい世代に切り替える場合はサーバーを再起動する。
+静的ホスティングで配信できるのは、生成と検証が完了した成果物だけ。作業用ディレクトリは配信中のドキュメントルートと分け、固定Build・独立辞書が揃ってから成果物全体を一括でデプロイする。生成中はルートの起動ファイルが順次更新されるため、作業用ディレクトリの直接配信はサポート対象外。
+
+ローカルHTTPSは起動時に検証したBuild・辞書の固定世代を配信する。新しい世代に切り替える場合はサーバーを再起動する。
 
 `--scenes`にはScene JSON群のディレクトリを指定する。省略時は`assets/scene`を使用する。開始Sceneは`title`固定で、`title.json`と本文の`scene: "title"`・`version: 2`を必須検証する。`--entry`による起動先変更はできない。API設定とGameAssets設定は、それぞれ`--api-config`、`--game-assets-config`で指定できる。入力検証や配布ビルドの成功は、ゲーム全体の実装完了を意味しない。
 

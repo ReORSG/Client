@@ -294,7 +294,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client-version", help="Explicit immutable Client version (default: derive from output)")
     parser.add_argument("--publication-root", required=True, type=pathlib.Path,
-                        help="Separate output directory for immutable Client generations")
+                        help="Staging output outside the live static document root. "
+                             "Deploy the complete output only after validation succeeds.")
     parser.add_argument("--character-fallback", type=pathlib.Path,
                         help="Explicit redistributable PNG for assets/fallback_assets/character.png")
     parser.add_argument("--scenes", type=pathlib.Path,
