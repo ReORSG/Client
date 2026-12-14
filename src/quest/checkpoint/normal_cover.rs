@@ -47,9 +47,13 @@ impl RestoredWave {
                 None => self.normal_priority_origin(action, sources)?,
             },
         };
-        let cells = self.normal_target_cells(action, origin)?;
+        let mut cells = self.normal_target_cells(action, origin)?;
         let cover_instance_id = self.resolve_normal_cover(action, &cells, sources)?;
         let modifiers = self.resolve_normal_action_modifiers(action, sources)?;
+        if cover_instance_id.is_some() {
+            let mut seen = std::collections::BTreeSet::new();
+            cells.retain(|&(_, instance)| seen.insert(instance));
+        }
         let targets = NormalTargets {
             cover_instance_id,
             targets: cells
@@ -157,7 +161,7 @@ impl RestoredWave {
         let mut candidates = Vec::new();
         for (index, holder) in defenders.iter().enumerate() {
             if holder.battle.actor.hp.current_hp <= 0.0
-                || !endangered.iter().any(|&id| id != holder.instance_id)
+                || !targets.iter().any(|&(_, id)| id == holder.instance_id)
             {
                 continue;
             }
@@ -169,8 +173,13 @@ impl RestoredWave {
                 .enumerate()
                 .find_map(|(slot, state)| {
                     let source = sources.abilities.get(&state.ability_id)?;
-                    (source.effect == "COVER_FRIEND"
-                        && source.condition == "ON_FRIEND_PINCH"
+                    (match (source.effect.as_str(), source.condition.as_str()) {
+                        ("SELF_TAKE_ALL_DAMAGE", "ON_INCOMING_DAMAGE") => true,
+                        ("COVER_FRIEND", "ON_FRIEND_PINCH") => {
+                            endangered.iter().any(|&id| id != holder.instance_id)
+                        }
+                        _ => false,
+                    } && !state.activated_this_turn
                         && state.activation_count < u32::MAX)
                         .then_some((slot, source))
                 })

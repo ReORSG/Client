@@ -45,7 +45,7 @@ impl RestoredWave {
             .effective_stats(attacker_id, action.side, sources)
             .map_err(|_| Error::InvalidValue("Quest pursuit attacker stats"))?;
         let (_, defense) = self
-            .effective_stats(original_id, side, sources)
+            .effective_stats(recipient_id, side, sources)
             .map_err(|_| Error::InvalidValue("Quest pursuit defender stats"))?;
         let damage = super::damage_math::secondary(attack, defense, &mut random)?;
         let (allies, defenders) = self.roster.sides_mut(action.side);

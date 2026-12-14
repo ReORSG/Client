@@ -228,26 +228,6 @@ impl Snapshot {
     pub fn validate(&self, sources: &crate::assets::game_assets::Sources) -> Result<(), String> {
         validate_members(self.formation_id, &self.members, sources)
     }
-
-    pub(crate) fn validate_battle(
-        &self,
-        sources: &crate::assets::game_assets::Sources,
-    ) -> Result<(), String> {
-        self.validate(sources)?;
-        for id in self
-            .members
-            .iter()
-            .flat_map(|member| member.ability_ids)
-            .filter(|id| *id != 0)
-        {
-            if sources.abilities[&id].effect == "SELF_TAKE_ALL_DAMAGE" {
-                return Err(format!(
-                    "blocked_spec: Quest AbilityID={id} SELF_TAKE_ALL_DAMAGE (ABILITY-01)"
-                ));
-            }
-        }
-        Ok(())
-    }
 }
 
 pub(super) fn validate_member_structure(members: &[Member]) -> Result<(), String> {
@@ -334,6 +314,7 @@ fn effect_group(ability: &crate::assets::ability_source::AbilitySource) -> Resul
         | "ALL_ENEMY_DEBUFF_ATK"
         | "ALL_ENEMY_DEBUFF_DEF" => "DEBUFF",
         "SELF_BUFF_NORMAL_ATTACK_DAMAGE" | "ENEMY_ONE_DAMAGE_X2" => "DAMAGE_INCREASE",
+        "COVER_FRIEND" | "SELF_TAKE_ALL_DAMAGE" => "COVER",
         "SELF_EVADE"
         | "SELF_RESIST_SILENCE"
         | "SELF_RESIST_NO_AREA_ATTACK"

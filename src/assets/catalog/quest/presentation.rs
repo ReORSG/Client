@@ -145,7 +145,7 @@ impl Catalog {
         }
         let sources = self.verified_quest_sources()?;
         let party: Snapshot = crate::serialization::json::parse(party)?;
-        party.validate_battle(sources)?;
+        party.validate(sources)?;
         let characters: BTreeSet<_> = party
             .members
             .iter()

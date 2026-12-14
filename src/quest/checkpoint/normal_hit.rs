@@ -163,7 +163,7 @@ impl RestoredWave {
             .effective_stats(action.instance_id, action.side, sources)
             .map_err(|_| Error::InvalidValue("Quest attacker stats"))?;
         let (_, effective_defense) = self
-            .effective_stats(original_target_instance, target_side, sources)
+            .effective_stats(target_instance, target_side, sources)
             .map_err(|_| Error::InvalidValue("Quest defender stats"))?;
         let (attackers, defenders) = self.roster.sides_mut(action.side);
         let source = attackers

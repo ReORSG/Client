@@ -94,7 +94,7 @@ impl AbilitySource {
     pub fn battle_values(&self) -> Option<BattleValues> {
         if matches!(
             self.effect.as_str(),
-            "BUFF_QUEST_GOLD" | "BUFF_QUEST_EPISODE_PT" | "SELF_TAKE_ALL_DAMAGE"
+            "BUFF_QUEST_GOLD" | "BUFF_QUEST_EPISODE_PT"
         ) {
             return None;
         }
@@ -157,6 +157,16 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, AbilitySource>, String> {
         let effect_level = crate::serialization::csv::integer(&level)?;
         if !EFFECTS.contains(&effect.as_str()) || !CONDITIONS.contains(&condition.as_str()) {
             return Err("invalid_ability: unknown classification".into());
+        }
+        if let Some(required) = match effect.as_str() {
+            "COVER_FRIEND" => Some("ON_FRIEND_PINCH"),
+            "SELF_TAKE_ALL_DAMAGE" => Some("ON_INCOMING_DAMAGE"),
+            _ => None,
+        } && (condition != required || !(1..=MAX_PROBABILITY_LEVEL).contains(&effect_level))
+        {
+            return Err(format!(
+                "invalid_ability: ID={id}, Effect={effect}, Condition={condition}, EffectLevel={effect_level}; Cover requires {required} and level 1–{MAX_PROBABILITY_LEVEL}"
+            ));
         }
         let max_level = if has_intensity(&effect) {
             MAX_INTENSITY_LEVEL

@@ -481,7 +481,7 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
         ability_ids: impl Fn(&State) -> Vec<u32>,
     ) -> Result<(), String> {
         self.validate_envelope()?;
-        self.party_snapshot.validate_battle(sources)?;
+        self.party_snapshot.validate(sources)?;
         for member in &self.party_snapshot.members {
             let actor = self
                 .ally_states

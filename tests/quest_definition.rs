@@ -53,7 +53,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             "1009,0,0,100,1,1,1,1,0,0,0,0,0,0\n"
         )).unwrap(),
         formations: [(7, Formation {
-            name: String::new(), description: String::new(), positions: [(3, None)].into(),
+            name: String::new(), description: String::new(), positions: [(2, None), (3, None)].into(),
         })].into(),
         abilities: [
             (12, ability("SELF_BUFF_ATK")), (15, ability("SELF_EVADE")),
@@ -75,7 +75,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 ..ability("PRIORITIZE_PINCH_ENEMY") }),
             (24, AbilitySource { condition:"ON_ATTACK".into(), effect_level:8,
                 ..ability("IGNORE_ENEMY_TAUNT") }),
-            (25, AbilitySource { condition:"ON_ENEMY_ATTACK".into(), effect_level:8,
+            (25, AbilitySource { condition:"ON_INCOMING_DAMAGE".into(), effect_level:5,
                 ..ability("SELF_TAKE_ALL_DAMAGE") }),
             (26, AbilitySource { condition:"ON_SELF_KO".into(), effect_level:8,
                 ..ability("FRIEND_HEAL_HP") }),
@@ -137,11 +137,10 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let mut aggregate = snapshot.clone();
     aggregate["party_snapshot"]["members"][0]["ability_ids"] = json!([25, 12]);
     aggregate["ally_states"][0]["state"]["ability_states"] = json!([usage(25), usage(12)]);
-    assert!(
-        validate_saved_party(&aggregate, &sources)
-            .unwrap_err()
-            .contains("blocked_spec: Quest AbilityID=25")
-    );
+    assert!(validate_saved_party(&aggregate, &sources).is_ok());
+    aggregate["party_snapshot"]["members"][0]["ability_ids"] = json!([25, 20]);
+    aggregate["ally_states"][0]["state"]["ability_states"] = json!([usage(25), usage(20)]);
+    assert!(validate_saved_party(&aggregate, &sources).is_err());
     for (path, invalid) in [
         ("/party_revision", json!(0)),
         ("/party_snapshot/members/0/ability_ids", json!([15, 99])),
@@ -342,7 +341,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         );
         use reorsg_client::quest::storage::apply;
         let rewards = &settled["rewards"];
-        let state = json!({"initialized":true,"quest_clear_flags":{},"next_run_id":2,"applied_runs":[],"results":{},
+        let state = json!({"initialized":true,"story_read_flags":{},"quest_clear_flags":{},"next_run_id":2,"applied_runs":[],"results":{},
             "offline_balance_revision":0,"episode_pt_by_character_id":{},
             "balances":{"1":0,"2":0,"3":0,"4":0}});
         let finalized = apply(
@@ -1888,8 +1887,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             .pop()
             .unwrap();
     protector.instance_id = 90;
-    protector.formation_slot = 9;
-    protector.occupied_slots = vec![9];
+    protector.formation_slot = 2;
+    protector.occupied_slots = vec![2];
     protector.battle.actor.ability_states[0] = game_logic::model::AbilityBattleState {
         ability_id: 20,
         ..Default::default()
@@ -1911,7 +1910,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     for _ in 0..2 {
         assert_eq!(
             cover_wave
-                .resolve_normal_cover(&cover_action, &[(3, 1)], &sources)
+                .resolve_normal_cover(&cover_action, &[(3, 1), (2, 90)], &sources)
                 .unwrap(),
             Some(90)
         );
@@ -1921,7 +1920,6 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         cover_wave.roster.allies[1].battle.actor.ability_states[0].activation_count,
         1
     );
-    cover_wave.roster.allies[0].occupied_slots = vec![2, 3];
     cover_wave.roster.allies[0].battle.actor.defense = 300.0;
     cover_wave.roster.allies[1].battle.actor.ability_states[1] =
         game_logic::model::AbilityBattleState {

@@ -91,8 +91,7 @@ export function installOfflineQuestEntry(runtime, {
         : Object.hasOwn(questPartyMessages, started.code) ? questPartyMessages[started.code]
         : started.dataType === "game_assets" || Object.hasOwn(sceneErrors, started.code) ||
           ["QUEST_START_REWARD_CAPACITY", "QUEST_DATA_MISSING", "QUEST_DATA_UNAVAILABLE",
-            "QUEST_PUBLISHED_DATA_INVALID", "QUEST_BATTLE_SCENE_NOT_CONFIGURED", "QUEST_SKILL_BLOCKED_SPEC",
-            "QUEST_ABILITY_BLOCKED_SPEC"].includes(started.code)
+            "QUEST_PUBLISHED_DATA_INVALID", "QUEST_BATTLE_SCENE_NOT_CONFIGURED", "QUEST_SKILL_BLOCKED_SPEC"].includes(started.code)
           ? started.error : "クエストを開始できませんでした。");
       showError(started.sceneRecoveryError || started.questCleanupError
         ? {start:started.error, restore:started.sceneRecoveryError, cleanup:started.questCleanupError}

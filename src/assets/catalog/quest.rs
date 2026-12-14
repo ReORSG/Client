@@ -163,10 +163,6 @@ impl Catalog {
 }
 
 fn blocked_skill_readiness(diagnostic: &str) -> Value {
-    if diagnostic.starts_with("blocked_spec: Quest AbilityID=") {
-        return json!({"ok":false,"kind":"blocked_spec","code":"QUEST_ABILITY_BLOCKED_SPEC",
-            "diagnostic":diagnostic,"error":"編成に実行条件が未確定のAbilityが含まれています。"});
-    }
     json!({"ok":false,"kind":"blocked_spec","code":"QUEST_SKILL_BLOCKED_SPEC",
         "diagnostic":diagnostic,"error":"このクエストには実行条件が未確定のSkillが含まれています。"})
 }
