@@ -81,6 +81,8 @@ python tools/publish_dictionary.py --output /path/to/publication --commit <固�
 python tools/build.py --publication-root /path/to/publication
 ```
 
+静的ホスティングでは、配信中のディレクトリと分けた作業用ディレクトリで固定Buildと独立辞書を揃え、検証成功後にその成果物を一括でデプロイする。ローカルHTTPSは起動時に検証したBuild・辞書の世代を配信する。新しい世代に切り替える場合はサーバーを再起動する。
+
 `--scenes`にはScene JSON群のディレクトリを指定する。省略時は`assets/scene`を使用する。開始Sceneは`title`固定で、`title.json`と本文の`scene: "title"`・`version: 2`を必須検証する。`--entry`による起動先変更はできない。API設定とGameAssets設定は、それぞれ`--api-config`、`--game-assets-config`で指定できる。入力検証や配布ビルドの成功は、ゲーム全体の実装完了を意味しない。
 
 管理データを含めるビルドでは、`--game-assets-config <固定Release設定JSON>`と`--game-assets-manifest <対応する期待値目録JSON>`を併せて指定する。設定は`game_assets_source.json`として配布マニフェストへ含める。入力ルートは`--managed-assets-root`（既定`assets`）、Sceneは`--scenes`を使う。列挙されたファイルのHash・Sizeが全件一致した場合だけコピーし、未列挙の素材は同梱しない。目録と設定が同じReleaseに属すること、入力の配布権限、実ReleaseのCORSは別途配備環境で確認する。設定形式の正本は[Loader設計](../../Specifications/design/programming/client/game_assets_loader.md)。HTTPSサーバーの`--build`にも同じ引数を渡せる。

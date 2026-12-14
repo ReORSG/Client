@@ -27,6 +27,23 @@ import publish_dictionary
 
 
 class AssetRouting(unittest.TestCase):
+    def test_root_requests_keep_the_verified_publication_generation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            with patch.object(server.http.server.SimpleHTTPRequestHandler, "__init__", return_value=None):
+                handler = server.Handler(distribution=(7, 9))
+            handler.directory = folder
+            for url, path in (
+                ("/", "builds/7/bootstrap/index.html"),
+                ("/bootstrap.css?v=2", "builds/7/bootstrap/bootstrap.css"),
+                ("/sw.js", "builds/7/sw.js"),
+                ("/build-state.js", "builds/7/build-state.js"),
+                ("/static_manifest.json", "builds/7/static_manifest.json"),
+                ("/asset_dictionary_manifest.json", "dictionaries/9/asset_dictionary_manifest.json"),
+                ("/builds/8/index.html", "builds/8/index.html"),
+            ):
+                self.assertEqual(pathlib.Path(handler.translate_path(url)), root / path)
+
     def test_build_packages_are_deterministic_and_separate_direct_files(self):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)
@@ -207,7 +224,7 @@ class AssetRouting(unittest.TestCase):
             for extension in server.DICTIONARY_EXTENSIONS:
                 write(f"dictionaries/9/{extension}/assets_dict.json", "{}")
 
-            self.assertEqual(server.required_distribution_manifest(root), "static_manifest.json")
+            self.assertEqual(server.required_distribution_manifest(root), (7, 9))
             omitted = [entry for entry in fixed_files if entry["path"] != "./" + server.QUEST_RECOVERY_MODULE]
             without_recovery = json.dumps({**json.loads(build_manifest), "files":omitted})
             write("static_manifest.json", without_recovery)
@@ -218,9 +235,11 @@ class AssetRouting(unittest.TestCase):
             write("builds/7/static_manifest.json", build_manifest)
             for path in ("sw.js", "build-state.js"):
                 write(path, "x" * len(local_files[path]))
+                self.assertEqual(server.required_distribution_manifest(root), (7, 9))
+                write(f"builds/7/{path}", "x" * len(local_files[path]))
                 with self.assertRaisesRegex(ValueError, rf"{re.escape(path)} の SHA-256"):
                     server.required_distribution_manifest(root)
-                write(path, local_files[path])
+                write(f"builds/7/{path}", local_files[path])
             write(wasm_path, "oops")
             with self.assertRaisesRegex(ValueError, r"reorsg_client_bg\.wasm の SHA-256"):
                 server.required_distribution_manifest(root)
@@ -230,11 +249,11 @@ class AssetRouting(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, r"png/assets_dict\.json の SHA-256"):
                 server.required_distribution_manifest(root)
             write(dictionary_path, "{}")
-            for path in ("shared/error-log.js", "builds/7/shared/error-log-storage.js"):
-                (root / path).unlink()
-                with self.assertRaisesRegex(ValueError, path):
-                    server.required_distribution_manifest(root)
-                write(path, path.removeprefix("builds/7/") if path.startswith("builds/7/") else "")
+            path = "builds/7/shared/error-log-storage.js"
+            (root / path).unlink()
+            with self.assertRaisesRegex(ValueError, path):
+                server.required_distribution_manifest(root)
+            write(path, path.removeprefix("builds/7/"))
             fixed_module = "builds/7/shared/error-log.js"
             write(fixed_module, "X" + fixed_module.removeprefix("builds/7/")[1:])
             with self.assertRaisesRegex(ValueError, fixed_module):
@@ -265,7 +284,7 @@ class AssetRouting(unittest.TestCase):
             scene.unlink()
             for entry in dictionary_entries:
                 (root / "dictionaries/9" / entry["path"]).unlink()
-            self.assertEqual(server.required_distribution_manifest(root), "static_manifest.json")
+            self.assertEqual(server.required_distribution_manifest(root), (7, 9))
             write("builds/7/packages/scene_0001.zip", "corrupt")
             with self.assertRaisesRegex(ValueError, r"packages/scene_0001\.zip"):
                 server.required_distribution_manifest(root)

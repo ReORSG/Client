@@ -119,10 +119,6 @@ def verify_fixed_distribution(root, latest, raw):
     for path in ("index.html", "sw.js", "build-state.js", QUEST_RECOVERY_MODULE, *BOOTSTRAP_FILES.values()):
         if path not in entries:
             raise ValueError(f"{build}/{path} が固定 Build の目録にありません。")
-    for path in ("sw.js", "build-state.js"):
-        verify_manifest_file(root, path, entries[path], "固定 Build")
-    for path in BOOTSTRAP_FILES:
-        required_file(root, path)
     dictionary_file = required_file(root, DICTIONARY_MANIFEST)
     validate_dictionary_size(DICTIONARY_MANIFEST, dictionary_file.stat().st_size)
     dictionary_bytes = dictionary_file.read_bytes()
@@ -142,6 +138,7 @@ def verify_fixed_distribution(root, latest, raw):
         expand_packages(root / directory, dictionary)
     else:
         verify_dictionary_files(root, directory, dictionary)
+    return build_id, version
 
 
 def verify_build_entry(index, build_id):
@@ -157,8 +154,7 @@ def required_distribution_manifest(root):
     manifest = read_manifest(raw, BUILD_MANIFEST)
     if type(manifest.get("schema_version")) is not int or manifest["schema_version"] not in (3, 4):
         raise ValueError(f"{BUILD_MANIFEST} の固定 Build Schema を確認できません。")
-    verify_fixed_distribution(root, manifest, raw)
-    return BUILD_MANIFEST
+    return verify_fixed_distribution(root, manifest, raw)
 
 
 def resolve_binding(mode, host=None, lan_network=None):
@@ -191,7 +187,22 @@ class LocalNetworkServer(http.server.ThreadingHTTPServer):
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
-                      ".wasm": "application/wasm", ".js": "text/javascript"}
+                      ".wasm": "application/wasm", ".js": "text/javascript", ".mjs": "text/javascript"}
+
+    def __init__(self, *args, distribution, **kwargs):
+        build, dictionary = distribution
+        # Keep the root URLs on the verified generations for the lifetime of this server.
+        self.publication_paths = {"/" + path: f"/builds/{build}/{artifact}"
+                                  for path, artifact in BOOTSTRAP_FILES.items()}
+        self.publication_paths.update({"/" + path: f"/builds/{build}/{path}"
+                                       for path in ("sw.js", "build-state.js", BUILD_MANIFEST)})
+        self.publication_paths["/"] = self.publication_paths["/index.html"]
+        self.publication_paths["/" + DICTIONARY_MANIFEST] = f"/dictionaries/{dictionary}/{DICTIONARY_MANIFEST}"
+        super().__init__(*args, **kwargs)
+
+    def translate_path(self, path):
+        url_path = urllib.parse.urlsplit(path).path
+        return super().translate_path(self.publication_paths.get(url_path, path))
     error_message_format = """<!doctype html>
 <html lang="ja">
 <head><meta charset="utf-8"><title>テスト配信のエラー</title></head>
@@ -400,7 +411,7 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
         report_startup_error("HTTPS_CERTIFICATE_LOAD_FAILED",
                              "証明書と秘密鍵を読み込めませんでした。ファイルの場所と組み合わせを確認してください。", error)
         return 1
-    handler = functools.partial(Handler, directory=str(root))
+    handler = functools.partial(Handler, directory=str(root), distribution=manifest)
     try:
         server = LocalNetworkServer((host, args.port), handler, allowed_network)
     except OSError as error:
@@ -416,7 +427,7 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     print(f"HTTPS ({args.mode}): https://{host}:{args.port}/", file=sys.stderr)
     print(f"Allowed client subnet: {allowed_network}", file=sys.stderr)
     print(f"Serving built files from: {root}", file=sys.stderr)
-    print(f"Distribution manifest: {manifest}", file=sys.stderr)
+    print(f"Distribution manifest: builds/{manifest[0]}/{BUILD_MANIFEST}", file=sys.stderr)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

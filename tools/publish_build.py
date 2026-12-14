@@ -136,30 +136,23 @@ def publish_build(root, source, document, validate_manifest, validate_assets=Non
             reserve_identity(document)
         if not published:
             candidate.rename(destination)
-        for path, artifact in BOOTSTRAP_FILES.items():
-            target = root / path
-            # The public entry must have matching markup, scripts and styles.
-            # Installed clients continue using the verified copy of their Active Build.
+        aliases = {**BOOTSTRAP_FILES, "sw.js": "sw.js", "build-state.js": "build-state.js"}
+        for path, artifact in aliases.items():
             staged = scratch / path
             staged.parent.mkdir(parents=True, exist_ok=True)
-            target.parent.mkdir(parents=True, exist_ok=True)
             staged.write_bytes((destination / artifact).read_bytes())
-            staged.replace(target)
-        worker = scratch / "sw.js"
-        worker.write_bytes((destination / "sw.js").read_bytes())
-        worker.replace(root / "sw.js")
-        state = scratch / "build-state.js"
-        state.write_bytes((destination / "build-state.js").read_bytes())
-        state.replace(root / "build-state.js")
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
         policy = root / "config.cfg"
         obsolete_policy = policy.is_file() and any(
             line.partition("#")[0].strip() == "schema_version: 1"
             for line in policy.read_text(encoding="utf-8").splitlines()
         )
         if replace_policy or not policy.exists() or obsolete_policy:
-            staged_policy = scratch / "config.cfg"
-            staged_policy.write_bytes((source / "config.cfg").read_bytes())
-            staged_policy.replace(policy)
+            (scratch / "config.cfg").write_bytes((source / "config.cfg").read_bytes())
+            aliases["config.cfg"] = "config.cfg"
         latest = scratch / MANIFEST
         latest.write_bytes(manifest)
+        for path in aliases:
+            (scratch / path).replace(root / path)
+        # Local HTTPS uses this commit marker to select a verified immutable Build.
         latest.replace(root / MANIFEST)
