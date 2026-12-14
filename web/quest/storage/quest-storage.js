@@ -308,7 +308,7 @@ class QuestStorage {
       return result;
     });
   }
-  recoveryState() {
+  recoveryState({continueFromDigest} = {}) {
     return this.#exclusive(async () => {
       const state = await transaction(value => ok(structuredClone(value)), "readonly");
       if (!state.ok) return state;
@@ -321,6 +321,16 @@ class QuestStorage {
           if (!cleaned.ok) result.checkpointCleanupError = cleaned.error;
         }
         return pending;
+      }
+      if (continueFromDigest !== undefined) {
+        const journal = reduce(state.value, "pendingQuestEntry");
+        if (!journal.ok) return journal;
+        if (journal.value?.previous_sha256 === continueFromDigest) {
+          const {old_run_id, quest_id} = journal.value;
+          return ok({kind:"paid_continue", result:{quest_run_id:old_run_id, quest_id},
+            checkpointDigest:continueFromDigest});
+        }
+        if (journal.value) return ok({kind:"quest_entry_pending"});
       }
       const entry = await this.#recoverEntry();
       if (!entry.ok) return entry;
@@ -396,6 +406,17 @@ class QuestStorage {
     const expired = () => fail("クエストの再挑戦操作が更新されました。");
     return this.#exclusive(async () => {
       if (!current()) return expired();
+      const pending = await transaction(state => reduce(state, "pendingQuestEntry"), "readonly");
+      if (!pending.ok) return pending;
+      if (pending.value !== null) {
+        const {old_run_id, quest_id, snapshot} = pending.value;
+        if (old_run_id !== identity.quest_run_id || quest_id !== identity.quest_id) return expired();
+        const prepared = await validate(snapshot);
+        if (!prepared.ok) return {...prepared, paidContinuePending:true};
+        if (!current()) return expired();
+        const saved = await this.#recoverEntry();
+        return saved.ok ? ok(snapshot) : {...saved, paidContinuePending:true};
+      }
       const directory = await opfsDirectory([".cache"]);
       const restored = await recoverCheckpointWrite(directory);
       if (!restored.ok) return restored;
@@ -415,7 +436,7 @@ class QuestStorage {
         : expired());
       if (!committed.ok) return committed;
       const saved = await this.#recoverEntry();
-      return saved.ok ? ok(next.value.snapshot) : saved;
+      return saved.ok ? ok(next.value.snapshot) : {...saved, paidContinuePending:true};
     });
   }
   async #recoverEntry() {

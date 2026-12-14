@@ -2463,11 +2463,17 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   assert.equal(env.files.get(path),next);
   assert.equal(env.records.get("state").balances[1],1);
   env.failures.add(path);
-  assert.equal((await storage.retryCheckpoint(identity, capacity, validate)).ok, false);
+  const interrupted = await storage.retryCheckpoint(identity, capacity, validate);
+  assert.equal(interrupted.ok, false);
+  assert.equal(interrupted.paidContinuePending, true);
   assert.equal(env.files.get(path), next);
   assert.equal(env.records.get("state").balances[1],0);
   assert.ok(env.records.get("state").quest_entry_pending);
+  const digest = createHash("sha256").update(next).digest("hex");
+  assert.equal((await storage.recoveryState({continueFromDigest:digest})).value.kind, "paid_continue");
   env.failures.delete(path);
+  assert.equal((await storage.retryCheckpoint(identity,
+    () => assert.fail("A paid continue must not calculate a new charge"), validate)).ok, true);
   assert.equal((await storage.recoveryState()).value.kind, "resume_confirmation");
   const retried = await storage.readCheckpoint();
   assert.equal(retried.ok, true, JSON.stringify(retried));

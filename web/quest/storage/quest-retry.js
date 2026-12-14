@@ -10,9 +10,10 @@ export async function retrySavedQuest(context, expectedDigest, current = () => t
   const storage = acquired.value;
   const attempt = await boundary(async () => {
     if (!current()) return expired();
-    const saved = await storage.recoveryState();
+    const saved = await storage.recoveryState({continueFromDigest:expectedDigest});
     if (!saved.ok) return saved;
-    if (saved.value.kind !== "defeat_confirmation" || saved.checkpointDigest !== expectedDigest)
+    if (!["defeat_confirmation", "paid_continue"].includes(saved.value.kind) ||
+        saved.checkpointDigest !== expectedDigest)
       return fail("再挑戦する保存データが更新されました。");
     if (!current()) return expired();
     return saveQuestRetry(context, storage, {...saved.value.result, party:saved.value.party},
