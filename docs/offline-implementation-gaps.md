@@ -1,6 +1,6 @@
 # オフライン版の未確定事項
 
-確認した仕様は `e1826e5`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
+確認した仕様は `90d3edd`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
 
 ## 仕様から判断できない事項
 
@@ -16,10 +16,12 @@
 | オンライン編成・強化 | Server 所持正本と編成 API の接続、Server 側 rank 検証、個別強化の採用範囲を確認します。 [UI-11〜16](../../Specifications/design/programming/ui_operation_findings.md) |
 | 肩書・BGMの追加採用 | 肩書を採用する場合の合成Character IDと配布辞書の対応、複数BGMから曲を明示選択する場合の登録名と切替条件のみ、追加判断が必要です。 [仕様の残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
 | ストーリー閲覧 | 起動ページ `AdvRedirectPage.html` の辞書照合・取込と、遷移前に既読フラグを書き込む処理を実装済みです。入口・一覧・復帰と閲覧条件は確定待ちです。 [STORY-01](../../Specifications/design/programming/offline_remaining_issues.md) |
-| Quest 分類・挑戦条件 | ストーリー4系列と通常Questの7桁IDの採番を実装しました。曜日の端末タイムゾーン・JST代替と、グランの直前階クリア判定を出撃選択・採番に接続しました。曜日切替後の保存済みRunの再開・敗北再挑戦、チャレンジ解放、鍵の正式ItemID・消費／復旧は確定待ちです。騎士伝は保留対象です。 [QUEST-01～03](../../Specifications/design/programming/offline_remaining_issues.md) |
+| Quest 分類・挑戦条件 | ストーリー4系列と通常Questの7桁IDの採番を実装しました。曜日の端末タイムゾーン・JST代替と、グランの直前階クリア判定を出撃選択・採番に接続しました。保存済みRunの再開・有料コンティニューには新規出撃の曜日条件を適用しません。チャレンジ解放、鍵の正式ItemID・入手方法、クー館の残り時間の配置は確定待ちです。鍵を必要とする出撃は保留です。騎士伝は保留対象です。 [QUEST-01～03](../../Specifications/design/programming/offline_remaining_issues.md) |
 | ストーリー全開放 | 失効する範囲はストーリー固有初回報酬と全Questの固定初回報酬に確定しました。入口はモード確定後の設定です。後から追加されたQuestにも経済正本の資格喪失を適用します。設定・報酬との接続には全開放と資格喪失の保存キー・初期値が必要です。固有報酬の付与条件と解除時の扱いは確定待ちです。 [STORY-03](../../Specifications/design/programming/offline_remaining_issues.md) |
 
 ## 本番データまたは受入資料で確認する事項
+
+聖王石によるコンティニューは、残高とSnapshotの入場Journalを同じIDBトランザクションで確定し、OPFS反映を復旧できます。グラン・クー館の鍵の消費とクー館の期限表示、オンライン戦闘入口でのリソース解放は接続・検証が残っています。
 
 Scene v2の座標を1280×720等倍に変更し、可変幅ボタンと押下縮小に対応しました。公開Sceneの現行エディター出力との照合、実アトラスの部品寸法、実機での描画・タップの一致は受入確認に残ります。 [Scene出力](../../Specifications/design/client/scene_json_schema.md)
 
