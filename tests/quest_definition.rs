@@ -2914,6 +2914,46 @@ fn unresolved_skill_blocks_only_its_quest() {
         ])
     );
     assert_eq!(options["characters"][0]["character_id"], 1009);
+    let empty = json!({"owned_instance_id":0,"character_id":0,"level":0,"limit_break":0});
+    let mut economy = json!({"initialized":true,"story_read_flags":{},"quest_clear_flags":{},
+        "balances":{"1":0,"2":0,"3":0,"4":0},"episode_pt_by_character_id":{},
+        "inventory_revision":0,"next_owned_instance_id":5,"offline_balance_revision":0,
+        "next_run_id":1,"next_gacha_operation_id":1,"last_gacha_time_us":"0",
+        "gacha_receipts":{},"results":{},"applied_runs":[],
+        "owned_characters":vec![empty; 9_999]});
+    for id in 1..=4 {
+        economy["owned_characters"][id - 1] = json!({
+            "owned_instance_id":id,"character_id":1009,"level":1,"limit_break":0
+        });
+    }
+    let grid = |order| {
+        complete_catalog
+            .saved_party_choices(&economy, &Value::Null, &order)
+            .unwrap()["candidate_grid"]
+            .clone()
+    };
+    let candidates = grid(json!({"sort":"acquisition"}));
+    assert_eq!(candidates["frame"], "ui.window.unit_single");
+    let remove = json!({"reference":"ui.button.select_remove_unit_single","row":0,"column":0});
+    assert_eq!(candidates["remove"], remove);
+    assert_eq!(
+        candidates["candidates"],
+        json!([
+            {"owned_instance_id":1,"row":0,"column":1},
+            {"owned_instance_id":2,"row":0,"column":2},
+            {"owned_instance_id":3,"row":1,"column":0},
+            {"owned_instance_id":4,"row":1,"column":1}
+        ])
+    );
+    let filtered = grid(json!({"attribute":1}));
+    assert_eq!(filtered["remove"], remove);
+    assert_eq!(filtered["candidates"], json!([]));
+    let reversed = grid(json!({"sort":"acquisition","descending":true}));
+    assert_eq!(reversed["remove"], remove);
+    assert_eq!(
+        reversed["candidates"][0],
+        json!({"owned_instance_id":4,"row":0,"column":1})
+    );
     assert_eq!(options["abilities"][0]["ability_id"], 1);
     assert_eq!(
         options["abilities"][0]["allowed_attributes"],

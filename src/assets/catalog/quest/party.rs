@@ -1,6 +1,8 @@
 use super::super::Catalog;
 use serde_json::{Value, json};
 
+const CANDIDATE_COLUMNS: usize = 3;
+
 impl Catalog {
     pub(crate) const PARTY_MASTERS_UNAVAILABLE: &str = "編成を検証するMasterが未取得です。";
 
@@ -117,6 +119,26 @@ impl Catalog {
                 Some(character)
             })
             .collect();
+        let slots: Vec<_> = owned
+            .iter()
+            .enumerate()
+            .map(|(index, character)| {
+                // Slot = sorted candidate index + 1. Row = slot / 3, column = slot % 3.
+                let slot = index + 1;
+                json!({
+                    "owned_instance_id": character["owned_instance_id"],
+                    "row": slot / CANDIDATE_COLUMNS,
+                    "column": slot % CANDIDATE_COLUMNS,
+                })
+            })
+            .collect();
+        choices["candidate_grid"] = json!({
+            "columns": CANDIDATE_COLUMNS,
+            "scene": "edit_quest_formation",
+            "frame": "ui.window.unit_single",
+            "remove": {"reference": "ui.button.select_remove_unit_single", "row": 0, "column": 0},
+            "candidates": slots,
+        });
         choices["characters"] = json!(owned);
         Ok(choices)
     }
