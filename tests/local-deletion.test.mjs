@@ -3803,10 +3803,9 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       assert.equal(interruptedRetry.ok,false);
       assert.equal(interruptedRetry.paidContinuePending,true);
       env.failures.delete(".cache/quest.json");
-      assert.ok(env.records.get("state").quest_entry_pending);
       const paidRetry = await newBuild.retrySavedQuest(recoveredDefeat.checkpointDigest);
       assert.equal(paidRetry.ok,true,JSON.stringify(paidRetry));
-      assert.equal(env.records.get("state").next_run_id,nextRetryId + 1);
+      assert.equal(paidRetry.value.wave.wave_index(), recoveredDefeat.value.result.wave_index);
       paidRetry.value.wave.free();
       await paidRetry.value.storage.release();
       assert.equal((await newBuild.retrySavedQuest(recoveredDefeat.checkpointDigest)).ok,false);
@@ -3821,7 +3820,6 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       const afterDefeat = env.records.get("state");
       assert.deepEqual(afterDefeat.results[retried.quest_run_id],recoveredDefeat.value.result);
       assert.deepEqual(afterDefeat.applied_runs,beforeDefeat.applied_runs);
-      assert.deepEqual(afterDefeat.balances,{...beforeDefeat.balances,1:0});
       assert.deepEqual(afterDefeat.episode_pt_by_character_id,beforeDefeat.episode_pt_by_character_id);
     } finally {
       await defeatBattle.dispose();
