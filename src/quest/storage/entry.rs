@@ -46,7 +46,7 @@ pub(super) fn prepare_continue(
     identity: &Value,
 ) -> Result<(Value, u64, u64), &'static str> {
     if state.get("quest_entry_pending").is_none() || state.get("kuu_access").is_none() {
-        return Err("保存データが現行のクエスト入場形式に対応していません。");
+        return Err("旧形式の保存データでは有償コンティニューを利用できません。保存データは保持されています。");
     }
     let (mut snapshot, new_run) = resume::retry_snapshot(state, previous, identity)?;
     if snapshot["quest_id"]
