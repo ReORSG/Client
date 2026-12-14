@@ -190,6 +190,15 @@ impl Scene {
         {
             return Err("asset_order must contain each normal asset exactly once".into());
         }
+        for (reference, entry) in &entries {
+            if !reference.starts_with("ui.button.") {
+                reject_button_appearance(entry).map_err(|error| format!("{reference}: {error}"))?;
+            }
+        }
+        for (name, entry) in &self.assets.background {
+            reject_button_appearance(entry)
+                .map_err(|error| format!("background.{name}: {error}"))?;
+        }
         for list in [&self.critical, &self.prefetch] {
             let mut all_entries = entries.clone();
             for (prefix, map) in [
@@ -220,6 +229,20 @@ impl Scene {
         }
         Ok(transitions)
     }
+}
+
+fn reject_button_appearance(entry: &Value) -> Result<(), &'static str> {
+    if entry.get("repeat_width").is_some()
+        || entry.get("press_scale").is_some()
+        || entry["state"].as_object().is_some_and(|states| {
+            states
+                .values()
+                .any(|state| state.get("repeat").is_some() || state.get("edge_layout").is_some())
+        })
+    {
+        return Err("button appearance is only valid on a normal button");
+    }
+    Ok(())
 }
 
 fn title_gameplay_button(button: &Value) -> bool {
@@ -360,6 +383,7 @@ fn collect_button_transition(
     button: &Value,
     transitions: &mut Vec<(String, Transition)>,
 ) -> Result<(), String> {
+    validate_button_appearance(button).map_err(|error| format!("ui.button.{name}: {error}"))?;
     if button.get("action").is_some() {
         return Err(format!("ui.button.{name}: Scene v52 has no action key"));
     }
@@ -370,6 +394,114 @@ fn collect_button_transition(
             .validate()
             .map_err(|error| format!("ui.button.{name}: {error}"))?;
         transitions.push((format!("ui.button.{name}"), transition));
+    }
+    Ok(())
+}
+
+fn validate_button_appearance(button: &Value) -> Result<(), &'static str> {
+    use crate::serialization::value::number;
+    if button
+        .get("press_scale")
+        .is_some_and(|value| !number(value).is_some_and(|scale| (0.02..=1.0).contains(&scale)))
+    {
+        return Err("invalid press_scale");
+    }
+    let repeated = if let Some(width) = button.get("repeat_width") {
+        if !width
+            .as_u64()
+            .is_some_and(|width| (1..=8192).contains(&width))
+        {
+            return Err("invalid repeat_width");
+        }
+        true
+    } else {
+        false
+    };
+    if repeated || button.get("press_scale").is_some() {
+        let states = button["state"].as_object().ok_or("missing button states")?;
+        if states.len() != 2 || !states.contains_key("idle") || !states.contains_key("on push") {
+            return Err("expected idle and on push states");
+        }
+    }
+    for name in ["idle", "on push"] {
+        let state = &button["state"][name];
+        if repeated {
+            validate_button_part(state, true, true)?;
+            validate_button_part(&state["repeat"], false, true)?;
+            if let Some(layout) = state.get("edge_layout") {
+                let layout = layout.as_object().ok_or("invalid edge_layout")?;
+                match layout.get("mode").and_then(Value::as_str) {
+                    Some("left" | "right") if layout.len() == 1 => {}
+                    Some("both")
+                        if layout.len() == 3
+                            && ["left", "right"].iter().all(|key| {
+                                layout
+                                    .get(*key)
+                                    .and_then(Value::as_u64)
+                                    .is_some_and(|n| (1..=8192).contains(&n))
+                            }) => {}
+                    Some("separate") if layout.len() == 2 => validate_button_part(
+                        layout.get("right").ok_or("missing right edge")?,
+                        false,
+                        true,
+                    )?,
+                    _ => return Err("invalid edge_layout"),
+                }
+            }
+        } else if state.get("repeat").is_some() || state.get("edge_layout").is_some() {
+            return Err("button repeat requires repeat_width");
+        } else if button.get("press_scale").is_some() {
+            validate_button_part(state, false, false)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_button_part(part: &Value, edge: bool, optional_uv: bool) -> Result<(), &'static str> {
+    use crate::serialization::value::number;
+    let safe = |path: &Value| {
+        path.as_str()
+            .and_then(|path| path.strip_prefix("./assets/"))
+            .is_some_and(crate::assets::browser_policy::safe_asset)
+    };
+    let fields = part.as_object().ok_or("missing button image source")?;
+    if fields.keys().any(|key| {
+        !matches!(key.as_str(), "file" | "uv" | "source")
+            && !(edge && matches!(key.as_str(), "repeat" | "edge_layout"))
+    }) {
+        return Err("invalid button image fields");
+    }
+    if let Some(source) = part.get("source") {
+        if part.get("file").is_some()
+            || part.get("uv").is_some()
+            || source["type"] != "plist_sprite"
+            || !safe(&source["plist"])
+            || source["sprite"].as_str().is_none_or(str::is_empty)
+        {
+            return Err("invalid button sprite source");
+        }
+    } else {
+        if !safe(&part["file"]) {
+            return Err("invalid button image path");
+        }
+        if let Some(uv) = part.get("uv") {
+            let coords = ["u0", "v0", "u1", "v1"].map(|key| number(&uv[key]));
+            let [Some(u0), Some(v0), Some(u1), Some(v1)] = coords else {
+                return Err("invalid button UV");
+            };
+            if uv.as_object().is_none_or(|uv| uv.len() != 4)
+                || u0 < 0.0
+                || v0 < 0.0
+                || u1 > 1.0
+                || v1 > 1.0
+                || u0 >= u1
+                || v0 >= v1
+            {
+                return Err("invalid button UV");
+            }
+        } else if !optional_uv {
+            return Err("missing button UV");
+        }
     }
     Ok(())
 }
@@ -398,9 +530,10 @@ fn collect_shown_transitions(
                 collect_button_transition(name, &asset["data"], transitions)?;
             }
             Some("toggle button") => {
+                reject_button_appearance(&asset["data"])?;
                 collect_shown_transitions(&asset["data"], depth + 1, transitions)?
             }
-            _ => {}
+            _ => reject_button_appearance(&asset["data"])?,
         }
     }
     Ok(())
@@ -420,6 +553,8 @@ pub(super) fn collect_placed_dictionary_paths<'a>(entry: &'a Value, paths: &mut 
     if let Some(states) = entry["state"].as_object() {
         for state in states.values() {
             insert_dictionary_asset_path(state, paths);
+            insert_dictionary_asset_path(&state["repeat"], paths);
+            insert_dictionary_asset_path(&state["edge_layout"]["right"], paths);
         }
     }
     if let Some(textures) = entry["embedded_textures"].as_array() {
