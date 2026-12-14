@@ -57,9 +57,9 @@ export function createQuestRecoveryUI(runtime, {
         : result?.kind === "invalid_published_data" ? "修正版を確認"
         : result?.kind === "missing" ? "ゲームデータを再ダウンロード" : "再試行";
     questResume.hidden = !canEnter;
-    questResume.textContent = defeated ? "再挑戦" : "再開";
+    questResume.textContent = defeated ? "コンティニュー（聖王石1個）" : "再開";
     questResume.disabled = getBattleEntry() === null || isBusy();
-    questRecoveryDelete.textContent = defeated ? "再挑戦しない" : canEnter ? "再開しない" : "保存データを削除";
+    questRecoveryDelete.textContent = defeated ? "撤退" : canEnter ? "再開しない" : "保存データを削除";
     questRecoveryStatus.textContent = "";
     if (!questRecoveryPanel.hidden) {
       if (storageBusy) {
@@ -191,6 +191,10 @@ export function installQuestRecoveryActions(runtime, {
       return;
     }
     if (await restoreQuest()) await prepareGameData(false);
+    if (["defeat_confirmation", "defeat_verified"].includes(failed?.kind) && current()) {
+      const returned = await runtime.returnForQuestRecovery("quest_select");
+      if (!returned.ok) showError(returned.error, "クエスト選択に戻れませんでした。", returned.code);
+    }
   });
 
   return () => questRecoveryBusy;

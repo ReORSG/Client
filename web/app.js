@@ -380,7 +380,7 @@ async function start(networkOnly, signal, normal, title, reportProgress) {
   };
   const {enterQuestScene, runAdmission} = prepareQuestAdmissionScene(runtime, view, sceneAssets,
     {sceneVersion, questSceneTransition, showError});
-  const returnHome = () => runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId);
+  const returnToQuestSelect = () => runtime.transition("quest_select", sceneVersion, sceneAssets.dictionaryGenerationId);
   runtime.returnForQuestRecovery = name => {
     if (!view.renderer.restoreFailed) return runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
     if (!isCurrentRuntime()) return fail("画面が変更されました。");
@@ -441,7 +441,7 @@ async function start(networkOnly, signal, normal, title, reportProgress) {
     refreshOfflineEconomy, questPartyMessages, showError,
   });
   const {rewardView, defeatView, isEnteringDefeatRetry} = mountQuestResultViews(runtime, {
-    current:isCurrentRuntime, getHomeVisit, returnHome, restoreQuest,
+    current:isCurrentRuntime, getHomeVisit, returnToQuestSelect, restoreQuest,
     refreshGameData:() => prepareGameData(false), enterQuestScene, questSceneTransition, runAdmission,
   });
   const disposeLocal = runtime.disposeLocalControllers;

@@ -100,7 +100,7 @@ export class QuestRewardView {
 
   async #leaveAcknowledged(current, transition) {
     const left = await boundary(() => transition
-      ? transition(["home", "quest_select"]) : this.onAcknowledged());
+      ? transition(["quest_select"]) : this.onAcknowledged());
     const outcome = left.ok ? left.value : left;
     if (!current()) return outcome;
     if (outcome.ok) {
@@ -108,8 +108,8 @@ export class QuestRewardView {
     }
     else {
       this.status.textContent = storageError(outcome, "QUEST_REWARD_RETURN_FAILED",
-        "報酬の確認は保存済みです。ホームに戻れませんでした。");
-      this.button.textContent = "ホームに戻る";
+        "報酬の確認は保存済みです。クエスト選択に戻れませんでした。");
+      this.button.textContent = "クエスト選択へ戻る";
     }
     return outcome;
   }

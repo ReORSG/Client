@@ -1331,7 +1331,7 @@ test("Quest defeat retries home navigation without deleting the checkpoint again
   const retry = controls.get("#offline-quest-defeat-retry");
   const decline = controls.get("#offline-quest-defeat-decline");
   const alone = await display.close(async allowed => {
-    assert.deepEqual(allowed,["home","quest_select"]);
+    assert.deepEqual(allowed,["quest_select"]);
     assert.equal(deletes,1);
     return {ok:true,value:null};
   });
@@ -1377,7 +1377,7 @@ test("Quest reward receipt retries navigation without acknowledging twice", asyn
   const button = controls.get("#offline-quest-reward-action");
   assert.equal((await view.receive()).ok,false);
   const deferred = await view.close(async allowed => {
-    assert.deepEqual(allowed,["home","quest_select"]);
+    assert.deepEqual(allowed,["quest_select"]);
     assert.equal(acknowledged,1);
     return {ok:true,value:null};
   });
@@ -1386,7 +1386,7 @@ test("Quest reward receipt retries navigation without acknowledging twice", asyn
   assert.equal(visits,0);
   await button.onclick();
   assert.equal(panel.hidden,false);
-  assert.equal(button.textContent,"ホームに戻る");
+  assert.equal(button.textContent,"クエスト選択へ戻る");
   await button.onclick();
   assert.equal(panel.hidden,true);
   assert.deepEqual([acknowledged,visits],[1,2]);

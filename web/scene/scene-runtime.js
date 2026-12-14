@@ -189,6 +189,7 @@ export class SceneRuntime {
       : await this.#prepareWithDeadline(ticket, acceptedAt, stage);
     const finished = this.#call("finishTransition", ticket, result.ok);
     if (!finished.ok) return finished;
+    if (result.ok && enteringBattle) this.clearSceneStack();
     if (result.ok && !enteringBattle)
       this.#questLoadingOrigin = questAuthorized && name === "loading" ? previous?.scene : undefined;
     this.#adapters.setLoading(false);

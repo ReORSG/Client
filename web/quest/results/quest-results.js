@@ -5,17 +5,18 @@ import {QuestDefeatView} from "./quest-defeat-view.js";
 import {QuestRewardView} from "./quest-reward-view.js";
 
 export function mountQuestResultViews(runtime, {
-  current, getHomeVisit, returnHome, restoreQuest, refreshGameData,
+  current, getHomeVisit, returnToQuestSelect, restoreQuest, refreshGameData,
   enterQuestScene, questSceneTransition, runAdmission,
 }) {
   const rewardView = new QuestRewardView(document.querySelector("#offline-quest-reward"),
     id => runtime.gameAssets.offlineItemLabel(id), async () => {
-      if (!getHomeVisit()) return returnHome();
-      const restored = await restoreQuest();
-      if (restored && current()) await refreshGameData();
-      return ok(null);
+      if (getHomeVisit()) {
+        const restored = await restoreQuest();
+        if (restored && current()) await refreshGameData();
+      }
+      return returnToQuestSelect();
     }, () => runtime.gameAssets.characterChoices());
-  const defeatView = new QuestDefeatView(document.querySelector("#offline-quest-defeat"), returnHome);
+  const defeatView = new QuestDefeatView(document.querySelector("#offline-quest-defeat"), returnToQuestSelect);
   const isEnteringDefeatRetry = installQuestResults(runtime, {
     enterQuestScene, questSceneTransition, defeatView, rewardView, runAdmission,
   });

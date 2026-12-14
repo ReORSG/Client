@@ -41,7 +41,7 @@ export class QuestDefeatView {
         if (this.#choice !== choices) return abandoned;
         this.#deleted = true;
       }
-      return transition ? transition(["home", "quest_select"]) : this.leave();
+      return transition ? transition(["quest_select"]) : this.leave();
     });
     const result = attempt.ok ? attempt.value : attempt;
     if (this.#choice !== choices) return result;
@@ -52,7 +52,7 @@ export class QuestDefeatView {
       if (!result.ok) this.status.textContent = result.code === "QUEST_START_REWARD_CAPACITY"
         ? storageError(result, result.code, result.error, result.capacity)
         : storageError(result, "QUEST_DEFEAT_ACTION_FAILED",
-          retry ? "再挑戦を開始できませんでした。" : "ホームに戻る処理を完了できませんでした。");
+          retry ? result.error : "クエスト選択に戻れませんでした。");
       this.#busy = false;
       this.retry.disabled = this.#deleted;
       this.decline.disabled = false;
