@@ -1,5 +1,5 @@
-import {backgroundGeometry, imageGeometry, windowGeometry} from "../graphics/scene-geometry.js";
-import {imageSource} from "./scene-image-source.js";
+import {backgroundGeometry, buttonGeometry, imageGeometry, windowGeometry} from "../graphics/scene-geometry.js";
+import {imageParts} from "./scene-image-source.js";
 
 export async function loadSceneModel(view, state, model, assets) {
   const images = [];
@@ -21,11 +21,26 @@ export async function loadSceneModel(view, state, model, assets) {
       model.animation = animation;
     } else {
       for (const key of model.imageStates) {
-        const source = imageSource(model, key);
-        path = source.source?.plist ?? source.file;
-        const image = await assets.image(source, {signal});
-        images.push(image);
-        if (cancelled()) return;
+        const parts = imageParts(model, key);
+        const surfaces = [];
+        for (const source of parts) {
+          path = source.source?.plist ?? source.file;
+          const image = await assets.image(source, {signal});
+          images.push(image);
+          surfaces.push(image);
+          if (cancelled()) return;
+        }
+        const [source] = parts;
+        const [image] = surfaces;
+        if (parts.length > 1) {
+          const {width,height,layers} = buttonGeometry(surfaces.map((surface, index) => ({
+            width:surface.width, height:surface.height, uv:parts[index].uv,
+          })), model.data.repeat_width, source.edge_layout);
+          sprites.set(key, {geometry:{width,height}, surfaces, layers:layers.map(([index, patch]) => ({
+            image:surfaces[index], geometry:{width,height, patches:[patch]},
+          }))});
+          continue;
+        }
         let geometry;
         switch (model.kind) {
           case "background": geometry = backgroundGeometry(image); break;
@@ -78,10 +93,12 @@ export function invalidateSceneModel(state, model, renderer) {
     model.animation.dispose();
     model.animation = null;
   }
-  for (const {image} of model.states.values()) {
-    renderer.release(image);
-    state.images.delete(image);
-    image.close?.();
+  for (const {image, surfaces} of model.states.values()) {
+    for (const surface of surfaces ?? [image]) {
+      renderer.release(surface);
+      state.images.delete(surface);
+      surface.close?.();
+    }
   }
   model.states.clear();
   state.ready.delete(model.ref);

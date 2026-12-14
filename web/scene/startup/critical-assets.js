@@ -2,7 +2,7 @@ import {rustCore} from "../../shared/rust-core.js";
 import {fail, ok} from "../../shared/io.js";
 import {confirmPlistSpriteFiles} from "../../graphics/atlas/plist-sprite.js";
 import {confirmAnimationFiles} from "../../graphics/animation-assets.js";
-import {imageSource} from "../scene-image-source.js";
+import {imageParts} from "../scene-image-source.js";
 
 export async function confirmCriticalSceneFiles(scene, assets, signal) {
   signal?.throwIfAborted();
@@ -23,7 +23,7 @@ export async function confirmCriticalSceneBindings(bindings, assets, signal) {
     try {
       let sources = [source];
       if (model?.kind === "animation") sources = [model.data];
-      else if (model) sources = model.imageStates.map(state => imageSource(model, state));
+      else if (model) sources = model.imageStates.flatMap(state => imageParts(model, state));
       for (const source of sources) {
         signal?.throwIfAborted();
         const path = source?.source?.plist ?? source?.file;

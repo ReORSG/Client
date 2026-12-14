@@ -41,7 +41,8 @@ function appendSpriteNodes(view, state, models, pressedReference, nodes) {
     const {sprite:display, node:geometry} = displays[index];
     const sprite = model.states.get(display.key);
     if (!sprite) continue;
-    nodes.push({...sprite, ...geometry, ref:model.ref,
+    const hitGeometry = model.kind === "button" ? model.states.get("idle")?.geometry : undefined;
+    nodes.push({...sprite, ...geometry, hitGeometry, ref:model.ref,
       button:model.kind === "button" || model.kind === "toggle button",
       interactive:display.interactive && state.ready.has(model.ref)});
   }

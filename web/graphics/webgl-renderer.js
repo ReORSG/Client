@@ -132,8 +132,14 @@ export class WebGLRenderer {
     }
   }
   drawNode(node) {
+    if (node.layers) {
+      for (const layer of node.layers) this.drawSprite({...node,...layer});
+    } else this.drawSprite(node);
+  }
+
+  drawSprite(node) {
     const gl=this.gl;
-    const plan=renderDrawGeometry({matrix:node.matrix,geometry:node.geometry,clip:node.clip},
+    const plan=renderDrawGeometry({matrix:node.drawMatrix??node.matrix,geometry:node.geometry,clip:node.clip},
       this.view,{width:this.rect.width,height:this.rect.height},{width:this.canvas.width,height:this.canvas.height});
     if(!plan)return;
     gl.enable(gl.SCISSOR_TEST);gl.scissor(...plan.scissor);
@@ -150,7 +156,7 @@ export class WebGLRenderer {
   hit(node,clientX,clientY) {
     const origin = this.pointerOrigin();
     if (!origin) return false;
-    return renderGeometry("hit",{matrix:node.matrix,geometry:node.geometry,clip:node.clip,visible:node.visible},
+    return renderGeometry("hit",{matrix:node.matrix,geometry:node.hitGeometry??node.geometry,clip:node.clip,visible:node.visible},
       this.view,origin,clientX,clientY);
   }
   hitViewport(clientX, clientY) {

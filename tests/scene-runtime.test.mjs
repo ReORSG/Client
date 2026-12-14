@@ -3140,9 +3140,12 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   const refs=["ui.toggle button.a","ui.toggle button.b"];
   const revealed = "ui.button.revealed";
   const sprite = {uv:{u0:0,v0:0,u1:1,v1:1}};
+  const repeated = {file:"./assets/ui/edge.png",repeat:{file:"./assets/ui/tile.png"},
+    edge_layout:{mode:"separate",right:{file:"./assets/ui/right.png"}}};
   const a = {...toggle("on"),events:[{type:"show",asset:{
     group:"button",name:"revealed",layer:2,critical:false,prefetch:false,
-    data:{px:80,py:0,sx:2,sy:0.5,rotate:0,state:{idle:sprite,"on push":sprite}},
+    data:{px:80,py:0,sx:2,sy:0.5,rotate:0,repeat_width:64,press_scale:0.5,
+      state:{idle:repeated,"on push":repeated}},
   }}]};
   const b = {...toggle("off"),events:[{type:"show",asset:{
     group:"button",name:"hidden",layer:3,critical:true,prefetch:false,
@@ -3159,10 +3162,18 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   assert.equal(view.commit(prepared.value).ok,true);
   await view.current.models.get(revealed).pending;
   const background = renderer.nodes.find(node => node.ref === "background.main");
-  assert.equal(background.geometry.width,1920);
-  assert.equal(background.geometry.height,1080);
+  assert.equal(background.geometry.width,1280);
+  assert.equal(background.geometry.height,720);
   assert.equal(view.buttonData(revealed).sx,2);
-  assert.deepEqual(renderer.nodes.find(node=>node.ref===revealed).matrix,[2,0,0,0.5,80,0]);
+  const revealNode = renderer.nodes.find(node=>node.ref===revealed);
+  assert.deepEqual(revealNode.matrix,[2,0,0,0.5,80,0]);
+  assert.equal(revealNode.hitGeometry.width,64);
+  assert.equal(revealNode.layers.length,3);
+  assert.equal(reads.filter(path => path === "./assets/ui/right.png").length,2);
+  const [pressed] = view.logic(view.current,"spriteNodes",[[revealed,revealNode.matrix]],revealed);
+  assert.equal(pressed.sprite.key,"idle");
+  assert.deepEqual(pressed.node.drawMatrix,[1,0,0,0.25,80,0]);
+  assert.deepEqual(pressed.node.matrix,revealNode.matrix);
   assert.equal(reads.includes("./assets/ui/hidden-idle.png"),false);
   const model=view.current.models.get(refs[1]), image=model.states.get("on").image;
   const missing = view.toggle(refs[1]);

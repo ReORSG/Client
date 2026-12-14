@@ -23,7 +23,7 @@ impl View {
         let kind = model["kind"].as_str().unwrap_or_default();
         let key = match kind {
             "button" => {
-                if pressed == reference {
+                if pressed == reference && model["data"]["press_scale"].is_null() {
                     PRESSED
                 } else {
                     IDLE
@@ -53,7 +53,21 @@ impl View {
 
     pub(super) fn sprite_node(&self, reference: &str, pressed: &Value, matrix: &Value) -> Outcome {
         let sprite = self.sprite(reference, pressed)?;
-        let node = self.scroll_node(reference, &json!({"matrix": matrix}))?;
+        let mut node = self.scroll_node(reference, &json!({"matrix": matrix}))?;
+        if pressed == reference
+            && let Some(scale) = self
+                .models
+                .get(reference)
+                .filter(|model| model["kind"] == "button")
+                .and_then(|model| number(&model["data"]["press_scale"]))
+        {
+            let mut draw = node["matrix"].clone();
+            // Uniform local press scale multiplies only the linear terms of the affine matrix.
+            for index in 0..4 {
+                draw[index] = json!(number(&draw[index]).ok_or("Invalid matrix")? * scale);
+            }
+            node["drawMatrix"] = draw;
+        }
         Ok(json!({"sprite": sprite, "node": node}))
     }
 
