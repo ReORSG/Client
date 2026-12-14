@@ -79,22 +79,34 @@ impl RestoredWave {
             || self.active_normal.is_some()
             || self.active_skill.is_some()
             || !self.pending_turn_reactions.is_empty()
+            || !self.queues.normal().is_empty()
+            || !self.queues.skills().is_empty()
             || self.living_wave_sides()? != (true, true)
         {
             return Ok(None);
         }
-        let awake = self
+        let awake = |actor: &game_logic::model::CharacterBattle| {
+            actor.hp.current_hp > 0.0
+                && !status_abnormality::contains(actor, StatusAbnormalityID::Coma)
+        };
+        // The living-side check guarantees the set contains at least one ally.
+        if self
             .roster
             .allies
             .iter()
-            .chain(&self.roster.enemies)
-            .any(|placed| {
-                let actor = &placed.battle.actor;
-                actor.hp.current_hp > 0.0
-                    && !status_abnormality::contains(actor, StatusAbnormalityID::Coma)
-            });
-        if awake {
+            .any(|ally| awake(&ally.battle.actor))
+        {
             return Ok(None);
+        }
+        for placed in &self.roster.enemies {
+            let actor = &placed.battle.actor;
+            let enemy = self
+                .metadata
+                .enemy(actor.id)
+                .ok_or(Error::InvalidValue("Quest Wave enemy metadata"))?;
+            if enemy.objecttype == 0 && enemy.attack as f32 > 0.0 && awake(actor) {
+                return Ok(None);
+            }
         }
         self.update_turn(None, true).map(Some)
     }
