@@ -222,6 +222,45 @@ fn quest_cleared(state: &Value, id: &Value) -> Result<bool, &'static str> {
     Ok(quest_clear_flags(state)?.contains_key(&quest_clear_key(id)?))
 }
 
+fn quest_admission_restriction(
+    state: &Value,
+    id: &Value,
+    weekday: &Value,
+) -> Result<Option<&'static str>, &'static str> {
+    use super::categories::{NormalQuestKind, NormalQuestNumber};
+    let id = id
+        .as_u64()
+        .and_then(|id| u32::try_from(id).ok())
+        .ok_or("Invalid Quest ID")?;
+    let Some(number) = NormalQuestNumber::from_id(id) else {
+        return Ok(None);
+    };
+    match number.kind {
+        NormalQuestKind::Daily => {
+            let weekday = weekday
+                .as_u64()
+                .filter(|day| *day <= 6)
+                .ok_or("Invalid Quest weekday")?;
+            Ok((weekday != u64::from(number.group)).then_some("QUEST_DAILY_UNAVAILABLE"))
+        }
+        NormalQuestKind::GrandEscalier => {
+            if number.number > 1 {
+                let previous = NormalQuestNumber {
+                    number: number.number - 1,
+                    ..number
+                }
+                .quest_id()
+                .ok_or("Invalid previous Quest floor")?;
+                if !quest_cleared(state, &json!(previous))? {
+                    return Ok(Some("QUEST_GRAND_FLOOR_LOCKED"));
+                }
+            }
+            Ok(Some("QUEST_GRAND_KEY_UNAVAILABLE"))
+        }
+        _ => Ok(None),
+    }
+}
+
 fn results(state: &Value) -> Result<&serde_json::Map<String, Value>, &'static str> {
     state["results"].as_object().ok_or("保存データが不正です")
 }
@@ -376,6 +415,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             Value::Null
         }
         "questCleared" => json!(quest_cleared(&state, &a[0])?),
+        "questAdmissionRestriction" => json!(quest_admission_restriction(&state, &a[0], &a[1])?),
         "recordStoryRead" => {
             let sid = a[0].as_str().ok_or("Invalid story sid")?;
             canonical_u32(sid)?;

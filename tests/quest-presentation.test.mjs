@@ -21,6 +21,7 @@ import {prepareQuestDisplayModels} from "../web/quest/battle/quest-display-prepa
 import {enterQuestSession, questBattleEntry} from "../web/quest/admission/quest-entry.js";
 import {questAdmissionLoading, waitForQuestAdmissionStage} from "../web/quest/admission/quest-admission-loading.js";
 import {installOfflineQuestEntry} from "../web/quest/admission/offline-quest-entry.js";
+import {questWeekday} from "../web/quest/storage/quest-storage.js";
 import {installQuestBattleLifecycle} from "../web/quest/battle/quest-battle-lifecycle.js";
 import {createQuestRecovery} from "../web/quest/results/quest-recovery.js";
 import {createQuestRecoveryUI, installQuestRecoveryActions} from "../web/quest/results/quest-recovery-ui.js";
@@ -1664,11 +1665,19 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   assert.equal(missing.code, "QUEST_PARTY_NOT_CONFIGURED");
   assert.equal(readinessChecks, 1);
 
+  const summerMidnight = new Date("2026-07-06T04:00:00Z");
+  assert.equal(questWeekday(summerMidnight, () => "America/New_York"), 1);
+  assert.equal(questWeekday(new Date(summerMidnight.getTime() - 1), () => "America/New_York"), 0);
+  const tokyoMidnight = new Date("2026-07-05T15:00:00Z");
+  assert.equal(questWeekday(tokyoMidnight, () => "invalid/timezone"), 1);
+  assert.equal(questWeekday(new Date(tokyoMidnight.getTime() - 1), () => undefined), 0);
+  assert.equal(questWeekday(tokyoMidnight, () => "UTC"), 0);
   const validParty = {party_id:4,party_name:"Fixture",formation_id:3,members:[]};
   const select = {scene:"quest_select"};
   runtime.active = select;
   const events = [];
   const storage = {recoveryState:async () => ({ok:true,value:{kind:"home"}}),
+    checkNewAdmission:async () => ({ok:true}),
     release:async () => { events.push("released"); }};
   const revision = 7;
   runtime.questParty.readCollection = async id => {

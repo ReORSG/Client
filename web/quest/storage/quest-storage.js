@@ -36,13 +36,42 @@ function withClearStatus(state, questId, calculate, apply) {
   return result.ok ? apply(result.value) : result;
 }
 
+const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+export function questWeekday(now = new Date(), getTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone) {
+  try {
+    const timeZone = getTimeZone();
+    if (timeZone) {
+      const day = weekdays.indexOf(new Intl.DateTimeFormat("en-US", {timeZone, weekday:"short"}).format(now));
+      if (day >= 0) return day;
+    }
+  } catch {
+    // An unavailable or invalid device timezone uses JST.
+  }
+  // JST calendar date = UTC timestamp + 9 hours (no daylight saving).
+  return new Date(now.getTime() + 9 * 60 * 60 * 1000).getUTCDay();
+}
+
+function checkNewAdmission(state, questId) {
+  const restriction = reduce(state, "questAdmissionRestriction", questId, questWeekday());
+  if (!restriction.ok || restriction.value === null) return restriction;
+  const code = restriction.value;
+  const messages = {
+    QUEST_DAILY_UNAVAILABLE:"現在の曜日には挑戦できません。",
+    QUEST_GRAND_FLOOR_LOCKED:"同じ属性の直前階の報酬を受け取ると解放されます。",
+    QUEST_GRAND_KEY_UNAVAILABLE:"グラン・キーによる出撃は準備中です。",
+  };
+  return {...fail(messages[code]), code};
+}
+
 async function transaction(change, mode = "readwrite") {
   const result=await boundary(()=>offlineTransaction((state,control)=>{
     deletionPolicy("guard",control,null);
     if(state==null||state.initialized!==true)throw new Error("Offline economy is uninitialized or invalid");
     const answer=change(state);
     if (["QUEST_START_REWARD_CAPACITY", "QUEST_REWARD_PLAN_CHANGED", "QUEST_REWARD_READ_ONLY_RECOVERY",
-      "QUEST_REWARD_ACTION_EXPIRED"].includes(answer.code))
+      "QUEST_REWARD_ACTION_EXPIRED", "QUEST_DAILY_UNAVAILABLE", "QUEST_GRAND_FLOOR_LOCKED",
+      "QUEST_GRAND_KEY_UNAVAILABLE"].includes(answer.code))
       return {answer};
     if(!answer.ok)throw new Error(answer.error);
     return {state,answer};
@@ -189,9 +218,16 @@ class QuestStorage {
     return this.#exclusive(async () => {
       const checked = await verify();
       if (!checked.ok) return checked;
-      return transaction(state => current() ? withClearStatus(state, questId, capacity, bounds => reduce(state, "allocateRun", bounds))
-        : fail("クエストの開始操作が更新されました。"));
+      return transaction(state => {
+        if (!current()) return fail("クエストの開始操作が更新されました。");
+        const admission = checkNewAdmission(state, questId);
+        return admission.ok ? withClearStatus(state, questId, capacity, bounds => reduce(state, "allocateRun", bounds))
+          : admission;
+      });
     });
+  }
+  checkNewAdmission(questId) {
+    return this.#exclusive(() => transaction(state => checkNewAdmission(state, questId), "readonly"));
   }
   checkRewardCapacity(capacity, questId) {
     return this.#exclusive(() => transaction(state => withClearStatus(state, questId, capacity,

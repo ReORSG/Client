@@ -91,7 +91,8 @@ export function installOfflineQuestEntry(runtime, {
         : Object.hasOwn(questPartyMessages, started.code) ? questPartyMessages[started.code]
         : started.dataType === "game_assets" || Object.hasOwn(sceneErrors, started.code) ||
           ["QUEST_START_REWARD_CAPACITY", "QUEST_DATA_MISSING", "QUEST_DATA_UNAVAILABLE",
-            "QUEST_PUBLISHED_DATA_INVALID", "QUEST_BATTLE_SCENE_NOT_CONFIGURED", "QUEST_SKILL_BLOCKED_SPEC"].includes(started.code)
+            "QUEST_PUBLISHED_DATA_INVALID", "QUEST_BATTLE_SCENE_NOT_CONFIGURED", "QUEST_SKILL_BLOCKED_SPEC",
+            "QUEST_DAILY_UNAVAILABLE", "QUEST_GRAND_FLOOR_LOCKED", "QUEST_GRAND_KEY_UNAVAILABLE"].includes(started.code)
           ? started.error : "クエストを開始できませんでした。");
       showError(started.sceneRecoveryError || started.questCleanupError
         ? {start:started.error, restore:started.sceneRecoveryError, cleanup:started.questCleanupError}
@@ -154,6 +155,8 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
     const recovery = await storage.recoveryState();
     if (!recovery.ok) return recovery;
     if (recovery.value.kind !== "home") return fail("先に保存済みのクエストや報酬を確認してください。");
+    const admission = await storage.checkNewAdmission(questId);
+    if (!admission.ok) return admission;
     const saved = await runtime.questParty.readCollection();
     if (!saved.ok) return saved;
     if (!saved.value?.available_ids.length) return fail("使用できる保存パーティがありません。");

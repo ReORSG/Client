@@ -731,6 +731,39 @@ fn empty_first_clear_sets_the_flag_only_at_receipt_and_rejects_damaged_flags() {
 
     let state = json!({"initialized":true,"story_read_flags":{},"quest_clear_flags":{},"applied_runs":[],"next_run_id":2,
         "offline_balance_revision":0,"balances":{},"results":{}});
+    for (id, day, restriction) in [
+        (1_001_001, 1, Value::Null),
+        (1_001_001, 0, json!("QUEST_DAILY_UNAVAILABLE")),
+        (1_300_001, 0, json!("QUEST_GRAND_KEY_UNAVAILABLE")),
+        (1_300_002, 0, json!("QUEST_GRAND_FLOOR_LOCKED")),
+        (1_303_060, 0, json!("QUEST_GRAND_FLOOR_LOCKED")),
+    ] {
+        let result = apply(
+            state.clone(),
+            "questAdmissionRestriction",
+            &json!([id, day]),
+        )
+        .unwrap();
+        assert_eq!(result["answer"], restriction);
+        assert_eq!(result["state"], state);
+    }
+    let grand = apply(state.clone(), "finalize", &json!([1, 1_300_001, [], []])).unwrap();
+    let restriction = |state, id| {
+        apply(state, "questAdmissionRestriction", &json!([id, 0])).unwrap()["answer"].clone()
+    };
+    assert_eq!(
+        restriction(grand["state"].clone(), 1_300_002),
+        "QUEST_GRAND_FLOOR_LOCKED"
+    );
+    let received_grand = apply(grand["state"].clone(), "receive", &json!([1])).unwrap();
+    assert_eq!(
+        restriction(received_grand["state"].clone(), 1_300_002),
+        "QUEST_GRAND_KEY_UNAVAILABLE"
+    );
+    assert_eq!(
+        restriction(received_grand["state"].clone(), 1_301_002),
+        "QUEST_GRAND_FLOOR_LOCKED"
+    );
     let read = apply(state.clone(), "recordStoryRead", &json!(["11101"])).unwrap();
     assert_eq!(read["answer"], true);
     assert_eq!(read["state"]["story_read_flags"], json!({"11101":true}));
