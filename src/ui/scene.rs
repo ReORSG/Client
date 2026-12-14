@@ -465,9 +465,10 @@ fn validate_button_part(part: &Value, edge: bool, optional_uv: bool) -> Result<(
             .is_some_and(crate::assets::browser_policy::safe_asset)
     };
     let fields = part.as_object().ok_or("missing button image source")?;
-    if fields.keys().any(|key| {
-        !matches!(key.as_str(), "file" | "uv" | "source")
-            && !(edge && matches!(key.as_str(), "repeat" | "edge_layout"))
+    if fields.keys().any(|key| match key.as_str() {
+        "file" | "uv" | "source" => false,
+        "repeat" | "edge_layout" => !edge,
+        _ => true,
     }) {
         return Err("invalid button image fields");
     }
