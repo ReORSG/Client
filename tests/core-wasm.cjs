@@ -20,14 +20,16 @@ adx.reset();
 assert.equal(adx.finished(), false);
 adx.free();
 assert.equal(JSON.parse(core.quest_storage("null", "allocateRun", "[]")).ok, false);
-const initialized = {initialized:true,quest_clear_flags:{},applied_runs:[],next_run_id:1,offline_balance_revision:0,balances:{1:0,2:0,3:0,4:0},results:{},episode_pt_by_character_id:{}};
+const initialized = {initialized:true,quest_clear_flags:{},story_read_flags:{},applied_runs:[],
+  next_run_id:1,offline_balance_revision:0,balances:{1:0,2:0,3:0,4:0},results:{},
+  episode_pt_by_character_id:{},quest_entry_pending:null,kuu_access:null};
 const allocated = JSON.parse(core.quest_storage(JSON.stringify(initialized), "allocateRun",
   JSON.stringify([{item_amounts:{4:3},episode_pt_by_character_id:{1001:100}}])));
-assert.equal(allocated.ok, true);
+assert.equal(allocated.ok, true, allocated.error);
 assert.equal(allocated.value.answer, 1);
 const finalized = JSON.parse(core.quest_storage(JSON.stringify(allocated.value.state), "finalize",
   JSON.stringify([1, 7, [{item_id:4,count:3}], []])));
-assert.equal(finalized.ok, true);
+assert.equal(finalized.ok, true, finalized.error);
 const received = JSON.parse(core.quest_storage(JSON.stringify(finalized.value.state), "receive", "[1]"));
 assert.equal(received.value.state.balances[4], 3);
 assert.deepEqual(JSON.parse(core.quest_storage(JSON.stringify(received.value.state), "receive", "[1]")), received);
