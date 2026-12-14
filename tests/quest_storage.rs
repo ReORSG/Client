@@ -301,6 +301,7 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     );
     let mut funded = initial.clone();
     funded["balances"]["1"] = json!(50);
+    funded["episode_pt_by_character_id"] = json!({"1003":7500});
     let issued = apply(funded, "allocateGacha", &json!([])).unwrap();
     let draw = json!([{
         "operation_id": issued["answer"], "currency":"HolyStone", "time_us":"1234",
@@ -355,6 +356,10 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         json!({"owned_instance_id":0,"character_id":0,"level":0,"limit_break":0});
     assert!(apply(full, "commitGacha", &draw).is_ok());
     let committed = apply(issued["state"].clone(), "commitGacha", &draw).unwrap();
+    assert_eq!(
+        committed["state"]["episode_pt_by_character_id"],
+        json!({"1003":7500})
+    );
     let quote_args = json!(["HolyStone", 10]);
     let quote = apply(issued["state"].clone(), "gachaPreflight", &quote_args).unwrap();
     let inventory_quote =

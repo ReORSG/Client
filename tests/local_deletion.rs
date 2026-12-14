@@ -5,7 +5,7 @@ fn state() -> Value {
     let mut state = json!({"initialized":true,"story_read_flags":{},"quest_clear_flags":{"23.json":true},"next_run_id":8,"next_owned_instance_id":9,
         "next_gacha_operation_id":5,"last_gacha_time_us":123,"offline_balance_revision":4,
         "inventory_revision":3,"balances":{"1":8,"2":7,"3":6,"4":5},
-        "episode_pt_by_character_id":{"1001":12},"results":{"7":{"quest_run_id":7,"reward_applied":true,"reward_receipt_acknowledged":true}},
+        "episode_pt_by_character_id":{"1001":7500},"results":{"7":{"quest_run_id":7,"reward_applied":true,"reward_receipt_acknowledged":true}},
         "applied_runs":[7],"owned_characters":vec![json!({"owned_instance_id":0,"character_id":0,"level":0,"limit_break":0}); 9999]});
     state["owned_characters"][0] =
         json!({"owned_instance_id":8,"character_id":1001,"level":1,"limit_break":0});
