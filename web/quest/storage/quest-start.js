@@ -78,7 +78,7 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
     }), quest);
     try {
       setStage?.("Wave 1 の再開データを保存・検証中", "quest_checkpoint_save");
-      const saved = await context.saveWave(wave, storage, {marker, quest, verify}, active);
+      const saved = await context.saveWave(wave, storage, {marker, quest, verify, newQuestId:questId}, active);
       if (!saved.ok) return saved;
       context.waves.set(wave, {marker, quest});
       return ok(wave);

@@ -52,8 +52,8 @@ export function questWeekday(now = new Date(), getTimeZone = () => Intl.DateTime
   return new Date(now.getTime() + 9 * 60 * 60 * 1000).getUTCDay();
 }
 
-function checkNewAdmission(state, questId) {
-  const restriction = reduce(state, "questAdmissionRestriction", questId, questWeekday());
+function checkNewAdmission(state, questId, weekday = questWeekday()) {
+  const restriction = reduce(state, "questAdmissionRestriction", questId, weekday);
   if (!restriction.ok || restriction.value === null) return restriction;
   const code = restriction.value;
   const messages = {
@@ -379,12 +379,12 @@ class QuestStorage {
       throw new Error("受取済みの報酬と再開データが一致しません。");
     await directory.removeEntry("quest.json");
   }
-  async savePreparedWave(wave, waveDigest, validate, current) {
+  async savePreparedWave(wave, waveDigest, validate, current, newQuestId) {
     const encoded = await boundary(() => wave.encode_checkpoint(waveDigest));
     if (!encoded.ok) return encoded;
     return this.saveCheckpoint(encoded.value, validate, committed => {
       wave.confirm_checkpoint(waveDigest, committed);
-    }, current);
+    }, current, newQuestId);
   }
   retryCheckpoint(identity, capacity, validate, current = () => true) {
     const expired = () => fail("クエストの再挑戦操作が更新されました。");
@@ -406,7 +406,7 @@ class QuestStorage {
       return saved.ok ? ok(next.value) : saved;
     });
   }
-  saveCheckpoint(text, validate, confirm = null, current) {
+  saveCheckpoint(text, validate, confirm = null, current, newQuestId) {
     return this.#exclusive(async () => {
       const validated = await validate(text);
       if (!validated.ok) return validated;
@@ -429,7 +429,21 @@ class QuestStorage {
           confirm?.(previous);
           return ok(null);
         }
-        return writeCheckpoint(directory, text, validate, previousBytes, confirm, current);
+        let admissionWeekday;
+        let admissionFailure;
+        const stillCurrent = newQuestId === undefined ? current : () => {
+          if (current && !current()) return false;
+          const weekday = questWeekday();
+          if (weekday !== admissionWeekday) {
+            admissionWeekday = weekday;
+            const admission = checkNewAdmission(state.value, newQuestId, weekday);
+            admissionFailure = admission.ok ? null : admission;
+          }
+          return !admissionFailure;
+        };
+        const written = await writeCheckpoint(directory, text, validate, previousBytes, confirm, stillCurrent);
+        // Keep the recovery result if the checkpoint writer could not safely roll back.
+        return admissionFailure && !written.ok && !written.code ? admissionFailure : written;
       });
       return result.ok ? result.value : result;
     });
