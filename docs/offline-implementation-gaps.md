@@ -1,11 +1,16 @@
 # オフライン版の未確定事項
 
-確認した仕様は `575e76c`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
+確認した仕様は `f7270d4`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
 
 ## 仕様から判断できない事項
 
 | 項目 | 確認したいこと |
 | --- | --- |
+| 共通表示 | 全方向でSHOW_ALLの描画・入力範囲を適用します。余白素材の採用・配置・欠落時表示・端数処理は確定待ちです。 [UI-28](../../Specifications/design/programming/ui_operation_findings.md) |
+| ダメージ集約 | `SELF_TAKE_ALL_DAMAGE` は分類を保持し、装備した編成の出撃と再開を保留します。独立したRuntime ID、適用攻撃と発動・競合・乱数処理は確定待ちです。 [ABILITY-01](../../Specifications/design/programming/offline_remaining_issues.md) |
+| ゲーム進行全体の初期化 | 通常削除では所持モードの固定を維持します。専用初期化の対象キー、採番・旧Receipt／Runの扱い、ストーリー報酬資格の範囲は確定待ちです。 [MODE-02／STORY-03](../../Specifications/design/programming/offline_remaining_issues.md) |
+| ストーリーのリダイレクト | HTML取込は `AdvRedirectPage.html` を対象とします。隔離環境内での `AdvPlayPage` の供給元と解決方法は、実HTML・JSとの照合と仕様確定が必要です。 [STORY-02](../../Specifications/design/programming/offline_remaining_issues.md) |
+| 画面操作と復旧 | 戦闘開始・操作・結果・復帰はUI-19〜23、設定・素材修復・モデル選択・入力調停はUI-24〜27、他タブによる正本失効とOS離脱時の復旧はUI-29〜30で追跡します。所持も初回ガチャ残高も再開可能Runもなくなった場合の復旧はSPEC-01の判断待ちです。 [残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
 | キャラクター一覧・詳細 | 1秒長押しで同じ所持個体の詳細を開く処理を実装済みです。実 Scene 上の `card_frame` の結線、Skill・UF・Tactics のアイコン参照、復帰時の表示状態、未定義の比較キーと同値・欠落順は確定待ちです。 [UI-02〜04](../../Specifications/design/programming/ui_operation_findings.md) |
 | Quest 戦闘 HUD | 数字のフレーム選択・配置間隔・演出時間、HPバーのフレーム・充填率・瀕死判定・残像補間、待機マスク位置、被弾効果名と状態アイコン候補の選択をRustで実装済みです。描画への接続には、アトラスとフレームの対応、`point_center` の位置、連続数字の変位と蘇生時の表示条件、HPバーの色とクリップ、被弾効果の複数フラグ時の処理、行動可能表示と状態アイコン切替の詳細が必要です。 [UI-17](../../Specifications/design/programming/ui_operation_findings.md) |
 | 個体売却・売却防止ロック | 売却額・通貨、個体の選択・確定操作、編成参照中や最後の個体等の売却条件、ロックの永続化と全消去の扱いは確定待ちです。 [UI-18](../../Specifications/design/programming/ui_operation_findings.md) |
