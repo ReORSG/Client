@@ -327,8 +327,8 @@ class QuestStorage {
         if (!journal.ok) return journal;
         if (journal.value?.previous_sha256 === continueFromDigest) {
           const {old_run_id, quest_id} = journal.value;
-          return ok({kind:"paid_continue", result:{quest_run_id:old_run_id, quest_id},
-            checkpointDigest:continueFromDigest});
+          return {...ok({kind:"paid_continue", result:{quest_run_id:old_run_id, quest_id}}),
+            checkpointDigest:continueFromDigest};
         }
         if (journal.value) return ok({kind:"quest_entry_pending"});
       }
@@ -413,7 +413,7 @@ class QuestStorage {
         if (old_run_id !== identity.quest_run_id || quest_id !== identity.quest_id) return expired();
         const prepared = await validate(snapshot);
         if (!prepared.ok) return {...prepared, paidContinuePending:true};
-        if (!current()) return expired();
+        if (!current()) return {...expired(), paidContinuePending:true};
         const saved = await this.#recoverEntry();
         return saved.ok ? ok(snapshot) : {...saved, paidContinuePending:true};
       }

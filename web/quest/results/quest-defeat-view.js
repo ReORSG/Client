@@ -56,7 +56,7 @@ export class QuestDefeatView {
       if (!result.ok) this.status.textContent = result.code === "QUEST_START_REWARD_CAPACITY"
         ? storageError(result, result.code, result.error, result.capacity)
         : storageError(result, "QUEST_DEFEAT_ACTION_FAILED",
-          this.#paidContinuePending
+          result.paidContinuePending
             ? `コンティニューは支払い済みです。もう一度コンティニューを選ぶと保存を復旧します。 ${result.error}`
             : retry ? result.error : "クエスト選択に戻れませんでした。");
       this.#busy = false;
