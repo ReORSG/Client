@@ -91,13 +91,6 @@ pub(super) fn validate_references(
         };
         for (enemy_id, enemy) in &definition.enemy_status {
             for (slot, skill) in [("skill1", enemy.skill1), ("skill2", enemy.skill2)] {
-                if let Some(rule) = result
-                    .skills
-                    .get(&skill)
-                    .and_then(|skill| skill.unresolved_rule())
-                {
-                    blockers.insert(format!("blocked_spec:{rule}:SkillID={skill}"));
-                }
                 if skill != 0 && !result.skills.contains_key(&skill) {
                     blockers.insert(format!("unresolved_enemy_skill:QuestID {id} EnemyID {enemy_id} {slot}={skill}: not in Skill Master"));
                 }

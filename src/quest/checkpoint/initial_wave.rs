@@ -35,7 +35,7 @@ pub fn prepare_initial_wave(
     sources: &Sources,
     opening: impl FnOnce(&mut RestoredRoster, &mut Random) -> Result<(), String>,
 ) -> Result<RestoredWave, String> {
-    input.party.validate(sources)?;
+    input.party.validate_battle(sources)?;
     if !(1..=MAX_SAFE_INTEGER).contains(&input.run_id)
         || !(1..=crate::quest::party::MAX_REVISION).contains(&input.party_revision)
         || !matches!(input.speed, 1 | 2 | 4)

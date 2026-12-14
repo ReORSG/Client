@@ -60,12 +60,17 @@ impl ReactionCandidate {
         {
             return Ok(None);
         }
-        let (name, condition) = match effect {
-            AbilityEffectID::DrawAggro => ("SELF_TAKE_ALL_DAMAGE", "ON_ENEMY_ATTACK"),
-            AbilityEffectID::Pursuit => ("FOLLOW_UP_ATTACK", "ON_ALLY_ATTACK"),
-            _ => return Err(Error::InvalidValue("Invalid Quest reaction effect")),
-        };
         let skill_rate = battle.skill_reaction_rate(effect, sources)?;
+        match effect {
+            AbilityEffectID::DrawAggro => {
+                return Ok(skill_rate.map(|rate| Self {
+                    skill_rate: Some(rate),
+                    equipped: Vec::new(),
+                }));
+            }
+            AbilityEffectID::Pursuit => {}
+            _ => return Err(Error::InvalidValue("Invalid Quest reaction effect")),
+        }
         let equipped: Vec<_> = battle
             .actor
             .ability_states
@@ -74,8 +79,8 @@ impl ReactionCandidate {
             .filter_map(|(slot, state)| {
                 let source = sources.abilities.get(&state.ability_id)?;
                 if state.activated_this_turn
-                    || source.effect != name
-                    || source.condition != condition
+                    || source.effect != "FOLLOW_UP_ATTACK"
+                    || source.condition != "ON_ALLY_ATTACK"
                 {
                     return None;
                 }

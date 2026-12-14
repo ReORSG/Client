@@ -54,18 +54,13 @@ impl Catalog {
             return Ok(json!({"blocked":readiness}));
         }
         let entries = crate::quest::checkpoint::input_entries(&snapshot, &manifest)?;
-        crate::quest::checkpoint::validate_saved_party(&snapshot, candidate)?;
-        let party = crate::quest::party::Snapshot::deserialize(&snapshot["party_snapshot"])
-            .map_err(|error| error.to_string())?;
-        if let Err(diagnostic) = candidate.validate_party_skill_logic(&party) {
+        if let Err(diagnostic) =
+            crate::quest::checkpoint::validate_saved_party(&snapshot, candidate)
+        {
             if diagnostic.starts_with("blocked_spec:") {
                 return Ok(json!({"blocked":super::blocked_skill_readiness(&diagnostic)}));
             }
-            return Ok(
-                json!({"blocked":{"ok":false,"kind":"invalid_published_data",
-                "code":"QUEST_PUBLISHED_DATA_INVALID","diagnostic":diagnostic,
-                "error":"編成で使用するSkillの計算用データが不足しています。"}}),
-            );
+            return Err(diagnostic);
         }
         crate::quest::checkpoint::validate_saved_stats(&snapshot, candidate)?;
         let wave_index = snapshot["resume_wave_index"]

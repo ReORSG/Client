@@ -183,30 +183,6 @@ fn record_unavailable_source(
     Ok(())
 }
 
-impl Sources {
-    pub(super) fn validate_party_skill_logic(
-        &self,
-        party: &crate::quest::party::Snapshot,
-    ) -> Result<(), String> {
-        for member in &party.members {
-            let character = self
-                .characters
-                .get(&member.character_id)
-                .ok_or("Unknown Quest CharacterID")?;
-            for id in character.loadout.skill_ids().iter() {
-                if let Some(rule) = self
-                    .skills
-                    .get(id)
-                    .and_then(|skill| skill.unresolved_rule())
-                {
-                    return Err(format!("blocked_spec:{rule}:SkillID={id}"));
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
 fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), String> {
     match entry.kind.as_str() {
         "character_quest_display_json" | "skill_quest_display_json" => {}

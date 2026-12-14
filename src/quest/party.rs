@@ -228,6 +228,26 @@ impl Snapshot {
     pub fn validate(&self, sources: &crate::assets::game_assets::Sources) -> Result<(), String> {
         validate_members(self.formation_id, &self.members, sources)
     }
+
+    pub(crate) fn validate_battle(
+        &self,
+        sources: &crate::assets::game_assets::Sources,
+    ) -> Result<(), String> {
+        self.validate(sources)?;
+        for id in self
+            .members
+            .iter()
+            .flat_map(|member| member.ability_ids)
+            .filter(|id| *id != 0)
+        {
+            if sources.abilities[&id].effect == "SELF_TAKE_ALL_DAMAGE" {
+                return Err(format!(
+                    "blocked_spec: Quest AbilityID={id} SELF_TAKE_ALL_DAMAGE (ABILITY-01)"
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(super) fn validate_member_structure(members: &[Member]) -> Result<(), String> {

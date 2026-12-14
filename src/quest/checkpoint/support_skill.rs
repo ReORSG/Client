@@ -219,9 +219,6 @@ impl RestoredWave {
         sources: &Sources,
     ) -> Option<SkillPlan> {
         let skill = sources.skills.get(&skill_id)?;
-        if skill.unresolved_rule().is_some() {
-            return None;
-        }
         let values = skill.battle_values().ok()?;
         let main = if values.main == MainEffect::NextNormalAttackDamage
             || super::combatant_state::SpecialCode::from_main(values.main).is_some()

@@ -133,8 +133,13 @@ fn special_hit_status_distinguishes_zero_from_absent_probability() {
     );
     assert!(parse_published_csv(&input("ENEMY_RANDOM_STATUS_INFLICT", "")).is_err());
     assert!(parse_published_csv(&input("ENEMY_RANDOM_STATUS_INFLICT+DAMAGE_X2", "0")).is_err());
-    let skills = parse_published_csv(&skill("RND_2_5_RAMP", "8", "0")).unwrap();
-    assert_eq!(skills[0].unresolved_rule(), None);
+    assert!(parse_published_csv(&input("IGNORE_ENEMY_DEF", "0")).is_ok());
+    for main in ["FLAT_ENEMY_ONE_ATTACK", "FRIEND_MOST_DAMAGED_HEAL_HP"] {
+        let csv = input("IGNORE_ENEMY_DEF", "0").replace("RND_1_2", main);
+        let error = parse_published_csv(&csv).err().unwrap();
+        assert!(error.contains("IGNORE_ENEMY_DEF_REQUIRES_RATE"));
+        assert!(error.contains(&format!("MainEffect={main}")));
+    }
 }
 
 #[test]

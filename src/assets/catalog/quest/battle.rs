@@ -31,7 +31,6 @@ impl Catalog {
         if self.quest_ready(&json!(start.quest_id))["ok"] != true {
             return Err("Quest data has unresolved references".into());
         }
-        sources.validate_party_skill_logic(&start.party_snapshot)?;
         checkpoint::prepare_initial_wave(
             InitialWaveInput {
                 quest_id: start.quest_id,

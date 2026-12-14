@@ -21,7 +21,7 @@ pub fn equipped_rewards(
     party: &Snapshot,
     sources: &Sources,
 ) -> Result<(Vec<u8>, Vec<RewardMember>), String> {
-    party.validate(sources)?;
+    party.validate_battle(sources)?;
     let mut gold = Vec::new();
     let mut members = Vec::new();
     for member in &party.members {

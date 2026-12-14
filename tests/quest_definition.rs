@@ -134,6 +134,14 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         "enemy_states":[{"character_instance_id":2,"enemy_id":9,"formation_slot_id":4,"occupied_slots":[4,5],"state":state("3f000000",0,0,json!([]))}]
     });
     assert!(validate_saved_party(&snapshot, &sources).is_ok());
+    let mut aggregate = snapshot.clone();
+    aggregate["party_snapshot"]["members"][0]["ability_ids"] = json!([25, 12]);
+    aggregate["ally_states"][0]["state"]["ability_states"] = json!([usage(25), usage(12)]);
+    assert!(
+        validate_saved_party(&aggregate, &sources)
+            .unwrap_err()
+            .contains("blocked_spec: Quest AbilityID=25")
+    );
     for (path, invalid) in [
         ("/party_revision", json!(0)),
         ("/party_snapshot/members/0/ability_ids", json!([15, 99])),
@@ -1084,6 +1092,29 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let before_forced = restored.controls.random.state();
     assert!(restored.begin_forced_turn().unwrap().is_none());
     assert_eq!(restored.controls.random.state(), before_forced);
+    for attack in [0, 1] {
+        let mut quest: Value = serde_json::from_str(definition).unwrap();
+        quest["enemy_status"]["9"]["attack"] = json!(attack);
+        let mut wave = reorsg_client::quest::checkpoint::restore_wave(
+            &resumable,
+            &quest.to_string(),
+            &sources,
+            11,
+            22,
+        )
+        .unwrap();
+        for placed in &mut wave.roster.allies {
+            placed.battle.actor.status_abnormalities.push(
+                game_logic::model::StatusAbnormalityState {
+                    status_id: game_logic::model::StatusAbnormalityID::Coma,
+                    elapsed_turns: 0,
+                    poison_cycle_turns: 0,
+                    poison_strength_permille: 0,
+                },
+            );
+        }
+        assert_eq!(wave.begin_forced_turn().unwrap().is_some(), attack == 0);
+    }
     for placed in restored
         .roster
         .allies

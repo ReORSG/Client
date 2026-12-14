@@ -101,6 +101,11 @@ impl SkillSource {
         for code in &self.sub_effects {
             let effect =
                 SubEffect::parse(code).ok_or_else(|| error("SubEffect", "unknown_code"))?;
+            if effect == SubEffect::IgnoreDefense
+                && !matches!(main, MainEffect::Attack(attack) if !attack.fixed_damage)
+            {
+                return Err(error("SubEffect", "IGNORE_ENEMY_DEF_REQUIRES_RATE"));
+            }
             if effect == SubEffect::DoubleDamage {
                 if double_damage || !matches!(main, MainEffect::Attack(_)) {
                     return Err(error("SubEffect", "invalid_damage_x2_combination"));
@@ -155,19 +160,6 @@ impl SkillSource {
                 Some(GRANTED_REACTION_RATE_PERMILLE)
             }
             _ => None,
-        }
-    }
-
-    pub fn unresolved_rule(&self) -> Option<&'static str> {
-        if self
-            .sub_effects
-            .iter()
-            .any(|code| code == "IGNORE_ENEMY_DEF")
-            && !matches!(MainEffect::parse(&self.main_effect), Some(MainEffect::Attack(code)) if !code.fixed_damage)
-        {
-            Some("IGNORE_ENEMY_DEF_REQUIRES_RATE")
-        } else {
-            None
         }
     }
 }

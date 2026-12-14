@@ -203,11 +203,6 @@ impl RestoredWave {
         if !skill_power.is_finite() || skill_power < 0.0 {
             return Err(Error::InvalidValue("Quest attack Skill modifiers"));
         }
-        if skill.unresolved_rule().is_some() {
-            return Err(Error::InvalidValue(
-                "blocked_spec: unresolved Quest Skill rule",
-            ));
-        }
         let values = skill
             .battle_values()
             .map_err(|_| Error::InvalidValue("Quest attack Skill values"))?;

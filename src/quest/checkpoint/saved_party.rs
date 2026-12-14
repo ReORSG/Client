@@ -39,7 +39,7 @@ pub fn validate_saved_party(snapshot: &Value, sources: &Sources) -> Result<(), S
     if !(1..=MAX_REVISION).contains(&saved.party_revision) {
         return Err("Invalid saved Quest party revision".into());
     }
-    saved.party_snapshot.validate(sources)?;
+    saved.party_snapshot.validate_battle(sources)?;
     let allies: BTreeMap<_, _> = saved
         .ally_states
         .iter()

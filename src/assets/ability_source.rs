@@ -94,7 +94,7 @@ impl AbilitySource {
     pub fn battle_values(&self) -> Option<BattleValues> {
         if matches!(
             self.effect.as_str(),
-            "BUFF_QUEST_GOLD" | "BUFF_QUEST_EPISODE_PT"
+            "BUFF_QUEST_GOLD" | "BUFF_QUEST_EPISODE_PT" | "SELF_TAKE_ALL_DAMAGE"
         ) {
             return None;
         }
