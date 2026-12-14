@@ -1,6 +1,6 @@
 # オフライン版の未確定事項
 
-確認した仕様は `7aef3de`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
+確認した仕様は `e1826e5`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
 
 ## 仕様から判断できない事項
 
@@ -12,7 +12,7 @@
 | キャラクター一覧・詳細 | 1秒長押しで同じ所持個体の詳細を開く処理を実装済みです。実 Scene 上の `card_frame` の結線、Skill・UF・Tactics のアイコン参照、復帰時の表示状態、未定義の比較キーと同値・欠落順は確定待ちです。 [UI-02〜04](../../Specifications/design/programming/ui_operation_findings.md) |
 | Quest 戦闘 HUD | 数字のフレーム選択・配置間隔・演出時間、HPバーのフレーム・充填率・瀕死判定・残像補間、待機マスク位置、被弾効果名と状態アイコン候補の選択をRustで実装済みです。描画への接続には、アトラスとフレームの対応、`point_center` の位置、連続数字の変位と蘇生時の表示条件、HPバーの色とクリップ、被弾効果の複数フラグ時の処理、行動可能表示と状態アイコン切替の詳細が必要です。 [UI-17](../../Specifications/design/programming/ui_operation_findings.md) |
 | 個体売却・売却防止ロック | 売却額・通貨、個体の選択・確定操作、編成参照中や最後の個体等の売却条件、ロックの永続化と全消去の扱いは確定待ちです。 [UI-18](../../Specifications/design/programming/ui_operation_findings.md) |
-| Quest 編成と出撃 | 最大8件の名前付き編成を Schema 5 で保存・検証し、候補のソート・絞り込み処理を所持一覧と共用します。出撃準備の入口は辞書の完全一致と保存パーティを検証し、入場前に取得した排他権を戦闘開始へ引き継ぎます。最大3列の候補一覧は開始座標・選択操作、Formation の重ね表示は実ボタン結線・表示項目・閉じ方の確定待ちです。パーティ管理・命名操作・ID 採番、Ability 選択、Quest 辞書の実キーと生成元、出撃選択の表示・復帰操作は確定待ちです。 [UI-04〜10](../../Specifications/design/programming/ui_operation_findings.md) |
+| Quest 編成と出撃 | 最大8件の名前付き編成を Schema 5 で保存・検証し、候補のソート・絞り込み処理を所持一覧と共用します。出撃準備の入口は辞書の完全一致と保存パーティを検証し、入場前に取得した排他権を戦闘開始へ引き継ぎます。候補一覧は3列で、9スライスの unit_single、論理先頭枠の select_remove_unit_single、候補を2枠目から配置する構造を編成候補データに反映しました。描画と入力の接続には開始座標・間隔・クリップ寸法、解除対象の選択・取消、スクロール操作の調停が必要です。Formation の重ね表示は実ボタン結線・表示項目・閉じ方の確定待ちです。パーティ管理・命名操作・ID 採番、Ability 選択、Quest 辞書の実キーと生成元、出撃選択の表示・復帰操作は確定待ちです。 [UI-04〜10](../../Specifications/design/programming/ui_operation_findings.md) |
 | オンライン編成・強化 | Server 所持正本と編成 API の接続、Server 側 rank 検証、個別強化の採用範囲を確認します。 [UI-11〜16](../../Specifications/design/programming/ui_operation_findings.md) |
 | 肩書・BGMの追加採用 | 肩書を採用する場合の合成Character IDと配布辞書の対応、複数BGMから曲を明示選択する場合の登録名と切替条件のみ、追加判断が必要です。 [仕様の残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
 | ストーリー閲覧 | 起動ページ `AdvRedirectPage.html` の辞書照合・取込と、遷移前に既読フラグを書き込む処理を実装済みです。入口・一覧・復帰と閲覧条件は確定待ちです。 [STORY-01](../../Specifications/design/programming/offline_remaining_issues.md) |
