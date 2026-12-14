@@ -4,6 +4,7 @@ mod animation_geometry;
 pub mod animation_source;
 pub mod atlas;
 pub mod attack_effect;
+mod button_geometry;
 pub mod camera;
 pub mod character_motion;
 pub mod characters;

@@ -13,8 +13,8 @@ fn background_fills_the_scene_basis_across_texture_sizes() {
     let baseline = geometry(1920, 1080);
     assert_eq!(geometry(1024, 576), baseline);
     assert_eq!(geometry(2560, 1440), baseline);
-    assert_eq!(baseline["width"], 1920.0);
-    assert_eq!(baseline["height"], 1080.0);
+    assert_eq!(baseline["width"], 1280.0);
+    assert_eq!(baseline["height"], 720.0);
     let cropped = geometry(1024, 768);
     assert_eq!(cropped["patches"][0]["v0"], 0.125);
     assert_eq!(cropped["patches"][0]["v1"], 0.875);
@@ -86,6 +86,20 @@ fn viewport_and_nine_slice_keep_authored_geometry() {
     assert_eq!(geometry["patches"][4]["repeatX"], json!(2.25));
     assert_eq!(geometry["patches"][4]["repeatY"], json!(3.0));
     assert_eq!(geometry["patches"][4]["u0"], json!(0.1));
+    let caps = json!([
+        {"width":32,"height":8,"uv":{"u0":0.0,"v0":0.0,"u1":0.15625,"v1":1.0}},
+        {"width":4,"height":8},
+        {"width":7,"height":8}
+    ]);
+    let button = dispatch("buttonGeometry", &json!([caps,21,{"mode":"separate"}])).unwrap();
+    assert_eq!(button["width"], 21);
+    assert_eq!(button["layers"][0][1]["width"], 5);
+    assert_eq!(button["layers"][1][1]["repeatX"], 2.25);
+    assert_eq!(button["layers"][2][1]["x"], 14);
+    let mirrored = dispatch("buttonGeometry", &json!([caps, 21, null])).unwrap();
+    assert_eq!(mirrored["layers"][2][1]["u0"], 0.15625);
+    assert_eq!(mirrored["layers"][2][1]["u1"], 0.0);
+    assert!(dispatch("buttonGeometry", &json!([caps,12,{"mode":"separate"}])).is_err());
     assert!(
         dispatch(
             "imageGeometry",
@@ -116,6 +130,11 @@ fn scaled_window_reflows_patches_and_uses_the_same_extent_for_hit_testing() {
     let image = json!({"width":100,"height":80});
     let boundary = dispatch("windowGeometry", &json!([image, shrunk])).unwrap();
     assert_eq!(boundary["patches"][1]["width"], 1.0);
+    shrunk["sx"] = json!(0.505);
+    assert_eq!(
+        dispatch("windowGeometry", &json!([image, shrunk])).unwrap()["width"],
+        50.0
+    );
     for invalid in [0.48, 0.485] {
         shrunk["sx"] = json!(invalid);
         assert!(dispatch("windowGeometry", &json!([image, shrunk])).is_err());
@@ -124,15 +143,15 @@ fn scaled_window_reflows_patches_and_uses_the_same_extent_for_hit_testing() {
     let view = dispatch("viewport", &json!([1280, 720, {}])).unwrap();
     let origin = json!({"left":0,"top":0});
     assert_eq!(
-        render::dispatch("hit", &json!([node, view, origin, 773, 386])).unwrap(),
+        render::dispatch("hit", &json!([node, view, origin, 840, 400])).unwrap(),
         true
     );
     assert_eq!(
-        render::dispatch("hit", &json!([node, view, origin, 774, 386])).unwrap(),
+        render::dispatch("hit", &json!([node, view, origin, 841, 400])).unwrap(),
         false
     );
     assert_eq!(
-        render::dispatch("hit", &json!([node, view, origin, 773, 387])).unwrap(),
+        render::dispatch("hit", &json!([node, view, origin, 840, 401])).unwrap(),
         false
     );
 }
@@ -163,9 +182,9 @@ fn scaled_sprite_draw_and_hit_share_the_safe_area_projection() {
     assert_eq!(plan["scissor"], json!([360.0, 40.0, 2560.0, 1440.0]));
     let vertices = &plan["patches"][0]["vertices"];
     let css_x = |i: usize| (vertices[i].as_f64().unwrap() + 1.0) * 820.0;
-    assert!((css_x(8) - css_x(0) - 200.0 * 2.0 / 3.0).abs() < 1e-9);
+    assert!((css_x(8) - css_x(0) - 200.0).abs() < 1e-9);
     let origin = json!({"left":10,"top":20});
-    for (x, y, expected) in [(995, 360, true), (998, 360, false), (930, 374, false)] {
+    for (x, y, expected) in [(1080, 360, true), (1081, 360, false), (930, 371, false)] {
         assert_eq!(
             render::dispatch("hit", &json!([node, view, origin, x, y])).unwrap(),
             expected

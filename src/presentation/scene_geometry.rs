@@ -2,8 +2,8 @@ use super::Outcome;
 use crate::serialization::value::number;
 use serde_json::{Value, json};
 
-const SCENE_WIDTH: f64 = 1920.0;
-const SCENE_HEIGHT: f64 = 1080.0;
+const SCENE_WIDTH: f64 = 1280.0;
+const SCENE_HEIGHT: f64 = 720.0;
 
 fn num(value: &Value) -> Result<f64, &'static str> {
     number(value).ok_or("scene_definition_error: invalid geometry")
@@ -52,6 +52,7 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
             ))
         }
         "imageGeometry" => image(a, &args[1]),
+        "buttonGeometry" => super::button_geometry::compose(a, &args[1], &args[2]),
         "backgroundGeometry" => background(a),
         "windowGeometry" => window(a, &args[1]),
         "portraitRect" => super::geometry::portrait_rect(a, &args[1], &args[2]),
@@ -102,12 +103,12 @@ fn viewport(width: f64, height: f64, inset: &Value) -> Outcome {
     if w <= 0.0 || h <= 0.0 {
         return Ok(Value::Null);
     }
-    // SHOW_ALL: q = min(safe width / 1280, safe height / 720); Scene -> Client = 2/3.
-    let q = (w / 1280.0).min(h / 720.0);
-    let game_width = 1280.0 * q;
-    let game_height = 720.0 * q;
+    // SHOW_ALL: q = min(safe width / 1280, safe height / 720).
+    let q = (w / SCENE_WIDTH).min(h / SCENE_HEIGHT);
+    let game_width = SCENE_WIDTH * q;
+    let game_height = SCENE_HEIGHT * q;
     // Each margin = (safe extent - scaled game extent) / 2.
-    Ok(json!({"scale":q*2.0/3.0,"cx":left+w/2.0,"cy":top+h/2.0,
+    Ok(json!({"scale":q,"cx":left+w/2.0,"cy":top+h/2.0,
         "left":left+(w-game_width)/2.0,"top":top+(h-game_height)/2.0,
         "width":game_width,"height":game_height}))
 }
@@ -154,9 +155,9 @@ fn window(image: &Value, data: &Value) -> Outcome {
     let authored_width = num(&data["size"]["width"])?;
     let authored_height = num(&data["size"]["height"])?;
     let scale = |key| data.get(key).map_or(Ok(1.0), num);
-    // Destination extent = authored extent * axis scale. Nine-slice border dimensions stay fixed.
-    let width = authored_width * scale("sx")?;
-    let height = authored_height * scale("sy")?;
+    // Destination extent = round_ties_even(authored extent * axis scale).
+    let width = (authored_width * scale("sx")?).round_ties_even();
+    let height = (authored_height * scale("sy")?).round_ties_even();
     let left = num(&data["slice"]["left"])?;
     let right = num(&data["slice"]["right"])?;
     let top = num(&data["slice"]["top"])?;
@@ -170,6 +171,8 @@ fn window(image: &Value, data: &Value) -> Outcome {
         || authored_height > 8192.0
         || left + right >= iw
         || top + bottom >= ih
+        || authored_width < left + right + 1.0
+        || authored_height < top + bottom + 1.0
         || !width.is_finite()
         || !height.is_finite()
         || width < left + right + 1.0
