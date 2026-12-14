@@ -183,6 +183,38 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         json!({"owned_instance_id":2,"character_id":1009,"level":1,"limit_break":0})
     );
     assert_eq!(initial["next_owned_instance_id"], 3);
+    let selected = json!([{"owned_instance_id":1,"character_id":1003,"locked":false}]);
+    let locked = apply(
+        initial.clone(),
+        "setOwnedSaleLocks",
+        &json!([selected, true, 0]),
+    )
+    .unwrap();
+    assert_eq!(locked["state"]["owned_sale_locks"], json!({"1":true}));
+    assert_eq!(
+        locked["state"]["owned_characters"],
+        initial["owned_characters"]
+    );
+    assert_eq!(
+        locked["answer"],
+        json!({"locked":true,"inventory_revision":1})
+    );
+    assert!(
+        apply(
+            locked["state"].clone(),
+            "setOwnedSaleLocks",
+            &json!([selected, true, 0])
+        )
+        .is_err()
+    );
+    assert!(
+        apply(
+            locked["state"].clone(),
+            "setOwnedSaleLocks",
+            &json!([[{"owned_instance_id":1,"character_id":1009,"locked":true}], false, 1]),
+        )
+        .is_err()
+    );
     let mut catalog = reorsg_client::assets::catalog::Catalog::default();
     let path = "./assets/data/offline_items.csv";
     let csv = "ID,Name,Description\n1,聖王石,\n2,ゴールド,\n3,騎士ポイント,\n4,騎士メダル,\n10, ,\n11,検証用アイテム,\n";

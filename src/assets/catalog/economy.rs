@@ -209,6 +209,8 @@ impl Catalog {
             .as_u64()
             .unwrap_or(0);
         Ok(json!({"owned":record,"master":master,"episode_pt":points,
+            "sale_locked":state["owned_sale_locks"][instance.to_string()] == true,
+            "inventory_revision":state["inventory_revision"],
             "episode_level":crate::quest::storage::displayed_episode_level(points),
             "name":crate::assets::character_source::collection_name(character, collections)}))
     }

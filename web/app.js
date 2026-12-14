@@ -26,6 +26,7 @@ import {installDictionarySettingsUI} from "./data/dictionary/dictionary-settings
 import {prepareStartupLocalAssets} from "./data/startup/startup-local-assets.js";
 import {offlineTransaction} from "./data/storage/offline-store.js";
 import {installOfflineEconomyUI} from "./economy/offline-economy-ui.js";
+import {setOwnedSaleLocks} from "./economy/offline-economy.js";
 import {QuestPartyStorage} from "./quest/party/quest-party-storage.js";
 import {installQuestPartySceneView} from "./quest/party/quest-party-scene-view.js";
 import {createQuestRecovery} from "./quest/results/quest-recovery.js";
@@ -353,6 +354,29 @@ async function start(networkOnly, signal, normal, title, reportProgress) {
   const sceneVersion = distribution.value.version;
   const detailPanel = document.querySelector("#offline-unit-detail");
   const detailCard = detailPanel.querySelector("canvas");
+  const detailLock = detailPanel.querySelector("[data-unit-sale-lock]");
+  const renderDetailLock = locked => {
+    detailLock.textContent = locked ? "売却ロックを解除" : "売却ロックを設定";
+    detailLock.setAttribute("aria-pressed", String(locked));
+  };
+  detailLock.onclick = async () => {
+    const detail = unitDetail;
+    const current = () => isCurrentRuntime() && unitDetail === detail && runtime.active?.scene === "unit_detail";
+    if (!detail || !current()) return;
+    detailLock.disabled = true;
+    const {owned_instance_id, character_id} = detail.owned;
+    const result = await boundary(() => setOwnedSaleLocks([{owned_instance_id, character_id, locked:detail.sale_locked}],
+      !detail.sale_locked, detail.inventory_revision, current));
+    if (!current()) return;
+    detailLock.disabled = false;
+    if (!result.ok) {
+      showError(result.error, "売却ロックを更新できませんでした。");
+      return;
+    }
+    detail.sale_locked = result.value.locked;
+    detail.inventory_revision = result.value.inventory_revision;
+    renderDetailLock(detail.sale_locked);
+  };
   async function showUnitCard(detail) {
     const resolved = await boundary(() => sceneAssets.ownedCharacterCard(detail.owned.character_id));
     const fallback = resolved.ok && resolved.value ? resolved : await gameAssets.readCharacterFallbackImage();
@@ -467,6 +491,8 @@ async function start(networkOnly, signal, normal, title, reportProgress) {
     detailPanel.hidden = name !== "unit_detail" || unitDetail === null;
     detailCard.hidden = true;
     if (!detailPanel.hidden) {
+      detailLock.disabled = false;
+      renderDetailLock(unitDetail.sale_locked);
       const {owned, master, name, episode_pt, episode_level, rarity} = unitDetail;
       const identity = `${name ?? "Character"} ID ${owned.character_id}・所持個体 ${owned.owned_instance_id}`;
       const stats = master ? `属性 ${master.attribute}・BP ${master.bp}・HP ${master.hp}・攻撃 ${master.attack}・防御 ${master.defense}・速度 ${master.speed}`

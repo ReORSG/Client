@@ -25,6 +25,21 @@ function checkedInventory(state) {
   return economyOperation(state, "economyInventory").answer;
 }
 
+export function setOwnedSaleLocks(selections, locked, revision, current) {
+  return withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    const inventory = await offlineTransaction(state => ({answer:checkedInventory(state)}), false, {existingOnly:true});
+    const copy = await inventoryCopy();
+    if (!copy || await (await copy.getFile()).text() !== JSON.stringify(inventory))
+      throw new Error("所持データの同期が必要です。");
+    return offlineTransaction((state, control) => {
+      if (!current()) throw new Error("画面が変更されました。");
+      deletionPolicy("guard", control, null);
+      const result = economyOperation(state, "setOwnedSaleLocks", selections, locked, revision);
+      return {state:result.state, answer:result.answer};
+    }, true);
+  });
+}
+
 async function synchronizeInventory(inventory, copy) {
   const text = JSON.stringify(inventory);
   if (copy && await (await copy.getFile()).text() === text) return false;
