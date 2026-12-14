@@ -149,7 +149,7 @@ async function restoreFixedEntry(cache, id, entry, persist = true) {
   const bytes = await readFixedStorage(id, path, entry.size_bytes);
   if (!bytes || !await matchesDistributionBytes(bytes, entry)) return null;
   const url = new URL(entry.path, self.registration.scope);
-  const types = {html:"text/html; charset=utf-8", css:"text/css", js:"text/javascript",
+  const types = {html:"text/html; charset=utf-8", css:"text/css", js:"text/javascript", mjs:"text/javascript",
     wasm:"application/wasm", json:"application/json", webmanifest:"application/manifest+json"};
   const type = types[path.split(".").at(-1)] ?? "application/octet-stream";
   const response = new Response(bytes, {headers:{"Content-Type":type}});
