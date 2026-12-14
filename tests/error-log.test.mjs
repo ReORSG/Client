@@ -361,7 +361,7 @@ test("the fixed entry is served from verified recovery bytes without the game ca
     assert.match(exportControls, new RegExp(`data-error-log-${control}(?:\\s|>)`));
   const root = "https://client.test/";
   const files = new Map([
-    ["bootstrap/index.html", "<title>Recovery</title>"],
+    ["bootstrap/index.html", '<title>Recovery</title><link rel="stylesheet" href="./bootstrap.css">'],
     ["bootstrap/bootstrap.js", "void 0;"],
     ["bootstrap/bootstrap.css", "#boot-progress-stage { display: grid; }"],
     ["manifest.webmanifest", "{}"],
@@ -376,10 +376,18 @@ test("the fixed entry is served from verified recovery bytes without the game ca
       path:`./${path}`, size_bytes:Buffer.byteLength(bytes), sha256:createHash("sha256").update(bytes).digest("hex"),
     }))});
   const stores = new Map();
+  let cacheWritesAllowed = true;
+  let rejectedWrites = 0;
   const cache = name => {
     if (!stores.has(name)) stores.set(name, new Map());
     const stored = stores.get(name);
-    return {match:async url => stored.get(String(url))?.clone(), put:async (url, response) => stored.set(String(url), response)};
+    return {match:async url => stored.get(String(url))?.clone(), put:async (url, response) => {
+      if (!cacheWritesAllowed) {
+        rejectedWrites++;
+        throw Object.assign(new Error("Cache is full"), {name:"QuotaExceededError"});
+      }
+      stored.set(String(url), response);
+    }};
   };
   let online = true;
   let networkManifest = manifest;
@@ -452,6 +460,9 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   const offlineLog = await runInContext('readBootstrapFile("shared/error-log.js")', context);
   assert.equal(await offlineLog.text(), files.get("shared/error-log.js"));
   const styleRequest = 'fetchDistributionFile({url:new URL("bootstrap.css", self.registration.scope).href, headers:new Map()}, {})';
+  const recoveryHash = createHash("sha256").update(files.get("bootstrap/bootstrap.css")).digest("hex");
+  const recoveryHtml = files.get("bootstrap/index.html").replace("bootstrap.css",
+    `bootstrap.css?bootstrap_sha256=${recoveryHash}`);
   const offlineStyle = await runInContext(styleRequest, context);
   assert.equal(await offlineStyle.text(), files.get("bootstrap/bootstrap.css"));
   context.oversizedBootstrapResponse = {clone:() => ({blob:async () => ({
@@ -464,7 +475,7 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   assert.equal((await runInContext(styleRequest, context)).type, "error");
   const response = await runInContext(
     'fetchDistributionFile({url:self.registration.scope, mode:"navigate", headers:new Map()}, {})', context);
-  assert.equal(await response.text(), files.get("bootstrap/index.html"));
+  assert.equal(await response.text(), recoveryHtml);
   assert.equal(stores.size, 1);
   online = true;
   assert.equal(await (await runInContext(styleRequest, context)).text(), files.get("bootstrap/bootstrap.css"));
@@ -489,12 +500,21 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   await activeCache.put(root + "static_manifest.json", new Response(activeManifest));
   for (const [path, body] of activeFiles) await activeCache.put(root + path, new Response(body));
   const rootRequest = 'fetchDistributionFile({url:self.registration.scope, mode:"navigate", headers:new Map()}, {})';
+  const activeStyleRequest = styleRequest.replace("bootstrap.css", `bootstrap.css?bootstrap_sha256=${styleHash}`);
+  const recoveryStyleRequest = styleRequest.replace("bootstrap.css", `bootstrap.css?bootstrap_sha256=${recoveryHash}`);
+  cacheWritesAllowed = false;
   assert.equal(await (await runInContext(rootRequest, context)).text(), activeHtml);
-  await activeCache.put(root + "bootstrap/bootstrap.css", new Response("corrupted active stylesheet"));
-  assert.equal(await (await runInContext(rootRequest, context)).text(), files.get("bootstrap/index.html"));
-  const pinnedStyle = await runInContext(styleRequest.replace("bootstrap.css", `bootstrap.css?bootstrap_sha256=${styleHash}`),
-    context);
+  const pinnedStyle = await runInContext(activeStyleRequest, context);
+  assert.equal(pinnedStyle.headers.get("Content-Type"), "text/css");
   assert.equal(await pinnedStyle.text(), activeFiles.get("bootstrap/bootstrap.css"));
+  cacheWritesAllowed = true;
+  await activeCache.put(root + "bootstrap/bootstrap.css", new Response("corrupted active stylesheet"));
+  cacheWritesAllowed = false;
+  assert.equal(await (await runInContext(rootRequest, context)).text(), recoveryHtml);
+  assert.equal(await (await runInContext(recoveryStyleRequest, context)).text(), files.get("bootstrap/bootstrap.css"));
+  assert.equal((await runInContext(activeStyleRequest, context)).type, "error");
+  assert.equal(rejectedWrites, 0);
+  cacheWritesAllowed = true;
   await activeCache.put(root + "bootstrap/bootstrap.css", new Response(activeFiles.get("bootstrap/bootstrap.css")));
   assert.equal(await (await runInContext(rootRequest, context)).text(), activeHtml);
   const savedFiles = new Map(activeFiles);
@@ -518,11 +538,11 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   assert.equal(await module.text(), activeFiles.get("extra.mjs"));
   assert.equal(stores.has(active.cacheName), false);
   savedFiles.set("bootstrap/bootstrap.css", "damaged stored stylesheet");
-  assert.equal(await (await runInContext(rootRequest, context)).text(), files.get("bootstrap/index.html"));
+  assert.equal(await (await runInContext(rootRequest, context)).text(), recoveryHtml);
   delete context.self.navigator.storage;
   stores.set(active.cacheName, cachedActiveFiles);
   await activeCache.put(root + "shared/error-log.js", new Response("damaged module"));
-  assert.equal(await (await runInContext(rootRequest, context)).text(), files.get("bootstrap/index.html"));
+  assert.equal(await (await runInContext(rootRequest, context)).text(), recoveryHtml);
   stores.get("reorsg-bootstrap").set(`${root}__bootstrap_cache/${install.hash}/index.html`, new Response("wrong content"));
   assert.equal(await runInContext('readBootstrapFile("index.html")', context), null);
   const oldManifest = JSON.stringify({schema_version:2, client_build_id:125, files:[{path:"./index.html"}]});

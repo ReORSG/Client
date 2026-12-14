@@ -640,17 +640,13 @@ async function verifiedBootstrapStyle(manifest, cached) {
   return null;
 }
 
-async function bindBootstrapStyle(response, manifest, style) {
+async function bindBootstrapStyle(response, manifest) {
   const entry = manifest.files.find(file => file.path === BOOTSTRAP_FILES.get(BOOTSTRAP_STYLE));
   if (!entry) return response;
   const html = await response.clone().text();
   const href = 'href="./bootstrap.css"';
   if (!html.includes(href)) return response;
   const hash = entry.sha256;
-  if (style) {
-    const cache = await caches.open(BOOTSTRAP_CACHE);
-    await cache.put(bootstrapCacheUrl(hash, BOOTSTRAP_STYLE), style.clone());
-  }
   const bound = new Response(html.replace(href, `href="./bootstrap.css?bootstrap_sha256=${hash}"`),
     {headers:response.headers});
   for (const header of ["Content-Length", "Content-Encoding", "ETag", "Content-Digest"])
@@ -659,7 +655,7 @@ async function bindBootstrapStyle(response, manifest, style) {
   return bound;
 }
 
-async function readBootstrapFile(path, {navigation = false, onlineRepair = false} = {}) {
+async function readBootstrapFile(path, {navigation = false, onlineRepair = false, styleHash} = {}) {
   if (!BOOTSTRAP_FILES.has(path) || !await caches.has(BOOTSTRAP_CACHE)) return null;
   const cache = await caches.open(BOOTSTRAP_CACHE);
   const marker = await cache.match(manifestUrl().href);
@@ -668,17 +664,15 @@ async function readBootstrapFile(path, {navigation = false, onlineRepair = false
   const manifest = await cachedManifest(cache, revision);
   const entry = manifest?.files.find(file => file.path === BOOTSTRAP_FILES.get(path));
   if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) return null;
+  if (path === BOOTSTRAP_STYLE && styleHash && entry.sha256 !== styleHash) return null;
   const response = await cache.match(bootstrapCacheUrl(revision, path)) ?? await cache.match(bootstrapUrl(path));
   const verified = await verifiedCachedBootResponse(response, entry);
   if (path === BOOTSTRAP_STYLE && onlineRepair) return verifiedBootstrapStyle(manifest, verified);
   if (!verified || !navigation || path !== "index.html") return verified;
-  const styleEntry = manifest.files.find(file => file.path === BOOTSTRAP_FILES.get(BOOTSTRAP_STYLE));
-  const style = styleEntry && await verifiedBootstrapStyle(manifest, await verifiedCachedBootResponse(
-    await cache.match(bootstrapCacheUrl(revision, BOOTSTRAP_STYLE)), styleEntry));
-  return bindBootstrapStyle(verified, manifest, style);
+  return bindBootstrapStyle(verified, manifest);
 }
 
-async function readActiveBootstrapFile(path, navigation = false) {
+async function readActiveBootstrapFile(path, navigation = false, styleHash) {
   if (!BOOTSTRAP_FILES.has(path) || typeof self.reorsgClientBuildState !== "function") return null;
   const {active} = await self.reorsgClientBuildState();
   if (!active) return null;
@@ -687,21 +681,20 @@ async function readActiveBootstrapFile(path, navigation = false) {
   const manifest = cached ?? await restoreFixedManifest(cache, active, false);
   if (!isFixedManifest(manifest) || manifest.client_build_id !== active.id) return null;
   let selected = null;
-  let style = null;
-  for (const [name, relative] of BOOTSTRAP_FILES) {
+  // A pinned stylesheet request only needs its manifest entry and verified bytes.
+  const entries = styleHash ? [[path, BOOTSTRAP_FILES.get(path)]] : BOOTSTRAP_FILES;
+  for (const [name, relative] of entries) {
     const entry = manifest.files.find(file => file.path === relative);
     if (!entry && name === BOOTSTRAP_STYLE && path !== name) continue;
     if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) return null;
+    if (styleHash && entry.sha256 !== styleHash) return null;
     const cachedResponse = cache && await verifiedCachedBootResponse(await cache.match(bootstrapUrl(relative)), entry);
     let response = cachedResponse ?? await restoreFixedEntry(cache, active.id, entry, false);
-    if (name === BOOTSTRAP_STYLE) {
-      style = await verifiedBootstrapStyle(manifest, response);
-      response = style;
-    }
+    if (name === BOOTSTRAP_STYLE) response = await verifiedBootstrapStyle(manifest, response);
     if (!response) return null;
     if (name === path) selected = response;
   }
-  return navigation && path === "index.html" ? bindBootstrapStyle(selected, manifest, style) : selected;
+  return navigation && path === "index.html" ? bindBootstrapStyle(selected, manifest) : selected;
 }
 
 function initialBuildOptionalEntry(entry) {
@@ -1131,26 +1124,15 @@ async function fetchDistributionFile(request, event) {
   if (requested.href.startsWith(scope) && !requested.searchParams.has("client_trial")) {
     const local = requested.pathname.slice(new URL(scope).pathname.length);
     const bootstrapPath = local || "index.html";
-    if (bootstrapPath === BOOTSTRAP_STYLE && requested.searchParams.has("bootstrap_sha256")) {
-      const hash = requested.searchParams.get("bootstrap_sha256");
-      if (!VERSION.test(hash)) return Response.error();
-      const cache = await caches.open(BOOTSTRAP_CACHE);
-      const response = await cache.match(bootstrapCacheUrl(hash, BOOTSTRAP_STYLE));
-      if (!response) return Response.error();
-      try {
-        const bytes = await readBootstrapBytes(response, BOOTSTRAP_MANIFEST_LIMIT);
-        if (await sha256(bytes) === hash) return new Response(bytes, {headers:{"Content-Type":"text/css"}});
-      } catch (error) {
-        console.warn("BOOTSTRAP_STYLE_UNAVAILABLE", error.name);
-      }
-      return Response.error();
-    }
+    const styleHash = bootstrapPath === BOOTSTRAP_STYLE ? requested.searchParams.get("bootstrap_sha256") : null;
+    if (styleHash !== null && !VERSION.test(styleHash)) return Response.error();
     const navigation = request.mode === "navigate";
-    const confirmed = await readActiveBootstrapFile(bootstrapPath, navigation).catch(error => {
+    const confirmed = await readActiveBootstrapFile(bootstrapPath, navigation, styleHash).catch(error => {
       console.warn("ACTIVE_BOOTSTRAP_UNAVAILABLE", error.name);
       return null;
     });
-    const recovery = confirmed ?? await readBootstrapFile(bootstrapPath, {navigation, onlineRepair:true});
+    const recovery = confirmed ?? await readBootstrapFile(bootstrapPath, {navigation, onlineRepair:true, styleHash});
+    if (recovery && styleHash) return new Response(recovery.body, {headers:{"Content-Type":"text/css"}});
     if (recovery && (local !== "manifest.webmanifest" || request.mode !== "navigate")) return recovery;
     if (bootstrapPath === BOOTSTRAP_STYLE) return Response.error();
   }
