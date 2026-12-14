@@ -15,37 +15,28 @@ pub fn edit_members(input: &str) -> Result<Value, String> {
     };
     match action {
         Edit::Formation { id } => {
-            let invalid: Vec<_> = party
-                .members
-                .iter()
-                .filter(|member| !positions.contains(&member.position_no))
-                .map(|member| {
-                    format!(
-                        "位置 {} (Character ID {})",
-                        member.position_no, member.character_id
-                    )
-                })
-                .collect();
-            if !invalid.is_empty() {
-                return Err(format!(
-                    "新しい陣形で使えない位置のメンバーを先に解除してください。\n{}",
-                    invalid.join("\n")
-                ));
-            }
             party.formation_id = Some(id);
         }
         Edit::Add {
             position,
             character,
         } => {
-            if !positions.contains(&position) || member_at(position).is_ok() {
-                return Err("空き位置を選んでください。".into());
+            if !positions.contains(&position) {
+                return Err("配置可能な位置を選んでください。".into());
             }
-            party.members.push(Member {
+            let member = Member {
                 character_id: character,
                 position_no: position,
                 ability_ids: [0, 0],
-            });
+            };
+            if let Ok(index) = member_at(position) {
+                if party.members[index].character_id == character {
+                    return serde_json::to_value(party).map_err(|error| error.to_string());
+                }
+                party.members[index] = member;
+            } else {
+                party.members.push(member);
+            }
             super::party::validate_member_structure(&party.members)?;
         }
         Edit::Remove { position } => {
@@ -53,8 +44,8 @@ pub fn edit_members(input: &str) -> Result<Value, String> {
             party.members.remove(index);
         }
         Edit::Move { from, to } => {
-            if !positions.contains(&to) {
-                return Err("有効な移動先を選んでください。".into());
+            if !positions.contains(&from) || !positions.contains(&to) {
+                return Err("移動可能な位置を選んでください。".into());
             }
             let index = member_at(from)?;
             let occupied = member_at(to).ok();
@@ -68,6 +59,9 @@ pub fn edit_members(input: &str) -> Result<Value, String> {
             slot,
             ability,
         } => {
+            if !positions.contains(&position) {
+                return Err("この位置のメンバーは解除のみ可能です。".into());
+            }
             let index = member_at(position)?;
             *party.members[index]
                 .ability_ids

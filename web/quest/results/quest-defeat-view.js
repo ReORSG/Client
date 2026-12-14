@@ -6,10 +6,12 @@ export class QuestDefeatView {
   #busy = false;
   #deleted = false;
   #paidContinuePending = false;
+  #insufficient = false;
 
-  constructor(panel, leave) {
+  constructor(panel, leave, confirmRetreat = () => true) {
     this.panel = panel;
     this.leave = leave;
+    this.confirmRetreat = confirmRetreat;
     this.status = panel.querySelector("[role=status]");
     this.retry = panel.querySelector("#offline-quest-defeat-retry");
     this.decline = panel.querySelector("#offline-quest-defeat-decline");
@@ -17,14 +19,17 @@ export class QuestDefeatView {
     this.decline.onclick = () => this.close();
   }
 
-  show(choices) {
+  show(choices, balance) {
     this.#choice = choices;
     this.#busy = false;
     this.#deleted = false;
     this.#paidContinuePending = false;
+    this.#insufficient = choices !== null && balance === 0;
     this.panel.hidden = choices === null;
-    this.status.textContent = "";
-    this.retry.disabled = this.decline.disabled = false;
+    this.status.textContent = balance === undefined ? "" : this.#insufficient
+      ? "聖王石が不足しています（所持 0 個、必要 1 個）。" : `聖王石の所持数 ${balance} 個`;
+    this.decline.disabled = false;
+    this.retry.disabled = this.#insufficient;
   }
 
   chooseRetry(transition) { return this.#choose(true, transition); }
@@ -32,8 +37,9 @@ export class QuestDefeatView {
 
   async #choose(retry, transition) {
     const choices = this.#choice;
-    if (!choices || this.#busy || (retry ? this.#deleted : this.#paidContinuePending))
+    if (!choices || this.#busy || (retry ? this.#deleted || this.#insufficient : this.#paidContinuePending))
       return fail("現在は敗北結果を操作できません。");
+    if (!retry && !this.#deleted && !this.confirmRetreat()) return {ok:true, value:null, noRoute:true};
     this.#busy = true;
     this.retry.disabled = this.decline.disabled = true;
     const attempt = await boundary(async () => {
@@ -60,7 +66,7 @@ export class QuestDefeatView {
             ? `コンティニューは支払い済みです。もう一度コンティニューを選ぶと保存を復旧します。 ${result.error}`
             : retry ? result.error : "クエスト選択に戻れませんでした。");
       this.#busy = false;
-      this.retry.disabled = this.#deleted;
+      this.retry.disabled = this.#deleted || this.#insufficient;
       this.decline.disabled = this.#paidContinuePending;
     }
     return result;

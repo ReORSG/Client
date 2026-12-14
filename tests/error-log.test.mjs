@@ -1326,9 +1326,11 @@ test("Bootstrap reward recovery hides write actions when the reward ledger fails
   const rewards = document.querySelector("#boot-quest-rewards");
   assert.equal(rewards.hidden,false);
   assert.deepEqual(rewards.children.map(item => item.textContent),
-    ["固定報酬 Item ID 1 × 2","ドロップ Item ID 5 × 3","Gold × 7","Character ID 1001 の Episode Pt ＋6"]);
-  await action.onclick();
+    ["固定報酬 Item ID 1 × 2","ドロップ Item ID 5 × 3","Gold × 7"]);
   assert.deepEqual(requests,[[9,false,null]]);
+  assert.equal(confirmations.length, 0);
+  await action.onclick();
+  assert.deepEqual(requests,[[9,false,null],[9,false,null]]);
   assert.match(confirmations[0],/Item ID 4（残高 100）を 2 減らす/);
   confirmed = true;
   const obsoleteSubmit = action.onclick;
@@ -1338,11 +1340,11 @@ test("Bootstrap reward recovery hides write actions when the reward ledger fails
   assert.equal(document.querySelector("#boot-repair").disabled,true);
   await action.onclick();
   await receiving;
-  assert.deepEqual(requests,[[9,false,null],[9,false,null],[9,false,plan]]);
+  assert.deepEqual(requests,[[9,false,null],[9,false,null],[9,false,null],[9,false,plan]]);
   assert.equal(Boolean(retry.disabled),false);
   assert.equal(action.hidden,true);
   await obsoleteSubmit();
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 4);
   recovery.inspect = async () => ({ok:true,value:{kind:"home"}});
   runInContext("replacement = {id:10}", context);
   await runInContext("showQuestRecovery(recovery)", context);

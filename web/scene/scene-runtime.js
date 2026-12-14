@@ -166,7 +166,7 @@ export class SceneRuntime {
     if (this.#questAuthorization !== null) {
       const permitted = name === "loading" ? questAuthorized && stage?.signal && stage.beforeDrawDeadline
         : name === "quest_battle" ? inQuestLoading && stage?.signal
-        : name === "result_quest" ? questAuthorized && previous?.scene === "quest_battle" && stage
+        : name === "result_quest" ? questAuthorized && ["quest_battle", "home"].includes(previous?.scene) && stage
         : true;
       if (!permitted) return {...fail("この画面を開くためのクエスト状態を確認できません。"),
         code:"QUEST_SCENE_ENTRY_REQUIRED"};

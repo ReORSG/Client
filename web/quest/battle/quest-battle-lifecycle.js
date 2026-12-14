@@ -68,12 +68,14 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
         }
         failedBattle = battle;
         const sceneFailure = ["reward_scene_pending", "defeat_scene_pending"].includes(updated.kind);
+        const receiptFailure = updated.kind === "reward_receive_pending";
         needsResultDownload = Boolean(sceneFailure && updated.retryScene === "result_quest" && repairResultScene);
-        waveRetry.hidden = !sceneFailure || !battle.canRetryWaveEnd;
-        waveRetry.textContent = needsResultDownload ? "結果画面を再取得して表示" : "確定済みの結果を再表示";
+        waveRetry.hidden = !(sceneFailure || receiptFailure) || !battle.canRetryWaveEnd;
+        waveRetry.textContent = receiptFailure ? "報酬の受取を再試行"
+          : needsResultDownload ? "結果画面を再取得して表示" : "確定済みの結果を再表示";
         waveRecover.hidden = false;
         waveStatus.hidden = false;
-        waveStatus.textContent = sceneFailure ? "結果は保存済みです。" : savedWaveStatus(battle);
+        waveStatus.textContent = sceneFailure || receiptFailure ? "結果は保存済みです。" : savedWaveStatus(battle);
         if (updated.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED") {
           reportError(updated.code, {
             component:"quest", operation:"switch_wave", exception:updated.exception,

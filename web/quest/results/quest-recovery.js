@@ -27,11 +27,12 @@ export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRe
       return false;
     }
     if (recovery.value.kind !== "reward") return true;
-    const entered = await runtime.questResults.clear(recovery.value.result);
+    const entered = await runtime.questResults.clear(recovery.value.result, stillCurrent);
     if (!entered.ok && stillCurrent()) {
-      showQuestRecovery({...entered, kind:"reward_scene_pending"});
-      setStatus(userError("QUEST_REWARD_SCENE_FAILED",
-        "クエスト報酬の画面を開けませんでした。", entered.error));
+      const receiving = entered.kind === "reward_receive_pending";
+      showQuestRecovery({...entered, kind:receiving ? entered.kind : "reward_scene_pending"});
+      setStatus(userError(receiving ? "QUEST_REWARD_RECEIVE_FAILED" : "QUEST_REWARD_SCENE_FAILED",
+        receiving ? "クエスト報酬を自動で受け取れませんでした。" : "クエスト報酬の画面を開けませんでした。", entered.error));
     }
     return false;
   };

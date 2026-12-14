@@ -36,7 +36,13 @@ pub fn resolve(input: &Value) -> Result<Value, &'static str> {
             if kinds.len() != 1 || handler["kind"] != kinds[0] || handler["executable"] != true {
                 return Err("ActionのUI参照・種別・Controllerが未結線です");
             }
-            if !handler["scene"].is_null() && handler["scene"] != scene_name {
+            let scope = &handler["scene"];
+            if !scope.is_null()
+                && scope != scene_name
+                && !scope
+                    .as_array()
+                    .is_some_and(|scenes| scenes.iter().any(|name| name == scene_name))
+            {
                 return Err("Actionの実行先Sceneと登録先Sceneが一致しません。");
             }
             if handler["sameScene"] == true

@@ -425,7 +425,6 @@ async function start(networkOnly, signal, normal, title, reportProgress) {
     enterQuestScene: name => enterQuestScene(name),
     checkReady: name => runtime.checkReady(name, sceneVersion, sceneAssets.dictionaryGenerationId),
     partyView, questSelection,
-    receiveRewards: () => rewardView.receive(),
     closeResult: continueTransition => rewardView.visible
       ? rewardView.close(continueTransition) : defeatView.close(continueTransition),
     retryQuest: continueTransition => defeatView.chooseRetry(continueTransition),

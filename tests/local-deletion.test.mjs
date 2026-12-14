@@ -3586,7 +3586,9 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
         acquire:() => newBuild.resumeQuestWave(recovery.checkpointDigest), prepare,
         attach: (session, display) => {
           wave = session.wave;
-          return new QuestBattleController(newBuild,session,display,{clear:() => {
+          return new QuestBattleController(newBuild,session,display,{
+            receive:(reward, current) => updateQuestReward(reward.quest_run_id, false, null, current),
+            clear:() => {
             resultDisplays++;
             return resultDisplays === 1 ? {ok:false,error:"synthetic reward display failure"} : {ok:true};
           }});
@@ -3628,7 +3630,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
           assert.equal(battle.completed,false);
           const durable = await readQuestRecovery();
           assert.equal(durable.value.kind,"reward");
-          assert.equal(durable.value.result.reward_applied,false);
+          assert.equal(durable.value.result.reward_applied,true);
           outcome = await battle.update();
           assert.equal(resultDisplays,2);
           assert.deepEqual(outcome.value.reward,durable.value.result);
@@ -3641,16 +3643,14 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       }
     };
     assert.equal(await playSavedWave(1),"next_wave");
+    const originalGold = env.records.get("state").balances[2];
     const cleared = await playSavedWave(2);
     assert.equal(cleared.kind,"quest_clear");
     const {reward:receipt} = cleared;
     assert.deepEqual(receipt.gold_reward,{item_id:2,count:11});
     assert.deepEqual(receipt.gold_breakdown,{enemy:6,fixed:5,drop:0});
     assert.deepEqual(receipt.fixed_rewards,[{item_id:1,count:55},{item_id:3,count:1100}]);
-    assert.deepEqual(env.records.get("state").quest_clear_flags,{});
-    assert.equal(env.records.get("state").balances[1],0);
-    assert.equal(env.records.get("state").balances[3],0);
-    const originalGold = env.records.get("state").balances[2];
+    assert.deepEqual(env.records.get("state").quest_clear_flags,{"1.json":true});
     const rewardControls = new Map();
     const rewardPanel = {querySelector(selector) {
       const control = {ownerDocument:{createElement:() => ({})},
@@ -3661,22 +3661,18 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     let homeVisits = 0;
     const reopenedReward = new QuestRewardView(rewardPanel, id => newBuild.offlineItemLabel(id),
       async () => { homeVisits++; return {ok:true}; });
-    const pendingReward = await readQuestRecovery();
-    assert.equal(pendingReward.value.kind,"reward");
-    assert.equal(pendingReward.value.result.quest_run_id,receipt.quest_run_id);
-    reopenedReward.show(pendingReward.value.result);
+    const receivedReward = await readQuestRecovery();
+    assert.equal(receivedReward.value.kind,"reward");
+    assert.equal(receivedReward.value.result.quest_run_id,receipt.quest_run_id);
+    assert.equal(receivedReward.value.result.reward_applied,true);
+    reopenedReward.show(receivedReward.value.result);
     const rewardAction = rewardControls.get("#offline-quest-reward-action");
-    assert.equal(rewardAction.textContent,"受け取る");
+    assert.equal(rewardAction.textContent,"閉じる");
     const awardLabels = rewardControls.get("#offline-quest-reward-items").children.map(item => item.textContent);
     assert.ok(awardLabels.some(label => /ゴールド.*11/.test(label)));
     assert.ok(awardLabels.some(label => /騎士ポイント.*1100/.test(label)));
-    await rewardAction.onclick();
-    assert.equal(rewardAction.textContent,"閉じる");
     assert.equal((await updateQuestReward(receipt.quest_run_id,false)).value.reward_applied,true);
     assert.equal(env.records.get("state").balances[2],originalGold + 11);
-    const receivedReward = await readQuestRecovery();
-    assert.equal(receivedReward.value.result.reward_applied,true);
-    reopenedReward.show(receivedReward.value.result);
     await rewardAction.onclick();
     assert.equal(homeVisits,1);
     assert.equal(rewardPanel.hidden,true);

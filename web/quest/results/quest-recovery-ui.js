@@ -42,12 +42,13 @@ export function createQuestRecoveryUI(runtime, {
     const storageBusy = result?.code === "STORAGE_BUSY";
     const pendingCleanup = result?.kind === "checkpoint_cleanup_pending";
     const pendingRewardScene = result?.kind === "reward_scene_pending";
+    const pendingRewardReceipt = result?.kind === "reward_receive_pending";
     const invalidReward = result?.kind === "reward_recovery_required";
     const defeated = result?.kind === "defeat_verified";
     const canEnter = defeated || result?.kind === "resume_verified";
-    questRecoveryPanel.hidden = !storageBusy && !interruptedWrite && !pendingCleanup && !pendingRewardScene && !invalidReward &&
+    questRecoveryPanel.hidden = !storageBusy && !interruptedWrite && !pendingCleanup && !pendingRewardScene && !pendingRewardReceipt && !invalidReward &&
       !canEnter && !["corrupt", "unsupported", "missing", "invalid_published_data"].includes(result?.kind);
-    questRecoveryTitle.textContent = pendingRewardScene || invalidReward ? "クエスト報酬" : pendingCleanup ? "受取済み報酬の後処理"
+    questRecoveryTitle.textContent = pendingRewardScene || pendingRewardReceipt || invalidReward ? "クエスト報酬" : pendingCleanup ? "受取済み報酬の後処理"
       : interruptedWrite ? "Quest の保存を復旧"
       : defeated ? "クエスト失敗"
       : canEnter ? "Quest の保存データ" : "Quest の再開データを利用できません";
@@ -126,7 +127,7 @@ export function installQuestRecoveryActions(runtime, {
   };
   questRecoveryRetry.onclick = () => runQuestRecovery(async () => {
     const recovery = runtime.questRecovery;
-    if (recovery?.kind === "reward_recovery_required") {
+    if (["reward_recovery_required", "reward_receive_pending"].includes(recovery?.kind)) {
       await restoreQuest();
       return;
     }
@@ -182,7 +183,10 @@ export function installQuestRecoveryActions(runtime, {
   questRecoveryDelete.onclick = () => runQuestRecovery(async () => {
     const visit = getHomeVisit();
     const failed = runtime.questRecovery;
-    if (!canDiscardQuestData(failed) || !window.confirm("クエストの再開データを削除しますか？")) return;
+    const defeated = ["defeat_confirmation", "defeat_verified"].includes(failed?.kind);
+    const confirmation = defeated ? "撤退すると、このクエストの未受取報酬と再開データを失います。撤退しますか？"
+      : "クエストの再開データを削除しますか？";
+    if (!canDiscardQuestData(failed) || !window.confirm(confirmation)) return;
     const removed = await discardUnavailableCheckpoint(failed.checkpointDigest);
     if (!current() || getHomeVisit() !== visit) return;
     if (!removed.ok) {
@@ -191,7 +195,7 @@ export function installQuestRecoveryActions(runtime, {
       return;
     }
     if (await restoreQuest()) await prepareGameData(false);
-    if (["defeat_confirmation", "defeat_verified"].includes(failed?.kind) && current()) {
+    if (defeated && current()) {
       const returned = await runtime.returnForQuestRecovery("quest_select");
       if (!returned.ok) showError(returned.error, "クエスト選択に戻れませんでした。", returned.code);
     }

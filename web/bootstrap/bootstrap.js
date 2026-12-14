@@ -675,7 +675,7 @@ function assetResultRow(entry, index, labels, choices) {
   return item;
 }
 
-async function showQuestRecovery(recovery) {
+async function showQuestRecovery(recovery, autoReceive = true) {
   questAction.hidden = true;
   questAction.onclick = null;
   renderQuestRewards();
@@ -699,6 +699,7 @@ async function showQuestRecovery(recovery) {
   const {kind, result, wave_index: wave} = inspected.value;
   let action;
   let confirmation;
+  let receiveFailure;
   let summary = "クエストの保存状態を確認しました。";
   if (kind === "checkpoint_reset_pending") {
     questAction.textContent = "再開データの初期化を再試行";
@@ -715,15 +716,25 @@ async function showQuestRecovery(recovery) {
   } else if (kind === "reward") {
     const received = result.reward_applied === true;
     summary = received ? "確定済みの報酬は受け取り済みです。" : "受け取り待ちの確定報酬があります。";
-    questAction.textContent = received ? "受取済みの報酬を確認する" : "確定済みの報酬を受け取る";
+    questAction.textContent = received ? "受取済みの報酬を確認する" : "報酬の受取を再試行";
     renderQuestRewards(result);
     action = current => recoverQuestReward(recovery, result.quest_run_id, received, current);
+    if (!received && autoReceive) {
+      const completed = await recovery.reward(result.quest_run_id, false, null,
+        () => questAction.hidden && questAction.onclick === null);
+      if (completed.ok) return showQuestRecovery(recovery, false);
+      receiveFailure = completed;
+    }
   } else {
     const cleared = "再開・再挑戦・報酬受け取りを待っているクエストはありません。";
     status.textContent = replacement ? `${cleared} 候補Buildの適用条件を再確認できます。` : cleared;
     return;
   }
   status.textContent = summary;
+  if (receiveFailure) {
+    showQuestActionFailure("apply_quest_recovery", receiveFailure);
+    if (receiveFailure.kind === "read_only_recovery") return;
+  }
   questAction.hidden = false;
   const current = () => questAction.onclick === submit && !questAction.hidden;
   const submit = () => withQuestRecoveryControls(async () => {
@@ -738,7 +749,7 @@ async function showQuestRecovery(recovery) {
         questAction.hidden = true;
         questAction.onclick = null;
       }
-    } else await showQuestRecovery(recovery);
+    } else await showQuestRecovery(recovery, false);
   });
   questAction.onclick = submit;
 }
@@ -764,8 +775,8 @@ function renderQuestRewards(result) {
     ...(result.fixed_rewards ?? []).map(item => `固定報酬 ${label(item)}`),
     ...(result.drops ?? []).map(item => `ドロップ ${label(item)}`),
     ...(result.gold_reward ? [`Gold × ${result.gold_reward.count}`] : []),
-    ...Object.entries(result.episode_pt_by_character_id ?? {}).map(([id, points]) =>
-      `Character ID ${id} の Episode Pt ＋${points}`),
+    ...Object.entries(result.episode_summary ?? {}).map(([id, {points, level}]) =>
+      `Character ID ${id} の Episode Pt ${points} ／ EpLv ${level}`),
     ...(result.recovery_reductions?.items ?? []).map(({item_id, reduction}) =>
       `容量調整済み Item ID ${item_id} −${reduction}`),
     ...(result.recovery_reductions?.episode ?? []).map(({character_id, reduction}) =>

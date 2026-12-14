@@ -128,6 +128,7 @@ impl RestoredWave {
                 json!({
                     "instance_id":placed.instance_id,"id":actor.id,
                     "hp":actor.hp.current_hp,"max_hp":actor.hp.max_hp,
+                    "retired":self.is_retired(placed.instance_id),
                     "remaining_wait_seconds":placed.battle.timing.remaining,
                     "remaining_wait_max_seconds":placed.battle.timing.maximum,
                     "statuses":actor.status_abnormalities.iter()
@@ -139,6 +140,7 @@ impl RestoredWave {
             "wave_index": self.wave_index,
             "wave_count": self.plans.len(),
             "ally_hit_combo": self.combo.value(),
+            "drop_count": self.drops.drop_slot_count,
             "auto_mode": self.controls.auto_mode,
             "speed_multiplier": self.controls.speed_multiplier,
             "accepts_input": accepts_input,

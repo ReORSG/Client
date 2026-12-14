@@ -45,12 +45,12 @@ export function createOfflineSceneVisit() {
 
 export function installOfflineSceneActions(runtime, {
   current, enterQuestScene, questSceneTransition, checkReady, partyView,
-  questSelection, receiveRewards, closeResult, retryQuest,
+  questSelection, closeResult, retryQuest,
 }) {
   runtime.registerOfflineSceneActions = (registry, otherHandlers = new Map()) => {
     const actions = new Map(otherHandlers);
     const displayed = (scene, execute) => context => {
-      if (!current() || runtime.active?.scene !== scene)
+      if (!current() || ![scene].flat().includes(runtime.active?.scene))
         return fail("画面が変更されました。");
       return execute(context);
     };
@@ -68,9 +68,8 @@ export function installOfflineSceneActions(runtime, {
         questSelection.startSelected((questId, revision) => runtime.startOfflineQuest(questId, revision,
           continueTransition && ((scene, authorization, stage) =>
             continueTransition(scene, authorization ?? questSceneTransition, stage))))],
-      ["receive_quest_rewards", "result_quest", receiveRewards, true],
-      ["close_quest_result", "result_quest", ({continueTransition}) => closeResult(continueTransition)],
-      ["retry_quest", "result_quest", ({continueTransition}) => retryQuest(continueTransition)],
+      ["close_quest_result", ["result_quest", "quest_battle"], ({continueTransition}) => closeResult(continueTransition)],
+      ["retry_quest", "quest_battle", ({continueTransition}) => retryQuest(continueTransition)],
     ];
     for (const [action, scene, execute, staysOnScene] of handlers) {
       if (actions.has(action)) return Promise.resolve(fail("Actionが重複しています: " + action));

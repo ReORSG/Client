@@ -79,11 +79,17 @@ impl Catalog {
             .filter(|_| self.party_ready)
             .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
         let characters = self.character_choices(collections);
-        let abilities = sources.abilities.iter()
-            .map(|(id, ability)| json!({
-                "ability_id":id,"name":ability.name,"allowed_attributes":ability.allowed_attributes
-            }))
-            .collect::<Vec<_>>();
+        let abilities = sources
+            .abilities
+            .iter()
+            .map(|(id, ability)| {
+                Ok(json!({
+                    "ability_id":id,"name":ability.name,"description":ability.description,
+                    "allowed_attributes":ability.allowed_attributes,
+                    "effect_group":crate::quest::party::effect_group(ability)?,
+                }))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
         let formations = sources
             .formations
             .iter()
@@ -148,7 +154,8 @@ impl Catalog {
             .flat_map(|sources| sources.characters.values())
             .map(|character| {
                 let label = character.party_label(collections);
-                json!({"character_id":character.id,"attribute":character.attribute,"label":label})
+                let name = crate::assets::character_source::collection_name(character.id, collections);
+                json!({"character_id":character.id,"attribute":character.attribute,"label":label,"name":name})
             })
             .collect()
     }

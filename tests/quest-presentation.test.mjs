@@ -494,7 +494,7 @@ test("Quest HUD draws prepared ally portraits and tracks one enemy row per insta
   const second = {...first,instance_id:3,statuses:[]};
   let quest_run_id = 1;
   const render = (wave_index, enemies, inputAvailable = true) => hud.render(JSON.stringify({
-    quest_run_id,wave_index,wave_count:2,speed_multiplier:1,accepts_input:true,
+    quest_run_id,wave_index,wave_count:2,speed_multiplier:1,accepts_input:true,drop_count:2,
     panels:[{type:5,actor:{id:7,ally:false}}, ...[0,1,6,0].map(type => ({type,actor:null}))],
     skill_queue:[{instance_id:1,skill_id:2,uf:false},{instance_id:5,skill_id:3,uf:true}],
     allies:[{...first,instance_id:wave_index === 2 ? 5 : 1,normal_ready:true,
@@ -540,6 +540,7 @@ test("Quest HUD draws prepared ally portraits and tracks one enemy row per insta
   assert.deepEqual(controls.get("#quest-battle-skill-queue").children.map(item => item.textContent),
     ["Skill ID 2","UF ID 3"]);
   assert.equal(list.children.length,2);
+  assert.equal(controls.get("#quest-battle-drops").textContent, "ドロップ 2");
   const [row] = list.children;
   assert.equal(row.children[2].textContent,"毒");
   assert.equal(row.children[3].textContent,"行動待ち 1.25 / 2.00 秒");
@@ -826,31 +827,35 @@ test("Quest party editor loads a saved Formation and preserves the second Abilit
   const formation = controls.get("select");
   formation.value = "2";
   formation.onchange();
-  assert.equal(formation.value, "1");
-  assert.match(controls.get("[role=status]").textContent, /位置 3/);
+  assert.equal(formation.value, "2");
+  const invalidRow = controls.get("[data-party-members]").children[1];
+  assert.match(invalidRow.children[0].textContent, /位置 3.*解除のみ/);
+  assert.equal(controls.get("[data-party-save]").disabled, true);
+  formation.value = "1";
+  formation.onchange();
   const currentRows = controls.get("[data-party-members]").children;
   const add = currentRows[1].children[1].children[0];
   add.value = "9";
   add.onchange();
-  const movement = controls.get("[data-party-members]").children[0].children[4].children[0];
+  const movement = controls.get("[data-party-members]").children[0].children[5].children[0];
   movement.value = "4";
   movement.onchange();
   assert.equal(party.requestClose().ok, false);
   assert.equal(controls.get("[data-party-discard]").hidden, false);
   const movedRow = controls.get("[data-party-members]").children[1];
-  assert.equal(movedRow.children[3].children[0].value, "5");
+  assert.equal(movedRow.children[4].children[0].value, "5");
   controls.get("[data-party-discard]").onclick();
   assert.equal(panel.hidden, false);
   assert.equal(party.requestClose().ok, true);
-  assert.equal(controls.get("[data-party-members]").children[0].children[3].children[0].value, "5");
+  assert.equal(controls.get("[data-party-members]").children[0].children[4].children[0].value, "5");
   const addAgain = controls.get("[data-party-members]").children[1].children[1].children[0];
   addAgain.value = "9";
   addAgain.onchange();
-  const moveAgain = controls.get("[data-party-members]").children[0].children[4].children[0];
+  const moveAgain = controls.get("[data-party-members]").children[0].children[5].children[0];
   moveAgain.value = "4";
   moveAgain.onchange();
   const movedAgain = controls.get("[data-party-members]").children[1];
-  const moveBack = movedAgain.children[4].children[0];
+  const moveBack = movedAgain.children[5].children[0];
   moveBack.value = "3";
   moveBack.onchange();
   controls.get("[data-party-members]").children[1].children.at(-1).onclick();
@@ -1278,7 +1283,9 @@ test("Quest retry keeps the restored Wave when its admission expires during disp
 test("a finalized Quest clear retries only the result Scene and preserves the diagnostic", async () => {
   const runtime = {};
   const resultFailure = {ok:false,error:"result Scene unavailable",code:"SCENE_DATA_MISSING",retryScene:"result_quest"};
-  const reward = {quest_id:10};
+  const reward = {quest_id:10, quest_run_id:1, reward_applied:false};
+  const receipt = {...reward, reward_applied:true};
+  let receives = 0;
   let saves = 0;
   let transitions = 0;
   let finalPresentations = 0;
@@ -1290,7 +1297,17 @@ test("a finalized Quest clear retries only the result Scene and preserves the di
       assert.equal(stage().canCommit(),true);
       return ++transitions === 1 ? resultFailure : {ok:true};
     },
-    rewardView:{show:result => displayed.push(result)},
+    rewardView:{
+      apply(run, acknowledge, current) {
+        assert.equal(run, 1);
+        assert.equal(acknowledge, false);
+        assert.equal(current(), true);
+        assert.equal(transitions, 0);
+        receives++;
+        return {ok:true, value:receipt};
+      },
+      show:result => displayed.push(result),
+    },
   });
   const controller = new QuestBattleController({
     questForeground:true,
@@ -1305,12 +1322,12 @@ test("a finalized Quest clear retries only the result Scene and preserves the di
   assert.deepEqual(await controller.update(), {...resultFailure,kind:"reward_scene_pending"});
   assert.equal(controller.canRetryWaveEnd,true);
   assert.deepEqual(displayed,[]);
-  assert.deepEqual((await controller.update()).value,{kind:"quest_clear",reward});
+  assert.deepEqual((await controller.update()).value,{kind:"quest_clear",reward:receipt});
   assert.equal(controller.canRetryWaveEnd,false);
   assert.equal((await controller.update()).value,null);
-  assert.deepEqual([saves,transitions,finalPresentations],[1,2,1]);
+  assert.deepEqual([saves,receives,transitions,finalPresentations],[1,1,2,1]);
   assert.equal(stopped,1);
-  assert.deepEqual(displayed,[reward]);
+  assert.deepEqual(displayed,[receipt]);
 });
 
 test("Quest defeat retries home navigation without deleting the checkpoint again", async () => {
@@ -1364,18 +1381,17 @@ test("Quest reward receipt retries navigation without acknowledging twice", asyn
     acknowledged++;
     return {ok:true,value:{reward_receipt_acknowledged:true}};
   };
-  view.show({quest_run_id:5,reward_applied:true,episode_pt_by_character_id:{13:125,14:100},recovery_reductions:{
+  view.show({quest_run_id:5,reward_applied:true,episode_summary:{13:{points:125,level:0},14:{points:100,level:0}},recovery_reductions:{
     items:[{item_id:2,reduction:7}],episode:[{character_id:13,reduction:2}],
   }});
   assert.equal(controls.get("#offline-quest-reward-reductions").hidden,false);
   assert.deepEqual(controls.get("#offline-quest-reward-reductions-list").children.map(item => item.textContent),
     ["2 −7","Character ID 13 の Episode Pt −2"]);
   const rewardLines = () => controls.get("#offline-quest-reward-items").children.map(item => item.textContent);
-  assert.deepEqual(rewardLines(),["Character ID 13 の Episode Pt ＋125","Character ID 14 の Episode Pt ＋100"]);
+  assert.deepEqual(rewardLines(),["Character ID 13 の Episode Pt 125 ／ EpLv 0","Character ID 14 の Episode Pt 100 ／ EpLv 0"]);
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(rewardLines(),["Fixture / ID 13 の Episode Pt ＋125","Character ID 14 の Episode Pt ＋100"]);
+  assert.deepEqual(rewardLines(),["Fixture / ID 13 の Episode Pt 125 ／ EpLv 0","Character ID 14 の Episode Pt 100 ／ EpLv 0"]);
   const button = controls.get("#offline-quest-reward-action");
-  assert.equal((await view.receive()).ok,false);
   const deferred = await view.close(async allowed => {
     assert.deepEqual(allowed,["quest_select"]);
     assert.equal(acknowledged,1);

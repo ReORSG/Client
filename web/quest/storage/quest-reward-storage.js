@@ -30,9 +30,8 @@ export async function updateQuestReward(runId, acknowledge, confirmedRecovery = 
       : await storage.receiveRecovered(runId, confirmedRecovery, current);
     if (!received.ok) return received;
     const checked = await storage.recoveryState();
-    return ok({...received.value, checkpointCleanupError: checked.ok
-      ? checked.value?.result?.checkpointCleanupError
-      : checked.error});
+    const checkpointCleanupError = checked.ok ? checked.value?.result?.checkpointCleanupError : checked.error;
+    return checkpointCleanupError ? ok({...received.value, checkpointCleanupError}) : received;
   } finally {
     await storage.release();
   }

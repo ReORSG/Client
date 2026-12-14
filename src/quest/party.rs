@@ -293,7 +293,9 @@ fn validate_members(
     Ok(())
 }
 
-fn effect_group(ability: &crate::assets::ability_source::AbilitySource) -> Result<&str, String> {
+pub(crate) fn effect_group(
+    ability: &crate::assets::ability_source::AbilitySource,
+) -> Result<&str, String> {
     let effect = ability.effect.as_str();
     if ability.condition == "SCALE_WITH_ALLY_KO_COUNT" {
         return match effect {

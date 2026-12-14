@@ -375,9 +375,15 @@ export class QuestBattleController {
         if (!saved.ok) return saved;
         this.#finalReward = saved.value;
       }
+      if (this.#results?.receive && this.#finalReward.reward_applied !== true) {
+        const received = await this.#results.receive(this.#finalReward, () => !this.signal.aborted);
+        if (!received.ok) return received;
+        this.#finalReward = received.value;
+      }
       await this.#waitForPresentation();
       const shown = await this.#results?.clear?.(this.#finalReward);
       if (shown?.ok !== true) {
+        if (shown?.kind === "reward_receive_pending") return shown;
         return {...(shown ?? fail("クエスト結果画面が接続されていません。")),
           kind:"reward_scene_pending"};
       }

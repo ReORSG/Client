@@ -1,5 +1,6 @@
-import {fail, ok} from "../../shared/io.js";
+import {boundary, fail, ok} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
+import {offlineTransaction} from "../../data/storage/offline-store.js";
 import {waitForQuestAdmissionStage} from "../admission/quest-admission-loading.js";
 import {QuestDefeatView} from "./quest-defeat-view.js";
 import {QuestRewardView} from "./quest-reward-view.js";
@@ -16,7 +17,8 @@ export function mountQuestResultViews(runtime, {
       }
       return returnToQuestSelect();
     }, () => runtime.gameAssets.characterChoices());
-  const defeatView = new QuestDefeatView(document.querySelector("#offline-quest-defeat"), returnToQuestSelect);
+  const defeatView = new QuestDefeatView(document.querySelector("#offline-quest-defeat"), returnToQuestSelect,
+    () => window.confirm("撤退すると、このクエストの未受取報酬と再開データを失います。撤退しますか？"));
   const isEnteringDefeatRetry = installQuestResults(runtime, {
     enterQuestScene, questSceneTransition, defeatView, rewardView, runAdmission,
   });
@@ -27,13 +29,14 @@ export function installQuestResults(runtime, {enterQuestScene, questSceneTransit
   let enteringDefeatRetry = false;
   const playConfirmedMotion = motion =>
     motion.ok && motion.value ? runtime.playQuestMovement(motion.value) : motion;
-  const enterSavedResult = kind => {
-    const battle = runtime.questBattle;
-    const current = () => runtime.questBattle === battle && battle?.hasSavedResult(kind);
-    if (!current()) return fail("確定済みのクエスト結果を確認できません。");
-    return enterQuestScene("result_quest", () => ({...ok(null), canCommit:current}));
+  const receive = async (reward, current) => {
+    if (reward.reward_applied === true) return ok(reward);
+    const attempt = await boundary(() => rewardView.apply(reward.quest_run_id, false, current));
+    const received = attempt.ok ? attempt.value : attempt;
+    return received.ok ? received : {...received, kind:"reward_receive_pending", rewardFailureKind:received.kind};
   };
   runtime.questResults = {
+    receive,
     async retryAdmission(continueTransition, current, prepare) {
       enteringDefeatRetry = true;
       try {
@@ -43,12 +46,33 @@ export function installQuestResults(runtime, {enterQuestScene, questSceneTransit
       }
     },
     async defeat(choices) {
-      const entered = await enterSavedResult("defeat");
-      if (entered.ok) defeatView.show(choices);
-      return entered;
+      const scene = runtime.active;
+      const battle = runtime.questBattle;
+      const current = () => runtime.active === scene && runtime.questBattle === battle &&
+        scene?.scene === "quest_battle" && battle?.hasSavedResult("defeat");
+      if (!current())
+        return fail("確定済みの敗北結果を確認できません。");
+      const balance = await boundary(() => offlineTransaction(state => ({
+        answer:state?.balances?.[1],
+      }), false, {existingOnly:true}));
+      if (!current()) return fail("確定済みの敗北結果を確認できません。");
+      if (!balance.ok) return balance;
+      if (!Number.isSafeInteger(balance.value) || balance.value < 0)
+        return fail("聖王石の残高を確認できません。");
+      defeatView.show(choices, balance.value);
+      return ok(null);
     },
-    async clear(reward) {
-      const entered = await enterSavedResult("quest_clear");
+    async clear(reward, recoveryCurrent) {
+      const battle = runtime.questBattle;
+      const current = recoveryCurrent ?? (() => runtime.questBattle === battle && battle?.hasSavedResult("quest_clear"));
+      if (!current()) return fail("確定済みのクエスト結果を確認できません。");
+      if (recoveryCurrent) {
+        const received = await receive(reward, current);
+        if (!received.ok) return received;
+        reward = received.value;
+      }
+      if (!current()) return fail("確定済みのクエスト結果を確認できません。");
+      const entered = await enterQuestScene("result_quest", () => ({...ok(null), canCommit:current}));
       if (entered.ok) rewardView.show(reward);
       return entered;
     },

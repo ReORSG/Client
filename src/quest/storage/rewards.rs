@@ -125,7 +125,8 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
     let episode = capped_episodes(state, gross_episode)?;
     let mut result = json!({"quest_run_id":run,"quest_id":a[1],"result_finalized":true,"reward_applied":false,
         "reward_receipt_acknowledged":false,"fixed_rewards":a[2],"drops":a[3],
-        "gold_reward":gold,"episode_pt_by_character_id":episode});
+        "gold_reward":gold,"episode_pt_by_character_id":episode,
+        "episode_participants":gross_episode.keys().collect::<Vec<_>>()});
     if let Some(breakdown) = breakdown {
         result["gold_breakdown"] = breakdown.clone();
     }
@@ -266,7 +267,29 @@ fn receive_with_reductions(
         Some(plan) => (plan.item_totals, Some(plan.reductions)),
         None => (finalized_reward_totals(&result)?, None),
     };
+    let mut episode_summary = Map::new();
+    if let Some(participants) = result.get("episode_participants") {
+        for id in participants
+            .as_array()
+            .ok_or("Invalid Episode participants")?
+        {
+            let id = id.as_str().ok_or("Invalid Episode participant")?;
+            crate::serialization::json::canonical_u32(id)
+                .map_err(|_| "Invalid Episode participant")?;
+            let before = saved_episode_points(state, id);
+            episode_summary.insert(
+                id.to_owned(),
+                json!({"previous_level":super::displayed_episode_level(before)}),
+            );
+        }
+    }
     apply_finalized_amounts(state, &result, totals)?;
+    for (id, entry) in &mut episode_summary {
+        let points = saved_episode_points(state, id);
+        entry["points"] = json!(points);
+        entry["level"] = json!(super::displayed_episode_level(points));
+    }
+    result["episode_summary"] = json!(episode_summary);
     // Next balance revision = stored revision + 1.
     let revision =
         incrementable_safe_u64(&state["offline_balance_revision"]).ok_or("保存世代の上限です")? + 1;

@@ -81,6 +81,7 @@ export class QuestBattleHud {
     this.panel = panel;
     this.wave = panel.querySelector("#quest-battle-wave");
     this.combo = panel.querySelector("#quest-battle-combo");
+    this.drops = panel.querySelector("#quest-battle-drops");
     this.revival = panel.querySelector("#quest-battle-revival");
     this.panels = panel.querySelector("#quest-battle-panels");
     this.skillQueue = panel.querySelector("#quest-battle-skill-queue");
@@ -120,6 +121,7 @@ export class QuestBattleHud {
     this.#speed = battle.speed_multiplier;
     this.wave.textContent = `Wave ${battle.wave_index}/${battle.wave_count}`;
     this.combo.textContent = `コンボ ${battle.ally_hit_combo}`;
+    this.drops.textContent = `ドロップ ${battle.drop_count}`;
     this.#renderQueues(battle.panels, battle.skill_queue);
     this.auto.setAttribute("aria-pressed", String(battle.auto_mode === "auto"));
     const acceptsInput = inputAvailable && battle.accepts_input;
@@ -193,6 +195,7 @@ export class QuestBattleHud {
       controls.hp.setAttribute("aria-label", `Enemy #${enemy.id} の HP`);
       controls.hp.max = enemy.max_hp || 1;
       controls.hp.value = this.#deferredHp.get(enemy.instance_id) ?? enemy.hp;
+      controls.hp.hidden = controls.status.hidden = enemy.retired === true;
       controls.status.textContent = enemy.statuses.map(id => statusNames[id]).join("・");
       renderWait(controls.wait, enemy);
     }

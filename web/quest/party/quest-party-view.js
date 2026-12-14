@@ -136,11 +136,13 @@ export class QuestPartyView {
     const {formations, characters, abilities, draft} = this.#edit;
     const positions = formations.find(item => item.formation_id === draft.formation_id)?.positions ?? [];
     const document = this.members.ownerDocument;
-    const rows = positions.map(positionNo => {
+    const invalid = draft.members.map(member => member.position_no).filter(position => !positions.includes(position));
+    const rows = [...positions, ...invalid].map(positionNo => {
       const member = draft.members.find(member => member.position_no === positionNo);
       const row = document.createElement("fieldset");
       const legend = document.createElement("legend");
-      legend.textContent = `位置 ${positionNo}`;
+      const available = positions.includes(positionNo);
+      legend.textContent = available ? `位置 ${positionNo}` : `位置 ${positionNo}（解除のみ）`;
       row.append(legend);
       const field = title => {
         const label = document.createElement("label");
@@ -150,32 +152,38 @@ export class QuestPartyView {
         row.append(label);
         return select;
       };
-      if (!member) {
-        const character = field("キャラクターを追加");
+      if (available) {
+        const character = field(member ? "キャラクターを置換" : "キャラクターを追加");
         options(character, characters.map(item => [item.character_id, item.label]), null,
           {value:"",label:"配置なし"});
         character.onchange = () => {
           if (character.value !== "") this.#apply({type:"add", position:positionNo, character:Number(character.value)});
         };
-        return row;
       }
+      if (!member) return row;
       const actor = characters.find(item => item.character_id === member.character_id);
       const name = document.createElement("span");
       name.textContent = actor?.label ?? `Character ID ${member.character_id}`;
       row.append(name);
-      const compatible = abilities.filter(item => actor && item.ability_id !== 0 &&
-        item.allowed_attributes.includes(actor.attribute)).map(item => [item.ability_id, item.name]);
-      member.ability_ids.forEach((ability, slot) => {
+      if (available) member.ability_ids.forEach((ability, slot) => {
+        const other = abilities.find(item => item.ability_id === member.ability_ids[1 - slot]);
+        const compatible = abilities.filter(item => actor && item.ability_id !== 0 &&
+          item.ability_id !== other?.ability_id && (!other?.effect_group || item.effect_group !== other.effect_group) &&
+          item.allowed_attributes.includes(actor.attribute)).map(item => [
+          item.ability_id, item.description ? `${item.name} — ${item.description}` : item.name,
+        ]);
         const select = field(`Ability ${slot + 1}`);
         options(select, compatible, ability, {value:0,label:"未装備"});
         select.onchange = () => this.#apply({type:"equip", position:positionNo, slot, ability:Number(select.value)});
       });
-      const move = field("移動・入替");
-      options(move, positions.filter(to => to !== positionNo).map(to => [to, `位置 ${to}`]), null,
-        {value:"",label:"移動先を選択"});
-      move.onchange = () => {
-        if (move.value !== "") this.#apply({type:"move", from:positionNo, to:Number(move.value)});
-      };
+      if (available) {
+        const move = field("移動・入替");
+        options(move, positions.filter(to => to !== positionNo).map(to => [to, `位置 ${to}`]), null,
+          {value:"",label:"移動先を選択"});
+        move.onchange = () => {
+          if (move.value !== "") this.#apply({type:"move", from:positionNo, to:Number(move.value)});
+        };
+      }
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "解除";
@@ -184,7 +192,7 @@ export class QuestPartyView {
       return row;
     });
     this.members.replaceChildren(...rows);
-    this.save.disabled = !draft.members.length;
+    this.save.disabled = !draft.members.length || invalid.length > 0;
   }
 
   async saveParty() {
