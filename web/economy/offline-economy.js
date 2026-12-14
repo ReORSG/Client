@@ -94,6 +94,16 @@ export function readOfflineHomeProgress(project) {
   }, {wait:true});
 }
 
+export function recordStoryRead(sid, generation, isCurrentStory) {
+  return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], () =>
+    offlineTransaction((state, control) => {
+      deletionPolicy("guard", control, generation);
+      if (!isCurrentStory(sid)) throw new Error("ストーリーの閲覧要求が失効しました。");
+      const result = economyOperation(state, "recordStoryRead", sid);
+      return result.answer ? {state:result.state, answer:true} : {answer:false};
+    }, true));
+}
+
 export async function prepareOfflineEconomy(initialState) {
   return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const copy = await inventoryCopy();

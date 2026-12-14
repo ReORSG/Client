@@ -57,11 +57,22 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         json!({"1002":7500,"1003":7500,"1009":7500})
     );
     let ranks = [(1002, 4), (1003, 0), (1009, 3)].into();
-    let ur = initial_state_for(&sources, InitialOwnership::UltraRareComplete(&ranks)).unwrap();
-    assert_eq!(ur["episode_pt_by_character_id"], json!({"1002":7500}));
+    let ur = initial_state_for(
+        &sources,
+        InitialOwnership::UltraAndSuperSuperRareComplete(&ranks),
+    )
+    .unwrap();
+    assert_eq!(
+        ur["episode_pt_by_character_id"],
+        json!({"1002":7500,"1009":7500})
+    );
     let missing_rank = [(1002, 4)].into();
     assert!(
-        initial_state_for(&sources, InitialOwnership::UltraRareComplete(&missing_rank)).is_err()
+        initial_state_for(
+            &sources,
+            InitialOwnership::UltraAndSuperSuperRareComplete(&missing_rank)
+        )
+        .is_err()
     );
     for (points, level) in [
         (0, 0),
@@ -479,7 +490,7 @@ fn party_edits_require_the_current_revision() {
 #[test]
 fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     assert!(apply(Value::Null, "allocateRun", &json!([])).is_err());
-    let initialized = json!({"initialized":true,"quest_clear_flags":{},"applied_runs":[],"next_run_id":1,"offline_balance_revision":0,
+    let initialized = json!({"initialized":true,"story_read_flags":{},"quest_clear_flags":{},"applied_runs":[],"next_run_id":1,"offline_balance_revision":0,
         "balances":{"4":9007199254740990u64},"episode_pt_by_character_id":{},"results":{}});
     let capacity = json!([{"item_amounts":{"4":1},"episode_pt_by_character_id":{"1001":100}}]);
     let excess = json!([{"item_amounts":{"4":2},"episode_pt_by_character_id":{"1001":100}}]);
@@ -718,8 +729,17 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
 fn empty_first_clear_sets_the_flag_only_at_receipt_and_rejects_damaged_flags() {
     use reorsg_client::quest::storage::apply;
 
-    let state = json!({"initialized":true,"quest_clear_flags":{},"applied_runs":[],"next_run_id":2,
+    let state = json!({"initialized":true,"story_read_flags":{},"quest_clear_flags":{},"applied_runs":[],"next_run_id":2,
         "offline_balance_revision":0,"balances":{},"results":{}});
+    let read = apply(state.clone(), "recordStoryRead", &json!(["11101"])).unwrap();
+    assert_eq!(read["answer"], true);
+    assert_eq!(read["state"]["story_read_flags"], json!({"11101":true}));
+    assert_eq!(read["state"]["quest_clear_flags"], json!({}));
+    assert_eq!(
+        apply(read["state"].clone(), "recordStoryRead", &json!(["11101"])).unwrap()["answer"],
+        false
+    );
+    assert!(apply(state.clone(), "recordStoryRead", &json!(["011101"])).is_err());
     let pending = apply(state.clone(), "finalize", &json!([1, 101, [], []])).unwrap();
     assert_eq!(pending["state"]["quest_clear_flags"], json!({}));
     let received = apply(pending["state"].clone(), "receive", &json!([1])).unwrap();
@@ -743,7 +763,7 @@ fn empty_first_clear_sets_the_flag_only_at_receipt_and_rejects_damaged_flags() {
 
 #[test]
 fn reward_balance_overflow_is_rejected_at_the_safe_integer_boundary() {
-    let mut state = json!({"initialized":true,"quest_clear_flags":{},"applied_runs":[],"next_run_id":2,"offline_balance_revision":0,"balances":{"1":0,"2":9007199254740991u64},"results":{"1":{
+    let mut state = json!({"initialized":true,"story_read_flags":{},"quest_clear_flags":{},"applied_runs":[],"next_run_id":2,"offline_balance_revision":0,"balances":{"1":0,"2":9007199254740991u64},"results":{"1":{
         "quest_run_id":1,"quest_id":7,"result_finalized":true,"reward_applied":false,"reward_receipt_acknowledged":false,
         "fixed_rewards":[{"item_id":1,"count":2}],"drops":[],"gold_reward":{"item_id":2,"count":1}}}});
     assert_eq!(

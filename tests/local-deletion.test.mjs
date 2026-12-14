@@ -2062,7 +2062,7 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
   const copy = "settings/gacha/owned_characters.json";
   const owned = Array(9999).fill({owned_instance_id:0,character_id:0,level:0,limit_break:0});
   owned[0] = {owned_instance_id:1, character_id:1001,level:1,limit_break:0};
-  const initial = {initialized:true,quest_clear_flags:{}, balances:{1:5,2:0,3:0,4:0}, results:{}, applied_runs:[],
+  const initial = {initialized:true,story_read_flags:{},quest_clear_flags:{}, balances:{1:5,2:0,3:0,4:0}, results:{}, applied_runs:[],
     episode_pt_by_character_id:{}, gacha_receipts:{}, owned_characters:owned,
     next_run_id:1, next_owned_instance_id:2, next_gacha_operation_id:1,
     offline_balance_revision:0, inventory_revision:0, last_gacha_time_us:0};
@@ -2265,7 +2265,7 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
 test("Quest checkpoint save waits for asynchronous input and readback checks", async t => {
   const env = browser();
   t.after(() => env.restore());
-  env.records.set("state", {initialized:true,quest_clear_flags:{}, balances:{}, applied_runs:[], results:{},
+  env.records.set("state", {initialized:true,story_read_flags:{},quest_clear_flags:{}, balances:{}, applied_runs:[], results:{},
     episode_pt_by_character_id:{}, offline_balance_revision:0, next_run_id:3});
   const path = ".cache/quest.json";
   const hash = "a".repeat(64);
@@ -2505,7 +2505,7 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
   const path = ".cache/quest.json";
   const result = {quest_run_id:1,quest_id:9,result_finalized:true,reward_applied:false,
     reward_receipt_acknowledged:false,fixed_rewards:[],drops:[],gold_reward:{item_id:2,count:30}};
-  const state = {initialized:true,quest_clear_flags:{},balances:{2:Number.MAX_SAFE_INTEGER - 20},applied_runs:[],offline_balance_revision:0,
+  const state = {initialized:true,story_read_flags:{},quest_clear_flags:{},balances:{2:Number.MAX_SAFE_INTEGER - 20},applied_runs:[],offline_balance_revision:0,
     next_run_id:3,results:{1:result}};
   try {
     assert.deepEqual((await readQuestRecovery()).value,{kind:"home"});
@@ -3814,7 +3814,7 @@ test("managed data switch waits for checkpoints and unacknowledged Quest rewards
     env.files.delete(".cache/quest.json");
     const result = {quest_run_id:1, quest_id:1, result_finalized:true, reward_applied:false,
       reward_receipt_acknowledged:false, fixed_rewards:[], drops:[]};
-    const state = {initialized:true,quest_clear_flags:{}, balances:{}, next_run_id:2, applied_runs:[], results:{"1":result}};
+    const state = {initialized:true,story_read_flags:{},quest_clear_flags:{}, balances:{}, next_run_id:2, applied_runs:[], results:{"1":result}};
     env.records.set("state", state);
     assert.equal(await questBlocksDataSwitch(), true);
     env.records.set("state", {...state, applied_runs:[1],

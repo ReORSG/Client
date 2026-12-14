@@ -25,10 +25,15 @@ pub fn displayed_episode_level(points: u64) -> u64 {
     EPISODE_LEVEL_THRESHOLDS.partition_point(|&threshold| threshold <= points) as u64
 }
 
+pub fn internal_episode_level(points: u64) -> u64 {
+    // Internal level = max(0, displayed level - 1).
+    displayed_episode_level(points).saturating_sub(1)
+}
+
 pub enum InitialOwnership<'a> {
     Standard,
     FullComplete,
-    UltraRareComplete(&'a std::collections::BTreeMap<u32, u8>),
+    UltraAndSuperSuperRareComplete(&'a std::collections::BTreeMap<u32, u8>),
 }
 
 pub fn initial_state(sources: &crate::assets::game_assets::Sources) -> Result<Value, &'static str> {
@@ -51,13 +56,12 @@ pub fn initial_state_for(
         let included = match mode {
             InitialOwnership::Standard => character.bp == 0,
             InitialOwnership::FullComplete => true,
-            InitialOwnership::UltraRareComplete(ranks) => {
+            InitialOwnership::UltraAndSuperSuperRareComplete(ranks) => {
                 let base = crate::assets::character_source::base_character_id(id);
-                let rank = ranks
-                    .get(&base)
-                    .filter(|&&rank| rank <= 4)
-                    .ok_or("All Character ranks must be resolved for UR complete ownership")?;
-                *rank == 4
+                let rank = ranks.get(&base).filter(|&&rank| rank <= 4).ok_or(
+                    "All Character ranks must be resolved for UR and SSR complete ownership",
+                )?;
+                matches!(*rank, 3 | 4)
             }
         };
         if included {
@@ -65,6 +69,9 @@ pub fn initial_state_for(
         }
     }
     let capacity = crate::assets::gacha_source::OWNERSHIP_LIMIT as usize;
+    if matches!(mode, InitialOwnership::Standard) && characters.is_empty() {
+        return Err("Standard ownership requires a BP=0 Character");
+    }
     if characters.len() > capacity {
         return Err("Initial ownership exceeds capacity");
     }
@@ -82,11 +89,23 @@ pub fn initial_state_for(
     }
     Ok(
         json!({"initialized":true,"next_run_id":1,"offline_balance_revision":0,
-        "balances":{"1":0,"2":0,"3":0,"4":0},"results":{},"applied_runs":[],"quest_clear_flags":{},
+        "balances":{"1":0,"2":0,"3":0,"4":0},"results":{},"applied_runs":[],"quest_clear_flags":{},"story_read_flags":{},
         "episode_pt_by_character_id":episode_points,"gacha_receipts":{},"owned_characters":owned,
         "next_owned_instance_id":characters.len() + 1,"inventory_revision":0,
         "next_gacha_operation_id":1,"last_gacha_time_us":"0"}),
     )
+}
+
+pub fn story_read_flags(state: &Value) -> Result<&serde_json::Map<String, Value>, &'static str> {
+    let invalid = "Invalid story read flags; saved data was preserved";
+    let flags = state["story_read_flags"].as_object().ok_or(invalid)?;
+    if flags
+        .iter()
+        .any(|(sid, value)| *value != true || canonical_u32(sid).is_err())
+    {
+        return Err(invalid);
+    }
+    Ok(flags)
 }
 pub(super) fn empty_owned_slot() -> Value {
     json!({"owned_instance_id":0,"character_id":0,"level":0,"limit_break":0})
@@ -124,6 +143,7 @@ fn valid_growth(entry: &Value) -> bool {
 
 pub fn economy_inventory(state: &Value) -> Result<&Value, &'static str> {
     quest_clear_flags(state)?;
+    story_read_flags(state)?;
     let error = "オフライン経済の保存データが不正です。";
     if state["initialized"] != true
         || ["1", "2", "3", "4"]
@@ -312,6 +332,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
         return Err("保存データが不正です".into());
     }
     quest_clear_flags(&state)?;
+    story_read_flags(&state)?;
     results(&state)?;
     let answer = match operation {
         "economyInventory" => economy_inventory(&state)?.clone(),
@@ -355,6 +376,15 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             Value::Null
         }
         "questCleared" => json!(quest_cleared(&state, &a[0])?),
+        "recordStoryRead" => {
+            let sid = a[0].as_str().ok_or("Invalid story sid")?;
+            canonical_u32(sid)?;
+            let already_read = story_read_flags(&state)?.contains_key(sid);
+            if !already_read {
+                state["story_read_flags"][sid] = json!(true);
+            }
+            json!(!already_read)
+        }
         "results" => state.clone(),
         "finalize" => rewards::finalize(&mut state, a)?,
         "finalizeDefeat" => finalize_defeat(&mut state, &a[0])?,
