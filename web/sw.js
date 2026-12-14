@@ -651,8 +651,12 @@ async function bindBootstrapStyle(response, manifest, style) {
     const cache = await caches.open(BOOTSTRAP_CACHE);
     await cache.put(bootstrapCacheUrl(hash, BOOTSTRAP_STYLE), style.clone());
   }
-  return new Response(html.replace(href, `href="./bootstrap.css?bootstrap_sha256=${hash}"`),
-    {headers:{"Content-Type":"text/html; charset=utf-8"}});
+  const bound = new Response(html.replace(href, `href="./bootstrap.css?bootstrap_sha256=${hash}"`),
+    {headers:response.headers});
+  for (const header of ["Content-Length", "Content-Encoding", "ETag", "Content-Digest"])
+    bound.headers.delete(header);
+  bound.headers.set("Content-Type", "text/html; charset=utf-8");
+  return bound;
 }
 
 async function readBootstrapFile(path, {navigation = false, onlineRepair = false} = {}) {
