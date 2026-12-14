@@ -55,15 +55,18 @@ export class QuestPartyStorage {
     return this.#validateCollection(saved.value, state, partyId);
   }
 
-  async saveCollection(parties, expectedRevision, replacementToken = null) {
+  async saveCollection(parties, expectedRevision, replacementToken = null, editToken = null) {
     if (!this.#validateCollectionChanges || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0 ||
         expectedRevision >= Number.MAX_SAFE_INTEGER) return fail("編成Revisionが不正です。");
     const replacement = this.#replacement;
     if (replacementToken !== null && (replacement?.token !== replacementToken || expectedRevision !== 0))
       return conflict();
-    const catalog = this.#catalogRevision();
-    const epoch = replacementToken === null ? await generation() : replacement.epoch;
+    const edit = this.#edit;
+    if (editToken !== null && (edit?.token !== editToken || edit.revision !== expectedRevision)) return conflict();
+    const catalog = editToken === null ? this.#catalogRevision() : edit.catalog;
+    const epoch = editToken !== null ? edit.epoch : replacementToken === null ? await generation() : replacement.epoch;
     const currentEdit = () => catalog === this.#catalogRevision() &&
+      (editToken === null || this.#edit === edit) &&
       (replacementToken === null || this.#replacement === replacement && replacement.catalog === catalog);
     return this.#saveLocked(epoch, currentEdit, async () => {
       const previous = await readFile();
@@ -83,14 +86,28 @@ export class QuestPartyStorage {
       if (!proposed.ok) return proposed;
       const saved = await this.#commit(proposed.value, previous.value, currentEdit, validate);
       if (saved.ok && replacementToken !== null) this.#replacement = null;
+      if (saved.ok && editToken !== null && this.#edit === edit) this.#edit = {...edit, revision:saved.value.revision};
       return saved;
     });
   }
 
   async beginEdit() {
     if (this.#validateCollection) {
-      const saved = await this.read();
-      return saved.ok ? fail("保存パーティを指定する編成操作が未接続です。") : saved;
+      const token = Symbol();
+      const catalog = this.#catalogRevision();
+      this.#edit = {token};
+      const epoch = await generation();
+      return this.#locked(async () => {
+        const saved = await this.readCollection();
+        if (!saved.ok) return saved;
+        const collection = saved.value?.collection;
+        if (!collection || collection.parties.length !== 8 ||
+            collection.parties.some((party, index) => party.party_id !== index + 1))
+          return fail("初期化済みの8枠のクエスト編成がありません。");
+        if (this.#edit?.token !== token || this.#catalogRevision() !== catalog) return conflict();
+        this.#edit = {token, epoch, catalog, revision:collection.revision};
+        return ok({token, collection});
+      }, epoch);
     }
     const token = Symbol();
     this.#edit = {token};

@@ -1,9 +1,17 @@
 import {boundary, fail} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 
-function draftIdentity({formation_id, members}) {
-  return JSON.stringify([formation_id, members.map(member =>
-    [member.character_id, member.position_no, member.ability_ids])]);
+function draftIdentity({formation_id, members, party_name}) {
+  return JSON.stringify([formation_id, party_name, members.map(member =>
+    [member.owned_instance_id, member.character_id, member.position_no, member.ability_ids])]);
+}
+
+function validPartyName(name) {
+  const characters = [...name];
+  return characters.length <= 8 && characters.every(character =>
+    /^[\x20-\x7e\n\u3000]$/.test(character) ||
+    (/^[\p{L}\p{M}\p{N}\p{P}\p{S}]$/u.test(character) &&
+      !/[\p{Emoji}\u200d\ufe0e\ufe0f\u20e3]/u.test(character)));
 }
 
 function options(select, choices, selected, empty) {
@@ -32,6 +40,8 @@ export class QuestPartyView {
     this.recoveryReadOnly = recoveryReadOnly;
     this.summarize = summarize;
     this.summary = panel.querySelector("[data-party-summary]");
+    this.slot = panel.querySelector("[data-party-slot]");
+    this.name = panel.querySelector("[data-party-name]");
     this.formation = panel.querySelector("select");
     this.members = panel.querySelector("[data-party-members]");
     this.status = panel.querySelector("[role=status]");
@@ -66,6 +76,22 @@ export class QuestPartyView {
       this.close();
       return this.open();
     };
+    this.slot.onchange = () => {
+      const edit = this.#edit;
+      if (!edit?.collection) return;
+      if (!this.requestClose().ok || edit.conflict) {
+        this.slot.value = String(edit.draft.party_id);
+        return;
+      }
+      this.#selectParty(edit.collection.parties.find(party => party.party_id === Number(this.slot.value)));
+    };
+    this.name.oninput = () => {
+      const edit = this.#edit;
+      if (!edit?.collection || edit.saving || edit.conflict) return;
+      edit.draft = {...edit.draft, party_name:this.name.value};
+      edit.dirty = draftIdentity(edit.draft) !== draftIdentity(edit.original);
+      this.#renderRows();
+    };
   }
 
   get editing() { return this.#edit !== null; }
@@ -86,6 +112,7 @@ export class QuestPartyView {
     this.#edit = edit;
     this.panel.hidden = false;
     this.formation.disabled = this.save.disabled = true;
+    this.slot.hidden = this.name.hidden = true;
     this.replace.hidden = true;
     this.discard.hidden = true;
     this.reload.hidden = true;
@@ -105,6 +132,15 @@ export class QuestPartyView {
       return opened;
     }
     Object.assign(edit, catalog.value, {replace, token:replace ? opened.value : opened.value.token});
+    if (opened.value.collection) {
+      edit.collection = opened.value.collection;
+      options(this.slot, edit.collection.parties.map(party => [
+        party.party_id, party.party_name || `パーティ${party.party_id}`,
+      ]), edit.collection.parties[0].party_id, {value:"",label:"パーティを選択"});
+      this.slot.hidden = this.name.hidden = false;
+      this.#selectParty(edit.collection.parties[0]);
+      return opened;
+    }
     const party = replace ? null : opened.value.party;
     edit.draft = {formation_id:party?.formation_id ?? null, members:party?.members ?? []};
     edit.original = edit.draft;
@@ -113,6 +149,19 @@ export class QuestPartyView {
     this.formation.disabled = false;
     this.#renderRows();
     return opened;
+  }
+
+  #selectParty(party) {
+    if (!party) {
+      this.slot.value = String(this.#edit.draft.party_id);
+      return;
+    }
+    this.#edit.draft = {...party};
+    this.#edit.original = this.#edit.draft;
+    options(this.formation, this.#edit.formations.map(item => [item.formation_id, item.name]),
+      party.formation_id, {value:"",label:"陣形を選択"});
+    this.formation.disabled = false;
+    this.#renderRows();
   }
 
   #apply(action) {
@@ -124,10 +173,11 @@ export class QuestPartyView {
     }
     const formation = edit.formations.find(item =>
       item.formation_id === (action.type === "formation" ? action.id : edit.draft.formation_id));
+    const {formation_id, members} = edit.draft;
     const result = JSON.parse(rustCore().quest_party_members_edit(
-      JSON.stringify([edit.draft, action, formation?.positions ?? []])));
+      JSON.stringify([{formation_id, members}, action, formation?.positions ?? []])));
     if (result.ok) {
-      edit.draft = result.value;
+      edit.draft = {...edit.draft, ...result.value};
       edit.dirty = draftIdentity(edit.draft) !== draftIdentity(edit.original);
     }
     this.status.textContent = result.ok ? "" : result.error;
@@ -157,14 +207,18 @@ export class QuestPartyView {
       };
       if (available) {
         const character = field(member ? "キャラクターを置換" : "キャラクターを追加");
-        options(character, characters.map(item => [item.character_id, item.label]), null,
+        options(character, characters.map(item => [item.owned_instance_id ?? item.character_id, item.label]), null,
           {value:"",label:"配置なし"});
         character.onchange = () => {
-          if (character.value !== "") this.#apply({type:"add", position:positionNo, character:Number(character.value)});
+          const chosen = characters.find(item =>
+            (item.owned_instance_id ?? item.character_id) === Number(character.value));
+          if (chosen) this.#apply({type:"add", position:positionNo, character:chosen.character_id,
+            instance:chosen.owned_instance_id});
         };
       }
       if (!member) return row;
-      const actor = characters.find(item => item.character_id === member.character_id);
+      const actor = characters.find(item => item.character_id === member.character_id &&
+        item.owned_instance_id === member.owned_instance_id);
       const name = document.createElement("span");
       name.textContent = actor?.label ?? `Character ID ${member.character_id}`;
       row.append(name);
@@ -201,7 +255,10 @@ export class QuestPartyView {
         ? `Rank ${summary.value.rank ?? "—"}・BP ${summary.value.bp}・HP ${summary.value.hp}・攻撃 ${summary.value.attack}・防御 ${summary.value.defense}`
         : summary.error;
     }
-    this.save.disabled = !draft.members.length || invalid.length > 0;
+    const nameInvalid = this.#edit.collection && !validPartyName(draft.party_name);
+    if (this.#edit.collection) this.name.value = draft.party_name;
+    this.name.setCustomValidity?.(nameInvalid ? "パーティ名に使えない文字があるか、8文字を超えています。" : "");
+    this.save.disabled = !draft.members.length || invalid.length > 0 || Boolean(nameInvalid);
   }
 
   async saveParty() {
@@ -216,7 +273,10 @@ export class QuestPartyView {
     const snapshot = edit.draft;
     edit.saving = true;
     this.save.disabled = this.formation.disabled = this.members.disabled = true;
-    const result = await boundary(() => edit.replace
+    const result = await boundary(() => edit.collection
+      ? this.storage.saveCollection(edit.collection.parties.map(party =>
+        party.party_id === snapshot.party_id ? snapshot : party), edit.collection.revision, null, edit.token)
+      : edit.replace
       ? this.storage.saveUnsupportedPartyEdit(snapshot, edit.token)
       : this.storage.save(snapshot, edit.token));
     const saved = result.ok ? result.value : result;
@@ -224,6 +284,11 @@ export class QuestPartyView {
     if (this.#edit !== edit) return saved;
     edit.saving = false;
     if (saved.ok) {
+      if (edit.collection) {
+        edit.collection = saved.value;
+        const option = this.slot.selectedOptions[0];
+        if (option) option.textContent = snapshot.party_name || `パーティ${snapshot.party_id}`;
+      }
       edit.replace = false;
       edit.original = snapshot;
       edit.dirty = false;

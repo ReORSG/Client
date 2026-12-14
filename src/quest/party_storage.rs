@@ -3,7 +3,6 @@ use serde_json::{Value, json};
 
 pub const REVISION_CONFLICT: &str = "編成の保存状態が変更されています。";
 pub fn edit_members(input: &str) -> Result<Value, String> {
-    use super::party::Member;
     let (mut party, action, positions): (Draft, Edit, Vec<u8>) =
         serde_json::from_str(input).map_err(|error| error.to_string())?;
     let member_at = |position| {
@@ -20,24 +19,28 @@ pub fn edit_members(input: &str) -> Result<Value, String> {
         Edit::Add {
             position,
             character,
+            instance,
         } => {
             if !positions.contains(&position) {
                 return Err("配置可能な位置を選んでください。".into());
             }
-            let member = Member {
+            let member = DraftMember {
                 character_id: character,
+                owned_instance_id: instance,
                 position_no: position,
                 ability_ids: [0, 0],
             };
             if let Ok(index) = member_at(position) {
-                if party.members[index].character_id == character {
+                if party.members[index].character_id == character
+                    && party.members[index].owned_instance_id == instance
+                {
                     return serde_json::to_value(party).map_err(|error| error.to_string());
                 }
                 party.members[index] = member;
             } else {
                 party.members.push(member);
             }
-            super::party::validate_member_structure(&party.members)?;
+            validate_draft(&party.members)?;
         }
         Edit::Remove { position } => {
             let index = member_at(position)?;
@@ -67,7 +70,7 @@ pub fn edit_members(input: &str) -> Result<Value, String> {
                 .ability_ids
                 .get_mut(slot)
                 .ok_or("無効なAbility枠です。")? = ability;
-            super::party::validate_member_structure(&party.members)?;
+            validate_draft(&party.members)?;
         }
     }
     serde_json::to_value(party).map_err(|error| error.to_string())
@@ -76,7 +79,29 @@ pub fn edit_members(input: &str) -> Result<Value, String> {
 #[derive(serde::Deserialize, serde::Serialize)]
 struct Draft {
     formation_id: Option<u32>,
-    members: Vec<super::party::Member>,
+    members: Vec<DraftMember>,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct DraftMember {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    owned_instance_id: Option<u64>,
+    character_id: u32,
+    position_no: u8,
+    ability_ids: [u32; 2],
+}
+
+fn validate_draft(members: &[DraftMember]) -> Result<(), String> {
+    let members = members
+        .iter()
+        .map(|member| super::party::Member {
+            character_id: member.character_id,
+            position_no: member.position_no,
+            ability_ids: member.ability_ids,
+        })
+        .collect::<Vec<_>>();
+    super::party::validate_member_structure(&members)
 }
 
 #[derive(serde::Deserialize)]
@@ -88,6 +113,7 @@ enum Edit {
     Add {
         position: u8,
         character: u32,
+        instance: Option<u64>,
     },
     Remove {
         position: u8,
