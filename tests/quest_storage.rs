@@ -553,6 +553,18 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         apply(defeated.clone(), "pendingReward", &json!([])).unwrap()["answer"],
         Value::Null
     );
+    for key in ["quest_entry_pending", "kuu_access"] {
+        let mut legacy = defeated.clone();
+        legacy.as_object_mut().unwrap().remove(key);
+        let error = apply(
+            legacy.clone(),
+            "retryCheckpoint",
+            &json!([snapshot.to_string(), identity, capacity[0]]),
+        )
+        .unwrap_err();
+        assert!(error.contains("旧形式の保存データ"));
+        assert_eq!(legacy["balances"]["1"], 1);
+    }
     let retry = apply(
         defeated.clone(),
         "retryCheckpoint",
