@@ -228,7 +228,10 @@ class QuestStorage {
     });
   }
   checkNewAdmission(questId) {
-    return this.#exclusive(() => transaction(state => checkNewAdmission(state, questId), "readonly"));
+    return this.#exclusive(() => transaction(state => {
+      const admitted = checkNewAdmission(state, questId);
+      return admitted.ok ? ok(state.last_quest_party_id ?? 0) : admitted;
+    }, "readonly"));
   }
   checkRewardCapacity(capacity, questId) {
     return this.#exclusive(() => transaction(state => withClearStatus(state, questId, capacity,
@@ -395,12 +398,12 @@ class QuestStorage {
       throw new Error("受取済みの報酬と再開データが一致しません。");
     await directory.removeEntry("quest.json");
   }
-  async savePreparedWave(wave, waveDigest, validate, current, newQuestId) {
+  async savePreparedWave(wave, waveDigest, validate, current, newQuestId, partyId) {
     const encoded = await boundary(() => wave.encode_checkpoint(waveDigest));
     if (!encoded.ok) return encoded;
     return this.saveCheckpoint(encoded.value, validate, committed => {
       wave.confirm_checkpoint(waveDigest, committed);
-    }, current, newQuestId);
+    }, current, newQuestId, partyId);
   }
   retryCheckpoint(identity, capacity, validate, current = () => true) {
     const expired = () => fail("クエストの再挑戦操作が更新されました。");
@@ -459,7 +462,7 @@ class QuestStorage {
     const recovered = result.ok ? result.value : result;
     return recovered.ok ? recovered : checkpointRecoveryFailure(recovered, "recover_quest_entry");
   }
-  saveCheckpoint(text, validate, confirm = null, current, newQuestId) {
+  saveCheckpoint(text, validate, confirm = null, current, newQuestId, partyId) {
     return this.#exclusive(async () => {
       const validated = await validate(text);
       if (!validated.ok) return validated;
@@ -494,7 +497,7 @@ class QuestStorage {
           }
           return !admissionFailure;
         };
-        const written = await writeCheckpoint(directory, text, validate, previousBytes, confirm, stillCurrent);
+        const written = await writeCheckpoint(directory, text, validate, previousBytes, confirm, stillCurrent, partyId);
         // Keep the recovery result if the checkpoint writer could not safely roll back.
         return admissionFailure && !written.ok && !written.code ? admissionFailure : written;
       });

@@ -73,5 +73,5 @@ export async function saveCatalogQuestWave(wasm, context, wave, storage, input, 
     context.forgetWave(verified.value);
     verified.value.free();
     return ok(null);
-  }, current, input.newQuestId);
+  }, current, input.newQuestId, input.partyId);
 }

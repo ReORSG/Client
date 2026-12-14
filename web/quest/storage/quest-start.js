@@ -48,7 +48,7 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
     const inputs = await readStartInputs();
     if (!inputs.ok) return inputs;
     if (!active()) return fail("クエストの開始操作が更新されました。");
-    const {party_snapshot, party_revision, settings} = inputs.value;
+    const {party_snapshot, party_revision, settings, partyId} = inputs.value;
     const party = {schema_version:3, ...party_snapshot, revision:party_revision};
     const capacity = cleared => context.questRewardCapacity(questId, JSON.stringify(party), cleared);
     const verify = async () => {
@@ -78,7 +78,7 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
     }), quest);
     try {
       setStage?.("Wave 1 の再開データを保存・検証中", "quest_checkpoint_save");
-      const saved = await context.saveWave(wave, storage, {marker, quest, verify, newQuestId:questId}, active);
+      const saved = await context.saveWave(wave, storage, {marker, quest, verify, newQuestId:questId, partyId}, active);
       if (!saved.ok) return saved;
       context.waves.set(wave, {marker, quest});
       return ok(wave);

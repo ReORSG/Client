@@ -1693,7 +1693,7 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   runtime.active = select;
   const events = [];
   const storage = {recoveryState:async () => ({ok:true,value:{kind:"home"}}),
-    checkNewAdmission:async () => ({ok:true}),
+    checkNewAdmission:async () => ({ok:true,value:4}),
     release:async () => { events.push("released"); }};
   const revision = 7;
   runtime.questParty.readCollection = async id => {
@@ -1707,7 +1707,7 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   gameAssets.startQuestWave = async (id, read, options) => {
     assert.equal(id,9);
     assert.equal(options.selectionStorage,storage);
-    assert.deepEqual(await read(),{ok:true,value:{party_snapshot:{formation_id:3,members:[]},party_revision:7,settings:{}}});
+    assert.deepEqual(await read(),{ok:true,value:{party_snapshot:{formation_id:3,members:[]},party_revision:7,partyId:4,settings:{}}});
     events.push("battle got lease");
     return {ok:true,value:{wave:{},storage}};
   };
@@ -1725,7 +1725,7 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
     questPartyMessages:{}, sceneErrors:{}, showError:() => {},
   });
   const open = async context => {
-    assert.deepEqual(context,{questId:9,parties:[validParty]});
+    assert.deepEqual(context,{questId:9,selectedPartyId:4,parties:[validParty]});
     runtime.active = {scene:"fixture_sortie"};
     events.push("selection opened");
     return {ok:true};

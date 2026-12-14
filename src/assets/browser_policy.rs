@@ -71,7 +71,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             a[0].as_str().is_some_and(distribution::is_optional_scene),
         )),
         "createQuestCheckpointWrite" => {
-            crate::quest::checkpoint::write_journal::create(&a[0], &a[1])
+            crate::quest::checkpoint::write_journal::create(&a[0], &a[1], &a[2])
         }
         "questCheckpointWriteRecovery" => crate::quest::checkpoint::write_journal::recover(
             a[0].as_str().ok_or("invalid_checkpoint_write_record")?,

@@ -1,4 +1,5 @@
 import {assetPolicy, boundary, digest, fail, ok, writeFile} from "../../shared/io.js";
+import {offlineTransaction} from "../../data/storage/offline-store.js";
 
 export const checkpointDecoder = new TextDecoder("utf-8", {fatal:true});
 export const checkpointName = "quest.json";
@@ -37,7 +38,13 @@ export async function optionalCheckpointBytes(directory, name) {
   return new Uint8Array(await (await handle.getFile()).arrayBuffer());
 }
 
-async function finishCheckpointWrite(directory, hasBackup) {
+async function finishCheckpointWrite(directory, hasBackup, partyId) {
+  if (partyId !== undefined && partyId !== null) {
+    await offlineTransaction(state => {
+      if (state?.initialized !== true) throw new Error("クエスト編成の最終使用枠を保存できません。");
+      return {state:{...state, last_quest_party_id:partyId}};
+    }, true);
+  }
   // Removing the journal first leaves an inert backup if cleanup is interrupted.
   await directory.removeEntry(checkpointWriteJournal);
   if (hasBackup) {
@@ -68,13 +75,13 @@ export async function recoverCheckpointWrite(directory) {
         throw new Error("復元した再開データの読戻しに失敗しました。");
     }
     if (action === "discard_empty") await directory.removeEntry(checkpointName);
-    await finishCheckpointWrite(directory, previous !== null);
+    await finishCheckpointWrite(directory, previous !== null, recovery.value.party_id);
     return ok(null);
   });
   return diagnosed.ok ? diagnosed.value : checkpointRecoveryFailure(diagnosed, "recover_checkpoint", checkpointWriteJournal);
 }
 
-export async function writeCheckpoint(directory, text, validate, previousBytes, confirm, current) {
+export async function writeCheckpoint(directory, text, validate, previousBytes, confirm, current, partyId = null) {
   if (current && !current()) return fail(expiredCheckpointWrite);
   const expected = new TextEncoder().encode(text);
   await writeFile(directory, "quest.pending.json", text);
@@ -88,7 +95,7 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
       return fail("更新前の再開データを退避できませんでした");
   }
   const record = assetPolicy("createQuestCheckpointWrite",
-    previousBytes === null ? null : await digest(previousBytes), await digest(expected));
+    previousBytes === null ? null : await digest(previousBytes), await digest(expected), partyId);
   if (!record.ok) return record;
   const journal = new TextEncoder().encode(record.value);
   await writeFile(directory, checkpointWriteJournal, journal);
@@ -129,7 +136,7 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
     if (!finished.ok) return checkpointRecoveryFailure(finished, "clean_checkpoint_journal", checkpointWriteJournal);
     return fail("再開データの読戻し検証に失敗しました");
   }
-  const finished = await boundary(() => finishCheckpointWrite(directory, previousBytes !== null));
+  const finished = await boundary(() => finishCheckpointWrite(directory, previousBytes !== null, partyId));
   if (!finished.ok) return checkpointRecoveryFailure(finished, "clean_checkpoint_journal", checkpointWriteJournal);
   // Byte equality binds the committed checkpoint to the snapshot validated before replacement.
   confirm?.(text);

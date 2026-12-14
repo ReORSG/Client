@@ -62,7 +62,7 @@ export function installOfflineQuestEntry(runtime, {
       const party = projected.value;
       if (!party || party.revision !== selection.partyRevision || !selected()) return invalidSortie();
       const {formation_id, members, revision:party_revision} = party;
-      return ok({party_snapshot:{formation_id, members}, party_revision});
+      return ok({party_snapshot:{formation_id, members}, party_revision, partyId:selection.partyId});
     });
     const entrance = checked.ok ? checked.value : checked;
     const started = !entrance.ok ? entrance : await enterQuest((canEnter, admission, beforeAllocation) => {
@@ -163,7 +163,9 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
     if (!valid() || runtime.active !== origin) return invalidSortie();
     const {collection, available_ids} = saved.value;
     const ids = new Set(available_ids);
-    const opened = await openSelection({questId, parties:collection.parties.filter(party => ids.has(party.party_id))});
+    const selectedPartyId = ids.has(admission.value) ? admission.value : 0;
+    const opened = await openSelection({questId, selectedPartyId,
+      parties:collection.parties.filter(party => ids.has(party.party_id))});
     if (!opened.ok) return opened;
     const selectionScene = runtime.active;
     if (!valid() || !selectionScene || selectionScene === origin) return invalidSortie();

@@ -10,6 +10,8 @@ struct CheckpointWrite<'a> {
     schema_version: u64,
     previous_sha256: &'a Value,
     next_sha256: &'a Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    party_id: Option<u64>,
 }
 
 fn hash(value: &Value) -> bool {
@@ -20,14 +22,19 @@ fn optional_hash(value: &Value) -> bool {
     value.is_null() || hash(value)
 }
 
-pub(crate) fn create(previous: &Value, next: &Value) -> Result<Value, &'static str> {
-    if !optional_hash(previous) || !hash(next) {
+pub(crate) fn create(previous: &Value, next: &Value, party: &Value) -> Result<Value, &'static str> {
+    let party_id = party.as_u64().filter(|id| (1..=8).contains(id));
+    if !optional_hash(previous)
+        || !hash(next)
+        || !party.is_null() && (party_id.is_none() || !previous.is_null())
+    {
         return Err(INVALID);
     }
     serde_json::to_string(&CheckpointWrite {
         schema_version: SCHEMA_VERSION,
         previous_sha256: previous,
         next_sha256: next,
+        party_id,
     })
     .map(Value::String)
     .map_err(|_| INVALID)
@@ -42,7 +49,13 @@ pub(crate) fn recover(text: &str, current: &Value) -> Result<Value, &'static str
         .filter(|value| optional_hash(value))
         .ok_or(INVALID)?;
     let next = &record["next_sha256"];
-    if record.as_object().is_none_or(|record| record.len() != 3)
+    let party = record.get("party_id");
+    if record
+        .as_object()
+        .is_none_or(|record| record.len() != 3 + usize::from(party.is_some()))
+        || party.is_some_and(|id| {
+            !previous.is_null() || !id.as_u64().is_some_and(|id| (1..=8).contains(&id))
+        })
         || record["schema_version"].as_u64() != Some(SCHEMA_VERSION)
         || !hash(next)
         || !optional_hash(current)
@@ -58,5 +71,9 @@ pub(crate) fn recover(text: &str, current: &Value) -> Result<Value, &'static str
     } else {
         "preserve"
     };
-    Ok(json!({"action":action, "previous_sha256":previous}))
+    let mut recovery = json!({"action":action, "previous_sha256":previous});
+    if let Some(party) = party.filter(|_| current == next) {
+        recovery["party_id"] = party.clone();
+    }
+    Ok(recovery)
 }

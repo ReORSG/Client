@@ -115,6 +115,15 @@ fn quest_checkpoint_write_record_remains_compatible_with_recovery() {
     );
     let recovery = dispatch("questCheckpointWriteRecovery", &json!([record, next])).unwrap();
     assert_eq!(recovery, json!({"action":"finish","previous_sha256":null}));
+    let selected = dispatch("createQuestCheckpointWrite", &json!([null, next, 4])).unwrap();
+    assert_eq!(
+        dispatch("questCheckpointWriteRecovery", &json!([selected, next])).unwrap(),
+        json!({"action":"finish","previous_sha256":null,"party_id":4})
+    );
+    assert_eq!(
+        dispatch("questCheckpointWriteRecovery", &json!([selected, null])).unwrap(),
+        json!({"action":"finish","previous_sha256":null})
+    );
     assert!(dispatch("createQuestCheckpointWrite", &json!([null, "bad"])).is_err());
 }
 
