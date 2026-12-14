@@ -3,7 +3,7 @@ const sorts = [
   ["level", "Lv", true], ["ep", "EpLv", true], ["ability", "アビリティ", false],
   ["limit_break", "限界突破", true], ["bp", "BP", true], ["hp", "HP", true],
   ["attack", "攻撃", true], ["defense", "防御", true], ["speed", "速度", true],
-  ["name", "名前", false], ["follower", "従者", false], ["total", "総合", false],
+  ["name", "名前", true], ["follower", "従者", false], ["total", "総合", false],
 ];
 
 export function installUnitListOptions(panel, apply) {
@@ -20,7 +20,7 @@ export function installUnitListOptions(panel, apply) {
     button.textContent = label;
     button.disabled = !supported;
     if (!supported) button.title = "比較条件の確定待ち";
-    button.onclick = () => update({...options, sort:key});
+    button.onclick = () => update({...options, sort:key, descending:false});
     return [key, button];
   });
   sortOptions.replaceChildren(...buttons.map(([, button]) => button));

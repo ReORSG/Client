@@ -92,6 +92,7 @@ pub fn initial_state_for(
         json!({"initialized":true,"next_run_id":1,"offline_balance_revision":0,
         "balances":{"1":0,"2":0,"3":0,"4":0},"results":{},"applied_runs":[],"quest_clear_flags":{},"story_read_flags":{},
         "kuu_access":null,"quest_entry_pending":null,
+        "owned_sale_locks":{},"auto_sale_lock_min_rank":"SUPER SUPER RARE","last_quest_party_id":0,
         "episode_pt_by_character_id":episode_points,"gacha_receipts":{},"owned_characters":owned,
         "next_owned_instance_id":characters.len() + 1,"inventory_revision":0,
         "next_gacha_operation_id":1,"last_gacha_time_us":"0"}),

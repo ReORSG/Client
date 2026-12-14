@@ -89,7 +89,7 @@ export class GameAssets {
     ]);
     const read = order => JSON.parse(this.#core.saved_party_choices(JSON.stringify(economy ?? null), names,
       JSON.stringify(order)));
-    return this.#orderedCharacters(options, this.#characterAssets, read, result => result.characters);
+    return this.#orderedCharacters(options, this.#characterAssets, read, result => result.characters, names);
   }
   async characterChoices() {
     return JSON.parse(this.#core.character_choices(await readCharacterNameCollections(this.#characterAssets)));
@@ -110,14 +110,28 @@ export class GameAssets {
     const read = order => JSON.parse(this.#core.owned_list(economy, JSON.stringify(order)));
     return this.#orderedCharacters(options, sceneAssets, read, records => records);
   }
-  async #orderedCharacters(options, sceneAssets, read, records) {
+  async #orderedCharacters(options, sceneAssets, read, records, collections) {
     if (options.sort === "rarity") {
       const filtered = read({attribute:options.attribute});
       if (!filtered.ok) return filtered;
       const ids = new Set(records(filtered.value).map(row => row.character_id));
       const ranks = await readCharacterRarities(sceneAssets, ids);
-      if ([...ids].some(id => ranks.get(id) === undefined)) return fail("レアリティを確認できない個体がいます。");
       options = {...options, ranks:Object.fromEntries(ranks)};
+    } else if (options.sort === "name") {
+      const choices = collections === undefined ? await this.characterChoices()
+        : JSON.parse(this.#core.character_choices(collections));
+      if (!choices.ok) return choices;
+      const collator = new Intl.Collator("ja");
+      const hasHan = ({name}) => /\p{Script=Han}/u.test(name);
+      const compare = (left, right) => Number(hasHan(left)) - Number(hasHan(right)) ||
+        collator.compare(left.name, right.name);
+      const named = choices.value.filter(({name}) => name).sort(compare);
+      let rank = 0;
+      const ranks = Object.fromEntries(named.map((character, index) => {
+        if (index && compare(named[index - 1], character) !== 0) rank++;
+        return [character.character_id, rank];
+      }));
+      options = {...options, ranks};
     }
     return read(options);
   }

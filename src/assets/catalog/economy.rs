@@ -17,6 +17,24 @@ impl Catalog {
         let inventory = crate::quest::storage::economy_inventory(state)?;
         let attribute = options["attribute"].as_u64();
         let key = options["sort"].as_str();
+        if !matches!(
+            key,
+            None | Some(
+                "acquisition"
+                    | "level"
+                    | "limit_break"
+                    | "ep"
+                    | "rarity"
+                    | "bp"
+                    | "hp"
+                    | "attack"
+                    | "defense"
+                    | "speed"
+                    | "name"
+            )
+        ) {
+            return Err("この並び順に必要な情報を確認できません。".into());
+        }
         let masters = self.candidate.as_ref().map(|source| &source.characters);
         let mut rows = Vec::new();
         for owned in inventory.as_array().unwrap() {
@@ -45,6 +63,7 @@ impl Catalog {
                 Some("rarity") => options["ranks"][id.to_string()]
                     .as_u64()
                     .filter(|rank| *rank < 5),
+                Some("name") => options["ranks"][id.to_string()].as_u64(),
                 Some("bp") => master.map(|entry| u64::from(entry.bp)),
                 Some("hp") => master.map(|entry| u64::from(entry.hp)),
                 Some("attack") => master.map(|entry| u64::from(entry.attack)),
@@ -52,20 +71,23 @@ impl Catalog {
                 Some("speed") => master.map(|entry| u64::from(entry.speed)),
                 _ => None,
             };
-            rows.push((
-                sort.ok_or("比較値が未取得の個体があるため、この並び順を適用できません。")?,
-                owned,
-            ));
+            rows.push((sort, owned["owned_instance_id"].as_u64().unwrap(), owned));
         }
         if key.is_some() {
-            if options["descending"] == true {
-                rows.sort_by_key(|(sort, _)| std::cmp::Reverse(*sort));
-            } else {
-                rows.sort_by_key(|(sort, _)| *sort);
-            }
+            let descending = options["descending"] == true;
+            rows.sort_by(|(left, left_id, _), (right, right_id, _)| {
+                let order = match (left, right) {
+                    (Some(left), Some(right)) if descending => right.cmp(left),
+                    (Some(left), Some(right)) => left.cmp(right),
+                    _ => left.is_none().cmp(&right.is_none()),
+                };
+                order.then_with(|| left_id.cmp(right_id))
+            });
         }
         Ok(json!(
-            rows.into_iter().map(|(_, owned)| owned).collect::<Vec<_>>()
+            rows.into_iter()
+                .map(|(_, _, owned)| owned)
+                .collect::<Vec<_>>()
         ))
     }
 

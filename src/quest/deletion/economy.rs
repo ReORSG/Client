@@ -106,6 +106,7 @@ pub(super) fn apply_economy(
         bump(state, "offline_balance_revision")?;
     }
     if selected.contains("ownership") {
+        state["owned_sale_locks"] = json!({});
         let owned = crate::quest::storage::owned_inventory(state)?
             .as_array()
             .unwrap();
