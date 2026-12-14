@@ -267,21 +267,29 @@ fn receive_with_reductions(
         Some(plan) => (plan.item_totals, Some(plan.reductions)),
         None => (finalized_reward_totals(&result)?, None),
     };
-    let mut episode_summary = Map::new();
-    if let Some(participants) = result.get("episode_participants") {
-        for id in participants
+    let participants = if let Some(participants) = result.get("episode_participants") {
+        participants
             .as_array()
             .ok_or("Invalid Episode participants")?
-        {
-            let id = id.as_str().ok_or("Invalid Episode participant")?;
-            crate::serialization::json::canonical_u32(id)
-                .map_err(|_| "Invalid Episode participant")?;
-            let before = saved_episode_points(state, id);
-            episode_summary.insert(
-                id.to_owned(),
-                json!({"previous_level":super::displayed_episode_level(before)}),
-            );
-        }
+            .iter()
+            .map(|id| id.as_str().ok_or("Invalid Episode participant"))
+            .collect::<Result<Vec<_>, _>>()?
+    } else {
+        // Older finalized results identify participants only through positive awards.
+        finalized_episode_points(&result, state)?
+            .into_iter()
+            .flat_map(|points| points.iter())
+            .filter_map(|(id, amount)| (integer(amount).unwrap_or(0) > 0).then_some(id.as_str()))
+            .collect()
+    };
+    let mut episode_summary = Map::new();
+    for id in participants {
+        crate::serialization::json::canonical_u32(id).map_err(|_| "Invalid Episode participant")?;
+        let before = saved_episode_points(state, id);
+        episode_summary.insert(
+            id.to_owned(),
+            json!({"previous_level":super::displayed_episode_level(before)}),
+        );
     }
     apply_finalized_amounts(state, &result, totals)?;
     for (id, entry) in &mut episode_summary {

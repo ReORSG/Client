@@ -748,7 +748,23 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     let mut overflowing_episode = state.clone();
     overflowing_episode["episode_pt_by_character_id"]["1001"] = json!(9_007_199_254_740_991u64);
     assert!(apply(overflowing_episode, "receive", &json!([1])).is_err());
+    let mut legacy = state.clone();
+    legacy["results"]["1"]
+        .as_object_mut()
+        .unwrap()
+        .remove("episode_participants");
+    let legacy_receipt = apply(legacy, "receive", &json!([1])).unwrap();
+    assert_eq!(
+        legacy_receipt["answer"]["episode_summary"],
+        json!({"1001":{"previous_level":4,"points":7500,"level":5},
+            "1002":{"previous_level":0,"points":100,"level":0}})
+    );
     let first = apply(state, "receive", &json!([1])).unwrap();
+    assert_eq!(
+        legacy_receipt["state"]["episode_pt_by_character_id"],
+        first["state"]["episode_pt_by_character_id"]
+    );
+    assert_eq!(first["answer"]["episode_summary"]["1003"]["points"], 7500);
     let again = apply(first["state"].clone(), "receive", &json!([1])).unwrap();
     assert_eq!(first, again);
     let mut committed_args = args.clone();
