@@ -53,6 +53,7 @@ export function installSettingsPanel({assetSettings, openSettings, recovery, red
   assetSettings.addEventListener("cancel", event => event.preventDefault());
   return {
     loadAudio,
+    discardAudioDraft() { audioSettings?.discardDraft(); },
     get busy() { return audioSettings?.busy || readState().questStartSettings?.busy || cacheClearUI?.busy; },
   };
 }

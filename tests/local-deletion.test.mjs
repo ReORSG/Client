@@ -911,7 +911,8 @@ test("audio settings can be saved before any Scene or AudioContext is started", 
     elements:{namedItem:name => fields[name]},
     addEventListener:(name, handler) => listeners.set(name,handler),
   };
-  const settings = installAudioSettings(form,{open:true,addEventListener(){}},() => null);
+  let currentAudio = null;
+  const settings = installAudioSettings(form,{open:true,addEventListener(){}},() => currentAudio);
   await settings.loadSaved(null);
   assert.equal(fields.bgm.value,100);
   Object.assign(fields.bgm,{valueAsNumber:10});
@@ -920,6 +921,16 @@ test("audio settings can be saved before any Scene or AudioContext is started", 
   await listeners.get("submit")({preventDefault(){}});
   assert.deepEqual(await readAudioSettings(),{bgm:10,se:25,voice:0});
   assert.match(status.textContent,/保存しました/);
+  const playing = {};
+  currentAudio = {setVolumePercent:(kind, value) => { playing[kind] = value; }};
+  await settings.loadSaved(currentAudio);
+  fields.bgm.valueAsNumber = 70;
+  listeners.get("input")({target:{name:"bgm",valueAsNumber:70}});
+  assert.equal(playing.bgm,70);
+  settings.discardDraft();
+  assert.deepEqual(playing,{bgm:10,se:25,voice:0});
+  assert.equal(fields.bgm.value,10);
+  currentAudio = null;
   setRustCore(null);
   try {
     assert.deepEqual(await readAudioSettings(),{bgm:10,se:25,voice:0});

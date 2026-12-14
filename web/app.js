@@ -552,6 +552,7 @@ function settingsBusy() {
 }
 document.querySelector("#return-title").addEventListener("click", () => {
   if (starting || settingsBusy()) return;
+  settingsPanel.discardAudioDraft();
   assetSettings.close();
   void initialize();
 });

@@ -49,7 +49,10 @@ export function installAudioSettings(form, dialog, getAudio) {
       audio?.setVolumePercent(kind, value);
     }
   }
-  dialog.addEventListener("close", () => { if (!saving && !dialog.open && audio === getAudio()) restore(); });
+  function discardDraft() {
+    if (!saving && !loading && audio === getAudio()) restore();
+  }
+  dialog.addEventListener("close", () => { if (!dialog.open) discardDraft(); });
   form.addEventListener("input", event => {
     const input = event.target;
     if (audio && kinds.includes(input.name)) audio.setVolumePercent(input.name, input.valueAsNumber);
@@ -80,6 +83,7 @@ export function installAudioSettings(form, dialog, getAudio) {
   });
   return {
     get busy() { return saving || loading; },
+    discardDraft,
     async loadSaved(nextAudio) {
       loading = true;
       fieldset.disabled = true;
