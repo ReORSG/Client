@@ -1,7 +1,7 @@
 import init, * as wasm from "../../pkg/reorsg_client.js";
 import {setRustCore} from "../../shared/rust-core.js";
 import {fail, ok} from "../../shared/io.js";
-import {readFixedClientBuild} from "./client-build-manifests.js";
+import {readFixedClientBuild, readRepairClientBuild} from "./client-build-manifests.js";
 import {stageClientBuild} from "./client-build-candidate.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
@@ -17,7 +17,7 @@ export async function repairInstalledBuild({id, hash, onProgress}) {
     await requireSettledAssetOperations();
     const scope = (await navigator.serviceWorker.getRegistration())?.scope;
     if (!scope) return fail("修復するBuildの配信範囲を確認できません。");
-    const fixed = await readFixedClientBuild({id, manifestHash:hash}, undefined, scope);
+    const fixed = await readRepairClientBuild(active, scope);
     if (!fixed.ok) return fixed;
     return stageClientBuild(fixed.value, scope, onProgress, {repairActive:true, expectedActive:active});
   });
