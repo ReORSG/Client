@@ -86,6 +86,9 @@ fn available(state: &Value) -> Result<(), &'static str> {
     if state["initialized"] != true {
         return Err("Offline state is corrupt; deletion cannot initialize it");
     }
+    if !state["quest_entry_pending"].is_null() {
+        return Err("未完了のクエスト入場を復旧してからデータを削除してください。");
+    }
     let results = state["results"]
         .as_object()
         .ok_or("Invalid reward history")?;
