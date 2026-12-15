@@ -346,7 +346,8 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text),
     () => runtime.gameAssets.questCatalogRevision,
     (...args) => runtime.gameAssets.validateSavedQuestParties(...args),
-    (...args) => runtime.gameAssets.validateQuestPartyChanges(...args));
+    (...args) => runtime.gameAssets.validateQuestPartyChanges(...args),
+    (...args) => runtime.gameAssets.projectSavedQuestPlacement(...args));
   installGameplayEntry(view, sceneAssets, gameAssets, () => runtime.server?.session);
   let unitSelection = null;
   let unitDetail = null;

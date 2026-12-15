@@ -2,7 +2,8 @@ import {boundary, digest, fail, ok, opfsDirectory, writeFile} from "../../shared
 
 import {rustCore} from "../../shared/rust-core.js";
 
-import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, generation, guardedWrite, offlineTransaction} from "../../data/storage/offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, deletionPolicy, generation, guardedWrite,
+  offlineTransaction, withLocks} from "../../data/storage/offline-store.js";
 
 const FILE = "quest_party.json";
 const COLLECTION_SCHEMA = 5;
@@ -49,13 +50,16 @@ export class QuestPartyStorage {
   #catalogRevision;
   #validateCollection;
   #validateCollectionChanges;
+  #projectPlacement;
   #edit = null;
   #replacement = null;
-  constructor(validate, catalogRevision = () => null, validateCollection = null, validateCollectionChanges = null) {
+  constructor(validate, catalogRevision = () => null, validateCollection = null, validateCollectionChanges = null,
+    projectPlacement = null) {
     this.#validate = validate;
     this.#catalogRevision = catalogRevision;
     this.#validateCollection = validateCollection;
     this.#validateCollectionChanges = validateCollectionChanges;
+    this.#projectPlacement = projectPlacement;
   }
 
   async #locked(work, epoch) {
@@ -72,6 +76,22 @@ export class QuestPartyStorage {
     if (!saved.ok || saved.value === null) return saved;
     const state = await offlineTransaction(state => ({answer:state}), false, {existingOnly:true});
     return this.#validateCollection(saved.value, state, partyId);
+  }
+
+  // The owning sortie request keeps the economy and party leases while this reads the fixed inputs.
+  async readPlacementForSortie(expectedGeneration, partyId) {
+    if (!this.#projectPlacement || !Number.isSafeInteger(expectedGeneration) || expectedGeneration < 0)
+      return conflict();
+    const projected = await boundary(() => withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
+      const saved = await readText();
+      if (!saved.ok || saved.value === null) return saved;
+      const state = await offlineTransaction((state, control) => {
+        deletionPolicy("guard", control, expectedGeneration);
+        return {answer:state};
+      }, false, {existingOnly:true});
+      return this.#projectPlacement(saved.value, state, partyId, {storageLocked:true});
+    }));
+    return projected.ok ? projected.value : projected;
   }
 
   async saveCollection(parties, expectedRevision, replacementToken = null, editToken = null) {

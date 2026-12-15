@@ -53,7 +53,8 @@ impl Catalog {
                 .map_err(|error| error.to_string());
         }
         Ok(
-            json!({"collection":saved,"available_ids":saved.available_ids(economy, sources, ranks)?}),
+            json!({"collection":saved,"available_ids":saved.available_ids(economy, sources, ranks)?,
+                "owned_unit_settings_revision":crate::quest::party_storage::owned_unit_settings_revision(economy)?}),
         )
     }
 
