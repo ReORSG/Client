@@ -92,6 +92,19 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     use reorsg_client::quest::party_storage::verify_initial_party_journal;
     let placement = SavedPlacementCollection::parse(&prepared.party_payload.to_string()).unwrap();
     assert_eq!(placement.parties.len(), 8);
+    let mut fitted = prepared.economy.clone();
+    fitted["owned_unit_settings"]["2"]["follower_owned_instance_ids"] = json!([0, 1]);
+    let projected = placement
+        .project(1, &fitted, &initial_sources, &ranks)
+        .unwrap();
+    assert_eq!(projected.members[1].body.character_id, 1003);
+    assert_eq!(projected.members[1].follower_character_ids, [0, 1001]);
+    fitted["owned_unit_settings"]["2"]["follower_owned_instance_ids"] = json!([2, 0]);
+    assert!(
+        placement
+            .project(1, &fitted, &initial_sources, &ranks)
+            .is_err()
+    );
     let mut old = prepared.party_payload.clone();
     old["schema_version"] = json!(5);
     assert!(SavedPlacementCollection::parse(&old.to_string()).is_err());

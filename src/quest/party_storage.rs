@@ -41,10 +41,91 @@ pub struct SavedPlacementMember {
     pub position_no: u8,
 }
 
+#[derive(serde::Serialize)]
+pub struct ProjectedQuestParty {
+    pub revision: u64,
+    pub formation_id: u32,
+    pub members: Vec<ProjectedQuestMember>,
+}
+
+#[derive(serde::Serialize)]
+pub struct ProjectedQuestMember {
+    #[serde(flatten)]
+    pub body: super::party::Member,
+    pub follower_character_ids: [u32; game_logic::follower::FOLLOWER_SLOT_COUNT],
+}
+
 impl SavedPlacementCollection {
     pub fn parse(text: &str) -> Result<Self, String> {
         let value = crate::serialization::json::parse_value(text)?;
         Self::read(&value).map_err(str::to_owned)
+    }
+
+    pub fn project(
+        &self,
+        party_id: u32,
+        economy: &Value,
+        sources: &Sources,
+        ranks: &BTreeMap<u32, u8>,
+    ) -> Result<ProjectedQuestParty, String> {
+        let party = self
+            .parties
+            .iter()
+            .find(|party| party.party_id == party_id)
+            .ok_or("Unknown saved Quest party")?;
+        let inventory = super::storage::owned_inventory(economy)?
+            .as_array()
+            .ok_or("Invalid Quest inventory")?;
+        let owned: BTreeMap<_, _> = inventory
+            .iter()
+            .filter_map(|slot| {
+                let instance =
+                    crate::serialization::value::positive_safe_u64(&slot["owned_instance_id"])?;
+                let id = u32::try_from(slot["character_id"].as_u64()?).ok()?;
+                Some((instance, id))
+            })
+            .collect();
+        let settings = owned_unit_settings(economy)?;
+        let mut bodies = Vec::with_capacity(party.members.len());
+        let mut followers = Vec::with_capacity(party.members.len());
+        for member in &party.members {
+            if owned.get(&member.owned_instance_id) != Some(&member.character_id) {
+                return Err(
+                    "Quest party references a character instance that is no longer owned".into(),
+                );
+            }
+            let equipment = &settings[&member.owned_instance_id];
+            bodies.push(super::party::Member {
+                character_id: member.character_id,
+                position_no: member.position_no,
+                ability_ids: equipment.quest_arena_ability_ids,
+            });
+            followers.push(project_followers(
+                member.character_id,
+                equipment,
+                &owned,
+                sources,
+                ranks,
+            )?);
+        }
+        let snapshot = super::party::Snapshot {
+            formation_id: party.formation_id,
+            members: bodies,
+        };
+        snapshot.validate(sources)?;
+        Ok(ProjectedQuestParty {
+            revision: self.revision,
+            formation_id: party.formation_id,
+            members: snapshot
+                .members
+                .into_iter()
+                .zip(followers)
+                .map(|(body, follower_character_ids)| ProjectedQuestMember {
+                    body,
+                    follower_character_ids,
+                })
+                .collect(),
+        })
     }
 
     fn read(value: &Value) -> Result<Self, &'static str> {
@@ -76,6 +157,39 @@ impl SavedPlacementCollection {
         }
         Ok(collection)
     }
+}
+
+fn project_followers(
+    body: u32,
+    settings: &OwnedUnitSettings,
+    owned: &BTreeMap<u64, u32>,
+    sources: &Sources,
+    ranks: &BTreeMap<u32, u8>,
+) -> Result<[u32; game_logic::follower::FOLLOWER_SLOT_COUNT], &'static str> {
+    const LOWER_RARITY_SLOT: usize = 1;
+    let mut projected = [0; game_logic::follower::FOLLOWER_SLOT_COUNT];
+    let mut bases = BTreeSet::from([base_character_id(body)]);
+    for (slot, &instance) in settings.follower_owned_instance_ids.iter().enumerate() {
+        if instance == 0 {
+            continue;
+        }
+        let follower = *owned
+            .get(&instance)
+            .ok_or("Follower instance is no longer owned")?;
+        let body_rank =
+            official_rank(body, ranks).ok_or("Missing official rank for Quest member")?;
+        let rank =
+            official_rank(follower, ranks).ok_or("Missing official rank for Quest follower")?;
+        if !sources.characters.contains_key(&follower)
+            || !bases.insert(base_character_id(follower))
+            || rank > body_rank
+            || (slot == LOWER_RARITY_SLOT && rank == body_rank)
+        {
+            return Err("Invalid Quest follower assignment");
+        }
+        projected[slot] = follower;
+    }
+    Ok(projected)
 }
 
 pub fn owned_unit_settings_revision(economy: &Value) -> Result<u64, &'static str> {
