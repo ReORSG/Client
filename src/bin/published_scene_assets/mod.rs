@@ -138,6 +138,33 @@ fn dictionary_paths(root: &Path) -> Result<BTreeSet<String>, String> {
     Ok(paths)
 }
 
+pub(crate) fn gacha_button_issues(scene: &Scene) -> Vec<String> {
+    reorsg_client::assets::gacha_source::button_names()
+        .filter_map(|button| match scene.assets.ui.button.get(button) {
+            Some(entry) if entry.get("transition").is_some() => {
+                Some(format!("gacha_button_transition: ui.button.{button}"))
+            }
+            Some(_) => None,
+            None => {
+                let found = if scene.assets.ui.image.contains_key(button) {
+                    format!(" (found under ui.image.{button})")
+                } else if let Some(name) = scene
+                    .assets
+                    .ui
+                    .button
+                    .keys()
+                    .find(|name| name.eq_ignore_ascii_case(button))
+                {
+                    format!(" (case mismatch: ui.button.{name})")
+                } else {
+                    String::new()
+                };
+                Some(format!("gacha_button_missing: ui.button.{button}{found}"))
+            }
+        })
+        .collect()
+}
+
 pub(crate) fn verify(build: &Path, manifest: &Value, dictionary: &Path) -> Result<(), String> {
     let dictionary_manifest = dictionary.join("asset_dictionary_manifest.json");
     if dictionary_manifest.is_file() {
@@ -180,16 +207,9 @@ pub(crate) fn verify(build: &Path, manifest: &Value, dictionary: &Path) -> Resul
             .map_err(|error| format!("{path}: {error}"))?;
         let scene = Scene::parse(&text, name).map_err(|error| format!("{path}: {error}"))?;
         if name == "gacha" {
-            for button in reorsg_client::assets::gacha_source::button_names() {
-                let entry =
-                    scene.assets.ui.button.get(button).ok_or_else(|| {
-                        format!("{path}: gacha_button_missing: ui.button.{button}")
-                    })?;
-                if entry.get("transition").is_some() {
-                    return Err(format!(
-                        "{path}: gacha_button_transition: ui.button.{button}"
-                    ));
-                }
+            let issues = gacha_button_issues(&scene);
+            if !issues.is_empty() {
+                return Err(format!("{path}: {}", issues.join(", ")));
             }
         }
         let definition =
@@ -243,6 +263,20 @@ mod tests {
         .to_string();
         let scene_path = scene_root.join("title.json");
         fs::write(&scene_path, &scene).unwrap();
+        let mut gacha: Value = serde_json::from_str(&scene).unwrap();
+        gacha["scene"] = json!("gacha");
+        gacha["assets"]["ui"]["button"] = json!({"rare_gacha_1":{},"rare_gacha_10":{}});
+        gacha["assets"]["ui"]["image"] = json!({"normal_gacha":{}});
+        gacha["asset_order"] = json!([
+            "ui.button.rare_gacha_1",
+            "ui.button.rare_gacha_10",
+            "ui.image.normal_gacha"
+        ]);
+        let gacha = Scene::parse(&gacha.to_string(), "gacha").unwrap();
+        assert_eq!(
+            gacha_button_issues(&gacha),
+            ["gacha_button_missing: ui.button.normal_gacha (found under ui.image.normal_gacha)"]
+        );
         let index =
             json!({"scenes":[{"scene_name":"title","scene_id":0xaaf232064610_u64}]}).to_string();
         let index_path = scene_root.join("scene_index.json");

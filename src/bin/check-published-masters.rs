@@ -39,9 +39,12 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
     let missing_scenes = published_scene_assets::missing_feature_scenes(&scene_names, |feature| {
         feature == "gacha_json" || manifest.files.iter().any(|entry| entry.kind == feature)
     });
+    let mut scene_issues = Vec::new();
     let mut files = BTreeMap::new();
     for entry in &manifest.files {
-        if !game_assets::is_catalog_text(&entry.kind) {
+        let gacha_scene = entry.kind == "scene_json"
+            && published_scene_assets::scene_name(&entry.path) == Some("gacha");
+        if !gacha_scene && !game_assets::is_catalog_text(&entry.kind) {
             continue;
         }
         let bytes = fs::read(root.join(&entry.path[2..]))
@@ -56,7 +59,13 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
             .into());
         }
         let text = String::from_utf8(bytes).map_err(|error| format!("{}: {error}", entry.path))?;
-        files.insert(entry.path.clone(), text);
+        if gacha_scene {
+            let scene = reorsg_client::ui::scene::Scene::parse(&text, "gacha")
+                .map_err(|error| format!("{}: {error}", entry.path))?;
+            scene_issues.extend(published_scene_assets::gacha_button_issues(&scene));
+        } else {
+            files.insert(entry.path.clone(), text);
+        }
     }
     let (duplicates, invalid_csv) = master_diagnostics::inspect(&manifest, &files);
     if duplicates.is_empty() && invalid_csv.is_empty() {
@@ -75,6 +84,7 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
             && quest.is_empty()
             && gacha.is_empty()
             && missing_scenes.is_empty()
+            && scene_issues.is_empty()
         {
             return Ok(true);
         }
@@ -82,7 +92,8 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
         eprintln!(
             "{}",
             json!({"code":"offline_sources_invalid","commit_sha":source["commit_sha"],
-            "shared":catalog.blockers,"quests":quest,"gacha":gacha,"missing_scenes":missing_scenes})
+            "shared":catalog.blockers,"quests":quest,"gacha":gacha,"missing_scenes":missing_scenes,
+            "gacha_scene_issues":scene_issues})
         );
         return Ok(false);
     }
@@ -95,7 +106,7 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
         "{}",
         json!({"code":if duplicates.is_empty() {"invalid_csv"} else {"duplicate_id"},
             "commit_sha":source["commit_sha"], "groups":duplicates, "invalidCsv":invalid_csv,
-            "missing_scenes":missing_scenes})
+            "missing_scenes":missing_scenes,"gacha_scene_issues":scene_issues})
     );
     Ok(false)
 }
