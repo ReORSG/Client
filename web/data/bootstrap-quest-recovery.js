@@ -36,8 +36,10 @@ export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
       }
       return discarded;
     }),
-    reward:(runId, acknowledge, plan = null, current) => recover(async control => {
-      const received = await updateQuestReward(runId, acknowledge, plan, current);
+    reward:(runId, acknowledge, plan = null, current, expectedGeneration) => recover(async control => {
+      if (expectedGeneration !== deletionPolicy("guard", control, null))
+        return fail("保存状態が変更されました。報酬を確認し直してください。");
+      const received = await updateQuestReward(runId, acknowledge, plan, current, expectedGeneration);
       if (received.ok && acknowledge && !received.value.checkpointCleanupError) {
         const generation = deletionPolicy("guard", control, null);
         const cleared = await finishStoryQuestReturn(generation, runId, received.value.quest_id);
@@ -90,7 +92,10 @@ export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
 async function inspectOfflineRecovery(control, active) {
   if (control.pending) return ok({kind:"checkpoint_reset_pending"});
   const quest = await readQuestRecovery();
-  if (!quest.ok || quest.value.kind !== "home") return quest;
+  if (!quest.ok) return quest;
+  if (quest.value.kind === "reward")
+    return {...quest, value:{...quest.value, rewardGeneration:deletionPolicy("guard", control, null)}};
+  if (quest.value.kind !== "home") return quest;
   // Quest recovery may have just removed the checkpoint for an acknowledged reward.
   const cleaned = await clearAcknowledgedStoryRecovery();
   if (!cleaned.ok) return {...cleaned, diagnostic:"story_viewing_recovery_unverified"};

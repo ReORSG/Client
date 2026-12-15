@@ -1,13 +1,18 @@
 import {fail, ok} from "../../shared/io.js";
 import {acquireQuestLease, expiredRewardAction} from "./quest-storage.js";
+import {generation} from "../../data/storage/offline-store.js";
 
-export async function updateQuestReward(runId, acknowledge, confirmedRecovery = null, current = () => true) {
+export async function updateQuestReward(runId, acknowledge, confirmedRecovery = null, current = () => true,
+  expectedGeneration) {
   if (!current()) return expiredRewardAction();
   const acquired = await acquireQuestLease();
   if (!acquired.ok) return acquired;
   const storage = acquired.value;
   let result;
   try {
+    if (expectedGeneration !== undefined && await generation() !== expectedGeneration)
+      return expiredRewardAction();
+    if (!current()) return expiredRewardAction();
     result = await updateWhileLocked(storage, runId, acknowledge, confirmedRecovery, current);
   } finally {
     await storage.release();

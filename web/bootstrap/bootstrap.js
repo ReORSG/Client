@@ -747,16 +747,17 @@ async function showQuestRecovery(recovery, autoReceive = true) {
     action = () => recovery.discard(inspected.checkpointDigest, kind, result);
   } else if (kind === "reward") {
     const received = result.reward_applied === true;
+    const {rewardGeneration} = inspected.value;
     if (!received && autoReceive) {
       const completed = await recovery.reward(result.quest_run_id, false, null,
-        () => questAction.hidden && questAction.onclick === null);
+        () => questAction.hidden && questAction.onclick === null, rewardGeneration);
       if (completed.ok) return showQuestRecovery(recovery, false);
       receiveFailure = completed;
     }
     summary = received ? "確定済みの報酬は受け取り済みです。" : "受け取り待ちの確定報酬があります。";
     questAction.textContent = received ? "受取済みの報酬を確認する" : "報酬の受取を再試行";
     renderQuestRewards(result);
-    action = current => recoverQuestReward(recovery, result.quest_run_id, received, current);
+    action = current => recoverQuestReward(recovery, result.quest_run_id, received, current, rewardGeneration);
   } else {
     if (kind === "story_viewing_pending") {
       status.textContent = inspected.value.completed
@@ -849,8 +850,8 @@ function renderQuestRewards(result) {
   }
 }
 
-async function recoverQuestReward(recovery, runId, received, current) {
-  const result = await recovery.reward(runId, received, null, current);
+async function recoverQuestReward(recovery, runId, received, current, rewardGeneration) {
+  const result = await recovery.reward(runId, received, null, current, rewardGeneration);
   if (!current() || received || result.kind !== "capacity") return result;
   const {plan} = result;
   const changes = [
@@ -860,7 +861,7 @@ async function recoverQuestReward(recovery, runId, received, current) {
   ];
   const confirmation = ["次の数量を減らしてから報酬を受け取ります。この減少は元に戻せません。", ...changes].join("\n");
   if (!window.confirm(confirmation) || !current()) return result;
-  return recovery.reward(runId, false, plan, current);
+  return recovery.reward(runId, false, plan, current, rewardGeneration);
 }
 
 async function confirmCheckpointReset(recovery, digest) {
