@@ -728,7 +728,7 @@ async function showQuestRecovery(recovery, autoReceive = true) {
     }
     return;
   }
-  const {kind, result, wave_index: wave} = inspected.value;
+  const {kind, result, wave_index: wave, saveGeneration} = inspected.value;
   let action;
   let confirmation;
   let receiveFailure;
@@ -744,20 +744,19 @@ async function showQuestRecovery(recovery, autoReceive = true) {
     confirmation = retrying
       ? "再挑戦待ちの保存を削除します。元に戻せません。辞退しますか？"
       : "未完了のクエストの再開データを削除します。元に戻せません。破棄しますか？";
-    action = () => recovery.discard(inspected.checkpointDigest, kind, result);
+    action = () => recovery.discard(inspected.checkpointDigest, kind, result, saveGeneration);
   } else if (kind === "reward") {
     const received = result.reward_applied === true;
-    const {rewardGeneration} = inspected.value;
     if (!received && autoReceive) {
       const completed = await recovery.reward(result.quest_run_id, false, null,
-        () => questAction.hidden && questAction.onclick === null, rewardGeneration);
+        () => questAction.hidden && questAction.onclick === null, saveGeneration);
       if (completed.ok) return showQuestRecovery(recovery, false);
       receiveFailure = completed;
     }
     summary = received ? "確定済みの報酬は受け取り済みです。" : "受け取り待ちの確定報酬があります。";
     questAction.textContent = received ? "受取済みの報酬を確認する" : "報酬の受取を再試行";
     renderQuestRewards(result);
-    action = current => recoverQuestReward(recovery, result.quest_run_id, received, current, rewardGeneration);
+    action = current => recoverQuestReward(recovery, result.quest_run_id, received, current, saveGeneration);
   } else {
     if (kind === "story_viewing_pending") {
       status.textContent = inspected.value.completed

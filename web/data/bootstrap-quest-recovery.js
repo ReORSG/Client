@@ -1,9 +1,9 @@
 import init, * as wasm from "../pkg/reorsg_client.js";
 import {setRustCore} from "../shared/rust-core.js";
 import {assetPolicy, boundary, fail, ok, readOpfsFile} from "../shared/io.js";
-import {deletionPolicy, offlineTransaction, withLocks} from "./storage/offline-store.js";
+import {deletionPolicy, generation, offlineTransaction, withLocks} from "./storage/offline-store.js";
 import {LocalDeletion} from "./local-deletion/local-deletion.js";
-import {discardUnavailableCheckpoint, readQuestRecovery} from "../quest/storage/quest-storage.js";
+import {acquireQuestLease, readQuestRecovery} from "../quest/storage/quest-storage.js";
 import {updateQuestReward} from "../quest/storage/quest-reward-storage.js";
 import {clearAcknowledgedStoryRecovery, finishStoryQuestReturn, readStoryViewingRecovery} from "../economy/offline-economy.js";
 import {reportError} from "../shared/error-log.js";
@@ -13,6 +13,8 @@ import {readCharacterRarities} from "./game-assets/character-name-collections.js
 import {readGenerationDictionaryText} from "./dictionary/dictionary-generation-files.js";
 import {verifyStoredStoryEntry} from "./dictionary/story-asset-reader.js";
 import {matchesClientBuild} from "./client-build/client-build-storage.js";
+
+const CHECKPOINT_REVIEW_REQUIRED = "保存状態が変更されました。再開データを確認し直してください。";
 
 export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
   const {active:preparedBuild} = await reorsgClientBuildState();
@@ -24,11 +26,21 @@ export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
   const deletion = new LocalDeletion();
   return {
     inspect:() => recover(inspectOfflineRecovery, {allowCheckpointJournal:true}),
-    discard:(digest, kind, result) => recover(async control => {
-      const generation = deletionPolicy("guard", control, null);
-      const discarded = await discardUnavailableCheckpoint(digest, kind);
+    discard:(digest, kind, result, expectedGeneration) => recover(async control => {
+      if (expectedGeneration !== deletionPolicy("guard", control, null))
+        return fail(CHECKPOINT_REVIEW_REQUIRED);
+      const acquired = await acquireQuestLease();
+      if (!acquired.ok) return acquired;
+      let discarded;
+      try {
+        if (await generation() !== expectedGeneration)
+          return fail(CHECKPOINT_REVIEW_REQUIRED);
+        discarded = await acquired.value.discardUnavailableCheckpoint(digest, kind);
+      } finally {
+        await acquired.value.release();
+      }
       if (discarded.ok && kind === "defeat_confirmation" && result) {
-        const cleared = await finishStoryQuestReturn(generation, result.quest_run_id, result.quest_id);
+        const cleared = await finishStoryQuestReturn(expectedGeneration, result.quest_run_id, result.quest_id);
         if (!cleared.ok) reportError("STORY_RETURN_RECOVERY_FAILED", {
           component:"quest", operation:"clear_discarded_story_return",
           detail:{diagnostic:cleared.code ?? cleared.reason}, exception:cleared.exception,
@@ -91,11 +103,8 @@ export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
 
 async function inspectOfflineRecovery(control, active) {
   if (control.pending) return ok({kind:"checkpoint_reset_pending"});
-  const quest = await readQuestRecovery();
-  if (!quest.ok) return quest;
-  if (quest.value.kind === "reward")
-    return {...quest, value:{...quest.value, rewardGeneration:deletionPolicy("guard", control, null)}};
-  if (quest.value.kind !== "home") return quest;
+  const quest = await inspectQuestRecovery(control);
+  if (!quest.ok || quest.value.kind !== "home") return quest;
   // Quest recovery may have just removed the checkpoint for an acknowledged reward.
   const cleaned = await clearAcknowledgedStoryRecovery();
   if (!cleaned.ok) return {...cleaned, diagnostic:"story_viewing_recovery_unverified"};
@@ -106,11 +115,18 @@ async function inspectOfflineRecovery(control, active) {
       diagnostic:verified.diagnostic ?? verified.code ?? "story_recovery_quest_unverified"};
   });
   if (!story.ok) return {...story, diagnostic:story.diagnostic ?? "story_viewing_recovery_unverified"};
-  if (story.value.kind === "quest") return readQuestRecovery();
+  if (story.value.kind === "quest") return inspectQuestRecovery(control);
   if (story.value.kind === "none") return quest;
   return ok({kind:"story_viewing_pending", completed:story.value.completed,
     partyNeedsReview:story.value.partyNeedsReview, hasPartyAlternatives:story.value.hasPartyAlternatives,
     entryUnverified:story.value.entryUnverified});
+}
+
+async function inspectQuestRecovery(control) {
+  const quest = await readQuestRecovery();
+  if (!quest.ok || !["reward", "resume_confirmation", "defeat_confirmation"].includes(quest.value.kind))
+    return quest;
+  return {...quest, value:{...quest.value, saveGeneration:deletionPolicy("guard", control, null)}};
 }
 
 async function verifyStoryRecoveryTarget(active, target, parties, economy) {
