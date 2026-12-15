@@ -69,7 +69,7 @@ export async function checkInitialSceneResourceFiles(sceneIndex, readScene, asse
 }
 
 export async function prepareStartupGameData({
-  gameAssets, files, readScene, wasm, recoveryAssets, hasSource, networkOnly,
+  gameAssets, files, readScene, sceneIndex, wasm, recoveryAssets, hasSource, networkOnly,
   pendingDeletion, firstConnection, signal, startupDownloadCancel, onProgress,
   onVerifiedInitial,
 }) {
@@ -98,6 +98,11 @@ export async function prepareStartupGameData({
     if (firstConnection) {
       if (initiallyPrepared?.ok === false) return {...initiallyPrepared, setup:true};
       if (publication && publication.stored !== publication.total) return {ok:false, setup:true, publication};
+      const resources = await checkInitialSceneResourceFiles(sceneIndex, readScene, recoveryAssets, signal,
+        (complete, total) => onProgress?.("初回起動に必要な素材を確認しています…", complete, total));
+      if (!resources.ok) return {...resources, setup:true,
+        startupCode:"INITIAL_SCENE_RESOURCE_UNAVAILABLE",
+        startupMessage:"初回起動に必要な素材を確認できませんでした。"};
     }
     if (initiallyPrepared?.ok && (!publication || publication.stored === publication.total))
       await onVerifiedInitial?.();

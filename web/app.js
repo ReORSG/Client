@@ -114,11 +114,10 @@ async function initialize(networkOnly = false, titleRetry = false) {
     titlePreparing = true;
     startupTask(controller.signal, "タイトル準備中", 0, null);
   });
-  if (titleRetry || initialAcquisition && !networkOnly) title.start();
   const reportProgress = (task, completed, total, bytes) => {
     if (!normal && !titlePreparing) startupTask(controller.signal, task, completed, total, bytes);
   };
-  const work = boundary(() => start(networkOnly, controller.signal, normal, title, reportProgress))
+  const work = boundary(() => start(networkOnly, controller.signal, normal, title, reportProgress, titleRetry))
     .then(result => title.check() ?? (result.ok ? result.value : result));
   const outcome = await Promise.race([work, title.timeout]);
   title.stop();
@@ -178,7 +177,7 @@ const setActiveClientBuild = installClientBuildUpdate(
   stopActiveRuntime,
   release => dictionaryMaintenance.offerRelease(release));
 
-async function start(networkOnly, signal, normal, title, reportProgress) {
+async function start(networkOnly, signal, normal, title, reportProgress, titleRetry) {
   // Returning from settings must stop the old Scene before storage or network reads yield.
   stopActiveRuntime();
   const preparedBuild = await prepareStartupBuild(() => {
@@ -189,13 +188,19 @@ async function start(networkOnly, signal, normal, title, reportProgress) {
   signal.throwIfAborted();
   if (!preparedBuild.ok) return preparedBuild;
   const {wasm, pageId, versioned, interrupted, validateDistributionSources} = preparedBuild.value;
+  const savedDeletion = await boundary(() => offlineTransaction((state, control) => ({
+    answer:{control, firstConnection:state?.progress_initialized !== true},
+  }), false, {initialOwnershipRecovery:true}));
+  signal.throwIfAborted();
+  const firstConnection = savedDeletion.ok && savedDeletion.value.firstConnection;
+  if (!firstConnection && (titleRetry || initialAcquisition && !networkOnly)) title.start();
   const checkAtStartup = normal && await automaticUpdatesEnabled();
   signal.throwIfAborted();
   const request = checkAtStartup ? startStartupManifestRequest() : null;
   if (request) {
     startupTask(signal, "ダウンロードチェック中", 0, null);
-    void request.ready.then(({at}) => { if (!signal.aborted) title.start(at); });
-  } else if (normal) title.start();
+    if (!firstConnection) void request.ready.then(({at}) => { if (!signal.aborted) title.start(at); });
+  } else if (normal && !firstConnection) title.start();
   setActiveClientBuild(versioned, request);
   const localRecovery = await prepareStartupLocalAssets();
   signal.throwIfAborted();
@@ -220,7 +225,6 @@ async function start(networkOnly, signal, normal, title, reportProgress) {
     active_revision:versioned?.active_revision,
   };
   const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
-  const savedDeletion = await boundary(() => offlineTransaction((_state, control) => ({answer:{control}})));
   signal.throwIfAborted();
   if (!savedDeletion.ok || !savedDeletion.value.control.pending) {
     const prepared = await prepareStartupDictionaries({
@@ -242,9 +246,9 @@ async function start(networkOnly, signal, normal, title, reportProgress) {
   const pendingDeletion = savedDeletion.ok && savedDeletion.value.control.pending;
   const preparedGameData = await prepareStartupGameData({
     gameAssets, files: distribution.value.files, readScene: (name, readSignal) => distribution.value.readScene(name, readSignal),
-    wasm, recoveryAssets, hasSource: source !== null, networkOnly, pendingDeletion,
+    sceneIndex, wasm, recoveryAssets, hasSource: source !== null, networkOnly, pendingDeletion, firstConnection,
     signal, startupDownloadCancel,
-    onProgress:reportProgress,
+    onProgress:firstConnection ? (task, complete, total, bytes) => startupTask(signal, task, complete, total, bytes) : reportProgress,
   });
   signal.throwIfAborted();
   if (!preparedGameData.ok) return preparedGameData;
