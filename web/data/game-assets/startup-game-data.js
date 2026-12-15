@@ -12,6 +12,20 @@ function initialSceneReferenceFailure(failure, scene, reference) {
   return {...failure, exception, scene, reference, path:exception?.assetPath ?? reference};
 }
 
+function trackInitialResources(assets, signal) {
+  signal.throwIfAborted();
+  const resources = assets.trackAdmissionAssets(signal);
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    signal.removeEventListener("abort", close);
+    resources.close();
+  };
+  signal.addEventListener("abort", close, {once:true});
+  return {...resources, close};
+}
+
 export async function checkInitialSceneResourceFiles(sceneIndex, files, readScene, assets, signal, onProgress,
   registerSceneCheck) {
   const names = assetPolicy("initialSceneNames", JSON.stringify(sceneIndex), files.map(entry => entry.path));
@@ -112,7 +126,7 @@ export async function prepareStartupGameData({
       if (initiallyPrepared?.ok === false) return {...initiallyPrepared, setup:true};
       if (publication && publication.stored !== publication.total) return {ok:false, setup:true, publication};
       const dictionary = await recoveryAssets.assetImportDictionaryGeneration();
-      initialResources = recoveryAssets.trackAdmissionAssets(signal);
+      initialResources = trackInitialResources(recoveryAssets, signal);
       initialResources.registerAssetCheck(async () => {
         if (dictionary === null || dictionary !== await recoveryAssets.assetImportDictionaryGeneration() ||
             !await isActiveBuildWritable(activeBuild))
@@ -130,9 +144,15 @@ export async function prepareStartupGameData({
         return initialResourceFailure(resources);
       }
     }
-    if (initiallyPrepared?.ok && (!publication || publication.stored === publication.total))
-      await onVerifiedInitial?.();
-    const checked = await checkSavedTitle(readScene, wasm, recoveryAssets, signal);
+    let checked;
+    try {
+      if (initiallyPrepared?.ok && (!publication || publication.stored === publication.total))
+        await onVerifiedInitial?.();
+      checked = await checkSavedTitle(readScene, wasm, recoveryAssets, signal);
+    } catch (error) {
+      initialResources?.close();
+      throw error;
+    }
     if (!checked.ok) {
       initialResources?.close();
       const initialTitlePending = initiallyPrepared?.ok !== false &&
