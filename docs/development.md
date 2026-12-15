@@ -107,7 +107,7 @@ python tools/serve_https.py --build --mode lan --host 192.168.0.10 --lan-network
 
 同じLANの端末で`https://192.168.0.10:8443/`を開く。証明書にはアクセス先IPに対応するSANが必要で、各接続端末で信頼されているものを使用する。証明書・秘密鍵は `target/local-publication/` などの配信ディレクトリの外へ置く。Windows Firewallで、指定した接続元範囲からTCP 8443への受信を許可する。ポートは`--port`で変更できる。
 
-`--directory` は固定Buildと独立辞書の公開先を変更する引数で、省略時は `target/local-publication/` を使う。素材入力の変更には `--managed-assets-root` を使う。テスト配布の辞書は、この GameAssets チェックアウトの現在のコミット（`HEAD`）から発行する。Scene などの Build データには Client が固定した GameAssets コミットを使う。ビルド開始時のログに両方のコミットを表示する。サーバー起動時にも配信元と接続先URLを表示する。固定GameAssetsコミットに起動必須の `title.json` または `scene_downloading.json` がなければ、コミットと不足パスを表示して配信を開始しない。
+`--directory` は固定Buildと独立辞書の公開先を変更する引数で、省略時は `target/local-publication/` を使う。素材入力の変更には `--managed-assets-root` を使う。テスト配布の辞書は、この GameAssets チェックアウトの現在のコミット（`HEAD`）から発行する。Scene などの Build データには Client が固定した GameAssets コミットを使う。ビルド開始時のログに両方のコミットを表示する。サーバー起動時にも配信元と接続先URLを表示する。Scene の静的検証は開発ツールの正式出力工程で行う。Client の配布工程では原本を収録し、Scene Index を生成する。
 
 Windowsでは[test/serve_https_lan.bat](../test/serve_https_lan.bat)を実行し、PCのIPと許可範囲を対話入力してもよい。繰り返し使う場合は環境変数で指定できる。
 
