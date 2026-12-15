@@ -51,6 +51,11 @@ pub fn asset_policy(method: &str, input: &str) -> String {
 pub struct StoryDictionary(crate::assets::browser_policy::StoryAssetIndex);
 
 #[wasm_bindgen]
+pub struct StoryAssetReference(crate::assets::browser_policy::VerifiedStoryAsset);
+
+type StoryAssetDigests = std::collections::BTreeMap<String, [u8; 32]>;
+
+#[wasm_bindgen]
 impl StoryDictionary {
     #[wasm_bindgen(constructor)]
     pub fn new(
@@ -79,6 +84,53 @@ impl StoryDictionary {
     ) -> Result<Vec<String>, JsValue> {
         self.0
             .candidate_paths(basename, dictionary_generation)
+            .map_err(JsValue::from_str)
+    }
+
+    pub fn resolve_verified_asset(
+        &self,
+        basename: &str,
+        dictionary_generation: u64,
+        local_change_revision: u64,
+        verified_digests: &str,
+    ) -> Result<StoryAssetReference, JsValue> {
+        use crate::assets::browser_policy::StoryAssetRevision;
+        let digests: StoryAssetDigests = crate::serialization::json::parse(verified_digests)
+            .map_err(|_| JsValue::from_str("invalid_story_asset_digests"))?;
+        self.0
+            .resolve_verified_asset(
+                basename,
+                StoryAssetRevision {
+                    dictionary_generation,
+                    local_change_revision,
+                },
+                |path| Ok(digests.get(path).copied()),
+            )
+            .map(StoryAssetReference)
+            .map_err(JsValue::from_str)
+    }
+}
+
+#[wasm_bindgen]
+impl StoryAssetReference {
+    pub fn path_if_current(
+        &self,
+        dictionary_generation: u64,
+        local_change_revision: u64,
+        verified_digests: &str,
+    ) -> Result<String, JsValue> {
+        use crate::assets::browser_policy::StoryAssetRevision;
+        let digests: StoryAssetDigests = crate::serialization::json::parse(verified_digests)
+            .map_err(|_| JsValue::from_str("invalid_story_asset_digests"))?;
+        self.0
+            .path_if_current(
+                StoryAssetRevision {
+                    dictionary_generation,
+                    local_change_revision,
+                },
+                |path| Ok(digests.get(path).copied()),
+            )
+            .map(str::to_owned)
             .map_err(JsValue::from_str)
     }
 }

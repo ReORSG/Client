@@ -107,22 +107,22 @@ pub struct StoryAssetRevision {
 }
 
 /// A reference is usable only while the verified storage view and content are current.
-pub struct VerifiedStoryAsset<'a> {
-    path: &'a str,
+pub struct VerifiedStoryAsset {
+    path: String,
     revision: StoryAssetRevision,
     digest: [u8; 32],
 }
 
-impl<'a> VerifiedStoryAsset<'a> {
+impl VerifiedStoryAsset {
     pub fn path_if_current(
         &self,
         revision: StoryAssetRevision,
         local_digest: impl FnOnce(&str) -> Result<Option<[u8; 32]>, &'static str>,
-    ) -> Result<&'a str, &'static str> {
-        if self.revision != revision || local_digest(self.path)? != Some(self.digest) {
+    ) -> Result<&str, &'static str> {
+        if self.revision != revision || local_digest(&self.path)? != Some(self.digest) {
             return Err("stale_story_asset");
         }
-        Ok(self.path)
+        Ok(&self.path)
     }
 }
 
@@ -260,7 +260,7 @@ impl StoryAssetIndex {
         basename: &str,
         revision: StoryAssetRevision,
         local_digest: impl FnMut(&str) -> Result<Option<[u8; 32]>, &'static str>,
-    ) -> Result<VerifiedStoryAsset<'_>, &'static str> {
+    ) -> Result<VerifiedStoryAsset, &'static str> {
         if self.generation != Some(revision.dictionary_generation) {
             return Err("stale_story_dictionary");
         }
@@ -269,7 +269,7 @@ impl StoryAssetIndex {
         }
         let (path, digest) = self.resolve_candidate(basename, local_digest)?;
         Ok(VerifiedStoryAsset {
-            path,
+            path: path.to_owned(),
             revision,
             digest,
         })
