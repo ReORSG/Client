@@ -10,8 +10,12 @@ import {distributionDownloadPlan} from "./distribution-plan.js";
 export async function restoreActiveManifestFile(build, path, bytes, signal) {
   const parts = buildStorageParts(build.id, path);
   const entry = {path, size_bytes:bytes.byteLength, sha256:build.manifestHash};
-  const file = await readOpfsFileIfPresent(parts);
-  if (file && (await verifiedBytes(file, entry, "manifest")).ok) return ok(null);
+  const stored = await boundary(async () => {
+    const file = await readOpfsFileIfPresent(parts);
+    return file ? verifiedBytes(file, entry, "manifest") : null;
+  });
+  signal?.throwIfAborted();
+  if (stored.ok && stored.value?.ok) return ok(null);
   return storeStaticFile(parts, bytes, entry, "manifest", signal);
 }
 
