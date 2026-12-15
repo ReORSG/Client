@@ -107,7 +107,7 @@ impl View {
             "snapshot" => Ok(self.snapshot()),
             "criticalBindings" => Self::critical_bindings(&a[0]),
             "visibility" => self.visibility(),
-            "loadPlan" => self.load_plan(&a[0], &a[1], a[2] == true, a[3] == true),
+            "loadPlan" => self.load_plan(&a[0], &a[1], a[2] == true, a[3] == true, a.get(4)),
             "events" => {
                 self.events(&a[0])?;
                 Ok(Value::Null)

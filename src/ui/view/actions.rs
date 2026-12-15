@@ -154,7 +154,7 @@ impl View {
                 (reference.as_str(), priority)
             })
             .collect();
-        let plan = self.binding_plan(
+        let (plan, _) = self.binding_plan(
             Stage::Toggle,
             &BTreeSet::new(),
             &visible_references(Some(&after)),

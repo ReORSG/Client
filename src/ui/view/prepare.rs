@@ -6,7 +6,7 @@ use scene_logic::{
     edit::{AssetRef, Kind},
     layout::{LayoutError, Node},
     loading::{Binding, Dependency, Plan, Priority, Role, Stage},
-    transition::{Controller, Identity, SceneName},
+    transition::{Controller, Identity, SceneName, Ticket},
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,6 +37,7 @@ impl View {
         bgm: &Value,
         critical_only: bool,
         require_visible: bool,
+        ready: Option<&Value>,
     ) -> Outcome {
         let critical = scene["critical"]
             .as_array()
@@ -78,7 +79,7 @@ impl View {
         } else {
             Stage::Visible
         };
-        let plan = self.binding_plan(
+        let (mut plan, ticket) = self.binding_plan(
             stage,
             &critical.iter().copied().collect(),
             &visible,
@@ -91,6 +92,16 @@ impl View {
                 .into_iter()
                 .filter(|reference| plan.resources()[reference].priority() == Priority::Required)
                 .collect();
+        if let Some(ready) = ready {
+            let ready = ready.as_array().ok_or("Invalid Scene readiness report")?;
+            let ready: BTreeSet<_> = ready.iter().filter_map(Value::as_str).collect();
+            for reference in required.iter().copied().filter(|name| ready.contains(name)) {
+                plan.complete(ticket, reference, Ok(&[]))
+                    .map_err(|_| "Invalid Scene readiness binding")?;
+            }
+            return Ok(json!({"ready": plan.critical_ready(),
+                "missing": required.into_iter().find(|name| !ready.contains(name))}));
+        }
         let models: Vec<_> = self
             .models
             .keys()
@@ -126,7 +137,7 @@ impl View {
         previously_visible: &BTreeSet<&'a str>,
         bgm: Option<&'a str>,
         priorities: BTreeMap<&'a str, Priority>,
-    ) -> Result<Plan<'a>, &'static str> {
+    ) -> Result<(Plan<'a>, Ticket<'a>), &'static str> {
         // The browser prepares a model or an audio recording as a unit. Its
         // adapter resolves that binding's physical files and decoded handles.
         let scene = SceneName::new(&self.scene_name).ok_or("Invalid Scene name")?;
@@ -180,6 +191,7 @@ impl View {
             bgm,
             &bindings,
         )
+        .map(|plan| (plan, ticket))
         .map_err(|_| "Invalid Scene preparation binding")
     }
 

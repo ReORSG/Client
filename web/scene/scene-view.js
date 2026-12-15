@@ -149,26 +149,30 @@ export class SceneView {
         return selected;
       }
       this.sync(state, this.logic(state, "initialize", scene));
-      const plan = this.logic(state, "loadPlan", {critical:scene.critical, prefetch:scene.prefetch},
-        selected.value, criticalOnly, this.requireVisibleAssets);
+      const planArguments = [{critical:scene.critical, prefetch:scene.prefetch},
+        selected.value, criticalOnly, this.requireVisibleAssets];
+      const plan = this.logic(state, "loadPlan", ...planArguments);
       if (plan.groupVisibility) state.groupVisibility = new Map(plan.groupVisibility);
       for (const reference of plan.models) this.load(state, state.models.get(reference));
       for (const reference of plan.audio) prepareSceneAudio(state, reference);
       for (const ref of plan.required) {
         await (state.models.get(ref)?.pending ?? state.audio.get(ref));
         signal?.throwIfAborted();
-        if (!state.ready.has(ref)) {
-          const audioError = state.audioErrors?.get(ref);
-          const model = state.models.get(ref);
-          const detail = model?.error ?? audioError?.message ?? "resource unavailable";
-          const kind = ref.slice(0, ref.indexOf("."));
-          const audioPath = state.scene.assets[kind]?.[ref.slice(kind.length + 1)]?.file;
-          const failure = model?.loadFailure;
-          await this.dispose(state);
-          return {...fail(ref + ": " + detail), scene:scene.scene, reference:ref,
-            path:failure?.path ?? audioError?.assetPath ?? audioPath, exception:failure?.exception ?? audioError,
-            code:failure?.supportCode ?? audioError?.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
-        }
+        if (!state.ready.has(ref)) break;
+      }
+      const readiness = this.logic(state, "loadPlan", ...planArguments, [...state.ready]);
+      if (!readiness.ready) {
+        const ref = readiness.missing;
+        const audioError = state.audioErrors?.get(ref);
+        const model = state.models.get(ref);
+        const detail = model?.error ?? audioError?.message ?? "resource unavailable";
+        const kind = ref.slice(0, ref.indexOf("."));
+        const audioPath = state.scene.assets[kind]?.[ref.slice(kind.length + 1)]?.file;
+        const failure = model?.loadFailure;
+        await this.dispose(state);
+        return {...fail(ref + ": " + detail), scene:scene.scene, reference:ref,
+          path:failure?.path ?? audioError?.assetPath ?? audioPath, exception:failure?.exception ?? audioError,
+          code:failure?.supportCode ?? audioError?.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
       }
       if (!criticalOnly && selected.value !== null) {
         const prepared = await prepareSceneBgm(state, selected.value, plan.required.includes(selected.value),

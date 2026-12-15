@@ -157,6 +157,25 @@ fn scene_load_plan_keeps_prefetch_separate_from_first_display_requirements() {
     assert_eq!(preview["models"], json!([a, b]));
     assert_eq!(preview["groupVisibility"], json!([["list", true]]));
     assert_eq!(preview["audio"], json!([bgm]));
+
+    for (require_visible, ready, missing) in [
+        (false, vec![b, se], Some(a)),
+        (false, vec![a], None),
+        (true, vec![a, bgm], Some(b)),
+        (true, vec![a, b], Some(bgm)),
+        (true, vec![a, b, bgm], None),
+    ] {
+        let readiness = state
+            .call(
+                "loadPlan",
+                &json!([input, bgm, false, require_visible, ready]),
+            )
+            .unwrap();
+        assert_eq!(
+            readiness,
+            json!({"ready":missing.is_none(),"missing":missing})
+        );
+    }
 }
 
 #[test]
