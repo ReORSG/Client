@@ -1,4 +1,4 @@
-use scene_logic::audio::{MAX_SIMULTANEOUS_EFFECTS, Track, Volume};
+use scene_logic::audio::{Audio, AudioError, EffectIntent, Token, Track, Volume};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -28,6 +28,7 @@ fn same_bgm(current: &Value, candidate: &Value) -> bool {
 struct Playback {
     kind: String,
     hash: Value,
+    effect: Option<Token>,
 }
 pub struct Mixer {
     volumes: BTreeMap<String, f64>,
@@ -36,6 +37,7 @@ pub struct Mixer {
     epoch: u64,
     bgm: Option<u64>,
     pending: Option<Value>,
+    effects: Audio<'static>,
 }
 impl Default for Mixer {
     fn default() -> Self {
@@ -49,12 +51,15 @@ impl Default for Mixer {
             epoch: 0,
             bgm: None,
             pending: None,
+            effects: Audio::default(),
         }
     }
 }
 impl Mixer {
     fn stop(&mut self, id: u64) {
-        self.active.remove(&id);
+        if let Some(token) = self.active.remove(&id).and_then(|playback| playback.effect) {
+            self.effects.release_effect(token);
+        }
         if self.bgm == Some(id) {
             self.bgm = None;
         }
@@ -84,21 +89,39 @@ impl Mixer {
         if !running {
             return Ok(json!({"permission_pending":true,"pending":kind=="bgm","stop":stop}));
         }
-        if kind == "se"
-            && self.active.values().filter(|p| p.kind == "se").count() >= MAX_SIMULTANEOUS_EFFECTS
-        {
-            return Ok(json!({"dropped":true}));
-        }
+        self.serial = next_generation(self.serial, "Audio request generation exhausted")?;
+        let id = self.serial;
+        let effect = if kind == "se" {
+            if !self
+                .active
+                .values()
+                .any(|playback| playback.effect.is_some())
+            {
+                self.effects
+                    .begin_scene()
+                    .map_err(|_| "Audio effect generation exhausted")?;
+            }
+            // The Web Audio adapter holds the recording. Each accepted play call has a distinct ID.
+            match self
+                .effects
+                .reserve_effect(self.effects.generation(), id, "se")
+            {
+                Ok(EffectIntent::Load { token, .. }) => Some(token),
+                Err(AudioError::EffectLimit) => return Ok(json!({"dropped":true})),
+                _ => return Err("Invalid audio effect reservation"),
+            }
+        } else {
+            None
+        };
         if kind == "bgm" {
             self.pending = None;
         }
-        self.serial = next_generation(self.serial, "Audio request generation exhausted")?;
-        let id = self.serial;
         self.active.insert(
             id,
             Playback {
                 kind: kind.to_owned(),
                 hash: hash.clone(),
+                effect,
             },
         );
         if kind == "bgm" {
@@ -108,6 +131,9 @@ impl Mixer {
     }
     fn transition(&mut self, next_bgm: &Value, silence: bool) -> Result<Vec<u64>, &'static str> {
         self.epoch = next_generation(self.epoch, "Audio epoch exhausted")?;
+        self.effects
+            .begin_scene()
+            .map_err(|_| "Audio effect generation exhausted")?;
         let changes_bgm = |hash: Option<&Value>| {
             silence || (!next_bgm.is_null() && !hash.is_some_and(|hash| same_bgm(hash, next_bgm)))
         };
@@ -148,6 +174,15 @@ impl Mixer {
             "current" => {
                 Ok(json!(self.active.get(&id).is_some_and(
                     |p| p.kind == "bgm" || a[1].as_u64() == Some(self.epoch)
+                )))
+            }
+            "effectReady" => {
+                let Some(token) = self.active.get(&id).and_then(|playback| playback.effect) else {
+                    return Ok(json!(false));
+                };
+                Ok(json!(matches!(
+                    self.effects.finish_effect(token, true),
+                    Ok(EffectIntent::Play { .. })
                 )))
             }
             "stop" => {

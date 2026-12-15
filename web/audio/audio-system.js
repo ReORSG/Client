@@ -152,6 +152,10 @@ export class AudioSystem {
         else playback.stop();
         return {ok:false,error:"stale_audio",state:"not_requested"};
       }
+      if (kind === "se" && !this.#policy("effectReady", playback.id)) {
+        playback.stop();
+        return {ok:false,error:"stale_audio",state:"not_requested"};
+      }
       playback.clock = new (rustCore().AudioClock)(context.currentTime);
       if (prepared) {
         const node = prepared.node ?? pcmNode(context, prepared.first, resource.sampleRate);
