@@ -129,18 +129,15 @@ pub(super) fn recovery(state: &Value, a: &Value) -> Result<Value, String> {
                 "schema_version":party::SCHEMA_VERSION,"revision":snapshot["party_revision"],
                 "formation_id":snapshot["party_snapshot"]["formation_id"],"members":snapshot["party_snapshot"]["members"]
             }})
+        } else if result["reward_applied"] == true {
+            let verified = rewards::read_applied_reward(state, &snapshot["quest_run_id"], false)?;
+            json!({"kind":"completed","result":verified})
         } else {
-            if result["reward_applied"] == true {
-                let verified =
-                    rewards::read_applied_reward(state, &snapshot["quest_run_id"], false)?;
-                json!({"kind":"completed","result":verified})
-            } else {
-                rewards::validate_history_reward(result)?;
-                if applied(state, run)? {
-                    return Err("Quest result does not match the applied Run ledger".into());
-                }
-                json!({"kind":"completed","result":result})
+            rewards::validate_history_reward(result)?;
+            if applied(state, run)? {
+                return Err("Quest result does not match the applied Run ledger".into());
             }
+            json!({"kind":"completed","result":result})
         }
     } else {
         let version = snapshot["schema_version"]
