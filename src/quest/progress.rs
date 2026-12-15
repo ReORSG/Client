@@ -373,6 +373,13 @@ fn recoverable_story_viewing(
     }
     if let Some(run_id) = journal.candidate_run_id {
         require_unresolved_story_run(economy, run_id)?;
+        if story_quest_return(economy, run_id, &serde_json::json!(target.quest_id))
+            .is_some_and(|context| context["generation"] == generation)
+        {
+            return Err(
+                "出撃と閲覧の復旧記録が重複しています。クエストの保存を先に確認してください。",
+            );
+        }
     }
     Ok(Some(journal))
 }
