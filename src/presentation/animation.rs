@@ -59,7 +59,7 @@ pub fn sample(frames: &Value, at: f64) -> Outcome {
     Ok(value)
 }
 
-pub(super) fn read_matrix(v: &Value) -> Result<Matrix, &'static str> {
+pub(crate) fn read_matrix(v: &Value) -> Result<Matrix, &'static str> {
     let values = v
         .as_array()
         .filter(|a| a.len() == 6)

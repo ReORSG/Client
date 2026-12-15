@@ -1,4 +1,5 @@
 use super::View;
+use crate::presentation::animation::read_matrix;
 use crate::serialization::value::{Outcome, number};
 use scene_logic::animation::{AnimationClock, HiddenPlayback};
 use scene_logic::{button::pressed_transform, geometry::Affine};
@@ -113,12 +114,19 @@ impl View {
             .map(Value::Array)
     }
 
-    pub(super) fn scroll_nodes(&self, reference: &str, nodes: &Value) -> Outcome {
+    pub(super) fn scroll_nodes(&self, reference: &str, parent: &Value, nodes: &Value) -> Outcome {
+        let parent = Affine(read_matrix(parent)?);
         nodes
             .as_array()
             .ok_or("Invalid Scene scroll nodes")?
             .iter()
-            .map(|node| self.scroll_node(reference, node))
+            .map(|node| {
+                let local = Affine(read_matrix(&node["matrix"])?);
+                let mut node = node.clone();
+                // Apply the Scene placement to each local part before the shared scroll offset.
+                node["matrix"] = json!(parent.compose(local).0);
+                self.scroll_node(reference, &node)
+            })
             .collect::<Result<Vec<_>, _>>()
             .map(Value::Array)
     }

@@ -1,5 +1,3 @@
-import {multiplyBatch} from "../graphics/animation/sprite-animation.js";
-
 export function buildSceneNodes(view, state, visible, pressedReference, pendingEffects) {
   const nodes = [];
   let running = false;
@@ -19,9 +17,8 @@ export function buildSceneNodes(view, state, visible, pressedReference, pendingE
       const evaluated = model.animation.evaluate(time.seconds);
       running ||= !evaluated.finished;
       if (evaluated.nodes.length) {
-        const matrices = multiplyBatch(evaluated.nodes.map(part => [model.matrix, part.matrix]));
-        const scrolled = view.logic(state, "scrollNodes", model.ref,
-          evaluated.nodes.map((part, index) => ({matrix:matrices[index], clip:part.clip})));
+        const scrolled = view.logic(state, "scrollNodes", model.ref, model.matrix,
+          evaluated.nodes.map(({matrix, clip}) => ({matrix, clip})));
         for (const [index, part] of evaluated.nodes.entries()) {
           nodes.push({...part, ref:model.ref, ...scrolled[index]});
         }
