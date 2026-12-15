@@ -71,14 +71,15 @@ impl StoryAssetGroup {
         &self,
         local_digest: impl FnMut(&str) -> Result<Option<[u8; 32]>, &'static str>,
     ) -> Result<&str, &'static str> {
-        select_verified_path(self.paths.iter().map(String::as_str), local_digest)
+        select_verified_candidate(self.paths.iter().map(String::as_str), local_digest)
+            .map(|(path, _)| path)
     }
 }
 
-fn select_verified_path<'a>(
+fn select_verified_candidate<'a>(
     paths: impl Iterator<Item = &'a str>,
     mut local_digest: impl FnMut(&str) -> Result<Option<[u8; 32]>, &'static str>,
-) -> Result<&'a str, &'static str> {
+) -> Result<(&'a str, [u8; 32]), &'static str> {
     let mut selected: Option<(&str, [u8; 32])> = None;
     for path in paths {
         let Some(digest) = local_digest(path)? else {
@@ -93,9 +94,33 @@ fn select_verified_path<'a>(
             selected = Some((path, digest));
         }
     }
-    selected
-        .map(|(path, _)| path)
-        .ok_or("unavailable_story_asset")
+    selected.ok_or("unavailable_story_asset")
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct StoryAssetRevision {
+    pub dictionary_generation: u64,
+    pub local_change_revision: u64,
+}
+
+/// A reference is usable only while the verified storage view and content are current.
+pub struct VerifiedStoryAsset<'a> {
+    path: &'a str,
+    revision: StoryAssetRevision,
+    digest: [u8; 32],
+}
+
+impl<'a> VerifiedStoryAsset<'a> {
+    pub fn path_if_current(
+        &self,
+        revision: StoryAssetRevision,
+        local_digest: impl FnOnce(&str) -> Result<Option<[u8; 32]>, &'static str>,
+    ) -> Result<&'a str, &'static str> {
+        if self.revision != revision || local_digest(self.path)? != Some(self.digest) {
+            return Err("stale_story_asset");
+        }
+        Ok(self.path)
+    }
 }
 
 /// A name index for one extension in the Active dictionary generation.
@@ -177,8 +202,31 @@ impl StoryAssetIndex {
         basename: &str,
         local_digest: impl FnMut(&str) -> Result<Option<[u8; 32]>, &'static str>,
     ) -> Result<&str, &'static str> {
+        self.resolve_candidate(basename, local_digest)
+            .map(|(path, _)| path)
+    }
+
+    pub fn resolve_verified_asset(
+        &self,
+        basename: &str,
+        revision: StoryAssetRevision,
+        local_digest: impl FnMut(&str) -> Result<Option<[u8; 32]>, &'static str>,
+    ) -> Result<VerifiedStoryAsset<'_>, &'static str> {
+        let (path, digest) = self.resolve_candidate(basename, local_digest)?;
+        Ok(VerifiedStoryAsset {
+            path,
+            revision,
+            digest,
+        })
+    }
+
+    fn resolve_candidate(
+        &self,
+        basename: &str,
+        local_digest: impl FnMut(&str) -> Result<Option<[u8; 32]>, &'static str>,
+    ) -> Result<(&str, [u8; 32]), &'static str> {
         let groups = self.groups_for_basename(basename)?;
-        select_verified_path(
+        select_verified_candidate(
             groups
                 .iter()
                 .flat_map(|group| group.paths.iter().map(String::as_str)),

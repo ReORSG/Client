@@ -16,7 +16,10 @@ mod release_manifests;
 mod settings;
 mod story;
 
-pub use story::{STORY_ENTRY_FILENAME, STORY_INDEX, StoryAssetGroup, StoryAssetIndex, StoryLaunch};
+pub use story::{
+    STORY_ENTRY_FILENAME, STORY_INDEX, StoryAssetGroup, StoryAssetIndex, StoryAssetRevision,
+    StoryLaunch, VerifiedStoryAsset,
+};
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) use dependency::DependencyResolver;
