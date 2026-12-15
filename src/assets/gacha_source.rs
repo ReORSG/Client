@@ -10,15 +10,10 @@ const KNIGHT_POINT_ITEM: u32 = 3;
 const HOLY_STONE_COST: u32 = 5;
 const KNIGHT_POINT_COST: u32 = 100;
 
-pub(crate) fn valid_draw_count(draws: u32) -> bool {
-    matches!(draws, 1 | TEN_DRAWS)
-}
-
-const BUTTON_DRAWS: [(&str, &str, u32); 4] = [
-    ("rare_1", "rare", 1),
-    ("rare_10", "rare", TEN_DRAWS),
-    ("normal_1", "normal", 1),
-    ("normal_10", "normal", TEN_DRAWS),
+const BUTTON_DRAWS: [(&str, &str, u32); 3] = [
+    ("rare_gacha_1", "rare", 1),
+    ("rare_gacha_10", "rare", TEN_DRAWS),
+    ("normal_gacha", "normal", 0),
 ];
 
 pub fn button_names() -> impl Iterator<Item = &'static str> {
@@ -38,8 +33,17 @@ pub enum Currency {
 }
 
 impl Currency {
+    pub fn knight_point_draws(balance: u64) -> u32 {
+        // Draws = min(10, floor(balance / points per draw)).
+        (balance / u64::from(KNIGHT_POINT_COST)).min(u64::from(TEN_DRAWS)) as u32
+    }
+
     pub fn cost(self, draws: u32) -> Result<(u32, u32), String> {
-        if !valid_draw_count(draws) {
+        let valid = match self {
+            Self::HolyStone => matches!(draws, 1 | TEN_DRAWS),
+            Self::KnightPoint => (1..=TEN_DRAWS).contains(&draws),
+        };
+        if !valid {
             return Err("invalid_gacha_draw_count".into());
         }
         let (item, unit_cost) = match self {

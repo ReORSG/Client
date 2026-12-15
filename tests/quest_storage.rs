@@ -2,18 +2,40 @@ use reorsg_client::quest::storage::apply;
 use serde_json::{Value, json};
 
 #[test]
-fn gacha_button_names_match_only_the_four_fixed_draws() {
-    use reorsg_client::assets::gacha_source::button_draw;
+fn gacha_button_names_match_only_the_three_draw_routes() {
+    use reorsg_client::assets::gacha_source::{Currency, button_draw};
     for (code, kind, draws) in [
-        ("rare_1", "rare", 1),
-        ("rare_10", "rare", 10),
-        ("normal_1", "normal", 1),
-        ("normal_10", "normal", 10),
+        ("rare_gacha_1", "rare", 1),
+        ("rare_gacha_10", "rare", 10),
+        ("normal_gacha", "normal", 0),
     ] {
         assert_eq!(button_draw(code), Some((kind, draws)));
     }
-    for code in ["", "normal_100", "rare_1 ", "RARE_1", "GACHA_RARE_1"] {
+    for code in [
+        "",
+        "normal_1",
+        "normal_10",
+        "rare_1",
+        "rare_10",
+        "NORMAL_GACHA",
+        "normal_gacha ",
+    ] {
         assert_eq!(button_draw(code), None);
+    }
+    for (balance, draws) in [
+        (0, 0),
+        (99, 0),
+        (100, 1),
+        (199, 1),
+        (200, 2),
+        (899, 8),
+        (900, 9),
+        (999, 9),
+        (1000, 10),
+        (1001, 10),
+        (2000, 10),
+    ] {
+        assert_eq!(Currency::knight_point_draws(balance), draws);
     }
 }
 
@@ -174,6 +196,23 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         assert_eq!(quoted["answer"]["currency_item"], "3");
         assert_eq!(quoted["answer"]["cost"], cost);
     }
+    let mut points = initial.clone();
+    points["balances"]["3"] = json!(999);
+    let before = apply(points.clone(), "gachaPreflight", &json!(["KnightPoint", 9])).unwrap();
+    assert_eq!(before["answer"]["cost"], 900);
+    points["balances"]["3"] = json!(1000);
+    assert!(
+        apply(
+            points.clone(),
+            "gachaPreflight",
+            &json!(["KnightPoint", 9, before["answer"]])
+        )
+        .is_err()
+    );
+    assert_eq!(
+        apply(points, "gachaPreflight", &json!(["KnightPoint", 10])).unwrap()["answer"]["cost"],
+        1000
+    );
     assert_eq!(
         initial["owned_characters"][0],
         json!({"owned_instance_id":1,"character_id":1003,"level":1,"limit_break":0})

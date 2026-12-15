@@ -149,7 +149,7 @@ export class GameAssets {
   questSkillVoice(skillId) { return JSON.parse(this.#core.quest_skill_voice(skillId)); }
   gachaReady(kind, id) { return JSON.parse(this.#core.gacha_ready(kind, id)); }
   gachaButtonNames() { return this.#core.gacha_button_names(); }
-  gachaButtonDraw(name) { return JSON.parse(this.#core.gacha_button_draw(name)); }
+  gachaButtonDraw(name, knightPoints = 0) { return JSON.parse(this.#core.gacha_button_draw(name, knightPoints)); }
   quoteDraw(kind, id, draws) {
     return quoteCatalogDraw(() => ({core:this.#core, marker:this.#published}), kind, id, draws);
   }

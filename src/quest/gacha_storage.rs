@@ -70,6 +70,9 @@ fn capacity(
     let item = item.to_string();
     // The post-draw balance is the committed balance minus the full operation cost.
     let available = state["balances"][&item].as_u64().ok_or(CURRENCY_SHORTAGE)?;
+    if currency == Currency::KnightPoint && Currency::knight_point_draws(available) != draws {
+        return Err(QUOTE_CHANGED);
+    }
     let balance = available
         .checked_sub(u64::from(cost))
         .ok_or(CURRENCY_SHORTAGE)?;

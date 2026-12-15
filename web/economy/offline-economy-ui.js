@@ -26,6 +26,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
   const inventoryReadRetry = inventory.querySelector("#offline-unit-inventory-retry");
   const enhancementStatus = document.querySelector("#offline-unit-enhancement-status");
   const characters = characterLists(() => runtime.gameAssets, showError, current);
+  const displayedDraws = new Map();
   const saleLocks = installUnitSaleLocks(inventory.querySelector("#offline-unit-sale-locks"), {
     readOwnedList,
     readNames:() => runtime.gameAssets.characterChoices(),
@@ -68,6 +69,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     drawProgress.textContent = message;
   }
   function renderControls(economy) {
+    displayedDraws.clear();
     const snapshot = economy.ok ? economy.value : null;
     const ownedSlots = snapshot?.owned?.filter(record => record.owned_instance_id > 0).length;
     const free = ownedSlots === undefined ? null : snapshot.owned.length - ownedSlots;
@@ -80,7 +82,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     const buttons = runtime.gameAssets?.gachaButtonNames() ?? [];
     const bound = new Set(buttons.filter(name => runtime.hasSceneAction?.("gacha", name)));
     for (const name of buttons) {
-      const input = runtime.gameAssets?.gachaButtonDraw(name);
+      const input = runtime.gameAssets?.gachaButtonDraw(name, snapshot?.balances?.[3] ?? 0);
       if (!input?.ok) continue;
       const {kind, id, draws, item_id, cost} = input.value;
       const ready = runtime.gameAssets.gachaReady(kind, id);
@@ -89,9 +91,12 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       const reason = needsInventoryRecovery(economy) ? "所持データの同期が必要"
         : !ready.ok ? ready.error ?? "抽選データを利用できません"
         : free === null || !snapshot?.balances ? "所持・残高未確認"
-        : snapshot.balances[item_id] < cost ? "残高不足" : free < draws ? "空き枠不足" : "";
+        : draws === 0 || snapshot.balances[item_id] < cost ? "残高不足" : free < draws ? "空き枠不足" : "";
       const description = `${currency}で${draws}連（${cost}）${reason ? "・" + reason : ""}`;
       if (bound.has(name)) {
+        displayedDraws.set(name, input.value);
+        if (runtime.active?.scene === "gacha")
+          runtime.setButtonEnabled?.(runtime.active, `ui.button.${name}`, !busy && !browsing() && !reason && draws > 0);
         const summary = document.createElement("li");
         summary.textContent = description;
         summaries.push(summary);
@@ -232,16 +237,19 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
         const message = "所持データの同期を再試行してから抽選してください。";
         return {...fail(message), code:"GACHA_INVENTORY_SYNC_REQUIRED", userMessage:message};
       }
-      const drawRequest = assets.gachaButtonDraw(name);
-      if (!drawRequest.ok) return drawRequest;
-      const {kind, id, draws} = drawRequest.value;
+      const drawRequest = displayedDraws.get(name);
+      if (!drawRequest || !drawRequest.draws) return fail("現在は抽選できません。");
+      const {kind, id, draws} = drawRequest;
       drawing = true;
       showDrawProgress("抽選条件を確認しています。");
       if (runtime.offlineEconomy) renderControls(runtime.offlineEconomy);
       try {
         const quoted = await assets.quoteDraw(kind, id, draws);
         if (!stillDisplayed()) return fail("画面が変更されました。");
-        if (!quoted.ok) return explainChangedDrawQuote(quoted);
+        if (!quoted.ok) {
+          if (quoted.code === "GACHA_QUOTE_CHANGED") await refreshOfflineEconomy(null, true);
+          return explainChangedDrawQuote(quoted);
+        }
         const {cost, balance, free_slots} = quoted.value.capacity;
         const currency = kind === "rare" ? "聖王石" : "騎士ポイント";
         if (!window.confirm(`${draws}連ガチャ\n消費：${currency} ${cost}\n現在の残高：${balance}\n所持枠の空き：${free_slots}`)) return ok(null);
@@ -272,6 +280,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
         listOptions?.reset();
       }
       pendingDrawReceipt = null;
+      displayedDraws.clear();
       scene = name;
       repairStatus.textContent = "";
       showDrawProgress("");

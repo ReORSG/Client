@@ -3683,7 +3683,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(receivedEconomy.balances[3],1100);
     const ownedCount = records => records.filter(record => record.owned_instance_id > 0).length;
     const initialOwned = ownedCount(receivedEconomy.owned_characters);
-    for (const [currency, count, cost] of [["rare",1,5],["rare",10,50],["normal",1,100],["normal",10,1000]]) {
+    for (const [currency, count, cost] of [["rare",1,5],["rare",10,50],["normal",10,1000],["normal",1,100]]) {
       const quote = await newBuild.quoteDraw(currency, 0, count);
       assert.equal(quote.ok,true,JSON.stringify(quote));
       assert.equal(quote.value.capacity.cost,cost);

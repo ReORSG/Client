@@ -1,5 +1,5 @@
 use super::{issued, seed};
-use crate::assets::gacha_source::{Currency, table_path_parts, valid_draw_count};
+use crate::assets::gacha_source::{Currency, table_path_parts};
 use crate::assets::release_source::commit_sha;
 use crate::serialization::value::positive_safe_u64;
 use serde::Deserialize;
@@ -71,7 +71,9 @@ pub(super) fn validate_receipt(key: &str, receipt: &Value) -> Result<(u64, u64),
     }
     let awards = receipt["awarded"]
         .as_array()
-        .filter(|awards| u32::try_from(awards.len()).is_ok_and(valid_draw_count))
+        .filter(|awards| {
+            u32::try_from(awards.len()).is_ok_and(|draws| currency.cost(draws).is_ok())
+        })
         .ok_or("Invalid Gacha receipt awards")?;
     let mut instance_ids = std::collections::BTreeSet::new();
     for award in awards {

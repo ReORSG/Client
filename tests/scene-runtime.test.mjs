@@ -73,7 +73,7 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   const runtime = {active:{scene:"title"}, gameAssets:{
     hasVerifiedCharacterMaster:true,
     gachaButtonNames:() => gameAssets.gacha_button_names(),
-    gachaButtonDraw:code => JSON.parse(gameAssets.gacha_button_draw(code)),
+    gachaButtonDraw:(code, points) => JSON.parse(gameAssets.gacha_button_draw(code, points)),
     gachaReady:() => ({ok:true}),
     characterChoices:async () => [{character_id:1001,label:"Fixture / ID 1001"}],
     readCharacterFallbackImage:async () => ({ok:true,value:{width:40,height:40,close() { imageClosed = true; }}}),
@@ -104,7 +104,7 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal(result.hidden, true);
   assert.equal(inventory.hidden, true);
   assert.equal(gachaControls.hidden, true);
-  assert.equal((await ui.drawFromScene("rare_1")).ok, false);
+  assert.equal((await ui.drawFromScene("rare_gacha_1")).ok, false);
   ui.setScene("gacha");
   assert.equal(result.hidden, false);
   assert.equal(inventory.hidden, true);
@@ -120,7 +120,7 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal(fixedOptions.hidden,true);
   assert.match(bindingStatus.textContent,/抽選ボタンを利用できません/);
   assert.match(status.textContent, /確認しています/);
-  runtime.hasSceneAction = (scene, code) => scene === "gacha" && code === "rare_1";
+  runtime.hasSceneAction = (scene, code) => scene === "gacha" && code === "rare_gacha_1";
   ui.setScene("gacha");
   assert.equal(fixedOptions.hidden,false);
   assert.match(bindingStatus.textContent,/一部の抽選ボタン/);
@@ -133,7 +133,7 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   const repairing = dataRepair.onclick();
   assert.equal(ui.canLeave().ok, false);
   runtime.active.scene = "gacha";
-  const drawDuringRepair = ui.drawFromScene("rare_1");
+  const drawDuringRepair = ui.drawFromScene("rare_gacha_1");
   runtime.active.scene = "title";
   assert.equal((await drawDuringRepair).ok, false);
   await repairing;
@@ -145,7 +145,7 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   runtime.active.scene = "gacha";
   let quote;
   runtime.gameAssets.quoteDraw = () => new Promise(resolve => { quote = resolve; });
-  const pendingDraw = ui.drawFromScene("rare_1");
+  const pendingDraw = ui.drawFromScene("rare_gacha_1");
   assert.match(drawProgress.textContent, /抽選条件/);
   assert.equal(ui.canLeave().ok, false);
   result.open = true;
@@ -165,7 +165,7 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal(retry.hidden, true);
   runtime.offlineEconomy.value = {latestDraw:null, inventory:{ok:false,error:"sync failed"}};
   runtime.active.scene = "gacha";
-  const blockedDraw = ui.drawFromScene("rare_1");
+  const blockedDraw = ui.drawFromScene("rare_gacha_1");
   runtime.active.scene = "title";
   assert.equal((await blockedDraw).code,"GACHA_INVENTORY_SYNC_REQUIRED");
   assert.equal(result.open,true);
@@ -2838,7 +2838,7 @@ test("Gacha activates only exact buttons within the active Gacha Scene", async (
   assert.equal((await saveParty.execute({})).ok,false);
   runtime.active = {scene:"edit_quest_formation"};
   assert.equal((await saveParty.execute({})).ok,true);
-  assert.equal(actions.has("normal_10"),false);
+  assert.equal(actions.has("normal_gacha"),false);
   const draws = [];
   const index = ["gacha","home"].map(scene_name => ({scene_name,
     scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16)}));
@@ -2848,8 +2848,8 @@ test("Gacha activates only exact buttons within the active Gacha Scene", async (
     applyEvents:() => ({ok:true}),
   }, async scene => ({ok:true,value:new TextEncoder().encode(JSON.stringify({
     version:2,scene,assets:{bgm:{},se:{},background:{},animation:{},ui:{image:{},
-      button:{normal_10:{},Normal_10:{},GACHA_NORMAL_10:{}},"toggle button":{},window:{}}},
-    asset_order:["ui.button.normal_10","ui.button.Normal_10","ui.button.GACHA_NORMAL_10"],critical:[],prefetch:[],
+      button:{normal_gacha:{},Normal_gacha:{},GACHA_NORMAL_10:{}},"toggle button":{},window:{}}},
+    asset_order:["ui.button.normal_gacha","ui.button.Normal_gacha","ui.button.GACHA_NORMAL_10"],critical:[],prefetch:[],
   }))}));
   assert.equal(sceneRuntime.setIndex({scenes:index}).ok,true);
   const assets = new core.GameAssetsCore();
@@ -2861,17 +2861,17 @@ test("Gacha activates only exact buttons within the active Gacha Scene", async (
   } finally { assets.free(); }
   const activate = (reference, activationId) => sceneRuntime.activate(reference,{activationId,version:"version",generation:1});
   assert.equal((await sceneRuntime.transition("home","version",1)).ok,true);
-  assert.equal((await activate("ui.button.normal_10",1)).ok,true);
+  assert.equal((await activate("ui.button.normal_gacha",1)).ok,true);
   assert.equal((await sceneRuntime.transition("gacha","version",1)).ok,true);
-  assert.equal(sceneRuntime.registerBinding(sceneRuntime.active,"ui.button.normal_10",() => assert.fail()).ok,false);
-  assert.equal((await activate("ui.image.normal_10",2)).ok,false);
-  assert.equal((await activate("ui.button.Normal_10",3)).ok,true);
+  assert.equal(sceneRuntime.registerBinding(sceneRuntime.active,"ui.button.normal_gacha",() => assert.fail()).ok,false);
+  assert.equal((await activate("ui.image.normal_gacha",2)).ok,false);
+  assert.equal((await activate("ui.button.Normal_gacha",3)).ok,true);
   assert.equal((await activate("ui.button.GACHA_NORMAL_10",4)).ok,true);
-  const first = activate("ui.button.normal_10",5);
-  const repeated = activate("ui.button.normal_10",5);
+  const first = activate("ui.button.normal_gacha",5);
+  const repeated = activate("ui.button.normal_gacha",5);
   assert.equal(await first,await repeated);
   assert.deepEqual(draws,[{sceneId:index[0].scene_id,sceneGeneration:2,
-    activationId:5,category:"button",name:"normal_10"}]);
+    activationId:5,category:"button",name:"normal_gacha"}]);
 });
 
 test("invalidated Scene audio drops a late decode and is resolved on the next request", async () => {

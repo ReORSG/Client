@@ -11,12 +11,23 @@ impl GameAssetsCore {
             .map(str::to_owned)
             .collect()
     }
-    pub fn gacha_button_draw(&self, name: &str) -> String {
+    pub fn gacha_button_draw(&self, name: &str, knight_points: f64) -> String {
         use crate::assets::gacha_source::Currency;
         let result = crate::assets::gacha_source::button_draw(name)
             .ok_or_else(|| "Invalid Gacha button name".to_owned())
             .and_then(|(kind, draws)| {
-                let (item_id, cost) = if kind == "rare" {Currency::HolyStone} else {Currency::KnightPoint}.cost(draws)?;
+                let (draws, item_id, cost) = if kind == "rare" {
+                    let (item, cost) = Currency::HolyStone.cost(draws)?;
+                    (draws, item, cost)
+                } else {
+                    if !(0.0..=crate::serialization::value::MAX_SAFE_INTEGER as f64).contains(&knight_points)
+                        || knight_points.fract() != 0.0 {
+                        return Err("Invalid Knight Point balance".to_owned());
+                    }
+                    let draws = Currency::knight_point_draws(knight_points as u64);
+                    let (item, cost) = if draws == 0 { (3, 0) } else { Currency::KnightPoint.cost(draws)? };
+                    (draws, item, cost)
+                };
                 Ok(serde_json::json!({"kind":kind,"id":0,"draws":draws,"item_id":item_id,"cost":cost}))
             });
         crate::platform::response(result)
