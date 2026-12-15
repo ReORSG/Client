@@ -528,9 +528,12 @@ pub(super) fn is_unacknowledged(result: &Value) -> bool {
 pub(super) fn pending_reward(state: &Value) -> Result<Value, &'static str> {
     let pending = results(state)?
         .iter()
-        .filter(|(_, result)| result["result_finalized"] == true && is_unacknowledged(result))
+        .filter(|(_, result)| is_unacknowledged(result))
         .min_by_key(|(_, result)| integer(&result["quest_run_id"]).unwrap_or(MAX_SAFE));
     if let Some((key, result)) = pending {
+        if result["result_finalized"] != true {
+            return Err("Quest結果の確定状態が不正です。保存データを保持しました。");
+        }
         let id = allocated_reward_run(state, &result["quest_run_id"])
             .filter(|id| id.to_string() == *key)
             .ok_or("Invalid pending Quest Run identity")?;
