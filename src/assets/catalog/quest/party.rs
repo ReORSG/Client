@@ -35,6 +35,23 @@ impl Catalog {
         Ok(json!({"collection":saved,"available_ids":saved.available_ids(state, candidate)?}))
     }
 
+    pub fn project_saved_quest_placement(
+        &self,
+        text: &str,
+        economy: &Value,
+        party_id: u32,
+        ranks: &std::collections::BTreeMap<u32, u8>,
+    ) -> Result<Value, String> {
+        let saved = crate::quest::party_storage::SavedPlacementCollection::parse(text)?;
+        let sources = self
+            .candidate
+            .as_ref()
+            .filter(|_| self.party_ready)
+            .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
+        let fixed = saved.project(party_id, economy, sources, ranks)?;
+        serde_json::to_value(fixed).map_err(|error| error.to_string())
+    }
+
     pub fn validate_quest_party_changes(
         &self,
         previous: Option<&str>,

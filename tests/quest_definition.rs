@@ -94,6 +94,10 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(placement.parties.len(), 8);
     let mut fitted = prepared.economy.clone();
     fitted["owned_unit_settings"]["2"]["follower_owned_instance_ids"] = json!([0, 1]);
+    assert_eq!(
+        placement.follower_rank_ids(1, &fitted).unwrap(),
+        [1001, 1003].into()
+    );
     let projected = placement
         .project(1, &fitted, &initial_sources, &ranks)
         .unwrap();

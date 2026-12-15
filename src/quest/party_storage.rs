@@ -157,6 +157,44 @@ impl SavedPlacementCollection {
         })
     }
 
+    pub fn follower_rank_ids(
+        &self,
+        party_id: u32,
+        economy: &Value,
+    ) -> Result<BTreeSet<u32>, String> {
+        let party = self
+            .parties
+            .iter()
+            .find(|party| party.party_id == party_id)
+            .ok_or("Unknown saved Quest party")?;
+        let settings = owned_unit_settings(economy)?;
+        let mut instances = BTreeSet::new();
+        for member in &party.members {
+            let followers = &settings
+                .get(&member.owned_instance_id)
+                .ok_or("Quest party references a character instance that is no longer owned")?
+                .follower_owned_instance_ids;
+            if followers.iter().any(|id| *id != 0) {
+                instances.insert(member.owned_instance_id);
+                instances.extend(followers.iter().copied().filter(|id| *id != 0));
+            }
+        }
+        let inventory = super::storage::owned_inventory(economy)?
+            .as_array()
+            .ok_or("Invalid Quest inventory")?;
+        Ok(inventory
+            .iter()
+            .filter_map(|slot| {
+                let id = slot["owned_instance_id"].as_u64()?;
+                if !instances.contains(&id) {
+                    return None;
+                }
+                let character = u32::try_from(slot["character_id"].as_u64()?).ok()?;
+                Some(base_character_id(character))
+            })
+            .collect())
+    }
+
     fn read(value: &Value) -> Result<Self, &'static str> {
         use crate::serialization::value::MAX_SAFE_INTEGER;
         const INVALID_PARTIES: &str = "不正なクエスト編成保存データです。";

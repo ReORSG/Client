@@ -159,6 +159,16 @@ export class GameAssets {
       () => this.#playerId(), kind, id, draws, quote, current,
       ids => readCharacterRarities(this.#characterAssets, ids, {storageLocked:true}));
   }
+  async projectSavedQuestPlacement(text, state, partyId, {storageLocked = false} = {}) {
+    const core = this.#core;
+    const marker = this.#published;
+    const economy = JSON.stringify(state);
+    const ids = JSON.parse(core.saved_quest_follower_rank_ids(text, economy, partyId));
+    if (!ids.ok) return ids;
+    const ranks = ids.value.length ? await readCharacterRarities(this.#characterAssets, ids.value, {storageLocked}) : [];
+    if (core !== this.#core || marker !== this.#published) return fail("編成の検証中にゲームデータが変更されました。");
+    return JSON.parse(core.project_saved_quest_placement(text, economy, partyId, JSON.stringify(Object.fromEntries(ranks))));
+  }
   initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
   async prepareInitialOwnership(mode, {storageLocked = false} = {}) {
     const prepared = await boundary(async () => {

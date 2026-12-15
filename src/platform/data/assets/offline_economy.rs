@@ -3,6 +3,31 @@ use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 impl GameAssetsCore {
+    pub fn saved_quest_follower_rank_ids(&self, text: &str, state: &str, party_id: u32) -> String {
+        let result = (|| {
+            let economy = crate::serialization::json::parse_value(state)?;
+            let placement = crate::quest::party_storage::SavedPlacementCollection::parse(text)?;
+            Ok(serde_json::json!(
+                placement.follower_rank_ids(party_id, &economy)?
+            ))
+        })();
+        crate::platform::response(result)
+    }
+    pub fn project_saved_quest_placement(
+        &self,
+        text: &str,
+        state: &str,
+        party_id: u32,
+        ranks: &str,
+    ) -> String {
+        let result = (|| {
+            let economy = crate::serialization::json::parse_value(state)?;
+            let ranks = crate::serialization::json::parse(ranks)?;
+            self.0
+                .project_saved_quest_placement(text, &economy, party_id, &ranks)
+        })();
+        crate::platform::response(result)
+    }
     pub fn gacha_ready(&self, kind: &str, id: u32) -> String {
         self.0.gacha_ready(kind, id).to_string()
     }
