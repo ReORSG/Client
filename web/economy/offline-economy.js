@@ -140,16 +140,6 @@ export function readOfflineHomeProgress(project) {
   }, {wait:true});
 }
 
-export function recordStoryRead(sid, generation, isCurrentStory) {
-  return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], () =>
-    offlineTransaction((state, control) => {
-      deletionPolicy("guard", control, generation);
-      if (!isCurrentStory(sid)) throw new Error("ストーリーの閲覧要求が失効しました。");
-      const result = economyOperation(state, "recordStoryRead", sid);
-      return result.answer ? {state:result.state, answer:true} : {answer:false};
-    }, true));
-}
-
 // The selection request already owns both leases. Keep them active until IDB commits.
 export function saveStoryViewing(runLease, economyLease, target, completed, isCurrentStory) {
   return writeStoryViewing(runLease, economyLease, target, isCurrentStory, async () => {
