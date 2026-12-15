@@ -20,6 +20,19 @@ pub(super) fn validate_current_checkpoint(
     checkpoint::validate_scheduling(snapshot)
 }
 
+fn validate_playable_checkpoint(
+    snapshot: &Value,
+    version: Option<u64>,
+) -> Result<(), &'static str> {
+    validate_current_checkpoint(snapshot, version)?;
+    snapshot["quest_id"]
+        .as_u64()
+        .and_then(|id| u32::try_from(id).ok())
+        .filter(|&id| crate::quest::categories::has_supported_quest_id_format(id))
+        .ok_or("保存済みWaveのQuest IDが不正です。保存データは保持されています。")?;
+    Ok(())
+}
+
 fn issued_checkpoint_run(state: &Value, snapshot: &Value) -> Result<u64, &'static str> {
     count(&snapshot["quest_run_id"])
         .filter(|run| *run < integer(&state["next_run_id"]).unwrap_or(0))
@@ -159,7 +172,7 @@ pub(super) fn recovery(state: &Value, a: &Value) -> Result<Value, String> {
         let version = snapshot["schema_version"]
             .as_u64()
             .ok_or("再開データが破損しています。保存データを保持しました。")?;
-        validate_current_checkpoint(&snapshot, Some(version))?;
+        validate_playable_checkpoint(&snapshot, Some(version))?;
         json!({"kind":"resume_confirmation","checkpoint":a[0],"wave_index":snapshot["resume_wave_index"]})
     };
     Ok(answer)
@@ -167,7 +180,7 @@ pub(super) fn recovery(state: &Value, a: &Value) -> Result<Value, String> {
 
 pub(super) fn can_save(state: &Value, a: &Value) -> Result<Value, String> {
     let snapshot = parse_checkpoint(&a[0])?;
-    validate_current_checkpoint(&snapshot, snapshot["schema_version"].as_u64())?;
+    validate_playable_checkpoint(&snapshot, snapshot["schema_version"].as_u64())?;
     let run = issued_checkpoint_run(state, &snapshot)?;
     if pending(state)?
         || rewards::validated_applied_runs(state)?.contains(&run)
