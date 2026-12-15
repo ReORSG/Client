@@ -1,10 +1,7 @@
-use super::{
-    Outcome,
-    animation_source::{list, num, object},
-};
+use super::{Outcome, animation_source::list};
 use scene_logic::export::{ExportDocument, WidgetSourceError};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 pub const FIELDS: [(&str, &str); 6] = [
     ("positionx", "x"),
@@ -14,17 +11,6 @@ pub const FIELDS: [(&str, &str); 6] = [
     ("rotation", "rotation"),
     ("opacity", "opacity"),
 ];
-fn visible(v: Option<&Value>, fallback: bool) -> Result<bool, &'static str> {
-    match v {
-        None => Ok(fallback),
-        Some(Value::Bool(v)) => Ok(*v),
-        Some(v) if v == 1 => Ok(true),
-        Some(v) if v == 0 => Ok(false),
-        Some(Value::String(v)) if ["True", "true", "1"].contains(&v.as_str()) => Ok(true),
-        Some(Value::String(v)) if ["False", "false", "0"].contains(&v.as_str()) => Ok(false),
-        _ => Err("Invalid widget visibility"),
-    }
-}
 fn identifiers(v: &Value, track: bool) -> Vec<String> {
     let text = |v: &Value| {
         v.as_str()
@@ -56,34 +42,25 @@ fn authored_nodes(root: &Value) -> Vec<(&Value, Option<usize>)> {
     authored
 }
 
-fn frames(t: &Value, duration: &mut f64) -> Result<Vec<Value>, &'static str> {
+fn frames(track: &Value) -> Result<Vec<Value>, &'static str> {
     let mut frames = Vec::new();
-    let mut seen = BTreeSet::new();
-    for f in list(&t["actionframelist"])? {
-        object(f)?;
-        let frame = num(f.get("frameid"), 0.0)?;
-        if !(0.0..=9_007_199_254_740_991.0).contains(&frame)
-            || frame.fract() != 0.0
-            || !seen.insert(frame as u64)
-        {
-            return Err("Invalid widget keyframe");
-        }
-        let mut v = json!({"frameid":frame,"tweenType":num(f.get("tweenType"),0.0)?});
+    for raw in list(&track["actionframelist"])? {
+        let frame = raw["frameid"].as_f64().unwrap_or(0.0);
+        let mut value =
+            json!({"frameid":frame,"tweenType":raw["tweenType"].as_f64().unwrap_or(0.0)});
         for (key, _) in FIELDS {
-            if let Some(value) = f.get(key) {
-                v[key] = json!(num(Some(value), 0.0)?);
+            if let Some(field) = raw.get(key) {
+                value[key] = field.clone();
             }
         }
-        if let Some(opacity) = v.get("opacity")
-            && !(0.0..=255.0).contains(&num(Some(opacity), 0.0)?)
-        {
-            return Err("Invalid widget opacity");
+        if let Some(visible) = raw.get("visible") {
+            value["visible"] = json!(
+                visible == true
+                    || visible == 1
+                    || matches!(visible.as_str(), Some("True" | "true" | "1"))
+            );
         }
-        if f.get("visible").is_some() {
-            v["visible"] = json!(visible(f.get("visible"), true)?);
-        }
-        *duration = duration.max(frame + 1.0);
-        frames.push(v);
+        frames.push(value);
     }
     frames.sort_by(|a, b| {
         a["frameid"]
@@ -93,6 +70,24 @@ fn frames(t: &Value, duration: &mut f64) -> Result<Vec<Value>, &'static str> {
     });
     Ok(frames)
 }
+
+fn action_error(error: WidgetSourceError) -> &'static str {
+    match error {
+        WidgetSourceError::Field("actionlist") | WidgetSourceError::MissingAction => {
+            "Missing or duplicate UI action"
+        }
+        WidgetSourceError::Field("unittime") => "Invalid widget unittime",
+        WidgetSourceError::Field("opacity") => "Invalid widget opacity",
+        WidgetSourceError::Field("visible" | "loop") => "Invalid widget visibility",
+        WidgetSourceError::Field("frameid") | WidgetSourceError::Pose(_) => {
+            "Invalid widget keyframe"
+        }
+        WidgetSourceError::InvalidTrackTarget => "Missing or ambiguous widget track",
+        WidgetSourceError::DuplicateTrack => "Duplicate widget track",
+        _ => "Invalid widget action",
+    }
+}
+
 pub fn parse(root: &Value) -> Outcome {
     let encoded = serde_json::to_vec(root).map_err(|_| "Invalid widget document")?;
     let document =
@@ -130,41 +125,25 @@ pub fn parse(root: &Value) -> Outcome {
         })
         .collect();
     let mut actions = Vec::new();
-    let mut names = BTreeSet::new();
     for raw in list(&root["animation"]["actionlist"])? {
-        object(raw)?;
         let name = raw["name"]
             .as_str()
-            .filter(|s| !s.is_empty())
             .ok_or("Missing or duplicate UI action")?;
-        if !names.insert(name) {
-            return Err("Missing or duplicate UI action");
-        }
-        let unit = num(raw.get("unittime"), 1.0 / 60.0)?;
-        if !(1.0 / 240.0..=60.0).contains(&unit) {
-            return Err("Invalid widget unittime");
-        }
-        let mut duration = 1.0;
+        let action = model.action(&document, name).map_err(action_error)?;
         let mut tracks = Vec::new();
-        let mut seen = BTreeSet::new();
-        for t in list(&raw["actionnodelist"])? {
-            object(t)?;
-            let mut matches = BTreeSet::new();
-            for id in identifiers(t, true) {
-                if let Some(nodes) = ids.get(&id) {
-                    matches.extend(nodes.iter().copied());
-                }
-            }
-            if matches.len() != 1 {
-                return Err("Missing or ambiguous widget track");
-            }
-            let node = *matches.first().ok_or("Missing widget track")?;
-            if !seen.insert(node) {
-                return Err("Duplicate widget track");
-            }
-            tracks.push(json!([node, frames(t, &mut duration)?]));
+        for track in list(&raw["actionnodelist"])? {
+            // The shared action validates unique targets. Retain authored track
+            // order and original tween codes in the existing browser model.
+            let node = identifiers(track, true)
+                .iter()
+                .filter_map(|id| ids.get(id))
+                .flatten()
+                .next()
+                .ok_or("Missing widget track")?;
+            tracks.push(json!([node, frames(track)?]));
         }
-        actions.push(json!([name,{"duration":duration,"unit":unit,"loop":visible(raw.get("loop").filter(|v|!v.is_null()),false)?,"tracks":tracks}]));
+        actions.push(json!([name,{"duration":action.duration,"unit":action.unit,
+            "loop":action.looping,"tracks":tracks}]));
     }
     Ok(json!({"tree":0,"nodes":nodes,"actions":actions,"width":width,"height":height}))
 }
