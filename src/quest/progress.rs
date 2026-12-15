@@ -221,19 +221,16 @@ pub fn story_quest_return(economy: &Value, run_id: u64, quest: &Value) -> Option
     (context.run_id == run_id && *quest == context.quest_id).then(|| saved.clone())
 }
 
-fn acknowledged_story_viewing(economy: &Value, generation: u64) -> bool {
-    let Ok(journal) = StoryViewingJournal::read(economy) else {
-        return false;
-    };
-    let Some(run_id) = journal.candidate_run_id else {
-        return false;
-    };
+fn acknowledged_story_viewing_run(economy: &Value, generation: u64) -> Option<u64> {
+    let journal = StoryViewingJournal::read(economy).ok()?;
+    let run_id = journal.candidate_run_id?;
     let result = &economy["results"][run_id.to_string()];
     let quest_id = journal.target.quest_id;
-    journal.target.generation == generation
+    (journal.target.generation == generation
         && acknowledged_quest_result(economy, result, run_id, quest_id)
         && super::storage::story_read_flags(economy)
-            .is_ok_and(|flags| flags.contains_key(&journal.target.sid.to_string()))
+            .is_ok_and(|flags| flags.contains_key(&journal.target.sid.to_string())))
+    .then_some(run_id)
 }
 
 fn acknowledged_quest_result(economy: &Value, result: &Value, run_id: u64, quest_id: u32) -> bool {
@@ -255,7 +252,7 @@ pub fn clear_acknowledged_story_recovery(economy: &mut Value, generation: u64) -
     if !economy["quest_entry_pending"].is_null() {
         return false;
     }
-    let mut changed = acknowledged_story_viewing(economy, generation);
+    let mut changed = acknowledged_story_viewing_run(economy, generation).is_some();
     if changed {
         economy[STORY_JOURNAL] = Value::Null;
     }
@@ -280,7 +277,7 @@ pub fn clear_acknowledged_story_recovery(economy: &mut Value, generation: u64) -
     changed
 }
 
-/// Call after the explicit return has completed and its checkpoint has been removed.
+/// Call after explicit result confirmation or defeat dismissal and checkpoint removal.
 pub fn finish_story_quest_return(
     economy: &mut Value,
     generation: u64,
@@ -302,25 +299,25 @@ pub fn finish_story_quest_return(
             return false;
         }
         economy[QUEST_RETURN_PENDING] = Value::Null;
-    } else {
-        if !acknowledged_quest_result(economy, result, run_id, quest_id) {
-            return false;
-        }
-        let Ok(context) = StoryQuestReturn::deserialize(&result["return_context"]) else {
-            return false;
-        };
-        if context.run_id != run_id
-            || context.quest_id != quest_id
-            || context.generation != generation
-        {
-            return false;
-        }
-        let Some(result) = economy["results"][&key].as_object_mut() else {
-            return false;
-        };
+        return true;
+    }
+    if !acknowledged_quest_result(economy, result, run_id, quest_id) {
+        return false;
+    }
+    let remove_context =
+        StoryQuestReturn::deserialize(&result["return_context"]).is_ok_and(|context| {
+            context.run_id == run_id
+                && context.quest_id == quest_id
+                && context.generation == generation
+        });
+    let remove_journal = acknowledged_story_viewing_run(economy, generation) == Some(run_id);
+    if remove_context && let Some(result) = economy["results"][&key].as_object_mut() {
         result.remove("return_context");
     }
-    true
+    if remove_journal {
+        economy[STORY_JOURNAL] = Value::Null;
+    }
+    remove_context || remove_journal
 }
 
 pub(crate) fn clear_defeated_story_return_for_history(economy: &mut Value, generation: u64) {

@@ -31,8 +31,18 @@ export async function openBootstrapQuestRecovery({id, hash}) {
       }
       return discarded;
     }),
-    reward:(runId, acknowledge, plan = null, current) =>
-      recover(() => updateQuestReward(runId, acknowledge, plan, current)),
+    reward:(runId, acknowledge, plan = null, current) => recover(async control => {
+      const received = await updateQuestReward(runId, acknowledge, plan, current);
+      if (received.ok && acknowledge && !received.value.checkpointCleanupError) {
+        const generation = deletionPolicy("guard", control, null);
+        const cleared = await finishStoryQuestReturn(generation, runId, received.value.quest_id);
+        if (!cleared.ok) reportError("STORY_RETURN_RECOVERY_FAILED", {
+          component:"quest", operation:"clear_acknowledged_story_return",
+          detail:{diagnostic:cleared.code ?? cleared.reason}, exception:cleared.exception,
+        });
+      }
+      return received;
+    }),
     previewCheckpointReset:digest => recover(async () => {
       const plan = await deletion.preview({categories:["checkpoint"], assetPaths:[]});
       if (plan.files.length !== 1 || plan.files[0].sha256 !== digest)
