@@ -7,9 +7,11 @@ import ipaddress
 import json
 import pathlib
 import re
+import shutil
 import ssl
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 
 from publish_build import BOOTSTRAP_FILES, QUEST_RECOVERY_MODULE, require_separate_publication_root
@@ -286,11 +288,22 @@ def prepare_build(args, root):
     ).strip()
     print(f"GameAssets Build source: {commit}", file=sys.stderr)
     print(f"GameAssets dictionary source: {dictionary_commit}", file=sys.stderr)
-    subprocess.run([sys.executable, str(CLIENT_ROOT / "tools" / "publish_dictionary.py"),
-                    "--output", str(root), "--game-assets", str(repository), "--commit", dictionary_commit,
-                    *version_options], check=True)
-    command.extend(["--publication-root", str(root)])
-    subprocess.run(command, check=True)
+    publisher = [sys.executable, str(CLIENT_ROOT / "tools" / "publish_dictionary.py")]
+    root.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="reorsg-https-dictionary-", dir=root.parent) as folder:
+        candidate = pathlib.Path(folder)
+        current_manifest = root / DICTIONARY_MANIFEST
+        candidate_manifest = candidate / DICTIONARY_MANIFEST
+        if current_manifest.is_file():
+            shutil.copyfile(current_manifest, candidate_manifest)
+        subprocess.run([*publisher, "--output", str(candidate), "--game-assets", str(repository),
+                        "--commit", dictionary_commit, *version_options], check=True)
+        version = read_manifest(candidate_manifest.read_bytes(), DICTIONARY_MANIFEST)["dictionary_version"]
+        generation = candidate / "dictionaries" / str(version)
+        subprocess.run([*command, "--publication-root", str(root),
+                        "--dictionary-publication-root", str(candidate)], check=True)
+        subprocess.run([*publisher, "--output", str(root), "--reuse-generation", str(generation),
+                        "--dictionary-version", str(version)], check=True)
 
 
 def verify_build_destination(args, root):

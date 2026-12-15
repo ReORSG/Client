@@ -237,6 +237,8 @@ def main():
     parser.add_argument("--publication-root", required=True, type=pathlib.Path,
                         help="Staging output outside the live static document root. "
                              "Deploy the complete output only after validation succeeds.")
+    parser.add_argument("--dictionary-publication-root", type=pathlib.Path,
+                        help="Use a staged dictionary while preparing the Build")
     parser.add_argument("--character-fallback", type=pathlib.Path,
                         help="Explicit redistributable PNG for assets/fallback_assets/character.png")
     parser.add_argument("--scenes", type=pathlib.Path,
@@ -262,7 +264,7 @@ def main():
         parser.error(f"[BUILD_DIRECTORY_CHECK_FAILED] 配信先と素材入力のパスを安全に照合できませんでした。 {error}")
     scratch = ExitStack()
     try:
-        published_dictionary_root(args.publication_root)
+        published_dictionary_root(args.dictionary_publication_root or args.publication_root)
         output = pathlib.Path(scratch.enter_context(
             tempfile.TemporaryDirectory(prefix="reorsg-build-", dir=ROOT)))
         configuration = runtime_configuration(args.api_config)

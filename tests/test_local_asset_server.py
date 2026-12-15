@@ -304,11 +304,17 @@ class AssetRouting(unittest.TestCase):
                     server.verify_build_destination(args, client / "dist")
                 commit = "a" * 40
                 dictionary_commit = "b" * 40
+                def run_publication(command, *, check):
+                    if "--commit" in command:
+                        candidate = pathlib.Path(command[command.index("--output") + 1])
+                        (candidate / server.DICTIONARY_MANIFEST).write_text(
+                            '{"dictionary_version":9}', encoding="utf-8")
+
                 with patch.object(server.subprocess, "check_output", side_effect=[
                     commit + "\n",
                     dictionary_commit + "\n",
                 ]) as git:
-                    with patch.object(server.subprocess, "run") as run:
+                    with patch.object(server.subprocess, "run", side_effect=run_publication) as run:
                         server.prepare_build(args, root)
                 root.mkdir()
                 (root / "unrelated.txt").write_text("user data", encoding="utf-8")
@@ -318,13 +324,31 @@ class AssetRouting(unittest.TestCase):
             self.assertEqual(git.call_args_list[0].args[0], ["git", "-C", str(client), "rev-parse", "HEAD:assets"])
             self.assertEqual(git.call_args_list[1].args[0],
                 ["git", "-C", str(client / "assets"), "rev-parse", "--verify", "HEAD^{commit}"])
-            dictionary, build_call = (call.args[0] for call in run.call_args_list)
+            dictionary, build_call, promotion = (call.args[0] for call in run.call_args_list)
+            candidate = pathlib.Path(dictionary[3])
             self.assertEqual(dictionary[2:], [
-                "--output", str(root), "--game-assets", str(client / "assets"),
+                "--output", str(candidate), "--game-assets", str(client / "assets"),
                 "--commit", dictionary_commit, "--dictionary-version", "9",
             ])
-            self.assertEqual(build_call[2:], ["--publication-root", str(root)])
+            self.assertEqual(build_call[2:], ["--publication-root", str(root),
+                                            "--dictionary-publication-root", str(candidate)])
+            self.assertEqual(promotion[2:], ["--output", str(root), "--reuse-generation",
+                                            str(candidate / "dictionaries" / "9"), "--dictionary-version", "9"])
             self.assertTrue(all(call.kwargs["check"] for call in run.call_args_list))
+            prior = root / server.DICTIONARY_MANIFEST
+            prior.write_text('{"dictionary_version":8}', encoding="utf-8")
+            def fail_build(command, *, check):
+                if "--publication-root" in command:
+                    raise server.subprocess.CalledProcessError(1, command)
+                run_publication(command, check=check)
+
+            with patch.object(server, "CLIENT_ROOT", client), patch.object(
+                server.subprocess, "check_output", side_effect=[commit, dictionary_commit],
+            ), patch.object(server.subprocess, "run", side_effect=fail_build) as failed:
+                with self.assertRaises(server.subprocess.CalledProcessError):
+                    server.prepare_build(args, root)
+                self.assertEqual(failed.call_count, 2)
+            self.assertEqual(prior.read_text(encoding="utf-8"), '{"dictionary_version":8}')
 
     def test_automatic_dictionary_version_preserves_the_previous_generation(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -581,9 +605,19 @@ class AssetRouting(unittest.TestCase):
                              (root / "builds/7/shared/error-log.js").read_bytes())
             (source / "bootstrap/bootstrap.js").write_text("new bootstrap", encoding="utf-8")
             (source / "bootstrap/index.html").write_text("new entry page", encoding="utf-8")
-            files = build.static_file_entries(source, inputs[:-1])
-            next_build = build.build_manifest("next-version", 8, "a" * 40, files, {"files": []})
+            scene_path = "assets/scene/home.json"
+            scene = source / scene_path
+            scene.parent.mkdir(parents=True)
+            scene.write_bytes(b'{"version":2,"scene":"home"}')
+            files = build.static_file_entries(source, [*inputs[:-1], scene_path])
+            managed = [{**entry, "path":"./" + scene_path, "kind":"scene_json"}
+                       for entry in files if entry["path"] == scene_path]
+            logical = build.build_manifest("next-version", 8, "a" * 40, files, {"files":managed})
+            next_build = {**logical, **build.stage_packages(source, source, logical), "schema_version":4}
             build.publish_build(root, source, next_build, lambda _: None)
+            self.assertEqual(json.loads((root / "static_manifest.json").read_bytes()), next_build)
+            with zipfile.ZipFile(root / "builds/8" / next_build["packages"][0]["path"]) as package:
+                self.assertEqual(package.read(scene_path), scene.read_bytes())
             self.assertEqual((root / "bootstrap.js").read_bytes(), b"new bootstrap")
             self.assertEqual((root / "index.html").read_bytes(), b"new entry page")
             self.assertEqual((root / "builds/7/bootstrap/bootstrap.js").read_bytes(),
