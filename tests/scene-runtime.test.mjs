@@ -3282,6 +3282,9 @@ test("startup recovery stays available when storage initialization is unavailabl
       addEventListener(name,fn){this.handlers[name]=fn;},removeAttribute(name){delete this[name];}});
     return elements.get(id);
   };
+  const lockForm = element("#auto-sale-lock-settings");
+  lockForm.querySelector = selector => element(`#auto-sale-lock-settings ${selector}`);
+  element("#asset-settings").querySelector = selector => element(selector);
   try {
     for(const [name,value] of Object.entries({window:{isSecureContext:false},navigator:{},
       document:{querySelector:element,addEventListener(){},removeEventListener(){}},location:{reload(){reloads++;}}}))
@@ -3294,6 +3297,7 @@ test("startup recovery stays available when storage initialization is unavailabl
     settings.showModal = () => { settings.open = true; };
     element("#recovery-open-settings").handlers.click();
     assert.equal(settings.open,true);
+    assert.equal(lockForm.hidden,true);
     assert.equal(element("#settings-distribution-repair").disabled,true);
     const credits = element("#credits");
     credits.showModal = () => { credits.open = true; };
