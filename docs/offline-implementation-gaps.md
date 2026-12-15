@@ -7,6 +7,7 @@
 | 項目 | 確認したいこと |
 | --- | --- |
 | 共通表示 | 全方向でSHOW_ALLの描画・入力範囲を適用します。余白素材の採用・配置・欠落時表示は確定待ちです。 [UI-28](../../Specifications/design/programming/ui_operation_findings.md) |
+| Scene の付属テキスト | Scene 読み込み時にラベルの構造とフォント参照を検証します。描画にはプロジェクトフォントの配布・照合方法と、Tools と共有するフォントエンジンおよび字形処理の確定が必要です。 |
 | 初回所持モード・ゲーム進行全体の初期化 | 3モードの初期配布計算は実装済みです。タイトル前の確認画面と設定の接続には、経済正本でのモードの保存キーと初期値が必要です。両コンプリートモードの追加取得・売却は許可済みです。追加取得時のLv・限界突破の初期値、売却操作、全初期化の対象・採番・旧ReceiptとRunの扱いは確定待ちです。 [MODE-02](../../Specifications/design/programming/offline_remaining_issues.md) |
 | 画面操作と復旧 | 戦闘開始・操作・結果・復帰はUI-19〜23、設定内の試行音量・モデル選択・入力調停はUI-24・26・27、他タブによる正本失効とOS離脱時の復旧はUI-29〜30で追跡します。所持も初回ガチャ残高も再開可能Runもなくなった場合の復旧はSPEC-01の判断待ちです。 [残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
 | キャラクター一覧・詳細 | Skill・UF・Tactics のアイコン対応表、編成選択がない場合の代表Ability値、リーダー表示の参照元が確定待ちです。 [UI-02〜03](../../Specifications/design/programming/ui_operation_findings.md) |

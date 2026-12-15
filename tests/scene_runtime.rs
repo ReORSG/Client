@@ -45,6 +45,30 @@ fn scene_animation_clock_retains_each_assets_activation_time() {
 }
 
 #[test]
+fn scene_validates_labels_on_embedded_assets_and_rejects_background_labels() {
+    let label = json!({
+        "text":"開始", "offset_x":0, "offset_y":5,
+        "font":"./assets/fonts/ui.ttf", "font_size":24, "color":"#FFFFFFFF"
+    });
+    let mut scene = json!({"version":2,"scene":"home","assets":{
+        "bgm":{},"se":{},"background":{},"animation":{},
+        "ui":{"image":{},"window":{},"button":{},"toggle button":{"menu":{"events":[
+            {"type":"show","asset":{"group":"image","name":"label","layer":1,
+                "critical":false,"prefetch":false,"data":{"texts":[label.clone()]}}}
+        ]}}}
+    },"asset_order":["ui.toggle button.menu"],"critical":[],"prefetch":[]});
+    assert!(Scene::parse(&scene.to_string(), "home").is_ok());
+    let mut bad_font = scene.clone();
+    bad_font["assets"]["ui"]["toggle button"]["menu"]["events"][0]["asset"]["data"]["texts"][0]["font"] =
+        json!("./assets/fonts/ui.png");
+    let error = Scene::parse(&bad_font.to_string(), "home").err().unwrap();
+    assert!(error.contains("ui.image.label") && error.contains("FontPath"));
+    scene["assets"]["background"]["main"] = json!({"texts":[label]});
+    let error = Scene::parse(&scene.to_string(), "home").err().unwrap();
+    assert!(error.contains("background.main") && error.contains("InvalidOwner"));
+}
+
+#[test]
 fn exclusive_toggle_plan_does_not_commit_the_visibility_change() {
     let mut first = json!({"px":0,"py":0,"sx":1,"sy":1,"rotate":0,"default":"on","group":"tab"});
     let image = json!({"px":0,"py":0,"sx":1,"sy":1,"rotate":0});

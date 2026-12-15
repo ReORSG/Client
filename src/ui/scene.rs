@@ -1,5 +1,8 @@
 use scene_logic::transition::{Route as SharedRoute, RouteError, Transition as SharedTransition};
-use scene_logic::{document::SceneDocument, transition::SceneName};
+use scene_logic::{
+    document::{SceneDocument, attached_text},
+    transition::SceneName,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -124,7 +127,27 @@ impl Scene {
         }
         scene.validate_references()?;
         scene.remove_title_gameplay_buttons()?;
+        scene.validate_attached_text()?;
         Ok(scene)
+    }
+
+    fn validate_attached_text(&self) -> Result<(), String> {
+        let entries = self.entries();
+        if !entries
+            .into_values()
+            .chain(self.assets.background.values())
+            .chain(self.assets.bgm.values())
+            .chain(self.assets.se.values())
+            .any(has_attached_text)
+        {
+            return Ok(());
+        }
+        let layout = self
+            .layout()
+            .map_err(|error| format!("Invalid Scene layout: {error:?}"))?;
+        attached_text(&layout)
+            .map(|_| ())
+            .map_err(|error| format!("Invalid Scene attached text: {error:?}"))
     }
     pub fn entries(&self) -> BTreeMap<String, &Value> {
         let mut entries = BTreeMap::new();
@@ -213,6 +236,16 @@ impl Scene {
         }
         Ok(transitions)
     }
+}
+
+fn has_attached_text(entry: &Value) -> bool {
+    entry.get("texts").is_some()
+        || entry["events"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|event| event["type"] == "show")
+            .any(|event| has_attached_text(&event["asset"]["data"]))
 }
 
 fn reject_button_appearance(entry: &Value) -> Result<(), &'static str> {
