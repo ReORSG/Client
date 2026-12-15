@@ -124,7 +124,13 @@ export async function prepareStartupGameData({
     const publication = initiallyPrepared?.publication;
     if (firstConnection) {
       if (initiallyPrepared?.ok === false) return {...initiallyPrepared, setup:true};
-      if (publication && publication.stored !== publication.total) return {ok:false, setup:true, publication};
+      if (publication && publication.stored !== publication.total) {
+        const failures = initiallyPrepared.failures ?? [];
+        const cause = failures.find(failure => failure.reason === "writer_stop_unconfirmed") ?? failures[0];
+        const message = "初回準備に必要な配布ファイルの保存が完了していません。";
+        return {...(cause ?? fail(message)), exception:cause?.exception, setup:true, publication, failures,
+          startupCode:"INITIAL_GAME_DATA_INCOMPLETE", startupMessage:message};
+      }
       const dictionary = await recoveryAssets.assetImportDictionaryGeneration();
       initialResources = trackInitialResources(recoveryAssets, signal);
       initialResources.registerAssetCheck(async () => {
