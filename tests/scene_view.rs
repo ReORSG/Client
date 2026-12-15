@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 
 fn scene() -> Value {
     let toggle = |default| json!({"px":0,"py":0,"sx":1,"sy":1,"rotate":0,"default":default,"group":"choice"});
-    json!({"assets":{"ui":{"toggle button":{"a":toggle("on"),"b":toggle("off")}},"animation":{},"background":{},"bgm":{},"se":{}},"asset_order":["ui.toggle button.a","ui.toggle button.b"],"scroll_groups":{"list":{"px":0,"py":0,"width":100,"height":80,"scroll_x":true,"scroll_y":false,"members":[]}}})
+    json!({"version":2,"scene":"home","assets":{"ui":{"image":{},"button":{},"window":{},"toggle button":{"a":toggle("on"),"b":toggle("off")}},"animation":{},"background":{},"bgm":{},"se":{}},"asset_order":["ui.toggle button.a","ui.toggle button.b"],"critical":[],"prefetch":[],"scroll_groups":{"list":{"px":0,"py":0,"width":100,"height":80,"scroll_x":true,"scroll_y":false,"members":[]}}})
 }
 #[test]
 fn exclusive_toggles_and_scroll_events_are_atomic() {

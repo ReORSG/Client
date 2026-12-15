@@ -1,8 +1,13 @@
 use super::{View, drawing::image_states, group_viewport};
 use crate::presentation::scene_geometry;
-use crate::serialization::value::{Outcome, number};
+use crate::serialization::value::Outcome;
+use scene_logic::{
+    document::{DocumentLayoutError, SceneDocument},
+    edit::{AssetRef, Kind},
+    layout::{LayoutError, Node},
+};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn required_references<'a>(
     critical: impl Iterator<Item = &'a str>,
@@ -78,34 +83,28 @@ impl View {
 
     fn register(
         &mut self,
-        reference: String,
-        kind: &str,
-        data: &Value,
-        parent: Option<&str>,
-        depth: usize,
-        metadata: Value,
+        reference: &AssetRef,
+        node: &Node<'_, Value>,
+        layer: Option<usize>,
     ) -> Result<(), &'static str> {
-        if depth > 8 || self.models.contains_key(&reference) {
-            return Err("Invalid nested asset reference");
-        }
-        if ![
-            "image",
-            "button",
-            "toggle button",
-            "window",
-            "animation",
-            "background",
-        ]
-        .contains(&kind)
-        {
-            return Err("Unknown Scene asset kind");
-        }
+        let kind = match reference.parts().0 {
+            Kind::Image => "image",
+            Kind::Button => "button",
+            Kind::Toggle => "toggle button",
+            Kind::Window => "window",
+            Kind::Animation => "animation",
+            Kind::Background => "background",
+            Kind::Bgm | Kind::Se => return Ok(()),
+        };
+        let reference = reference.as_str();
+        let data = node.data;
+        let parent = node.owner.as_ref().map(AssetRef::as_str);
         let mut model = json!({"ref":reference,"kind":kind,"data":data,"parent":parent,
             "imageStates":image_states(kind)});
-        if let Some(metadata) = metadata.as_object() {
-            for (k, v) in metadata {
-                model[k] = v.clone();
-            }
+        if parent.is_some() {
+            model["layer"] = json!(layer);
+            model["critical"] = json!(node.loading.critical);
+            model["prefetch"] = json!(node.loading.prefetch);
         }
         if kind == "toggle button" {
             if !matches!(data["default"].as_str(), Some("on" | "off")) {
@@ -122,35 +121,7 @@ impl View {
         } else {
             scene_geometry::dispatch("transform", &json!([data]))?
         };
-        self.models.insert(reference.clone(), model);
-        if let Some(events) = data["events"].as_array() {
-            for event in events {
-                if event["type"] == "show" {
-                    if kind != "toggle button" || !event["asset"].is_object() {
-                        return Err("Invalid show event");
-                    }
-                    let a = &event["asset"];
-                    if !a["critical"].is_boolean() || !a["prefetch"].is_boolean() {
-                        return Err("Invalid nested asset loading flags");
-                    }
-                    let kind = a["group"].as_str().ok_or("Invalid nested asset kind")?;
-                    let name = a["name"].as_str().ok_or("Invalid nested asset name")?;
-                    let child = if kind == "animation" {
-                        format!("animation.{name}")
-                    } else {
-                        format!("ui.{kind}.{name}")
-                    };
-                    self.register(
-                        child,
-                        kind,
-                        &a["data"],
-                        Some(&reference),
-                        depth + 1,
-                        json!({"layer":a["layer"],"critical":a["critical"],"prefetch":a["prefetch"]}),
-                    )?;
-                }
-            }
-        }
+        self.models.insert(reference.to_owned(), model);
         Ok(())
     }
     fn groups(&mut self, scene: &Value) -> Result<(), &'static str> {
@@ -180,97 +151,50 @@ impl View {
         }
         Ok(())
     }
-    fn order(&mut self, scene: &Value) -> Result<(), &'static str> {
-        let mut seen = BTreeSet::new();
-        for reference in scene["asset_order"]
-            .as_array()
-            .ok_or("Invalid asset order")?
-        {
-            let reference = reference.as_str().ok_or("Invalid asset order")?;
-            if !self.models.contains_key(reference) || !seen.insert(reference.to_owned()) {
-                return Err("Invalid asset order");
-            }
-            self.order.push(reference.to_owned());
-        }
-        let mut children: Vec<_> = self
-            .models
-            .values()
-            .filter(|m| !m["parent"].is_null())
-            .collect();
-        children.sort_by(|a, b| {
-            number(&a["layer"])
-                .unwrap_or(-1.0)
-                .total_cmp(&number(&b["layer"]).unwrap_or(-1.0))
-        });
-        let mut layers = BTreeSet::new();
-        for child in children {
-            let layer = child["layer"]
-                .as_u64()
-                .and_then(|v| usize::try_from(v).ok())
-                .filter(|v| *v <= self.order.len())
-                .ok_or("Invalid child layer")?;
-            if !layers.insert(layer) {
-                return Err("Invalid child layer");
-            }
-            self.order.insert(
-                layer,
-                child["ref"]
-                    .as_str()
-                    .ok_or("Invalid child reference")?
-                    .to_owned(),
-            );
-        }
-        Ok(())
-    }
     pub(super) fn prepare(scene: &Value) -> Result<Self, &'static str> {
-        let mut state = Self::default();
-        if !scene["assets"]["bgm"].is_object() {
-            return Err("Invalid Scene BGM registry");
-        }
-        for (kind, values) in scene["assets"]["ui"]
-            .as_object()
-            .ok_or("Invalid Scene UI")?
-        {
-            for (name, data) in values.as_object().ok_or("Invalid Scene asset collection")? {
-                state.register(
-                    format!("ui.{kind}.{name}"),
-                    kind,
-                    data,
-                    None,
-                    0,
-                    Value::Null,
-                )?;
+        let document: SceneDocument =
+            serde_json::from_value(scene.clone()).map_err(|_| "Invalid Scene document")?;
+        let layout = document.layout().map_err(layout_error)?;
+        let layers: BTreeMap<_, _> = layout
+            .layers
+            .iter()
+            .enumerate()
+            .map(|(layer, reference)| (reference, layer))
+            .collect();
+        let mut state = Self {
+            order: layout
+                .layers
+                .iter()
+                .map(|reference| reference.as_str().to_owned())
+                .collect(),
+            ..Self::default()
+        };
+        for (reference, node) in &layout.nodes {
+            if reference.parts().0 == Kind::Background {
+                continue;
             }
-        }
-        for (name, data) in scene["assets"]["animation"]
-            .as_object()
-            .ok_or("Invalid Scene animations")?
-        {
-            state.register(
-                format!("animation.{name}"),
-                "animation",
-                data,
-                None,
-                0,
-                Value::Null,
-            )?;
+            state.register(reference, node, layers.get(reference).copied())?;
         }
         state.groups(scene)?;
         state.validate_events(scene)?;
-        state.order(scene)?;
-        if let Some(background) = scene["assets"]["background"]
-            .get("main")
-            .filter(|v| !v.is_null())
+        if let Some((reference, node)) = layout
+            .nodes
+            .iter()
+            .find(|(reference, _)| reference.as_str() == "background.main")
         {
-            state.register(
-                "background.main".into(),
-                "background",
-                background,
-                None,
-                0,
-                Value::Null,
-            )?;
+            state.register(reference, node, None)?;
         }
         Ok(state)
+    }
+}
+
+fn layout_error(error: DocumentLayoutError) -> &'static str {
+    match error {
+        DocumentLayoutError::Layout(LayoutError::InvalidLayer(_)) => "Invalid child layer",
+        DocumentLayoutError::Layout(
+            LayoutError::InvalidOrder(_) | LayoutError::MissingOrder(_),
+        ) => "Invalid asset order",
+        DocumentLayoutError::InvalidShow(_) => "Invalid show event",
+        _ => "Invalid Scene asset layout",
     }
 }

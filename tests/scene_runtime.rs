@@ -79,8 +79,9 @@ fn exclusive_toggle_plan_does_not_commit_the_visibility_change() {
     }}]);
     first["events"] = json!([{"type":"show_existing","target":"ui.image.first"}]);
     let scene = json!({
+        "version":2, "scene":"home",
         "assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{
-            "toggle button":{"a":first,"b":second}, "image":{"first":image}
+            "toggle button":{"a":first,"b":second}, "image":{"first":image}, "button":{}, "window":{}
         }},
         "asset_order":["ui.image.first","ui.toggle button.a","ui.toggle button.b"],
         "critical":[],"prefetch":[]
@@ -88,6 +89,15 @@ fn exclusive_toggle_plan_does_not_commit_the_visibility_change() {
     let mut view = View::default();
     view.call("initialize", &json!([scene])).unwrap();
     let before = view.snapshot();
+    assert_eq!(
+        before["order"],
+        json!([
+            "ui.image.first",
+            "ui.image.second",
+            "ui.toggle button.a",
+            "ui.toggle button.b"
+        ])
+    );
     let target = json!(["ui.toggle button.b"]);
     assert_eq!(
         view.call("togglePlan", &target).unwrap(),
@@ -109,6 +119,7 @@ fn exclusive_toggle_plan_does_not_commit_the_visibility_change() {
 #[test]
 fn scroll_commands_are_atomic_and_disabled_axes_do_not_move_content() {
     let scene = json!({
+        "version":2, "scene":"home",
         "assets": {"bgm": {}, "se": {}, "animation": {}, "background": {}, "ui": {
             "button": {}, "toggle button": {}, "window": {},
             "image": {"item": {"px":0,"py":0,"sx":1,"sy":1,"rotate":0}}

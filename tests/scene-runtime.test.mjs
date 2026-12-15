@@ -433,6 +433,7 @@ test("trial mode rejects writer tickets and ID allocation before opening Indexed
 
 test("title preflight checks only critical source files without a renderer", async () => {
   const scene = {
+    version:2, scene:"title",
     assets: {bgm:{theme:{file:"./assets/music/title.hca"}}, se:{extra:{file:"./assets/music/extra.hca"}},
       background:{},animation:{},ui:{image:{},button:{},"toggle button":{},window:{}}},
     asset_order:[], critical:["bgm.theme"], prefetch:["se.extra"],
@@ -2974,7 +2975,7 @@ test("Scene audio uses explicit BGM selection and invalidates old effects after 
   };
   const errors = [];
   const view = new SceneView(renderer, assets, {audio, onError:error => errors.push(error)});
-  const scene = {scene:"title", assets:{ui:{image:{},button:{},"toggle button":{},window:{}},animation:{},background:{},se:{},
+  const scene = {version:2, scene:"title", assets:{ui:{image:{},button:{},"toggle button":{},window:{}},animation:{},background:{},se:{},
     bgm:{old:{file:"old"},new:{file:"new"}}}, asset_order:[],critical:[],prefetch:[]};
   const initialDraws = [];
   renderer.setNodes = nodes => initialDraws.push(nodes);
@@ -3098,8 +3099,9 @@ test("Scene invalidation reloads only visuals that read the affected asset", asy
   const button = file => ({px:0,py:0,sx:1,sy:1,rotate:0,state:Object.fromEntries(
     ["idle","on push"].map(key => [key,{file,uv:{u0:0,v0:0,u1:1,v1:1}}]))});
   const refs = ["ui.button.changed","ui.button.retained"];
-  const scene = {assets:{ui:{button:{changed:button(path),retained:button(otherPath)}},
-    animation:{},background:{},bgm:{},se:{}},asset_order:refs,critical:refs};
+  const scene = {version:2,scene:"home",assets:{ui:{image:{},window:{},"toggle button":{},
+    button:{changed:button(path),retained:button(otherPath)}},
+    animation:{},background:{},bgm:{},se:{}},asset_order:refs,critical:refs,prefetch:[]};
   try {
     const prepared = await view.prepare(scene,{});
     assert.equal(prepared.ok,true);
@@ -3136,8 +3138,9 @@ test("Scene drawing keeps animated parts between their neighboring sprite layers
   });
   const placement = {px:10, py:20, sx:2, sy:1, rotate:0};
   const references = ["ui.image.below", "animation.center", "ui.image.above"];
-  const scene = {assets:{ui:{image:{below:{...placement, file:"below"}, above:{...placement, file:"above"}}},
-    animation:{center:placement}, background:{}, bgm:{}, se:{}}, asset_order:references, critical:references,
+  const scene = {version:2,scene:"home",assets:{ui:{button:{},window:{},"toggle button":{},
+    image:{below:{...placement, file:"below"}, above:{...placement, file:"above"}}},
+    animation:{center:placement}, background:{}, bgm:{}, se:{}}, asset_order:references, critical:references,prefetch:[],
     scroll_groups:{list:{px:0, py:0, width:100, height:80, scroll_x:true, scroll_y:false,
       members:references}}};
   try {
@@ -3191,9 +3194,9 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
       "on push":{...sprite,file:"./assets/ui/hidden-pressed.png"},
     }},
   }}]};
-  const scene={assets:{ui:{"toggle button":{a,b}},animation:{},
+  const scene={version:2,scene:"home",assets:{ui:{image:{},button:{},window:{},"toggle button":{a,b}},animation:{},
     background:{main:{file:"./assets/ui/background.png"}},bgm:{},se:{}},
-    asset_order:refs,critical:["background.main",...refs]};
+    asset_order:refs,critical:["background.main",...refs],prefetch:[]};
   const prepared=await view.prepare(scene,{});
   assert.equal(prepared.ok,true);
   assert.equal(view.commit(prepared.value).ok,true);
