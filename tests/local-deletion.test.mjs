@@ -1318,6 +1318,16 @@ test("recovery import opens no unmatched files and directly saves new single-pat
     [entry], active, destinations, signal, () => {}, () => {}));
   assert.equal(await new Blob([env.files.get("assets/adventure/entry.html")]).text(), await story.text());
 
+  const groupedStory = new core.AssetImportIndex(JSON.stringify({
+    "AdvRedirectPage.html":{path:"", paths:{["a".repeat(64)]:["adventure/grouped.html"]}},
+  }), "html");
+  t.after(() => groupedStory.free());
+  const mismatched = await planRecoverySource(storySource("AdvRedirectPage.html"),
+    {readDictionary:async () => ({index:groupedStory})}, new Set(), signal);
+  assert.equal(mismatched.status, "hash_mismatch");
+  assert.equal(mismatched.paths, undefined);
+  assert.equal(env.files.has("assets/adventure/grouped.html"), false);
+
   const original = new Blob(["existing"]);
   const member = "./assets/images/existing.png";
   const added = "./assets/images/second.png";
