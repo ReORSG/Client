@@ -118,18 +118,13 @@ fn image(image: &Value, data: &Value) -> Outcome {
 }
 
 fn background(image: &Value) -> Outcome {
-    let width = num(&image["width"])?;
-    let height = num(&image["height"])?;
-    if width <= 0.0 || height <= 0.0 {
-        return Err("scene_definition_error: invalid background size");
-    }
-    // Cover scale = max(scene width / image width, scene height / image height).
-    // The centered UV span is the scene extent divided by the scaled image extent.
-    let scale = (SCENE_WIDTH / width).max(SCENE_HEIGHT / height);
-    let u0 = (1.0 - (SCENE_WIDTH / (width * scale)).min(1.0)) / 2.0;
-    let v0 = (1.0 - (SCENE_HEIGHT / (height * scale)).min(1.0)) / 2.0;
+    let invalid_size = "scene_definition_error: invalid background size";
+    let width = pixel_dimension(&image["width"]).map_err(|_| invalid_size)?;
+    let height = pixel_dimension(&image["height"]).map_err(|_| invalid_size)?;
+    let texture = TextureSize::new(width, height).ok_or(invalid_size)?;
+    let [u0, v0, u1, v1] = UvRect::background_cover(texture).edges();
     Ok(json!({"width":SCENE_WIDTH,"height":SCENE_HEIGHT,"patches":[
-        {"x":0,"y":0,"width":SCENE_WIDTH,"height":SCENE_HEIGHT,"u0":u0,"v0":v0,"u1":1.0-u0,"v1":1.0-v0}
+        {"x":0,"y":0,"width":SCENE_WIDTH,"height":SCENE_HEIGHT,"u0":u0,"v0":v0,"u1":u1,"v1":v1}
     ]}))
 }
 
