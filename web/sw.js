@@ -162,8 +162,9 @@ async function readFixedManifest(active) {
 async function restoreFixedManifest(cache, active, persist = true) {
   const restored = await readFixedManifest(active);
   if (!restored) return null;
-  if (persist) await cache.put(manifestUrl().href, restored.response);
-  return restored.manifest;
+  if (!persist) return restored.manifest;
+  await cache.put(manifestUrl().href, restored.response);
+  return cachedManifest(cache, active.manifestHash);
 }
 
 async function restoreFixedEntry(cache, id, entry, persist = true) {
@@ -176,8 +177,9 @@ async function restoreFixedEntry(cache, id, entry, persist = true) {
     wasm:"application/wasm", json:"application/json", webmanifest:"application/manifest+json"};
   const type = types[path.split(".").at(-1)] ?? "application/octet-stream";
   const response = new Response(bytes, {headers:{"Content-Type":type}});
-  if (persist) await cache.put(url.href, response.clone());
-  return response;
+  if (!persist) return response;
+  await cache.put(url.href, response);
+  return verifiedBootEntry(cache, entry);
 }
 
 function missingFixedEntry(manifest, required) {
