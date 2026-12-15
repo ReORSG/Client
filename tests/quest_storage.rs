@@ -729,6 +729,16 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     .unwrap();
     assert_eq!(retry["state"], defeated);
     assert_eq!(retry["state"]["results"], defeated["results"]);
+    let mut wrong_defeated_run = defeated.clone();
+    wrong_defeated_run["results"]["1"]["quest_run_id"] = json!(2);
+    assert!(
+        apply(
+            wrong_defeated_run,
+            "retryCheckpoint",
+            &json!([snapshot.to_string(), identity, capacity[0]]),
+        )
+        .is_err()
+    );
     let changed: Value =
         serde_json::from_str(retry["answer"]["snapshot"].as_str().unwrap()).unwrap();
     let mut expected = snapshot.clone();
@@ -745,6 +755,16 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     assert_eq!(paid["balances"]["1"], 0);
     assert_eq!(paid["quest_entry_pending"], retry["answer"]);
     assert!(apply(paid.clone(), "allocateRun", &capacity).is_err());
+    let mut wrong_journal_run = paid.clone();
+    wrong_journal_run["results"]["1"]["quest_run_id"] = json!(2);
+    assert!(
+        apply(
+            wrong_journal_run,
+            "finishQuestEntry",
+            &json!([retry["answer"]["snapshot_sha256"]]),
+        )
+        .is_err()
+    );
     let mut unsupported = paid.clone();
     let mut unsupported_snapshot = changed;
     unsupported_snapshot["schema_version"] = json!(u32::MAX);

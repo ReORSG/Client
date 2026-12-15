@@ -23,6 +23,7 @@ pub(super) fn pending_entry(state: &Value) -> Result<Option<&Value>, &'static st
         || count(&state["next_run_id"]) != new.checked_add(1)
         || decoded["quest_run_id"] != journal["new_run_id"]
         || decoded["quest_id"] != journal["quest_id"]
+        || defeated["quest_run_id"].as_u64() != Some(old)
         || defeated["result_finalized"] != true
         || defeated["outcome"] != "defeat"
         || defeated["quest_id"] != journal["quest_id"]

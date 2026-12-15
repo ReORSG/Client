@@ -40,6 +40,7 @@ pub(super) fn retry_snapshot(
         || snapshot["resume_wave_index"] != target["wave_index"]
         || pending(state)?
         || applied(state, run)?
+        || defeated["quest_run_id"].as_u64() != Some(run)
         || defeated["result_finalized"] != true
         || defeated["outcome"] != "defeat"
         || defeated["quest_id"] != target["quest_id"]
