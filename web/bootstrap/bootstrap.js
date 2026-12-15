@@ -735,6 +735,12 @@ async function showQuestRecovery(recovery, autoReceive = true) {
     renderQuestRewards(result);
     action = current => recoverQuestReward(recovery, result.quest_run_id, received, current);
   } else {
+    if (kind === "story_viewing_pending") {
+      status.textContent = inspected.value.completed
+        ? "閲覧済みのストーリーに対応するクエストの出撃準備が残っています。"
+        : "途中のストーリー閲覧が保存されています。";
+      return;
+    }
     const cleared = "再開・再挑戦・報酬受け取りを待っているクエストはありません。";
     status.textContent = replacement ? `${cleared} 候補Buildの適用条件を再確認できます。` : cleared;
     return;

@@ -5,7 +5,7 @@ import {deletionPolicy, offlineTransaction, withLocks} from "./storage/offline-s
 import {LocalDeletion} from "./local-deletion/local-deletion.js";
 import {discardUnavailableCheckpoint, readQuestRecovery} from "../quest/storage/quest-storage.js";
 import {updateQuestReward} from "../quest/storage/quest-reward-storage.js";
-import {finishStoryQuestReturn} from "../economy/offline-economy.js";
+import {finishStoryQuestReturn, readStoryViewingRecovery} from "../economy/offline-economy.js";
 import {reportError} from "../shared/error-log.js";
 
 export async function openBootstrapQuestRecovery({id, hash}) {
@@ -13,8 +13,7 @@ export async function openBootstrapQuestRecovery({id, hash}) {
   setRustCore(wasm);
   const deletion = new LocalDeletion();
   return {
-    inspect:() => recover(control => control.pending
-      ? ok({kind:"checkpoint_reset_pending"}) : readQuestRecovery(), {allowCheckpointJournal:true}),
+    inspect:() => recover(inspectOfflineRecovery, {allowCheckpointJournal:true}),
     discard:(digest, kind, result) => recover(async control => {
       const generation = deletionPolicy("guard", control, null);
       const discarded = await discardUnavailableCheckpoint(digest, kind);
@@ -66,6 +65,15 @@ export async function openBootstrapQuestRecovery({id, hash}) {
     }));
     return result.ok ? result.value : result;
   }
+}
+
+async function inspectOfflineRecovery(control) {
+  if (control.pending) return ok({kind:"checkpoint_reset_pending"});
+  const quest = await readQuestRecovery();
+  if (!quest.ok || quest.value.kind !== "home") return quest;
+  const story = await readStoryViewingRecovery(quest);
+  if (!story.ok) return Object.assign(story, {diagnostic:"story_viewing_recovery_unverified"});
+  return story.value === null ? quest : ok({kind:"story_viewing_pending", completed:story.value.completed});
 }
 
 function checkpointResetResult(outcome) {
