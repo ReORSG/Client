@@ -15,6 +15,7 @@ export class SceneView {
   #titleFadeAnimation;
   #animationLifecycle = new AbortController();
   #pagePresent = true;
+  #pendingInvalidations;
 
   constructor(renderer, assets, {
     setLoading = () => {},
@@ -51,12 +52,19 @@ export class SceneView {
       this.audio?.invalidateAsset?.(detail);
       const state = this.current;
       if (!state || state.disposed) return;
+      if (this.#pendingInvalidations?.state === state) {
+        this.#pendingInvalidations.paths.add(detail.path);
+        return;
+      }
+      const batch = {state, paths:new Set([detail.path])};
+      this.#pendingInvalidations = batch;
       // The decoder publishing this notification may still be resolving a new resource.
       queueMicrotask(() => {
+        if (this.#pendingInvalidations === batch) this.#pendingInvalidations = undefined;
         if (this.current !== state || state.disposed) return;
         try {
-          this.refreshInvalidatedAssets(state, detail.path);
-          const invalidatedAudio = invalidateSceneAudio(state, detail.path);
+          this.refreshInvalidatedAssets(state, batch.paths);
+          const invalidatedAudio = invalidateSceneAudio(state, batch.paths);
           const desiredBgm = state.pendingBgmReference ?? state.bgmReference;
           if (invalidatedAudio.includes(desiredBgm)) {
             void this.switchBgm(desiredBgm.slice("bgm.".length)).then(result => {
@@ -102,15 +110,16 @@ export class SceneView {
     }
   }
 
-  refreshInvalidatedAssets(state, path) {
+  refreshInvalidatedAssets(state, paths) {
+    const usesInvalidatedAsset = reads => reads && [...reads.paths].some(path => paths.has(path));
     let changed = false;
     for (const model of state.models.values()) {
-      if (!model.assetReads?.paths.has(path)) continue;
+      if (!usesInvalidatedAsset(model.assetReads)) continue;
       invalidateSceneModel(state, model, this.renderer);
       changed = true;
     }
     for (const video of this.videos) {
-      if (video.assetReads?.paths.has(path)) video.stop();
+      if (usesInvalidatedAsset(video.assetReads)) video.stop();
     }
     if (changed) this.refresh();
   }

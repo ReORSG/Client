@@ -2981,8 +2981,8 @@ test("invalidated Scene audio drops a late decode and is resolved on the next re
   const state = {scene:{assets:{se:{tap:{file:path}}}}, assets, audio:new Map(), ready:new Set()};
   const first = prepareSceneAudio(state, reference);
   await Promise.resolve();
-  assert.deepEqual(invalidateSceneAudio(state, "./assets/audio/other.hca"), []);
-  assert.deepEqual(invalidateSceneAudio(state, path), [reference]);
+  assert.deepEqual(invalidateSceneAudio(state, new Set(["./assets/audio/other.hca"])), []);
+  assert.deepEqual(invalidateSceneAudio(state, new Set([path])), [reference]);
   const next = prepareSceneAudio(state, reference);
   complete({hash:"old", dispose:() => disposed++});
   assert.equal(await first, undefined);
@@ -2993,7 +2993,7 @@ test("invalidated Scene audio drops a late decode and is resolved on the next re
   const playbackValidity = [];
   const view = {current:state, audio:{async play(_resource, _kind, _prepared, isCurrent) {
     playbackValidity.push(isCurrent());
-    invalidateSceneAudio(state, path);
+    invalidateSceneAudio(state, new Set([path]));
     await prepareSceneAudio(state, reference);
     playbackValidity.push(isCurrent());
   }}};
@@ -3162,6 +3162,7 @@ test("Scene audio uses explicit BGM selection and invalidates old effects after 
 
 test("Scene invalidation reloads only visuals that read the affected asset", async () => {
   const path = "./assets/ui/changed.png";
+  const pressedPath = "./assets/ui/changed-pressed.png";
   const otherPath = "./assets/ui/retained.png";
   const readPaths = new WeakMap();
   const decoded = [];
@@ -3183,24 +3184,31 @@ test("Scene invalidation reloads only visuals that read the affected asset", asy
   const renderer = {canvas:{addEventListener(){},removeEventListener(){}},lost:false,
     prepareImages(){},release(){},setNodes(nodes){this.nodes=nodes;},destroy(){}};
   const view = new SceneView(renderer, assets);
-  const button = file => ({px:0,py:0,sx:1,sy:1,rotate:0,state:Object.fromEntries(
-    ["idle","on push"].map(key => [key,{file,uv:{u0:0,v0:0,u1:1,v1:1}}]))});
+  const button = (idle, pressed = idle) => ({px:0,py:0,sx:1,sy:1,rotate:0,state:Object.fromEntries(
+    [["idle",idle],["on push",pressed]].map(([key,file]) => [key,{file,uv:{u0:0,v0:0,u1:1,v1:1}}]))});
   const refs = ["ui.button.changed","ui.button.retained"];
   const scene = {version:2,scene:"home",assets:{ui:{image:{},window:{},"toggle button":{},
-    button:{changed:button(path),retained:button(otherPath)}},
+    button:{changed:button(path,pressedPath),retained:button(otherPath)}},
     animation:{},background:{},bgm:{},se:{}},asset_order:refs,critical:refs,prefetch:[]};
   try {
     const prepared = await view.prepare(scene,{});
     assert.equal(prepared.ok,true);
     assert.equal(view.commit(prepared.value).ok,true);
     const previous = [...decoded];
-    const event = new Event("asset_invalidated");
-    event.detail = {path};
-    assets.assetEvents.dispatchEvent(event);
+    let refreshes = 0;
+    const refresh = view.refresh.bind(view);
+    view.refresh = () => { refreshes++; return refresh(); };
+    for (const changedPath of [path, pressedPath, path]) {
+      const event = new Event("asset_invalidated");
+      event.detail = {path:changedPath};
+      assets.assetEvents.dispatchEvent(event);
+    }
+    await Promise.resolve();
+    assert.equal(refreshes,1);
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(view.current,prepared.value);
-    assert.deepEqual(decoded.slice(previous.length).map(entry => entry.path),[path,path]);
-    assert.ok(previous.every(entry => entry.image.closed === (entry.path === path)));
+    assert.deepEqual(decoded.slice(previous.length).map(entry => entry.path),[path,pressedPath]);
+    assert.ok(previous.every(entry => entry.image.closed === (entry.path !== otherPath)));
     assert.ok(view.buttonData(refs[0]));
     assert.ok(view.buttonData(refs[1]));
   } finally {
