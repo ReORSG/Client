@@ -56,6 +56,10 @@ export class SceneView {
         for (const reference of preparation.plannedReferences) {
           const reads = preparation.models.get(reference)?.assetReads ?? preparation.audioReads?.get(reference);
           if (!reads?.completed?.has(detail.path)) continue;
+          if (!preparation.requiredReferences.has(reference)) {
+            preparation.stalePrefetch.set(reference, detail.path);
+            continue;
+          }
           preparation.assetFailure ??= {
             ...fail(reference + ": 準備中に素材が変更されました。"), scene:preparation.scene.scene,
             reference, path:detail.path, code:"SCENE_REQUIRED_ASSET_UNAVAILABLE",
@@ -64,32 +68,7 @@ export class SceneView {
         }
       }
       const state = this.#previousDuringDraw === undefined ? this.current : this.#previousDuringDraw;
-      if (!state || state.disposed) return;
-      if (this.#pendingInvalidations?.state === state) {
-        this.#pendingInvalidations.paths.add(detail.path);
-        return;
-      }
-      const batch = {state, paths:new Set([detail.path])};
-      this.#pendingInvalidations = batch;
-      // The decoder publishing this notification may still be resolving a new resource.
-      queueMicrotask(() => {
-        if (this.#pendingInvalidations === batch) this.#pendingInvalidations = undefined;
-        if (this.current !== state || state.disposed) return;
-        try {
-          this.refreshInvalidatedAssets(state, batch.paths);
-          const invalidatedAudio = invalidateSceneAudio(state, batch.paths);
-          const desiredBgm = state.pendingBgmReference ?? state.bgmReference;
-          if (invalidatedAudio.includes(desiredBgm)) {
-            void this.switchBgm(desiredBgm.slice("bgm.".length)).then(result => {
-              if (!result.ok && this.current === state && result.error !== "permission_pending")
-                this.onError(result.error, "AUDIO_PLAYBACK_FAILED");
-            }).catch(error => {
-              if (this.current === state) this.onError(error.message, "AUDIO_PLAYBACK_FAILED");
-            });
-          }
-        }
-        catch (error) { this.onError(error.message, "SCENE_ASSET_LOAD_FAILED"); }
-      });
+      this.#queueAssetRefresh(state, [detail.path]);
     };
     this.assets.assetEvents?.addEventListener("asset_invalidated", this.onAssetInvalidated);
     const {signal} = this.#animationLifecycle;
@@ -103,6 +82,36 @@ export class SceneView {
       this.#pagePresent = true;
       update();
     }, {signal});
+  }
+
+  #queueAssetRefresh(state, paths) {
+    if (!state || state.disposed) return;
+    if (this.#pendingInvalidations?.state === state) {
+      for (const path of paths) this.#pendingInvalidations.paths.add(path);
+      return;
+    }
+    const batch = {state, paths:new Set(paths)};
+    this.#pendingInvalidations = batch;
+    // The decoder publishing this notification may still be resolving a new resource.
+    queueMicrotask(() => {
+      if (this.#pendingInvalidations === batch) this.#pendingInvalidations = undefined;
+      if (this.current !== state || state.disposed) return;
+      try {
+        this.refreshInvalidatedAssets(state, batch.paths);
+        const invalidatedAudio = invalidateSceneAudio(state, batch.paths);
+        const desiredBgm = state.pendingBgmReference ?? state.bgmReference;
+        if (invalidatedAudio.includes(desiredBgm)) {
+          void this.switchBgm(desiredBgm.slice("bgm.".length)).then(result => {
+            if (!result.ok && this.current === state && result.error !== "permission_pending")
+              this.onError(result.error, "AUDIO_PLAYBACK_FAILED");
+          }).catch(error => {
+            if (this.current === state) this.onError(error.message, "AUDIO_PLAYBACK_FAILED");
+          });
+        }
+      } catch (error) {
+        this.onError(error.message, "SCENE_ASSET_LOAD_FAILED");
+      }
+    });
   }
 
   #animationForeground() { return this.#pagePresent && !globalThis.document?.hidden; }
@@ -184,6 +193,9 @@ export class SceneView {
         selected.value, criticalOnly, this.requireVisibleAssets];
       const plan = this.logic(state, "loadPlan", ...planArguments);
       state.plannedReferences = new Set([...plan.models, ...plan.audio]);
+      state.requiredReferences = new Set(plan.required);
+      if (!criticalOnly && selected.value !== null) state.requiredReferences.add(selected.value);
+      state.stalePrefetch = new Map();
       if (assets.assetEvents === this.assets.assetEvents) this.#preparations.add(state);
       if (plan.groupVisibility) state.groupVisibility = new Map(plan.groupVisibility);
       for (const reference of plan.models) this.load(state, state.models.get(reference));
@@ -265,6 +277,14 @@ export class SceneView {
     this.cancelPointer();this.current=state;this.dynamic=new Map();this.questField=state.questField ?? null;
     this.#previousDuringDraw = old;
     try {
+      if (state.stalePrefetch?.size) {
+        for (const [reference, path] of state.stalePrefetch) {
+          const model = state.models.get(reference);
+          if (model) invalidateSceneModel(state, model, this.renderer);
+          else invalidateSceneAudio(state, new Set([path]), reference);
+        }
+        state.stalePrefetch.clear();
+      }
       if (!this.#animationForeground()) this.logic(state, "animationForeground", false, performance.now());
       this.refresh(pendingEffects);
       if (drawCurrent && !drawCurrent()) throw new Error("Scene準備要求が失効しました");
@@ -284,6 +304,7 @@ export class SceneView {
       this.#previousDuringDraw = undefined;
     }
     this.#preparations.delete(state);
+    if (state.stalePrefetch?.size) this.#queueAssetRefresh(state, state.stalePrefetch.values());
     if (state.scene.scene === "loading") state.firstDrawAt = performance.now();
     for(const video of [...this.videos])video.stop();this.videos.clear();this.dynamic.clear();
     old?.bgmRequest?.abort();

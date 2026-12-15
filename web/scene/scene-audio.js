@@ -128,9 +128,10 @@ export function prepareSceneAudio(state, reference) {
   return pending;
 }
 
-export function invalidateSceneAudio(state, paths) {
+export function invalidateSceneAudio(state, paths, onlyReference) {
   const invalidated = [];
   for (const [reference, reads] of state.audioReads ?? []) {
+    if (onlyReference !== undefined && reference !== onlyReference) continue;
     if (![...reads.paths].some(path => paths.has(path))) continue;
     reads.cancel();
     state.audioReads.delete(reference);
