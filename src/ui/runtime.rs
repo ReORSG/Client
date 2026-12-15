@@ -2,7 +2,7 @@ use super::scene::Scene;
 use scene_logic::{
     edit::{AssetRef, Kind},
     index::SceneIndex,
-    transition::{Controller, Identity, SceneName, Ticket},
+    transition::{Controller, Identity, SceneName, Ticket, valid_condition_name},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -164,12 +164,7 @@ impl Runtime {
                 Ok(Value::Null)
             }
             "condition" => {
-                if !a[0].as_str().is_some_and(|s| {
-                    !s.is_empty()
-                        && s.len() <= 128
-                        && s.bytes().all(|b| b.is_ascii_alphabetic() || b == b'_')
-                }) || a[1] != true
-                {
+                if !a[0].as_str().is_some_and(valid_condition_name) || a[1] != true {
                     return Err("invalid condition binding");
                 }
                 Ok(Value::Null)
