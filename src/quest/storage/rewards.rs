@@ -526,9 +526,11 @@ pub(super) fn read_applied_reward(
 }
 
 pub(super) fn is_unacknowledged(result: &Value) -> bool {
+    if result["outcome"] == "defeat" {
+        return result["reward_applied"] == true || result["reward_receipt_acknowledged"] == true;
+    }
     // A confirmation without a persisted receipt still requires recovery validation.
-    result["outcome"] != "defeat"
-        && (result["reward_receipt_acknowledged"] != true || result["reward_applied"] != true)
+    result["reward_receipt_acknowledged"] != true || result["reward_applied"] != true
 }
 
 pub(super) fn pending_reward(state: &Value) -> Result<Value, &'static str> {
@@ -537,6 +539,9 @@ pub(super) fn pending_reward(state: &Value) -> Result<Value, &'static str> {
         .filter(|(_, result)| is_unacknowledged(result))
         .min_by_key(|(_, result)| integer(&result["quest_run_id"]).unwrap_or(MAX_SAFE));
     if let Some((key, result)) = pending {
+        if result["outcome"] == "defeat" {
+            return Err("敗北結果に報酬の受取記録があります。保存データを保持しました。");
+        }
         if result["result_finalized"] != true {
             return Err("Quest結果の確定状態が不正です。保存データを保持しました。");
         }
