@@ -328,24 +328,20 @@ fn receive_with_reductions(
         Some(plan) => (plan.item_totals, Some(plan.reductions)),
         None => (finalized_reward_totals(&result)?, None),
     };
-    let participants = if let Some(participants) = result.get("episode_participants") {
-        participants
-            .as_array()
-            .ok_or("Invalid Episode participants")?
-            .iter()
-            .map(|id| id.as_str().ok_or("Invalid Episode participant"))
-            .collect::<Result<Vec<_>, _>>()?
-    } else {
-        // Older finalized results identify participants only through positive awards.
-        finalized_episode_points(&result, state)?
-            .into_iter()
-            .flat_map(|points| points.iter())
-            .filter_map(|(id, amount)| (integer(amount).unwrap_or(0) > 0).then_some(id.as_str()))
-            .collect()
-    };
+    let awards = finalized_episode_points(&result, state)?;
+    let mut participants: std::collections::BTreeSet<_> = awards
+        .into_iter()
+        .flat_map(|points| points.iter())
+        .filter_map(|(id, amount)| (integer(amount).unwrap_or(0) > 0).then_some(id.as_str()))
+        .collect();
+    // A display-only participant list must not stop receipt of the finalized awards.
+    if let Some(saved) = result["episode_participants"].as_array() {
+        participants.extend(saved.iter().filter_map(Value::as_str).filter(|id| {
+            crate::serialization::json::canonical_u32(id).is_ok()
+        }));
+    }
     let mut episode_summary = Map::new();
     for id in participants {
-        crate::serialization::json::canonical_u32(id).map_err(|_| "Invalid Episode participant")?;
         let before = saved_episode_points(state, id);
         episode_summary.insert(
             id.to_owned(),
