@@ -58,13 +58,17 @@ async function checkedInstalledBytes(entry) {
   return checkedFileBytes(entry, await openInstalledEntry(entry));
 }
 
-export async function readVerifiedCatalogManifest(marker, missingReason) {
+export async function readVerifiedCatalogManifest(marker, missingReason, stage) {
   let manifest;
   try {
     if (marker.clientBuildId) manifest = await readBuildGameAssetsManifest(marker.clientBuildId, marker.build);
     else {
-      const stage = await opfsDirectory(stagePath(marker.source, marker.revision));
-      manifest = await readFile(stage, MANIFEST);
+      const directory = stage ?? await opfsDirectory(stagePath(marker.source, marker.revision));
+      const file = await readDirectoryFile(directory, MANIFEST);
+      const limit = assetPolicy("jsonByteLimit");
+      if (!limit.ok) return limit;
+      if (file.size > limit.value) return corruptData("game_assets", MANIFEST, "json_size_limit_exceeded");
+      manifest = await fileBytes(file);
     }
   } catch (error) {
     if (error.name === "NotFoundError") return missingData("game_assets", MANIFEST, missingReason);

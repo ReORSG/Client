@@ -1,7 +1,7 @@
 import {CatalogQuestSession} from "../../quest/battle/catalog-quest-session.js";
 import {readCharacterNameCollections, readCharacterRarities, readInitialOwnershipCollections} from "./character-name-collections.js";
 import {CharacterFallback} from "./character-fallback.js";
-import {boundary, digest, fail, ok, assetPolicy, opfsDirectory} from "../../shared/io.js";
+import {boundary, fail, ok, assetPolicy, opfsDirectory} from "../../shared/io.js";
 import {corruptData} from "../distribution/distribution-errors.js";
 import {guardedWrite, generation, offlineTransaction} from "../storage/offline-store.js";
 import {persistInitialOwnership, readOfflineHomeProgress} from "../../economy/offline-economy.js";
@@ -484,9 +484,9 @@ export class GameAssets {
   }
   async #readStage({source, revision, build, unavailable = [], materialized = false}, onProgress, candidate, signal) {
     const stage = await opfsDirectory(stagePath(source, revision));
-    const raw = await readFile(stage, MANIFEST);
-    if (await digest(raw) !== revision) return corruptData("game_assets", MANIFEST, "hash_mismatch");
-    const parsed = parseGameAssetsManifest(this.#wasm, raw);
+    const raw = await readVerifiedCatalogManifest({source, revision}, "missing_saved_file", stage);
+    if (!raw.ok) return raw;
+    const parsed = parseGameAssetsManifest(this.#wasm, raw.value);
     if (!parsed.ok) return parsed;
     const {text, files: entries} = parsed.value;
     const saved = await collectSavedEntries(this.#wasm, stage, entries, {unavailable, materialized}, onProgress, signal);
