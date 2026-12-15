@@ -25,7 +25,8 @@ import {createStartupProgress, showStartupRecovery} from "../web/data/startup/st
 
 test("normal Client startup requires the fixed Build selected by durable state", async t => {
   const root = "https://client.test/play/";
-  const active = {id:42, manifestHash:"a".repeat(64)};
+  const active = {id:42, manifestHash:"a".repeat(64), active_revision:3,
+    dictionary:{generation_id:6, dictionary_version:4, manifest_sha256:"c".repeat(64)}};
   const redirects = [];
   let persisted = {};
   let status = {ok:true, active, pending:false};
@@ -51,6 +52,14 @@ test("normal Client startup requires the fixed Build selected by durable state",
   persisted = {active};
   status = {...status, active:{...active, manifestHash:"b".repeat(64)}};
   assert.equal((await resolveStartupBuild(42)).startupCode, "CLIENT_BUILD_MISMATCH");
+  for (const changed of [
+    {...active, active_revision:4},
+    {...active, dictionary:{...active.dictionary, generation_id:7}},
+    {...active, dictionary:{...active.dictionary, manifest_sha256:"d".repeat(64)}},
+  ]) {
+    status = {...status, active:changed};
+    assert.equal((await resolveStartupBuild(42)).startupCode, "CLIENT_BUILD_MISMATCH");
+  }
   status = {...status, active};
   assert.deepEqual((await resolveStartupBuild(42)).value.active, active);
 });

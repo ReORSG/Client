@@ -27,9 +27,15 @@ export async function resolveStartupBuild(pageId) {
       startupCode:"CLIENT_BUILD_ACTIVE_MISSING"};
   }
   const resolved = await requestBuildWorker("client-build-status");
-  if (!resolved?.ok || !resolved.active || resolved.active.id !== pageId || resolved.active.id !== expected.id ||
-      resolved.active.manifestHash !== expected.manifestHash ||
-      Boolean(trial) !== resolved.pending || (trial && trial.id !== resolved.trialId))
+  const running = resolved?.active;
+  if (!resolved?.ok || !running || running.id !== pageId || running.id !== expected.id ||
+      running.manifestHash !== expected.manifestHash || running.cacheName !== expected.cacheName ||
+      running.active_revision !== expected.active_revision ||
+      running.dictionary?.dictionary_version !== expected.dictionary?.dictionary_version ||
+      running.dictionary?.generation_id !== expected.dictionary?.generation_id ||
+      running.dictionary?.manifest_sha256 !== expected.dictionary?.manifest_sha256 ||
+      Boolean(trial) !== resolved.pending ||
+      (trial && (trial.id !== resolved.trialId || trial.previousRevision !== resolved.baseRevision)))
     return {...fail("起動中のページと保存済みClient Buildが一致しません。ページを再読み込みしてください。"),
       startupCode:"CLIENT_BUILD_MISMATCH"};
   return ok({...resolved, interrupted:state.interrupted});
