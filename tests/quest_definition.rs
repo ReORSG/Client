@@ -55,8 +55,10 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         })].into(),
         ..Default::default()
     };
+    let ranks = [(1001, 2), (1003, 3), (1009, 1)].into();
     let prepared =
-        prepare_initial_quest_economy(&initial_sources, InitialOwnership::Standard).unwrap();
+        prepare_initial_quest_economy(&initial_sources, InitialOwnership::Standard, &ranks)
+            .unwrap();
     assert!(
         prepared
             .verify_party_readback(&prepared.party_payload.to_string())
@@ -75,6 +77,22 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert!(prepared.verify_party_readback(&duplicate_revision).is_err());
     let economy = prepared.economy;
+    assert_eq!(economy["progress_initialized"], true);
+    assert_eq!(economy["ownership_mode"], "standard");
+    assert_eq!(
+        economy["leader"],
+        json!({"owned_instance_id":3,"character_id":1009})
+    );
+    assert_eq!(economy["story_unlock_all"], false);
+    assert_eq!(economy["first_reward_eligibility_lost"], false);
+    assert!(
+        prepare_initial_quest_economy(
+            &initial_sources,
+            InitialOwnership::Standard,
+            &[(1001, 2), (1003, 3)].into(),
+        )
+        .is_err()
+    );
     let empty_settings = json!({
         "quest_arena_ability_ids":[0,0],
         "guild_battle_ability_ids":[0,0],

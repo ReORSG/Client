@@ -1,5 +1,6 @@
 use super::party::MAX_REVISION;
 use crate::assets::{character_source::base_character_id, game_assets::Sources};
+use game_logic::model::Rarity;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -28,10 +29,19 @@ impl InitialQuestEconomy {
     }
 }
 
+/// Prepare a new Origin's economy after first-connection checks and explicit mode selection.
+/// Existing progress and its irreversible reward eligibility require the reset contract.
 pub fn prepare_initial_quest_economy(
     sources: &Sources,
     ownership: super::storage::InitialOwnership<'_>,
+    ranks: &BTreeMap<u32, u8>,
 ) -> Result<InitialQuestEconomy, String> {
+    use super::storage::InitialOwnership;
+    let mode = match &ownership {
+        InitialOwnership::Standard => "standard",
+        InitialOwnership::UltraAndSuperSuperRareComplete(_) => "ur_ssr_complete",
+        InitialOwnership::FullComplete => "full_complete",
+    };
     let mut economy = super::storage::initial_state_for(sources, ownership)?;
     let party_payload = initial_quest_parties(sources, &economy, INITIAL_PARTY_REVISION)?;
     let inventory = super::storage::owned_inventory(&economy)?
@@ -48,11 +58,53 @@ pub fn prepare_initial_quest_economy(
         .filter_map(|slot| slot["owned_instance_id"].as_u64().filter(|&id| id > 0))
         .map(|id| (id.to_string(), unequipped.clone()))
         .collect::<serde_json::Map<_, _>>();
+    let leader = initial_leader(sources, inventory, ranks)?;
     economy["owned_unit_settings"] = Value::Object(settings);
+    economy["progress_initialized"] = json!(true);
+    economy["ownership_mode"] = json!(mode);
+    economy["story_unlock_all"] = json!(false);
+    economy["first_reward_eligibility_lost"] = json!(false);
+    economy["leader"] = leader;
     Ok(InitialQuestEconomy {
         economy,
         party_payload,
     })
+}
+
+fn initial_leader(
+    sources: &Sources,
+    inventory: &[Value],
+    ranks: &BTreeMap<u32, u8>,
+) -> Result<Value, String> {
+    let mut eligible = BTreeMap::new();
+    for (&id, character) in sources
+        .characters
+        .iter()
+        .filter(|(_, character)| character.bp == 0)
+    {
+        let rank = ranks
+            .get(&base_character_id(id))
+            .and_then(|&rank| Rarity::try_from(u32::from(rank)).ok())
+            .ok_or("Missing official rank for a default Quest Character")?;
+        if eligible.insert(rank, character.id).is_some() {
+            return Err("Invalid ranks for the default Quest Characters".into());
+        }
+    }
+    if eligible
+        .keys()
+        .copied()
+        .ne([Rarity::R, Rarity::Sr, Rarity::Ssr])
+    {
+        return Err(
+            "Default Quest Characters must have RARE, SUPER RARE and SUPER SUPER RARE ranks".into(),
+        );
+    }
+    let character_id = eligible[&Rarity::R];
+    let slot = inventory
+        .iter()
+        .find(|slot| slot["character_id"].as_u64() == Some(u64::from(character_id)))
+        .ok_or("Missing owned initial leader")?;
+    Ok(json!({"owned_instance_id":slot["owned_instance_id"],"character_id":character_id}))
 }
 
 pub fn initial_quest_parties(
