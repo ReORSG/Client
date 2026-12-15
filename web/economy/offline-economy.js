@@ -256,7 +256,8 @@ export async function persistInitialOwnership(mode, expectedGeneration, isPrepar
   const validatedJournal = state => {
     const validation = JSON.parse(rustCore().validate_initial_party_journal(JSON.stringify(state)));
     if (!validation.ok) throw new Error(validation.error);
-    return {inventory:checkedInventory(state), parties:state.initial_party_pending};
+    return {mode:state.ownership_mode, leader:state.leader,
+      inventory:checkedInventory(state), parties:state.initial_party_pending};
   };
   const outcome = await boundary(() => withLocks([QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_LOCK,
     ...ASSET_STORAGE_WRITE_LOCKS], async () => {
@@ -307,8 +308,7 @@ export async function persistInitialOwnership(mode, expectedGeneration, isPrepar
       if (state?.initial_party_pending === undefined)
         throw new Error("同期した初回配布の保存記録が見つかりません。");
       const current = validatedJournal(state);
-      if (JSON.stringify(current.inventory) !== JSON.stringify(journal.inventory) ||
-          JSON.stringify(current.parties) !== JSON.stringify(journal.parties))
+      if (JSON.stringify(current) !== JSON.stringify(journal))
         throw new Error("初回配布の同期中に保存データが変更されました。");
       delete state.initial_party_pending;
       return {state, answer:true};
