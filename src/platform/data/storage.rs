@@ -79,28 +79,21 @@ pub fn bind_story_checkpoint_candidate(
 }
 
 #[wasm_bindgen]
-pub fn clear_committed_story_viewing(
+pub fn finalize_committed_quest_party(
     state: &str,
     generation: &str,
     party_id: &str,
     snapshot: &str,
 ) -> String {
     let result = (|| {
-        let mut economy = crate::serialization::json::parse_value(state)?;
         let generation = crate::serialization::json::parse(generation)?;
-        let party_id = crate::serialization::json::parse(party_id)?;
-        let snapshot = crate::serialization::json::parse_value(snapshot)?;
-        let cleared = crate::quest::progress::clear_story_viewing_after_start_for_party(
-            &mut economy,
+        let party_id: u32 = crate::serialization::json::parse(party_id)?;
+        crate::quest::progress::finalize_committed_quest_party(
+            crate::serialization::json::parse_value(state)?,
             generation,
-            Some(party_id),
-            &snapshot,
-        )?;
-        Ok(if cleared {
-            economy
-        } else {
-            serde_json::Value::Null
-        })
+            party_id,
+            snapshot,
+        )
     })();
     crate::platform::response(result)
 }

@@ -80,13 +80,11 @@ async function removeUncommittedCheckpoint(directory) {
 async function finishCheckpointWrite(directory, hasBackup, partyId, committedText) {
   if (partyId !== undefined && partyId !== null) {
     await offlineTransaction((state, control) => {
-      if (state?.initialized !== true) throw new Error("クエスト編成の最終使用枠を保存できません。");
       const generation = deletionPolicy("guard", control, null);
-      const result = JSON.parse(rustCore().clear_committed_story_viewing(
-        JSON.stringify(state), JSON.stringify(generation), JSON.stringify(partyId), committedText));
+      const result = JSON.parse(rustCore().finalize_committed_quest_party(
+        JSON.stringify(state ?? null), JSON.stringify(generation), JSON.stringify(partyId), committedText));
       if (!result.ok) throw new Error(result.error);
-      const committed = result.value ?? state;
-      return {state:{...committed, last_quest_party_id:partyId}};
+      return {state:result.value};
     }, true);
   }
   // Removing the journal first leaves an inert backup if cleanup is interrupted.

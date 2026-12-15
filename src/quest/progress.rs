@@ -501,6 +501,29 @@ pub fn bind_story_viewing_checkpoint(
     Ok(journal.candidate_run_id != Some(run_id))
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn finalize_committed_quest_party(
+    economy: Value,
+    generation: u64,
+    party_id: u32,
+    snapshot: &str,
+) -> Result<Value, String> {
+    if !(1..=super::party_storage::SAVED_PARTY_COUNT).contains(&party_id) {
+        return Err("Invalid committed Quest party ID".into());
+    }
+    let mut verified = super::storage::apply(economy, "recovery", &serde_json::json!([snapshot]))?;
+    let mut economy = verified["state"].take();
+    let snapshot = crate::serialization::json::parse_value(snapshot)?;
+    clear_story_viewing_after_start_for_party(
+        &mut economy,
+        generation,
+        Some(u64::from(party_id)),
+        &snapshot,
+    )?;
+    economy["last_quest_party_id"] = serde_json::json!(party_id);
+    Ok(economy)
+}
+
 /// Consume the journal only after reading back the durable start for this Run.
 pub fn clear_story_viewing_after_start(
     economy: &mut Value,
