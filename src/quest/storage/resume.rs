@@ -126,6 +126,12 @@ pub(super) fn recovery(state: &Value, a: &Value) -> Result<Value, String> {
             return Err("確定した結果と再開データのQuest IDが一致しません。".into());
         }
         if result["outcome"] == "defeat" {
+            if applied(state, run)? {
+                return Err(
+                    "確定した敗北結果が報酬適用台帳と一致しません。保存データを保持しました。"
+                        .into(),
+                );
+            }
             if snapshot["resume_wave_index"] != result["wave_index"] {
                 return Err("確定した敗北結果と再開データのWaveが一致しません。".into());
             }
