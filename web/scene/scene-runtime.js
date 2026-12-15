@@ -363,7 +363,7 @@ export class SceneRuntime {
       }
     }
   }
-  async activate(reference, context) {
+  async activate(reference, context, playEffect) {
     const {activationId, version, generation} = context;
     const previous = this.#activations.get(activationId);
     if (previous) {
@@ -381,12 +381,15 @@ export class SceneRuntime {
     let resolve, reject;
     const result = new Promise((done, failed) => { resolve = done; reject = failed; });
     this.#activations.set(activationId, {reference, version, generation, result});
-    this.#runActivation(reference, context).then(resolve, reject);
+    this.#runActivation(reference, context, playEffect).then(resolve, reject);
     return result;
   }
-  async #runActivation(reference, context) {
+  async #runActivation(reference, context, playEffect) {
     try {
-      const result = await boundary(() => this.#activate(reference, context));
+      const result = await boundary(() => {
+        playEffect?.();
+        return this.#activate(reference, context);
+      });
       return result.ok ? result.value : result;
     } finally { if (this.#core) this.#call("finishActivation"); }
   }

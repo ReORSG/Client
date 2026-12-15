@@ -127,15 +127,16 @@ export class SceneInput {
     const report = (error, code = "SCENE_ACTION_FAILED", detail) => {
       if (this.#core && view.current === origin) view.onError(error, code, detail);
     };
-    if (origin.models.has(pointer.ref)) {
+    const playEffect = () => {
+      if (view.current !== origin || !origin.models.has(pointer.ref)) return;
       try {
         const effect = view.logic(origin, "effectReference", pointer.ref);
         if (effect) view.playAudio(origin, effect, "se");
       }
       catch (error) { report(error.message, "AUDIO_PLAYBACK_FAILED"); }
-    }
+    };
     try {
-      const action = view.activate?.(pointer.ref, activationId);
+      const action = view.activate?.(pointer.ref, activationId, playEffect);
       Promise.resolve(action).then(result => {
         if (result && !result.ok) report(result.error, result.code, result);
       }, error => report(error.message));

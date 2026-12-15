@@ -57,7 +57,7 @@ export function installSceneRetry(view, {runtime, distribution, sceneVersion, sc
   }
   const prepareSceneDictionaries = () => sceneAssets.dictionaryGenerationId === null
     ? boundary(() => sceneAssets.prepareDictionaries()) : ok(null);
-  async function activate(reference, activationId, state) {
+  async function activate(reference, activationId, state, playEffect) {
     if (!current() || view.current !== state) return ok(null);
     if (runtime.questBattle?.stoppingWaveInput) return fail("Wave の終了処理中です。");
     const request = ++sceneRequest;
@@ -69,20 +69,20 @@ export function installSceneRetry(view, {runtime, distribution, sceneVersion, sc
       dictionaryRepair:state?.scene?.scene === "title"};
     const attempted = await boundary(() => runtime.activate(reference, {
       activationId, version: sceneVersion, generation: sceneAssets.dictionaryGenerationId,
-    }));
+    }, playEffect));
     if (!isCurrent(request)) return ok(null);
     const result = attempted.ok ? attempted.value : attempted;
     offerRepair(result, request, state);
     return result;
   }
-  view.activate = (reference, activationId) => {
+  view.activate = (reference, activationId, playEffect) => {
     if (!current()) return Promise.resolve(ok(null));
     const state = view.current;
     const previous = requests.get(activationId);
     if (previous)
       return previous.reference === reference && previous.state === state
         ? previous.result : Promise.resolve(fail("Sceneの操作が失効しました。"));
-    const result = Promise.resolve().then(() => activate(reference, activationId, state));
+    const result = Promise.resolve().then(() => activate(reference, activationId, state, playEffect));
     requests.set(activationId, {reference, state, result});
     return result;
   };

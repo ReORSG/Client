@@ -1993,7 +1993,11 @@ test("touch release activates once and releases browser capture", async () => {
       return "se.confirm";
     },
     playAudio(_state, reference, kind) { effects.push([reference,kind]); },
-    activate(...args){activations.push(args);return {ok:true,value:null};},onError:error=>errors.push(error)};
+    activate(reference, id, playEffect) {
+      activations.push([reference,id]);
+      playEffect();
+      return {ok:true,value:null};
+    },onError:error=>errors.push(error)};
   const input=new SceneInput(view),event={pointerId:1,pointerType:"touch",button:0,clientX:0,clientY:0};
   try {
     input.press(event);
@@ -2040,13 +2044,14 @@ test("touch release activates once and releases browser capture", async () => {
     finish({ok:false,error:"Obsolete scene failure"});
     await Promise.resolve();
     assert.deepEqual(errors,[]);
-    state.models.get("ui.button.a").data.se = "fixture";
     view.playAudio = () => { throw new Error("Audio failed"); };
-    view.activate = () => { throw new Error("Current scene failure"); };
+    view.activate = (_ref, _id, playEffect) => {
+      playEffect();
+      throw new Error("Current scene failure");
+    };
     input.press(event);
     input.release(event);
     assert.deepEqual(errors,["Audio failed","Current scene failure"]);
-    delete state.models.get("ui.button.a").data.se;
     view.activate = ref => activations.push([ref,view.sequence]);
     canvas.releasePointerCapture = id => {
       captures.delete(id);
@@ -2660,11 +2665,14 @@ test("late Button events cannot invoke a business Action after the originating S
     actions++;
     return {ok:true};
   }).ok,true);
+  const effects = [];
   const activate = (activationId, generation) => runtime.activate("ui.button.start",
-    {activationId,version:"version",generation});
+    {activationId,version:"version",generation}, () => effects.push(activationId));
   const first = activate(1, 1);
   const completeFirst = finishEvents;
   const duplicate = activate(1, 1);
+  assert.equal((await activate(99, 1)).ok,false);
+  assert.deepEqual(effects,[1]);
   assert.equal(finishEvents,completeFirst);
   completeFirst({ok:true});
   const success = await first;
@@ -2692,6 +2700,7 @@ test("late Button events cannot invoke a business Action after the originating S
   assert.equal(runtime.active.scene, "home");
   assert.equal((await activate(4, 2)).ok,false);
   assert.equal(actions,1);
+  assert.deepEqual(effects,[1,2,3,4]);
 });
 
 test("a guarded Scene transition prepares the field before committing once", async () => {
