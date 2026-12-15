@@ -6,7 +6,7 @@ import {activateInitialDistribution} from "./distribution-worker.js";
 import {checkPublishedClientBuild, readFixedClientBuild} from "../client-build/client-build-manifests.js";
 import {readDistributionManifest, readStagedDistributionMetadata} from "./distribution-metadata.js";
 import {completeStagedRevision, persistDistributionFiles, reconcileActiveJournal} from "./distribution-persistence.js";
-import {collectDistributionFiles} from "./distribution-downloads.js";
+import {collectDistributionFiles, restoreActiveManifestFile} from "./distribution-downloads.js";
 import {cacheDistributionManifest, readActiveCacheName, writeStaticJournalStage} from "./distribution-files.js";
 import {createDistributionScenes} from "./distribution-scenes.js";
 import {stageClientBuild} from "../client-build/client-build-candidate.js";
@@ -122,7 +122,10 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     const distribution = {...manifest, ...readStagedDistributionMetadata(staged),
       clientVersion:versioned ? identity.client_version : null, readScene, repairScene};
     if (reuseActive) {
-      if (activeBuild) return ok(distribution);
+      if (activeBuild) {
+        const restored = await restoreActiveManifestFile(activeBuild, manifestPath, manifestBytes, signal);
+        return restored.ok ? ok(distribution) : restored;
+      }
       const reconciled = await reconcileActiveJournal(control, journalUrl, verified.value, unavailable);
       return reconciled.ok ? ok(distribution) : reconciled;
     }

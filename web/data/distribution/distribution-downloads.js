@@ -7,6 +7,14 @@ import {buildStorageParts} from "../client-build/client-build-storage.js";
 import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
 import {distributionDownloadPlan} from "./distribution-plan.js";
 
+export async function restoreActiveManifestFile(build, path, bytes, signal) {
+  const parts = buildStorageParts(build.id, path);
+  const entry = {path, size_bytes:bytes.byteLength, sha256:build.manifestHash};
+  const file = await readOpfsFileIfPresent(parts);
+  if (file && (await verifiedBytes(file, entry, "manifest")).ok) return ok(null);
+  return storeStaticFile(parts, bytes, entry, "manifest", signal);
+}
+
 export async function collectDistributionFiles({
   files, baseUrl, cache, stagingCache, priorCache, reuseActive, networkOnly, stageRevision,
   signal, onProgress, scenePaths, unavailable, fixedBuild = false, activeBuild = null, plannedFiles = [], initial = false,
