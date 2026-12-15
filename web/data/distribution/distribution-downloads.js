@@ -114,8 +114,7 @@ async function reconcileActiveFile(build, entry, cache, url, contentType, requir
   if (!cache) return stored;
   const checked = await boundary(() => verifyCachedStaticFile(cache, url, entry, "static"));
   signal?.throwIfAborted();
-  if (!checked.ok) return !requireCache && stored.ok ? stored : checked;
-  const cached = checked.value;
+  const cached = checked.ok ? checked.value : checked;
   if (cached.ok) return stored.ok ? cached : storeStaticFile(parts, cached.value, entry, "static", signal);
   if (!stored.ok) return cached.kind === "missing" && stored.kind !== "missing" ? stored : cached;
   const restored = await boundary(async () => {
