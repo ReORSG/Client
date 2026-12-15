@@ -117,17 +117,34 @@ test("leaving a Scene aborts a transient decoder before it opens", async () => {
   const audio = new AudioSystem();
   audio.context = {state:"running", destination:{}, close(){},
     createGain:() => ({gain:{}, connect(){}, disconnect(){}})};
-  let opening;
-  const voice = audio.play({hash:"voice", open(signal) {
-    opening = signal;
-    return new Promise((_resolve,reject) => signal.addEventListener("abort", () => reject(signal.reason)));
-  }}, "voice");
-  assert.equal(opening.aborted,false);
-  audio.transition();
-  assert.equal(opening.aborted,true);
-  assert.deepEqual(await voice, {ok:false,error:"stale_audio",state:"not_requested"});
-  assert.equal(audio.playbacks.size,0);
-  audio.destroy();
+  try {
+    let opening;
+    const voice = audio.play({hash:"voice", open(signal) {
+      opening = signal;
+      return new Promise((_resolve,reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+    }}, "voice");
+    assert.equal(opening.aborted,false);
+    audio.transition();
+    assert.equal(opening.aborted,true);
+    assert.deepEqual(await voice, {ok:false,error:"stale_audio",state:"not_requested"});
+    assert.equal(audio.playbacks.size,0);
+
+    const slots = [];
+    let closed = 0;
+    const open = () => new Promise(resolve => slots.push(resolve));
+    const stale = audio.play({hash:"old-effect", open}, "se");
+    audio.transition();
+    const replacements = Array.from({length: 5}, (_, i) => audio.play({hash:`next-${i}`, open}, "se"));
+    slots.shift()({request:() => assert.fail("stale decoder must never be pulled"), close(){closed++;}});
+    assert.deepEqual(await stale, {ok:false,error:"stale_audio",state:"not_requested"});
+    assert.equal(closed,1);
+    const overflow = await audio.play({hash:"overflow", open:() => assert.fail("no free SE reservation")}, "se");
+    assert.equal(overflow.dropped,true);
+    audio.transition();
+    for (const finish of slots) finish({request:() => assert.fail("stale decoder must never be pulled"), close(){closed++;}});
+    assert.ok((await Promise.all(replacements)).every(result => result.error === "stale_audio"));
+    assert.equal(closed,6);
+  } finally {audio.destroy();}
 });
 
 test("matching BGM can finish its in-flight initial decode for the new Scene", async () => {

@@ -152,10 +152,6 @@ export class AudioSystem {
         else playback.stop();
         return {ok:false,error:"stale_audio",state:"not_requested"};
       }
-      if (kind === "se" && !this.#policy("effectReady", playback.id)) {
-        playback.stop();
-        return {ok:false,error:"stale_audio",state:"not_requested"};
-      }
       playback.clock = new (rustCore().AudioClock)(context.currentTime);
       if (prepared) {
         const node = prepared.node ?? pcmNode(context, prepared.first, resource.sampleRate);
@@ -210,6 +206,10 @@ export class AudioSystem {
           if (!(part.pcm instanceof Float32Array) || typeof resource.sampleRate !== "number")
             throw new Error("Invalid worker PCM");
           if (part.pcm.length) {
+            if (kind === "se" && !playback.started && !this.#policy("effectReady", playback.id)) {
+              playback.stop();
+              return;
+            }
             const node = pcmNode(context, part.pcm, resource.sampleRate);
             schedulePcm(context, gain, playback, node, resource.sampleRate);
             playback.started = true;
