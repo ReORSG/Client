@@ -1,5 +1,6 @@
+use super::categories;
 use super::paths::{category, parse_asset_allowlist, safe_deletion_path};
-use super::{categories, counter};
+use crate::serialization::value::{positive_safe_u64, safe_u64};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -7,8 +8,8 @@ pub fn initial_control() -> Value {
     json!({"generation":0,"next_operation_id":1,"pending":null})
 }
 pub fn guard(control: &Value, expected: &Value) -> Result<Value, &'static str> {
-    let generation = counter(&control["generation"])?;
-    counter(&control["next_operation_id"])?;
+    let generation = safe_u64(&control["generation"]).ok_or("Invalid deletion counter")?;
+    positive_safe_u64(&control["next_operation_id"]).ok_or("Invalid deletion counter")?;
     if !control["pending"].is_null() {
         return Err("Local deletion recovery is required");
     }
@@ -18,13 +19,13 @@ pub fn guard(control: &Value, expected: &Value) -> Result<Value, &'static str> {
     Ok(json!(generation))
 }
 pub fn resume(control: &Value, allowed: &Value) -> Result<Value, &'static str> {
-    let generation = counter(&control["generation"])?;
-    let next = counter(&control["next_operation_id"])?;
+    positive_safe_u64(&control["generation"]).ok_or("Invalid deletion counter")?;
+    let next =
+        positive_safe_u64(&control["next_operation_id"]).ok_or("Invalid deletion counter")?;
     let journal = &control["pending"];
-    let id = counter(&journal["id"])?;
-    if id == 0 || id >= next || generation == 0 {
-        return Err("Invalid deletion journal ID");
-    }
+    positive_safe_u64(&journal["id"])
+        .filter(|&id| id < next)
+        .ok_or("Invalid deletion journal ID")?;
     let selected = categories(&journal["categories"])?;
     let mut paths = BTreeSet::new();
     let mut allowlist = None;

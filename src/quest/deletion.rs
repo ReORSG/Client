@@ -144,6 +144,9 @@ pub fn prepare(
         return Err("Resume the pending deletion first");
     }
     let generation = counter(&control["generation"])?;
+    if counter(&control["next_operation_id"])? == 0 {
+        return Err("Invalid deletion operation ID");
+    }
     let selected = categories(&selection["categories"])?;
     let allowed = parse_asset_allowlist(allowed)?;
     let paths: BTreeSet<String> = serde_json::from_value(selection["assetPaths"].clone())
@@ -185,10 +188,7 @@ pub fn prepare(
     let mut preview = state.clone();
     if selected.contains("history") {
         require_defeat_history_ready(state, selection)?;
-        super::progress::clear_defeated_story_return_for_history(
-            &mut preview,
-            counter(&control["generation"])?,
-        )?;
+        super::progress::clear_defeated_story_return_for_history(&mut preview, generation)?;
     }
     let items = selected_items(state, &selected, &selection["masterItemIds"])?;
     if economic {
