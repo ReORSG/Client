@@ -4,7 +4,7 @@ import {CharacterFallback} from "./character-fallback.js";
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory} from "../../shared/io.js";
 import {corruptData} from "../distribution/distribution-errors.js";
 import {guardedWrite, generation, offlineTransaction} from "../storage/offline-store.js";
-import {readOfflineHomeProgress} from "../../economy/offline-economy.js";
+import {persistInitialOwnership, readOfflineHomeProgress} from "../../economy/offline-economy.js";
 import {quoteCatalogDraw, saveCatalogDraw} from "../../economy/gacha-session.js";
 import {DisplayModelSessions} from "../../quest/display-settings/display-model-sessions.js";
 import {recoverManagedRevision} from "../managed-assets/managed-asset-publication.js";
@@ -159,19 +159,26 @@ export class GameAssets {
       ids => readCharacterRarities(this.#characterAssets, ids, {storageLocked:true}));
   }
   initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
-  async prepareInitialOwnership(mode) {
+  async prepareInitialOwnership(mode, {storageLocked = false} = {}) {
     const prepared = await boundary(async () => {
       const core = this.#core;
       const published = this.#published;
       const modeJson = JSON.stringify(mode);
       const ids = JSON.parse(core.initial_ownership_rank_ids(modeJson));
       if (!ids.ok) throw new Error(ids.error);
-      const collections = await readInitialOwnershipCollections(this.#characterAssets, ids.value);
+      const collections = await readInitialOwnershipCollections(this.#characterAssets, ids.value, {storageLocked});
       if (core !== this.#core || published !== this.#published)
         throw new Error("初回配布の準備中にゲームデータが変更されました。");
       return JSON.parse(core.prepare_initial_ownership(modeJson, JSON.stringify(collections)));
     });
     return prepared.ok ? prepared.value : prepared;
+  }
+  commitInitialOwnership(mode, expectedGeneration, isPreparationCurrent) {
+    const core = this.#core;
+    const published = this.#published;
+    return persistInitialOwnership(mode, expectedGeneration,
+      () => core === this.#core && published === this.#published && isPreparationCurrent(),
+      selected => this.prepareInitialOwnership(selected, {storageLocked:true}));
   }
   itemBalances(state) { return JSON.parse(this.#core.item_balances(JSON.stringify(state))); }
   async homeProgress() {
