@@ -1,4 +1,4 @@
-use super::scene::{Scene, Transition};
+use super::scene::Scene;
 use scene_logic::{index::SceneIndex, transition::SceneName};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -130,21 +130,11 @@ impl Runtime {
         conditions: Option<&BTreeSet<&str>>,
     ) -> Result<Value, String> {
         for (reference, transition) in scene.button_transitions()? {
-            let issue =
-                match transition {
-                    Transition::Normal { scene } => (!self.index.contains_key(&scene))
-                        .then(|| json!({"reference":reference,"scene":scene})),
-                    Transition::Conditional { routes } => routes.iter().find_map(|route| {
-                        let missing_scene = !self.index.contains_key(&route.scene);
-                        let missing_condition = conditions
-                            .is_some_and(|names| !names.contains(route.condition.as_str()));
-                        (missing_scene || missing_condition).then(|| json!({
-                        "reference":reference,"scene":route.scene,"condition":route.condition,
-                        "missingScene":missing_scene,"missingCondition":missing_condition,
-                    }))
-                    }),
-                };
-            if let Some(issue) = issue {
+            if let Some(issue) = transition.reference_issue(
+                &reference,
+                |scene| self.index.contains_key(scene.as_str()),
+                |condition| conditions.is_none_or(|names| names.contains(condition)),
+            )? {
                 return Ok(issue);
             }
         }

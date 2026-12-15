@@ -415,6 +415,9 @@ fn hidden_event_buttons_require_valid_scene_routes_before_they_are_shown() {
     let issue = state.transition_issue(&parsed, None).unwrap();
     assert_eq!(issue["missingScene"], true);
     assert_eq!(issue["missingCondition"], false);
+    let issue = state.call("transitionIssue", &json!([scene, []])).unwrap();
+    assert_eq!(issue["missingScene"], true);
+    assert_eq!(issue["missingCondition"], true);
     scene["assets"]["ui"]["toggle button"]["parent"]["events"][0]["asset"]["data"]["transition"] = json!({
         "mode":"conditional","routes":[{"condition":"invalid condition","scene":"title"}]
     });

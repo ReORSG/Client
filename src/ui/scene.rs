@@ -658,78 +658,33 @@ impl Transition {
                 })
         })
     }
-}
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Ticket {
-    pub request: u64,
-    pub version: String,
-    pub generation: u64,
-    pub scene: String,
-}
-
-#[derive(Default)]
-pub struct SceneController {
-    serial: u64,
-    active: Option<Scene>,
-    pending: Option<Ticket>,
-}
-impl SceneController {
-    pub fn active(&self) -> Option<&Scene> {
-        self.active.as_ref()
-    }
-    pub fn pending(&self) -> Option<&Ticket> {
-        self.pending.as_ref()
-    }
-    pub fn begin(
-        &mut self,
-        scene: String,
-        version: String,
-        generation: u64,
-    ) -> Result<Ticket, String> {
-        if self.pending.is_some() {
-            return Err("scene transition already pending".into());
-        }
-        if !valid_name(&scene) || version.is_empty() {
-            return Err("invalid transition identity".into());
-        }
-        self.serial = self
-            .serial
-            .checked_add(1)
-            .ok_or("transition serial overflow")?;
-        let ticket = Ticket {
-            request: self.serial,
-            version,
-            generation,
-            scene,
-        };
-        self.pending = Some(ticket.clone());
-        Ok(ticket)
-    }
-    pub fn commit(
-        &mut self,
-        ticket: &Ticket,
-        prepared: Scene,
-        ready: &BTreeSet<String>,
-    ) -> Result<(), String> {
-        if self.pending.as_ref() != Some(ticket) {
-            return Err("stale scene completion".into());
-        }
-        if prepared.scene != ticket.scene
-            || prepared.critical.iter().any(|key| !ready.contains(key))
-        {
-            return Err("SceneReady is false".into());
-        }
-        self.active = Some(prepared);
-        self.pending = None;
-        Ok(())
-    }
-    pub fn fail(&mut self, ticket: &Ticket) -> bool {
-        if self.pending.as_ref() == Some(ticket) {
-            self.pending = None;
-            true
-        } else {
-            false
-        }
+    pub(super) fn reference_issue(
+        &self,
+        reference: &str,
+        known_scene: impl Fn(SceneName<'_>) -> bool,
+        known_condition: impl Fn(&str) -> bool,
+    ) -> Result<Option<Value>, String> {
+        self.with_shared(|transition| {
+            let errors = transition.diagnostics(known_scene, known_condition);
+            if errors.is_empty() {
+                return Ok(None);
+            }
+            Ok(match self {
+                Self::Normal { scene } => Some(serde_json::json!({"reference":reference,"scene":scene})),
+                Self::Conditional { routes } => routes.iter().find_map(|route| {
+                    let missing_scene = errors.iter().any(|error| {
+                        matches!(error, RouteError::MissingScene(scene) if scene.as_str() == route.scene)
+                    });
+                    let missing_condition = errors.iter().any(|error| {
+                        matches!(error, RouteError::UnboundCondition(condition) if *condition == route.condition)
+                    });
+                    (missing_scene || missing_condition).then(|| serde_json::json!({
+                        "reference":reference,"scene":route.scene,"condition":route.condition,
+                        "missingScene":missing_scene,"missingCondition":missing_condition,
+                    }))
+                }),
+            })
+        })
     }
 }
