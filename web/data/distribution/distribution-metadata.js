@@ -62,14 +62,20 @@ export async function readDistributionManifest({
       signal?.throwIfAborted();
       downloaded = read.ok ? read.value : read;
     }
-    if (activeBuild && (!downloaded?.ok || savedManifestHash !== activeBuild.manifestHash ||
-        await digest(downloaded.value) !== activeBuild.manifestHash)) {
-      const stored = await readOpfsFileIfPresent(buildStorageParts(activeBuild.id, manifestPath));
-      if (stored) {
-        downloaded = await readBoundedBody(new Response(stored), limit, undefined, signal);
-        savedManifestHash = activeBuild.manifestHash;
-        cacheToRestore = activeCache;
-        context.source = "active_opfs";
+    if (activeBuild) {
+      if (downloaded?.ok && await digest(downloaded.value) === activeBuild.manifestHash) {
+        if (savedManifestHash !== activeBuild.manifestHash) {
+          savedManifestHash = activeBuild.manifestHash;
+          cacheToRestore = activeCache;
+        }
+      } else {
+        const stored = await readOpfsFileIfPresent(buildStorageParts(activeBuild.id, manifestPath));
+        if (stored) {
+          downloaded = await readBoundedBody(new Response(stored), limit, undefined, signal);
+          savedManifestHash = activeBuild.manifestHash;
+          cacheToRestore = activeCache;
+          context.source = "active_opfs";
+        }
       }
     }
     if (!downloaded) return {...missingData("manifest", manifestPath, "missing_cached_file"),
