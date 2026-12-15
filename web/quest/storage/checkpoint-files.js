@@ -168,14 +168,11 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
       : checkpointRecoveryFailure(finished, "clean_checkpoint_journal", checkpointWriteJournal);
   }
   // createWritable keeps the prior committed file until close succeeds.
-  let cancelled = false;
+  const cancellation = new Error(expiredCheckpointWrite);
   const written = await boundary(() => writeFile(directory, checkpointName, text, () => {
-    if (current && !current()) {
-      cancelled = true;
-      throw new Error(expiredCheckpointWrite);
-    }
+    if (current && !current()) throw cancellation;
   }));
-  if (cancelled) return cancelCheckpointClose(directory, previousBytes);
+  if (written.exception === cancellation) return cancelCheckpointClose(directory, previousBytes);
   if (!written.ok) return checkpointRecoveryFailure(written, "write_checkpoint");
   const readback = await boundary(() => checkpointBytesMatch(directory, "quest.json", expected));
   if (!readback.ok) return checkpointRecoveryFailure(readback, "read_checkpoint");

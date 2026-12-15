@@ -139,12 +139,20 @@ export async function writeFile(directory, name, bytes, beforeCommit) {
   requireNormalClientStorage();
   const handle = await directory.getFileHandle(name, {create: true});
   const writer = await handle.createWritable();
+  let checkingCommit = false;
   try {
     await writer.write(bytes);
+    checkingCommit = true;
     beforeCommit?.();
+    checkingCommit = false;
     await writer.close();
   } catch (error) {
-    try { await writer.abort(); } catch { /* Browser may already have aborted the stream. */ }
+    try {
+      await writer.abort();
+    } catch (abortError) {
+      if (checkingCommit) throw new AggregateError([error, abortError], "書き込みの中断を確認できませんでした。");
+      // A stream that failed during write or close may already be aborted.
+    }
     throw error;
   }
 }
