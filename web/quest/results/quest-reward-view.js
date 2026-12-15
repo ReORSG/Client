@@ -123,8 +123,15 @@ export class QuestRewardView {
     for (const reward of result.fixed_rewards ?? []) items.push(`固定報酬 ${label(reward)}`);
     for (const reward of result.drops ?? []) items.push(`ドロップ ${label(reward)}`);
     if (result.gold_reward) items.push(label(result.gold_reward));
-    for (const [id, {points, level}] of Object.entries(result.episode_summary ?? {}))
+    const episode = new Map(Object.entries(result.episode_summary ?? {}));
+    const savedOrder = Array.isArray(result.episode_participant_order) ? result.episode_participant_order : [];
+    const order = new Set([...savedOrder.map(String), ...episode.keys()]);
+    for (const id of order) {
+      const summary = episode.get(id);
+      if (!summary) continue;
+      const {points, level} = summary;
       items.push(`${labels.get(Number(id)) || `Character ID ${id}`} の Episode Pt ${points} ／ EpLv ${level}`);
+    }
     if (result.episode_display_issue === "missing_participants")
       items.push("参加者の保存情報がないため、確定したEpisode Ptのみ表示します。");
     if (result.episode_display_issue === "invalid_participants")

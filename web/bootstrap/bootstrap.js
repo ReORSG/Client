@@ -780,12 +780,20 @@ function renderQuestRewards(result) {
   questRewards.hidden = !result;
   if (!result) return;
   const label = ({item_id, count}) => `Item ID ${item_id} × ${count}`;
+  const episode = new Map(Object.entries(result.episode_summary ?? {}));
+  const savedOrder = Array.isArray(result.episode_participant_order) ? result.episode_participant_order : [];
+  const order = new Set([...savedOrder.map(String), ...episode.keys()]);
+  const episodeLines = [];
+  for (const id of order) {
+    const summary = episode.get(id);
+    if (summary)
+      episodeLines.push(`Character ID ${id} の Episode Pt ${summary.points} ／ EpLv ${summary.level}`);
+  }
   const lines = [
     ...(result.fixed_rewards ?? []).map(item => `固定報酬 ${label(item)}`),
     ...(result.drops ?? []).map(item => `ドロップ ${label(item)}`),
     ...(result.gold_reward ? [`Gold × ${result.gold_reward.count}`] : []),
-    ...Object.entries(result.episode_summary ?? {}).map(([id, {points, level}]) =>
-      `Character ID ${id} の Episode Pt ${points} ／ EpLv ${level}`),
+    ...episodeLines,
     ...(result.recovery_reductions?.items ?? []).map(({item_id, reduction}) =>
       `容量調整済み Item ID ${item_id} −${reduction}`),
     ...(result.recovery_reductions?.episode ?? []).map(({character_id, reduction}) =>
