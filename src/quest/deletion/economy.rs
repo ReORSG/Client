@@ -80,6 +80,7 @@ fn applied(state: &Value, next_run: u64) -> Result<BTreeSet<u64>, &'static str> 
 pub(super) fn validate_reward_history(state: &Value) -> Result<(), &'static str> {
     let next_run = positive_safe_u64(&state["next_run_id"]).ok_or("Invalid Quest Run counter")?;
     let ids = applied(state, next_run)?;
+    let clear_flags = crate::quest::storage::quest_clear_flags(state)?;
     for (key, result) in state["results"]
         .as_object()
         .ok_or("Invalid reward history")?
@@ -106,6 +107,15 @@ pub(super) fn validate_reward_history(state: &Value) -> Result<(), &'static str>
             || !ids.contains(&run)
         {
             return Err("Quest result does not match the applied Run ledger");
+        }
+        if result.get("quest_id").is_some() || result["result_finalized"] == true {
+            let quest_id = result["quest_id"]
+                .as_u64()
+                .and_then(|id| u32::try_from(id).ok())
+                .ok_or("Invalid Quest ID in confirmed history")?;
+            if !clear_flags.contains_key(&format!("{quest_id}.json")) {
+                return Err("Applied Quest reward is missing its clear flag");
+            }
         }
     }
     Ok(())

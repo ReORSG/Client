@@ -3866,7 +3866,7 @@ test("managed data switch waits for checkpoints and unacknowledged Quest rewards
     const state = {initialized:true,story_read_flags:{},quest_clear_flags:{}, balances:{}, next_run_id:2, applied_runs:[], results:{"1":result}};
     env.records.set("state", state);
     assert.equal(await questBlocksDataSwitch(), true);
-    env.records.set("state", {...state, applied_runs:[1],
+    env.records.set("state", {...state, applied_runs:[1], quest_clear_flags:{"1.json":true},
       results:{"1":{...result, reward_applied:true, reward_receipt_acknowledged:true}}});
     assert.equal(await questBlocksDataSwitch(), false);
   } finally {
