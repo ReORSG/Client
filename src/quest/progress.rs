@@ -131,6 +131,31 @@ struct StoryViewingJournal {
 }
 
 const STORY_JOURNAL: &str = "story_viewing_pending";
+const QUEST_RETURN_PENDING: &str = "quest_return_pending";
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct StoryQuestReturn {
+    run_id: u64,
+    quest_id: u32,
+    generation: u64,
+    selection: serde_json::Map<String, Value>,
+}
+
+pub(crate) fn take_story_quest_return(
+    economy: &mut Value,
+    run_id: u64,
+    quest: &Value,
+) -> Option<Value> {
+    let saved = &economy[QUEST_RETURN_PENDING];
+    let context = StoryQuestReturn::deserialize(saved).ok()?;
+    if context.run_id != run_id || *quest != context.quest_id {
+        return None;
+    }
+    let return_context = saved.clone();
+    economy[QUEST_RETURN_PENDING] = Value::Null;
+    Some(return_context)
+}
 
 /// An existing viewing request must finish or be resolved before unrelated admission.
 pub fn check_story_quest_admission(economy: &Value, quest_id: &Value) -> Result<(), &'static str> {
@@ -296,6 +321,14 @@ pub fn clear_story_viewing_after_start(
     {
         return Err("保存済みのQuest開始とストーリー閲覧が一致しません。".into());
     }
+    let run_id = journal.candidate_run_id.ok_or("QuestRunIDが不正です。")?;
+    economy[QUEST_RETURN_PENDING] = serde_json::to_value(StoryQuestReturn {
+        run_id,
+        quest_id: journal.target.quest_id,
+        generation,
+        selection: journal.target.selection,
+    })
+    .map_err(|error| error.to_string())?;
     economy[STORY_JOURNAL] = Value::Null;
     Ok(true)
 }

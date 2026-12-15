@@ -203,6 +203,29 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         Ok(false)
     );
     assert_eq!(started["story_read_flags"]["11101"], true);
+    let unrelated = reorsg_client::quest::storage::apply(
+        started.clone(),
+        "finalize",
+        &json!([1, 11101, [], []]),
+    )
+    .unwrap();
+    assert!(unrelated["answer"].get("return_context").is_none());
+    assert_eq!(
+        unrelated["state"]["quest_return_pending"],
+        started["quest_return_pending"]
+    );
+    let finalized =
+        reorsg_client::quest::storage::apply(started, "finalize", &json!([2, 11101, [], []]))
+            .unwrap();
+    assert_eq!(finalized["answer"]["return_context"]["run_id"], 2);
+    assert!(finalized["state"]["quest_return_pending"].is_null());
+    let receipt =
+        reorsg_client::quest::storage::apply(finalized["state"].clone(), "receive", &json!([2]))
+            .unwrap();
+    assert_eq!(
+        receipt["answer"]["return_context"],
+        finalized["answer"]["return_context"]
+    );
     assert!(cancel_completed_story_viewing(&mut viewing, &target(), true).is_err());
     assert!(cancel_completed_story_viewing(&mut viewing, &stale, false).is_err());
     assert_eq!(viewing, completed);

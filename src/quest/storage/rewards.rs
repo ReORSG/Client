@@ -136,6 +136,9 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
     if let Some(breakdown) = breakdown {
         result["gold_breakdown"] = breakdown.clone();
     }
+    if let Some(context) = crate::quest::progress::take_story_quest_return(state, run, &a[1]) {
+        result["return_context"] = context;
+    }
     state["results"][&key] = result.clone();
     Ok(result)
 }
