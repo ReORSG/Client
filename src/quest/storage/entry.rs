@@ -42,7 +42,7 @@ pub(super) fn pending_entry(state: &Value) -> Result<Option<&Value>, &'static st
         || defeated["outcome"] != "defeat"
         || defeated["quest_id"] != journal["quest_id"]
         || defeated["wave_index"] != decoded["resume_wave_index"]
-        || !state["results"][new.to_string()].is_null()
+        || super::results(state)?.contains_key(&new.to_string())
         || applied(state, old)?
         || applied(state, new)?
         || journal["costs"] != continue_costs()

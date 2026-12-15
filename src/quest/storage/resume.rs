@@ -34,6 +34,9 @@ pub(super) fn retry_snapshot(
     let next_run = allocatable_run_id(state)
         .filter(|next| run < *next)
         .ok_or("Invalid Quest run counter")?;
+    if super::results(state)?.contains_key(&next_run.to_string()) || applied(state, next_run)? {
+        return Err("再挑戦用のQuestRunIDに結果または報酬が既に保存されています。");
+    }
     let defeated = &state["results"][run.to_string()];
     if snapshot["quest_run_id"] != target["quest_run_id"]
         || snapshot["quest_id"] != target["quest_id"]
