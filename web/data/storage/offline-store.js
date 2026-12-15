@@ -229,6 +229,17 @@ export async function offlineTransaction(change,write=false,{existingOnly = fals
 export async function generation() {
   return offlineTransaction((_state,control)=>({answer:deletionPolicy("guard",control,null)}));
 }
+
+export async function enableOfflineStoryUnlock(expectedGeneration) {
+  return boundary(() => withLocks(QUEST_IDLE_ASSET_WRITE_LOCKS, () =>
+    offlineTransaction((state, control) => {
+      deletionPolicy("guard", control, expectedGeneration);
+      const result = JSON.parse(rustCore().enable_offline_story_unlock(JSON.stringify(state ?? null)));
+      if (!result.ok) throw new Error(result.error);
+      return result.value === null ? {answer:false} : {state:result.value, answer:true};
+    }, true)));
+}
+
 export async function withLocks(names,work,{wait=false}={}) {
   if(!navigator.locks)throw Object.assign(new Error("排他保存に対応したブラウザーが必要です。"), {supportCode:"STORAGE_LOCK_UNAVAILABLE"});
   const next=index=>index===names.length?work():navigator.locks.request(names[index],

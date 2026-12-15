@@ -1,6 +1,21 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn enable_offline_story_unlock(state: &str) -> String {
+    let result = crate::serialization::json::parse_value(state).and_then(|mut economy| {
+        let already_unlocked = economy["story_unlock_all"] == true;
+        // The browser owns the Quest Run lock throughout this transaction.
+        crate::quest::progress::enable_story_unlock_all(&mut economy, false)?;
+        Ok(if already_unlocked {
+            serde_json::Value::Null
+        } else {
+            economy
+        })
+    });
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
 pub fn offline_gacha_seed(time: &str, player: &str) -> String {
     crate::serialization::value::response(crate::quest::gacha_storage::seed(
         &serde_json::Value::String(time.into()),
