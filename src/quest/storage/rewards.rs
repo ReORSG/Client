@@ -7,7 +7,7 @@ use crate::quest::data::MAX_DROP_SLOTS;
 use crate::quest::reward_totals::{GOLD_ITEM_ID, checked_reward_sum};
 use crate::serialization::value::incrementable_safe_u64;
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 type ItemTotals = BTreeMap<u64, u64>;
 
@@ -538,8 +538,12 @@ pub(super) fn pending_reward(state: &Value) -> Result<Value, &'static str> {
     let ledger = state["applied_runs"]
         .as_array()
         .ok_or("Invalid applied Run ledger")?;
+    let mut applied_runs = BTreeSet::new();
     for run in ledger {
         let id = count(run).ok_or("Invalid applied Run ledger")?;
+        if !applied_runs.insert(id) {
+            return Err("Duplicate Run ID in applied reward ledger");
+        }
         if results
             .get(&id.to_string())
             .is_some_and(|result| result["outcome"] == "defeat")
@@ -563,7 +567,7 @@ pub(super) fn pending_reward(state: &Value) -> Result<Value, &'static str> {
             .ok_or("Invalid pending Quest Run identity")?;
         validate_history_reward(result)?;
         let received = result["reward_applied"] == true;
-        if applied(state, id)? != received {
+        if applied_runs.contains(&id) != received {
             return Err("Quest result does not match the applied Run ledger");
         }
         if received && !quest_cleared(state, &result["quest_id"])? {
