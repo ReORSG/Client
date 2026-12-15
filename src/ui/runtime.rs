@@ -252,25 +252,28 @@ impl Runtime {
         if self.transition.pending().is_some() {
             return Err("Scene transition pending");
         }
-        self.index = Self::parse_index(index, |value, id| value.as_u64() == Some(id))?;
+        self.index = Self::parse_index(index, Value::as_u64)?;
         Ok(Value::Null)
     }
     pub(crate) fn parse_index(
         index: &Value,
-        matches_id: impl Fn(&Value, u64) -> bool,
+        read_id: impl Fn(&Value) -> Option<u64>,
     ) -> Result<BTreeMap<String, u64>, &'static str> {
         let names = index_names(index)?;
-        let shared = SceneIndex::build(names.iter().copied(), |input| Sha256::digest(input).into())
+        let entries = names
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| {
+                let id = read_id(&index["scenes"][i]["scene_id"]).ok_or("invalid SceneID")?;
+                Ok((name, id))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let shared = SceneIndex::verify(entries, |input| Sha256::digest(input).into())
             .map_err(|_| "invalid SceneID")?;
-        let mut staged = BTreeMap::new();
-        for (i, name) in names.into_iter().enumerate() {
-            let id = shared.id(name).ok_or("invalid SceneID")?.value();
-            if !matches_id(&index["scenes"][i]["scene_id"], id) {
-                return Err("invalid SceneID");
-            }
-            staged.insert(name.as_str().to_owned(), id);
-        }
-        Ok(staged)
+        Ok(shared
+            .entries()
+            .map(|(name, id)| (name.as_str().to_owned(), id.value()))
+            .collect())
     }
     fn begin_transition(&mut self, a: &Value) -> Result<Value, &'static str> {
         if self.json_owns_transition {

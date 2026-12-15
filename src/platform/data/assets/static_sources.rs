@@ -1,3 +1,4 @@
+use scene_logic::index::MAX_SCENE_ID;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -19,8 +20,10 @@ impl StaticSourcesCore {
         }
         // Browser-side validation previously normalized JSON numbers through Number.
         // Every 48-bit SceneID is exactly representable as f64.
-        let validated = crate::ui::runtime::Runtime::parse_index(&result["value"], |value, id| {
-            value.as_f64() == Some(id as f64)
+        let validated = crate::ui::runtime::Runtime::parse_index(&result["value"], |value| {
+            let number = value.as_f64()?;
+            ((1.0..=MAX_SCENE_ID as f64).contains(&number) && number.fract() == 0.0)
+                .then_some(number as u64)
         });
         match validated {
             Ok(_) => serde_json::json!({"ok":true}),

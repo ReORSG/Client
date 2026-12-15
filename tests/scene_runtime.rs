@@ -310,6 +310,17 @@ fn transition_tickets_and_activation_gates_reject_repetition() {
             &json!([{"scenes":[{"scene_name":"title","scene_id":187_957_198_079_504u64}]}]),
         )
         .unwrap();
+    assert!(
+        state
+            .call(
+                "setIndex",
+                &json!([{"scenes":[
+                    {"scene_name":"title","scene_id":187_957_198_079_504u64},
+                    {"scene_name":"title","scene_id":187_957_198_079_504u64}
+                ]}])
+            )
+            .is_err()
+    );
     state.call("beginActivation", &json!([1])).unwrap();
     assert!(state.call("beginActivation", &json!([2])).is_err());
     let ticket = state
