@@ -1,4 +1,4 @@
-use super::{allocatable_run_id, applied, count, integer, pending, rewards};
+use super::{allocatable_run_id, count, integer, pending, rewards};
 use crate::quest::{checkpoint, party};
 use serde_json::{Value, json};
 
@@ -34,7 +34,8 @@ pub(super) fn retry_snapshot(
     let next_run = allocatable_run_id(state)
         .filter(|next| run < *next)
         .ok_or("Invalid Quest run counter")?;
-    if super::results(state)?.contains_key(&next_run.to_string()) || applied(state, next_run)? {
+    let applied = rewards::validated_applied_runs(state)?;
+    if super::results(state)?.contains_key(&next_run.to_string()) {
         return Err("再挑戦用のQuestRunIDに結果または報酬が既に保存されています。");
     }
     let defeated = &state["results"][run.to_string()];
@@ -42,7 +43,7 @@ pub(super) fn retry_snapshot(
         || snapshot["quest_id"] != target["quest_id"]
         || snapshot["resume_wave_index"] != target["wave_index"]
         || pending(state)?
-        || applied(state, run)?
+        || applied.contains(&run)
         || defeated["quest_run_id"].as_u64() != Some(run)
         || defeated["result_finalized"] != true
         || defeated["outcome"] != "defeat"
@@ -107,7 +108,8 @@ pub(super) fn recovery(state: &Value, a: &Value) -> Result<Value, String> {
     let snapshot = parse_checkpoint(&a[0])?;
     let run = issued_checkpoint_run(state, &snapshot)?;
     let result = super::results(state)?.get(&run.to_string());
-    if result.is_none() && applied(state, run)? {
+    let run_is_applied = rewards::validated_applied_runs(state)?.contains(&run);
+    if result.is_none() && run_is_applied {
         return Err("Deleted completed Quest cannot resume".into());
     }
     let answer = if let Some(result) = result {
@@ -126,10 +128,9 @@ pub(super) fn recovery(state: &Value, a: &Value) -> Result<Value, String> {
             return Err("確定した結果と再開データのQuest IDが一致しません。".into());
         }
         if result["outcome"] == "defeat" {
-            if applied(state, run)? {
+            if rewards::is_unacknowledged(result) {
                 return Err(
-                    "確定した敗北結果が報酬適用台帳と一致しません。保存データを保持しました。"
-                        .into(),
+                    "敗北結果に報酬の受取記録があります。保存データを保持しました。".into(),
                 );
             }
             if snapshot["resume_wave_index"] != result["wave_index"] {
@@ -146,7 +147,7 @@ pub(super) fn recovery(state: &Value, a: &Value) -> Result<Value, String> {
             json!({"kind":"completed","result":verified})
         } else {
             rewards::validate_history_reward(result)?;
-            if applied(state, run)? {
+            if run_is_applied {
                 return Err("Quest result does not match the applied Run ledger".into());
             }
             json!({"kind":"completed","result":result})
@@ -166,7 +167,7 @@ pub(super) fn can_save(state: &Value, a: &Value) -> Result<Value, String> {
     validate_current_checkpoint(&snapshot, snapshot["schema_version"].as_u64())?;
     let run = issued_checkpoint_run(state, &snapshot)?;
     if pending(state)?
-        || applied(state, run)?
+        || rewards::validated_applied_runs(state)?.contains(&run)
         || super::results(state)?.contains_key(&run.to_string())
     {
         return Err("確定したQuest結果があるため戦闘データを更新できません".into());

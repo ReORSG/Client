@@ -534,7 +534,7 @@ pub(super) fn is_unacknowledged(result: &Value) -> bool {
     result["reward_receipt_acknowledged"] != true || result["reward_applied"] != true
 }
 
-fn validated_applied_runs(state: &Value) -> Result<BTreeSet<u64>, &'static str> {
+pub(super) fn validated_applied_runs(state: &Value) -> Result<BTreeSet<u64>, &'static str> {
     let results = results(state)?;
     let ledger = state["applied_runs"]
         .as_array()
