@@ -516,10 +516,10 @@ pub(super) fn acknowledge(state: &mut Value, run: &Value) -> Result<Value, &'sta
     if state["results"][&key]["reward_applied"] != true {
         return Err(error);
     }
-    let mut result = read_applied_reward(state, run, false)?;
+    let mut result = verified_applied_reward(state, run, false)?.clone();
     result["reward_receipt_acknowledged"] = json!(true);
     state["results"][&key] = result.clone();
-    Ok(result)
+    Ok(applied_reward_display(result))
 }
 
 pub(super) fn read_applied_reward(
@@ -527,6 +527,16 @@ pub(super) fn read_applied_reward(
     run: &Value,
     require_acknowledgment: bool,
 ) -> Result<Value, &'static str> {
+    Ok(applied_reward_display(
+        verified_applied_reward(state, run, require_acknowledgment)?.clone(),
+    ))
+}
+
+fn verified_applied_reward<'a>(
+    state: &'a Value,
+    run: &Value,
+    require_acknowledgment: bool,
+) -> Result<&'a Value, &'static str> {
     let error = "このQuest報酬は既に更新されました。";
     let id = allocated_reward_run(state, run).ok_or(error)?;
     let result = results(state)?.get(&id.to_string()).ok_or(error)?;
@@ -541,7 +551,14 @@ pub(super) fn read_applied_reward(
         return Err(error);
     }
     validate_history_reward(result)?;
-    Ok(result.clone())
+    Ok(result)
+}
+
+fn applied_reward_display(mut result: Value) -> Value {
+    if result.get("episode_summary").is_none() {
+        result["episode_display_issue"] = json!("missing_episode_totals");
+    }
+    result
 }
 
 pub(super) fn is_unacknowledged(result: &Value) -> bool {
@@ -612,6 +629,9 @@ pub(super) fn pending_reward(state: &Value) -> Result<Value, &'static str> {
         }
         if received && !quest_cleared(state, &result["quest_id"])? {
             return Err("Applied Quest reward is missing its clear flag");
+        }
+        if received {
+            return Ok(json!({"kind":"reward","result":applied_reward_display(result.clone())}));
         }
         return Ok(json!({"kind":"reward","result":result}));
     }
