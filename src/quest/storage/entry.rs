@@ -1,9 +1,15 @@
-use super::{MAX_SAFE, count, integer, resume};
+use super::{MAX_SAFE, applied, count, integer, resume};
 use crate::quest::categories::{NormalQuestKind, NormalQuestNumber};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 const INVALID_ENTRY: &str = "クエスト入場記録が不正です。保存データは保持されています。";
+const CONTINUE_ITEM_ID: u32 = 1;
+const CONTINUE_ITEM_COST: u64 = 1;
+
+fn continue_costs() -> Value {
+    json!([{"item_id":CONTINUE_ITEM_ID,"count":CONTINUE_ITEM_COST}])
+}
 
 fn digest(text: &str) -> String {
     format!("{:x}", Sha256::digest(text.as_bytes()))
@@ -29,7 +35,9 @@ pub(super) fn pending_entry(state: &Value) -> Result<Option<&Value>, &'static st
         || defeated["quest_id"] != journal["quest_id"]
         || defeated["wave_index"] != decoded["resume_wave_index"]
         || !state["results"][new.to_string()].is_null()
-        || journal["costs"] != json!([{"item_id":1,"count":1}])
+        || applied(state, old)?
+        || applied(state, new)?
+        || journal["costs"] != continue_costs()
         || journal["snapshot_sha256"] != digest(snapshot)
         || !journal["previous_sha256"]
             .as_str()
@@ -60,8 +68,9 @@ pub(super) fn prepare_continue(
     {
         return Err("グラン・キーによるコンティニューは準備中です。");
     }
-    let balance = integer(&state["balances"]["1"])
-        .and_then(|balance| balance.checked_sub(1))
+    // Remaining balance = the stored balance minus the confirmed Continue fee.
+    let balance = integer(&state["balances"][CONTINUE_ITEM_ID.to_string()])
+        .and_then(|balance| balance.checked_sub(CONTINUE_ITEM_COST))
         .ok_or("コンティニューに必要な聖王石が不足しています。")?;
     // Reserve one balance revision for the fee and one for the future reward receipt.
     let revision = integer(&state["offline_balance_revision"])
@@ -73,7 +82,7 @@ pub(super) fn prepare_continue(
     Ok((
         json!({
             "new_run_id":new_run,"old_run_id":identity["quest_run_id"],"quest_id":identity["quest_id"],
-            "costs":[{"item_id":1,"count":1}],
+            "costs":continue_costs(),
             "previous_sha256":digest(previous.as_str().ok_or(INVALID_ENTRY)?),
             "snapshot_sha256":digest(&text),"snapshot":text,
         }),
