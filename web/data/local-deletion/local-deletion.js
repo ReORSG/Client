@@ -102,7 +102,7 @@ export class LocalDeletion {
         await this.#mark(item.path);results.push({category:item.category,path:item.path,ok:true});
       }catch(error){results.push(deletionFailure(item.category,item.path,error));}
     }
-    if(results.some(r=>!r.ok))return {complete:false,results,categories:journal.categories};
+    if(results.some(r=>!r.ok))return {complete:false,results,categories:journal.categories,operationId:journal.id};
     await offlineTransaction((_state,current)=>({control:deletionPolicy("finish",current),answer:null}),true);
     return {complete:true,results,categories:journal.categories};
   }

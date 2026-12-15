@@ -101,7 +101,7 @@ export class LocalDeletionUI {
       return;
     }
     this.dialog.append(element("p",`${journal.categories.map(category=>this.labels.get(category)??"アイテム残高").join("、")}のうち、未完了の項目だけを再試行します。`));
-    this.action("未完了分を再試行",async()=>this.result(await this.service.resume()));
+    this.action("未完了分を再試行",async()=>this.result(await this.service.resume(journal.id)));
     this.action("閉じる",()=>this.dialog.close());
   }
   result(result) {
@@ -117,7 +117,7 @@ export class LocalDeletionUI {
       list.append(element("li",`${target}：${status}`));
     }
     this.dialog.append(list);
-    if(!result.complete)this.action("未完了分を再試行",async()=>this.result(await this.service.resume()));
+    if(!result.complete)this.action("未完了分を再試行",async()=>this.result(await this.service.resume(result.operationId)));
     this.action("閉じる",()=>this.dialog.close());
   }
   destroy(){this.button.remove();this.dialog.remove();}
