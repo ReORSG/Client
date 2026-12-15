@@ -177,6 +177,7 @@ pub(super) fn can_save(state: &Value, a: &Value) -> Result<Value, String> {
 
 pub(super) fn matches_checkpoint(a: &Value) -> Result<Value, String> {
     let snapshot = parse_checkpoint(&a[0])?;
+    validate_current_checkpoint(&snapshot, snapshot["schema_version"].as_u64())?;
     let run = count(&a[1]).ok_or("不正なQuestRunIDです")?;
     if count(&snapshot["quest_run_id"]) != Some(run)
         || (!a[2].is_null()
