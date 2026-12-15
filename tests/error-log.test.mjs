@@ -1040,6 +1040,27 @@ test("Bootstrap opens the verified local Build without putting local state behin
   await runInContext("boot(false)", context);
   assert.deepEqual(navigations, [url + "builds/7/index.html"]);
   assert.equal(querySelector("#boot-retry").hidden, true);
+
+  let now = 0;
+  const timers = [];
+  context.performance = {now:() => now};
+  context.setTimeout = (callback, delay) => { timers.push({callback, delay}); };
+  const request = runInContext("requestBootstrap", context);
+  let workerPort;
+  const worker = {postMessage(_message, [port]) { workerPort = port; }};
+  const startupTimeout = runInContext("STARTUP_UPDATE_CHECK_TIMEOUT_MS", context);
+  const result = request(worker, "bootstrap-prepare", startupTimeout, new AbortController().signal,
+    () => assert.fail("the worker sent no manifest response"));
+  try {
+    now = startupTimeout - 1;
+    timers.shift().callback();
+    assert.equal(timers[0].delay, 1);
+    now = startupTimeout;
+    timers.shift().callback();
+    assert.equal((await result).reason, "startup_manifest_response_timeout");
+  } finally {
+    workerPort.close();
+  }
 });
 
 test("Bootstrap passes file lists to older recovery Builds and selections to ZIP-capable Builds", async () => {

@@ -68,7 +68,13 @@ function requestBootstrap(worker, type, timeout = BOOTSTRAP_RECOVERY_TIMEOUT_MS,
       if (signal) abort();
       finish({ok:false, reason:onManifestBoundary ? "startup_manifest_response_timeout" : "bootstrap_worker_timeout"});
     }
-    const timer = timeout === null ? undefined : setTimeout(checkDeadline, timeout);
+    let timer = timeout === null ? undefined : setTimeout(onTimer, timeout);
+    function onTimer() {
+      if (finished || received) return;
+      const remaining = deadline - performance.now();
+      if (remaining > 0) timer = setTimeout(onTimer, Math.ceil(remaining));
+      else checkDeadline();
+    }
     function stopTimer() {
       clearTimeout(timer);
       globalThis.window?.removeEventListener?.("pageshow", checkDeadline);
