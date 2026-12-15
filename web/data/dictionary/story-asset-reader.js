@@ -12,8 +12,8 @@ async function readDictionaryBytes(parts) {
   return new Uint8Array(await file.arrayBuffer());
 }
 
-// The trusted caller supplies only paths and verification rules confirmed for this story source.
-export async function readStoryAsset({basename, extension, approvedPaths, localRevision, verifyFile, signal}) {
+// The trusted caller hands off the file while the storage read lock is still held.
+export async function withVerifiedStoryAsset({basename, extension, approvedPaths, localRevision, verifyFile, signal}, useAsset) {
   const attempt = await boundary(() => navigator.locks.request("asset-storage-io", {mode:"shared", signal}, async () => {
     signal?.throwIfAborted();
     const {StoryDictionary} = rustCore();
@@ -48,7 +48,9 @@ export async function readStoryAsset({basename, extension, approvedPaths, localR
         if (!await isActiveBuildWritable(build)) return fail("使用中の素材辞書が変更されました。");
         signal?.throwIfAborted();
         const path = reference.path_if_current(generation, BigInt(localRevision()), verifiedDigests);
-        return ok({path, file:files.get(path), dictionaryGeneration:active.generation_id, localChangeRevision:revision});
+        return ok(await useAsset({
+          path, file:files.get(path), dictionaryGeneration:active.generation_id, localChangeRevision:revision,
+        }));
       } finally {
         reference.free();
       }
