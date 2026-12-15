@@ -7,6 +7,11 @@ use std::collections::BTreeMap;
 pub const STORY_ENTRY_FILENAME: &str = "AdvRedirectPage.html";
 pub const STORY_INDEX: u8 = 0;
 
+fn supported_story_extension(extension: &str) -> bool {
+    matches!(extension, "html" | "json" | "js" | "css")
+        || runtime_dictionary_extension(extension) == Some(extension)
+}
+
 /// Validated launch parameters stay separate from the HTML dictionary key.
 pub struct StoryLaunch {
     sid: u32,
@@ -106,9 +111,7 @@ impl StoryAssetIndex {
         extension: &str,
         is_story_path: impl Fn(&str) -> bool,
     ) -> Result<Self, &'static str> {
-        if !matches!(extension, "html" | "json" | "js" | "css")
-            && runtime_dictionary_extension(extension) != Some(extension)
-        {
+        if !supported_story_extension(extension) {
             return Err("unsupported_story_asset_extension");
         }
         let data: Value =
@@ -162,17 +165,9 @@ impl StoryAssetIndex {
 
     /// Accept only the basename extracted by a confirmed reference parser.
     pub fn resolve(&self, basename: &str) -> Result<&StoryAssetGroup, &'static str> {
-        if !valid_asset_basename(basename) {
-            return Err("invalid_story_asset_name");
-        }
-        match self
-            .entries
-            .get(dictionary_name_key(basename).as_ref())
-            .map(Vec::as_slice)
-        {
-            Some([group]) => Ok(group),
-            Some(_) => Err("ambiguous_story_asset"),
-            None => Err("unavailable_story_asset"),
+        match self.groups_for_basename(basename)? {
+            [group] => Ok(group),
+            _ => Err("ambiguous_story_asset"),
         }
     }
 
@@ -182,18 +177,26 @@ impl StoryAssetIndex {
         basename: &str,
         local_digest: impl FnMut(&str) -> Result<Option<[u8; 32]>, &'static str>,
     ) -> Result<&str, &'static str> {
-        if !valid_asset_basename(basename) {
-            return Err("invalid_story_asset_name");
-        }
-        let groups = self
-            .entries
-            .get(dictionary_name_key(basename).as_ref())
-            .ok_or("unavailable_story_asset")?;
+        let groups = self.groups_for_basename(basename)?;
         select_verified_path(
             groups
                 .iter()
                 .flat_map(|group| group.paths.iter().map(String::as_str)),
             local_digest,
         )
+    }
+
+    fn groups_for_basename(&self, basename: &str) -> Result<&[StoryAssetGroup], &'static str> {
+        let key = dictionary_name_key(basename);
+        let valid_extension = key
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| supported_story_extension(extension));
+        if !valid_asset_basename(basename) || !valid_extension {
+            return Err("invalid_story_asset_name");
+        }
+        self.entries
+            .get(key.as_ref())
+            .map(Vec::as_slice)
+            .ok_or("unavailable_story_asset")
     }
 }
