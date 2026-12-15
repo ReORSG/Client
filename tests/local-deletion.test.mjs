@@ -985,7 +985,12 @@ test("normal first startup does not publish an incomplete GameAssets inventory",
     onVerifiedInitial:() => assert.fail("Incomplete first acquisition cannot be adopted"),
     readScene:() => assert.fail("Incomplete first acquisition cannot open the title automatically"),
   });
-  assert.deepEqual(result,{ok:false,setup:true,publication});
+  assert.deepEqual(result,{
+    ok:false, setup:true, publication, failures:[], exception:undefined,
+    startupCode:"INITIAL_GAME_DATA_INCOMPLETE",
+    error:"初回準備に必要な配布ファイルの保存が完了していません。",
+    startupMessage:"初回準備に必要な配布ファイルの保存が完了していません。",
+  });
 });
 
 test("saved title diagnostics distinguish missing, damaged and invalid published Scenes", async () => {
