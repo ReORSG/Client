@@ -88,7 +88,7 @@ async function acquireDistributionFile(entry, {
 }) {
   const url = new URL("./" + entry.path, baseUrl);
   if (reuseActive) {
-    if (activeBuild) return reconcileActiveFile(activeBuild, entry, cache, url, contentType, networkOnly);
+    if (activeBuild) return reconcileActiveFile(activeBuild, entry, cache, url, contentType, networkOnly, signal);
     return verifyCachedStaticFile(cache, url, entry, "static");
   }
   if (!networkOnly || stageRevision) {
@@ -107,14 +107,16 @@ export async function readVerifiedFixedDistributionFile(build, entry, kind) {
   return file ? verifiedBytes(file, entry, kind) : missingData(kind, entry.path, "missing_saved_file");
 }
 
-async function reconcileActiveFile(build, entry, cache, url, contentType, requireCache) {
+async function reconcileActiveFile(build, entry, cache, url, contentType, requireCache, signal) {
   const parts = buildStorageParts(build.id, entry.path);
   const stored = await readVerifiedFixedDistributionFile(build, entry, "static");
+  signal?.throwIfAborted();
   if (!cache) return stored;
   const checked = await boundary(() => verifyCachedStaticFile(cache, url, entry, "static"));
+  signal?.throwIfAborted();
   if (!checked.ok) return !requireCache && stored.ok ? stored : checked;
   const cached = checked.value;
-  if (cached.ok) return stored.ok ? cached : storeStaticFile(parts, cached.value, entry, "static");
+  if (cached.ok) return stored.ok ? cached : storeStaticFile(parts, cached.value, entry, "static", signal);
   if (!stored.ok) return cached.kind === "missing" && stored.kind !== "missing" ? stored : cached;
   const restored = await boundary(async () => {
     await cacheStaticFile(cache, url, stored.value, contentType);
