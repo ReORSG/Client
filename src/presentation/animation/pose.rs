@@ -1,7 +1,8 @@
 use super::{n, sample, transform};
 use crate::presentation::Outcome;
 use scene_logic::animation::{
-    Bone, DrawProperties, Keyframe, Timeline, Transform, pose as shared_pose,
+    ARMATURE_FPS, Bone, DrawProperties, Keyframe, Timeline, Transform, logical_frame,
+    pose as shared_pose,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -85,14 +86,11 @@ pub(crate) fn pose(armature: &Value, movement: &Value, elapsed: f64) -> Outcome 
     if duration < 1.0 {
         return Err("Invalid movement duration");
     }
-    // Logical 60 fps is independent of rendering cadence; non-looping clips hold duration - 1.
-    let logical = (elapsed * 60.0).floor().max(0.0);
     let looping = movement["loop"] == true;
-    let at = if looping {
-        logical % duration
-    } else {
-        logical.min(duration - 1.0)
-    };
+    let at = logical_frame(elapsed, ARMATURE_FPS, duration, looping)
+        .map_err(|_| "Invalid animation time")?;
+    // The completion boundary uses the unclamped logical frame.
+    let completed = (elapsed * ARMATURE_FPS).floor() >= duration;
     let bones = armature["ordered"]
         .as_array()
         .ok_or("Invalid armature bones")?;
@@ -134,6 +132,6 @@ pub(crate) fn pose(armature: &Value, movement: &Value, elapsed: f64) -> Outcome 
     }
     draw.sort_by(|(a_z, a_rank, _), (b_z, b_rank, _)| a_z.total_cmp(b_z).then(a_rank.cmp(b_rank)));
     let draw: Vec<_> = draw.into_iter().map(|(_, _, node)| node).collect();
-    Ok(json!({"draw":draw,"finished":!looping && logical>=duration,
-        "loopCompleted":looping && logical>=duration}))
+    Ok(json!({"draw":draw,"finished":!looping && completed,
+        "loopCompleted":looping && completed}))
 }
