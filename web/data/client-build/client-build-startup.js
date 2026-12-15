@@ -6,7 +6,6 @@ import {ACTIVE_DICTIONARY_PATH, syncDictionaryPointer} from "../dictionary/dicti
 import {verifyAssetWriterStopped} from "../storage/asset-writer-state.js";
 import {reportError, setErrorLogClientIdentity} from "../../shared/error-log.js";
 import {verifyBuildDictionary} from "./client-build-dictionary-journal.js";
-import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
 
 function matchesStartupBuild(current, expected) {
   return current != null && current.id === expected.id &&
@@ -59,15 +58,14 @@ export function recordActiveClientVersion(buildId, clientVersion, interrupted) {
   }
 }
 
+// The caller holds the asset writer locks through journal recovery and pointer synchronization.
 export async function syncActiveBuildDictionary(build) {
   if (!build) return;
-  await withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
-    await verifyAssetWriterStopped(ACTIVE_DICTIONARY_PATH);
-    const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
-    if (pending || preparing || dictionaryJournal || !matchesStartupBuild(active, build))
-      throw new Error("使用中の素材辞書が変更されました。");
-    await syncDictionaryPointer(active.dictionary ?? null);
-  });
+  await verifyAssetWriterStopped(ACTIVE_DICTIONARY_PATH);
+  const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
+  if (pending || preparing || dictionaryJournal || !matchesStartupBuild(active, build))
+    throw new Error("使用中の素材辞書が変更されました。");
+  await syncDictionaryPointer(active.dictionary ?? null);
 }
 
 async function logInterruptedBuild(interrupted) {

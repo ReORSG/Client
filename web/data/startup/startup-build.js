@@ -5,6 +5,7 @@ import {selectClientBuild} from "../client-build/client-build-storage.js";
 import {recoverBuildDictionary} from "../client-build/client-build-dictionary-journal.js";
 import {validateStaticSources} from "../distribution/static-source-validation.js";
 import {ACTIVE_DICTIONARY_PATH} from "../dictionary/dictionary-pointer.js";
+import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
 
 let validateDistributionSources;
 
@@ -35,7 +36,12 @@ export async function prepareStartupBuild(initializeLocalSettings, signal) {
     validateStaticSources(wasm, files, unavailable, scenePaths);
   setRustCore(wasm);
   initializeLocalSettings();
-  const dictionaryRecovery = await boundary(() => recoverBuildDictionary());
+  const dictionaryRecovery = await boundary(() => withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
+    signal?.throwIfAborted();
+    await recoverBuildDictionary({locked:true});
+    signal?.throwIfAborted();
+    return boundary(() => syncActiveBuildDictionary(versioned));
+  }));
   signal?.throwIfAborted();
   if (!dictionaryRecovery.ok) return {...dictionaryRecovery,
     exception:dictionaryRecovery.exception,
@@ -44,8 +50,7 @@ export async function prepareStartupBuild(initializeLocalSettings, signal) {
     logContext:{stage:"recover_build_dictionary",
       path:dictionaryRecovery.exception?.assetPath ?? ACTIVE_DICTIONARY_PATH},
   };
-  const dictionaryPointer = await boundary(() => syncActiveBuildDictionary(versioned));
-  signal?.throwIfAborted();
+  const dictionaryPointer = dictionaryRecovery.value;
   if (!dictionaryPointer.ok) return {...dictionaryPointer,
     exception:dictionaryPointer.exception,
     startupCode:dictionaryPointer.code ?? "DICTIONARY_POINTER_SYNC_FAILED",
