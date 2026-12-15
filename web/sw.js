@@ -743,8 +743,8 @@ async function readBootstrapFile(path, {navigation = false, onlineRepair = false
   const entry = manifest?.files.find(file => file.path === BOOTSTRAP_FILES.get(path));
   if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) return null;
   if (path === BOOTSTRAP_STYLE && styleHash && entry.sha256 !== styleHash) return null;
-  const response = await cache.match(bootstrapCacheUrl(revision, path)) ?? await cache.match(bootstrapUrl(path));
-  const verified = await verifiedCachedBootResponse(response, entry);
+  const verified = await verifiedCachedBootResponse(await cache.match(bootstrapCacheUrl(revision, path)), entry) ??
+    await verifiedCachedBootResponse(await cache.match(bootstrapUrl(path)), entry);
   if (path === BOOTSTRAP_STYLE && onlineRepair) return verifiedBootstrapStyle(manifest, verified);
   if (!verified || !navigation || path !== "index.html") return verified;
   return bindBootstrapStyle(verified, manifest);
