@@ -15,7 +15,7 @@ import {createAssetImportScreen} from "../web/data/legacy-import/asset-import-sc
 import {describeImportInterruption, importPausedMessage} from "../web/data/legacy-import/asset-import-errors.js";
 import {resolveBindings} from "../web/scene/scene-bindings.js";
 import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
-import {invalidateSceneAudio, prepareSceneAudio, switchSceneBgm} from "../web/scene/scene-audio.js";
+import {invalidateSceneAudio, playSceneAudio, prepareSceneAudio, switchSceneBgm} from "../web/scene/scene-audio.js";
 import {loadSceneModel} from "../web/scene/scene-resources.js";
 import {SceneInput} from "../web/scene/scene-input.js";
 import {installUnitCardHold} from "../web/economy/unit-card-hold.js";
@@ -2972,6 +2972,16 @@ test("invalidated Scene audio drops a late decode and is resolved on the next re
   assert.equal((await next).hash, "new");
   assert.equal(state.ready.has(reference), true);
   assert.deepEqual([decodes, disposed], [2, 1]);
+
+  const playbackValidity = [];
+  const view = {current:state, audio:{async play(_resource, _kind, _prepared, isCurrent) {
+    playbackValidity.push(isCurrent());
+    invalidateSceneAudio(state, path);
+    await prepareSceneAudio(state, reference);
+    playbackValidity.push(isCurrent());
+  }}};
+  await playSceneAudio(view, state, reference, "se");
+  assert.deepEqual(playbackValidity, [true, false]);
 });
 
 test("A newer Scene BGM request cancels preparation and keeps the current track if preparation fails", async () => {
