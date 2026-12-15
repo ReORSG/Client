@@ -75,7 +75,7 @@ async function finishCheckpointWrite(directory, hasBackup, partyId, committedTex
       if (state.story_viewing_pending?.candidate_run_id != null) {
         const generation = deletionPolicy("guard", control, null);
         const result = JSON.parse(rustCore().clear_committed_story_viewing(
-          JSON.stringify(state), JSON.stringify(generation), committedText));
+          JSON.stringify(state), JSON.stringify(generation), JSON.stringify(partyId), committedText));
         if (!result.ok) throw new Error(result.error);
         committed = result.value ?? state;
       }

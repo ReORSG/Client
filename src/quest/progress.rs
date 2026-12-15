@@ -460,12 +460,22 @@ pub fn clear_story_viewing_after_start(
     generation: u64,
     snapshot: &Value,
 ) -> Result<bool, String> {
+    clear_story_viewing_after_start_for_party(economy, generation, None, snapshot)
+}
+
+pub fn clear_story_viewing_after_start_for_party(
+    economy: &mut Value,
+    generation: u64,
+    party_id: Option<u64>,
+    snapshot: &Value,
+) -> Result<bool, String> {
     if economy[STORY_JOURNAL].is_null() {
         return Ok(false);
     }
     let journal = StoryViewingJournal::read(economy)?;
     if !journal.completed
         || journal.target.generation != generation
+        || party_id.is_some_and(|id| id != journal.target.party_id)
         || snapshot["quest_id"] != journal.target.quest_id
         || positive_safe_u64(&snapshot["quest_run_id"]) != journal.candidate_run_id
         || journal.candidate_run_id.is_none()
