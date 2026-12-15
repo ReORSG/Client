@@ -77,7 +77,10 @@ fn physical_dependency<'a>(
     reference: &str,
 ) -> Result<Dependency<'a>, &'static str> {
     let raw = entry.as_str().ok_or("Invalid Scene readiness file")?;
-    let path = AssetPath::new(raw, PathUse::Runtime).map_err(|_| "Invalid Scene readiness file")?;
+    let path = AssetPath::new(raw, PathUse::Runtime)
+        .ok()
+        .filter(|path| path.runtime_dictionary())
+        .ok_or("Invalid Scene readiness file")?;
     let role = match reference.split_once('.') {
         Some(("bgm", _)) => Role::Bgm,
         Some(("se", _)) => Role::Se,
