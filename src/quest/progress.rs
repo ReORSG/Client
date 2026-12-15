@@ -280,16 +280,19 @@ pub fn story_quest_return(economy: &Value, run_id: u64, quest: &Value) -> Option
         .then(|| saved.clone())
 }
 
-fn acknowledged_story_viewing_run(economy: &Value, generation: u64) -> Option<u64> {
+fn story_viewing_candidate(economy: &Value, generation: u64) -> Option<(u64, u32)> {
     let journal = StoryViewingJournal::read(economy).ok()?;
     let run_id = journal.candidate_run_id?;
-    let result = &economy["results"][run_id.to_string()];
-    let quest_id = journal.target.quest_id;
     (journal.target.generation == generation
-        && acknowledged_quest_result(economy, result, run_id, quest_id)
         && super::storage::story_read_flags(economy)
             .is_ok_and(|flags| flags.contains_key(&journal.target.sid.to_string())))
-    .then_some(run_id)
+    .then_some((run_id, journal.target.quest_id))
+}
+
+fn acknowledged_story_viewing_run(economy: &Value, generation: u64) -> Option<u64> {
+    let (run_id, quest_id) = story_viewing_candidate(economy, generation)?;
+    let result = &economy["results"][run_id.to_string()];
+    acknowledged_quest_result(economy, result, run_id, quest_id).then_some(run_id)
 }
 
 fn acknowledged_quest_result(economy: &Value, result: &Value, run_id: u64, quest_id: u32) -> bool {
@@ -373,12 +376,17 @@ pub fn finish_story_quest_return(
         {
             return false;
         }
-        let context = story_quest_return(economy, run_id, &serde_json::json!(quest_id));
-        if context.is_none_or(|context| context["generation"] != generation) {
-            return false;
+        let remove_pending = story_quest_return(economy, run_id, &Value::from(quest_id))
+            .is_some_and(|context| context["generation"] == generation);
+        let remove_journal =
+            story_viewing_candidate(economy, generation) == Some((run_id, quest_id));
+        if remove_pending {
+            economy[QUEST_RETURN_PENDING] = Value::Null;
         }
-        economy[QUEST_RETURN_PENDING] = Value::Null;
-        return true;
+        if remove_journal {
+            economy[STORY_JOURNAL] = Value::Null;
+        }
+        return remove_pending || remove_journal;
     }
     if !acknowledged_quest_result(economy, result, run_id, quest_id) {
         return false;
@@ -413,10 +421,11 @@ pub(crate) fn clear_defeated_story_return_for_history(
     let Ok(context) = StoryQuestReturn::deserialize(&economy[QUEST_RETURN_PENDING]) else {
         return Ok(());
     };
-    if economy["results"][context.run_id.to_string()]["outcome"] == "defeat"
-        && !finish_story_quest_return(economy, generation, context.run_id, context.quest_id)
-    {
-        return Err("敗北履歴と帰還記録が一致しません。保存データは保持されています。");
+    if economy["results"][context.run_id.to_string()]["outcome"] == "defeat" {
+        finish_story_quest_return(economy, generation, context.run_id, context.quest_id);
+        if !economy[QUEST_RETURN_PENDING].is_null() {
+            return Err("敗北履歴と帰還記録が一致しません。保存データは保持されています。");
+        }
     }
     Ok(())
 }
