@@ -73,8 +73,10 @@ impl Scene {
         if self.scene != "title" {
             return Ok(());
         }
-        let original_order =
-            title_order_with_event_assets(&self.asset_order, &self.assets.ui.toggle);
+        let original_order = self
+            .layout()
+            .map_err(|error| format!("Invalid Scene layout: {error:?}"))?
+            .layers;
         let mut removed = BTreeSet::new();
         self.assets.ui.button.retain(|name, button| {
             let targets_gameplay = title_gameplay_button(button);
@@ -103,12 +105,11 @@ impl Scene {
             }
         }
         if !removed.is_empty() {
-            let order = original_order.ok_or("Invalid child layer")?;
-            let layers = order
+            let layers = original_order
                 .into_iter()
-                .filter(|reference| !removed.contains(reference))
+                .filter(|reference| !removed.contains(reference.as_str()))
                 .enumerate()
-                .map(|(layer, reference)| (reference, layer))
+                .map(|(layer, reference)| (reference.as_str().to_owned(), layer))
                 .collect();
             for toggle in self.assets.ui.toggle.values_mut() {
                 update_title_event_layers(toggle, &layers);
@@ -340,43 +341,6 @@ fn title_event_reference(asset: &Value) -> Option<String> {
     } else {
         format!("ui.{group}.{name}")
     })
-}
-
-fn title_order_with_event_assets(
-    roots: &[String],
-    toggles: &BTreeMap<String, Value>,
-) -> Option<Vec<String>> {
-    fn collect(toggle: &Value, layers: &mut BTreeMap<usize, String>) -> Option<()> {
-        for event in toggle["events"].as_array().into_iter().flatten() {
-            if event["type"] != "show" {
-                continue;
-            }
-            let asset = &event["asset"];
-            let layer = usize::try_from(asset["layer"].as_u64()?).ok()?;
-            if layers
-                .insert(layer, title_event_reference(asset)?)
-                .is_some()
-            {
-                return None;
-            }
-            if asset["group"] == "toggle button" {
-                collect(&asset["data"], layers)?;
-            }
-        }
-        Some(())
-    }
-    let mut layers = BTreeMap::new();
-    for toggle in toggles.values() {
-        collect(toggle, &mut layers)?;
-    }
-    let mut order = roots.to_vec();
-    for (layer, reference) in layers {
-        if layer > order.len() {
-            return None;
-        }
-        order.insert(layer, reference);
-    }
-    Some(order)
 }
 
 fn update_title_event_layers(toggle: &mut Value, layers: &BTreeMap<String, usize>) {
