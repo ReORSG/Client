@@ -279,8 +279,6 @@ pub fn finish_story_quest_return(
         || result["quest_run_id"] != run_id
         || result["quest_id"] != quest_id
         || result["result_finalized"] != true
-        || (result["outcome"] != "defeat"
-            && (result["reward_applied"] != true || result["reward_receipt_acknowledged"] != true))
     {
         return false;
     }
@@ -291,6 +289,9 @@ pub fn finish_story_quest_return(
         }
         economy[QUEST_RETURN_PENDING] = Value::Null;
     } else {
+        if !acknowledged_quest_result(economy, result, run_id, quest_id) {
+            return false;
+        }
         let Ok(context) = StoryQuestReturn::deserialize(&result["return_context"]) else {
             return false;
         };
