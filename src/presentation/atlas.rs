@@ -48,37 +48,6 @@ pub fn restore(frame: &Value, width: &Value, height: &Value) -> Outcome {
     )
 }
 
-pub fn source_plan(plist: &Value, source: &Value) -> Outcome {
-    use crate::assets::image_source::{atlas_texture, external_texture};
-
-    let definition = &plist["frames"];
-    if definition.is_null()
-        || definition == false
-        || definition.as_f64() == Some(0.0)
-        || definition.as_str() == Some("")
-    {
-        return Err("Plist is not a sprite atlas");
-    }
-    let frames = frames(definition)?;
-    let selected = atlas_texture(plist, source)?;
-    let texture = if selected.get("embedded").is_some() {
-        selected
-    } else {
-        let names = selected["names"]
-            .as_array()
-            .ok_or("Invalid atlas candidates")?;
-        let candidates: Vec<_> = names
-            .iter()
-            .map(|name| match external_texture(&source["plist"], name) {
-                Ok(value) => json!({"ok":true,"value":value}),
-                Err(error) => json!({"ok":false,"error":error}),
-            })
-            .collect();
-        json!({"candidates":candidates})
-    };
-    Ok(json!({"frames":frames,"texture":texture}))
-}
-
 fn n(v: &Value) -> Result<f64, &'static str> {
     number(v).ok_or("Invalid plist geometry")
 }

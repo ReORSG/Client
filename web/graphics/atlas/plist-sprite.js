@@ -30,7 +30,7 @@ async function atlasSource(selected, assets, signal) {
   return {file:plan("select_external",[])};
 }
 async function readAtlas(source, assets, {bytes}, signal) {
-  const parsed = parsePlistAtlas(bytes, source, {typedImage:true});
+  const parsed = parsePlistAtlas(bytes, source);
   return {...parsed, frames:new Map(parsed.frames), structureBytes:bytes, texture:await atlasSource(parsed.texture, assets, signal)};
 }
 export async function inspectPlistAtlas(source, assets, signal) {
