@@ -277,6 +277,12 @@ fn scene_accepts_multiple_bgm_registrations_and_chooses_the_first_true_route() {
         "bgm.two"
     );
     assert!(reorsg_client::ui::scene::select_bgm(bgm, Some("unknown")).is_err());
+    scene["assets"]["se"]["confirm"] = json!({"file":"./assets/audio/confirm.hca"});
+    assert!(Scene::parse(&scene.to_string(), "title").is_ok());
+    scene["assets"]["se"]["confirm"]["file"] = json!("./assets/../confirm.hca");
+    let error = Scene::parse(&scene.to_string(), "title").err().unwrap();
+    assert!(error.contains("se.confirm"));
+    scene["assets"]["se"] = json!({});
     scene["assets"]["bgm"]["two"]["file"] = json!("./assets/../two.hca");
     assert!(Scene::parse(&scene.to_string(), "title").is_err());
 

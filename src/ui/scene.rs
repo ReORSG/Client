@@ -1,9 +1,11 @@
 use scene_logic::transition::{Route as SharedRoute, RouteError, Transition as SharedTransition};
 use scene_logic::{
     document::{
-        SceneDocument, TransitionBinding, TransitionBindingError, attached_text, button_transitions,
+        AudioBindings, SceneDocument, TransitionBinding, TransitionBindingError, attached_text,
+        button_transitions,
     },
     edit::Kind,
+    layout::SceneLayout,
     transition::SceneName,
 };
 use serde::{Deserialize, Serialize};
@@ -247,15 +249,17 @@ impl Scene {
         Ok(())
     }
     fn validate_references(&self) -> Result<(), String> {
-        for (name, entry) in &self.assets.bgm {
-            let path = entry["file"]
-                .as_str()
-                .and_then(|file| file.strip_prefix("./assets/"));
-            if !path.is_some_and(crate::assets::browser_policy::safe_asset) {
-                return Err(format!("Invalid Scene BGM path: bgm.{name}"));
-            }
-        }
-        self.button_transitions()?;
+        let layout = self
+            .layout()
+            .map_err(|error| format!("Invalid Scene layout: {error:?}"))?;
+        AudioBindings::from_layout(&layout).map_err(|error| {
+            format!(
+                "Invalid Scene audio registration: {}: {:?}",
+                error.reference.as_str(),
+                error.error
+            )
+        })?;
+        Self::transitions_in_layout(&layout)?;
         Ok(())
     }
 
@@ -263,6 +267,12 @@ impl Scene {
         let layout = self
             .layout()
             .map_err(|error| format!("Invalid Scene layout: {error:?}"))?;
+        Self::transitions_in_layout(&layout)
+    }
+
+    fn transitions_in_layout<'a>(
+        layout: &SceneLayout<'a, Value>,
+    ) -> Result<Vec<(String, ParsedTransition<'a>)>, String> {
         for (reference, node) in &layout.nodes {
             match reference.parts().0 {
                 Kind::Button => validate_button_appearance(node.data),
@@ -271,7 +281,7 @@ impl Scene {
             }
             .map_err(|error| format!("{}: {error}", reference.as_str()))?;
         }
-        let transitions = button_transitions(&layout).map_err(|(reference, error)| {
+        let transitions = button_transitions(layout).map_err(|(reference, error)| {
             let value = &layout.nodes[&reference].data["transition"];
             format!("{}: {}", reference.as_str(), transition_error(value, error))
         })?;
