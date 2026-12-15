@@ -26,6 +26,11 @@ function checkedInventory(state) {
   return economyOperation(state, "economyInventory").answer;
 }
 
+function validateOfflineProgress(state) {
+  const result = JSON.parse(rustCore().validate_offline_progress(JSON.stringify(state)));
+  if (!result.ok) throw Object.assign(new Error(result.error), {supportCode:"OFFLINE_PROGRESS_INCOMPATIBLE"});
+}
+
 export function setOwnedSaleLocks(selections, locked, revision, current) {
   return withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const inventory = await offlineTransaction(state => ({answer:checkedInventory(state)}), false, {existingOnly:true});
@@ -166,6 +171,7 @@ export function persistInitialOwnership(prepared, expectedGeneration, isPreparat
     const journal = await offlineTransaction((state, control, initialized) => {
       deletionPolicy("guard", control, expectedGeneration);
       if (state !== undefined) {
+        validateOfflineProgress(state);
         if (state.progress_initialized !== true || !state.ownership_mode)
           throw new Error("初回配布の保存データに互換性がありません。");
         if (prepared && state.ownership_mode !== prepared.economy.ownership_mode)
@@ -192,11 +198,15 @@ export function persistInitialOwnership(prepared, expectedGeneration, isPreparat
 }
 
 export async function recoverInitialOwnership() {
-  const pending = await boundary(() => offlineTransaction((state, control) => ({
-    answer:state?.initial_party_pending === undefined ? null : {
-      generation:deletionPolicy("guard", control, null),
-    },
-  }), false, {initialOwnershipRecovery:true}));
+  const pending = await boundary(() => offlineTransaction((state, control, initialized) => {
+    if (state === undefined) {
+      requireUninitializedEconomy(initialized, null);
+      return {answer:null};
+    }
+    validateOfflineProgress(state);
+    if (state.initial_party_pending === undefined) return {answer:null};
+    return {answer:{generation:deletionPolicy("guard", control, null)}};
+  }, false, {initialOwnershipRecovery:true}));
   if (!pending.ok || pending.value === null) return pending;
   return persistInitialOwnership(null, pending.value.generation);
 }

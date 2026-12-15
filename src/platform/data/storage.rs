@@ -1,6 +1,15 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn validate_offline_progress(state: &str) -> String {
+    let result = crate::serialization::json::parse_value(state).and_then(|economy| {
+        crate::quest::progress::ProgressStatus::from_economy(&economy)?;
+        Ok(serde_json::Value::Null)
+    });
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
 pub fn validate_initial_party_journal(state: &str) -> String {
     let result = crate::serialization::json::parse_value(state).and_then(|economy| {
         crate::quest::party_storage::verify_initial_party_journal(
