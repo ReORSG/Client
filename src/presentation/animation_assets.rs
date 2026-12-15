@@ -44,24 +44,15 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
     match method {
         "hitTiming" => hit_timing(&a[0]),
         "particlePlists" => {
-            let invalid = "Invalid embedded texture declaration";
-            let mut paths = Vec::new();
-            let mut seen = std::collections::BTreeSet::new();
-            for texture in a[0].as_array().ok_or(invalid)? {
-                if texture.as_object().is_none_or(|fields| fields.len() != 3)
-                    || texture["type"] != "plist_embedded"
-                    || texture["field"] != "textureImageData"
-                {
-                    return Err(invalid);
-                }
-                let file = texture["plist"].as_str().ok_or(invalid)?;
-                let path = AssetPath::new(file, PathUse::Runtime).map_err(|_| invalid)?;
-                if !path.is_one_of(&["plist"]) || !seen.insert(path.relative()) {
-                    return Err(invalid);
-                }
-                paths.push(file);
-            }
-            Ok(json!(paths))
+            let declaration = json!({"embedded_textures": a[0]});
+            let paths = scene_logic::document::embedded_particle_plists(&declaration)
+                .map_err(|_| "Invalid embedded texture declaration")?;
+            Ok(json!(
+                paths
+                    .into_iter()
+                    .map(|path| format!("./assets/{}", path.relative()))
+                    .collect::<Vec<_>>()
+            ))
         }
         "dependencies" => {
             let armature = a[0] == "armature";

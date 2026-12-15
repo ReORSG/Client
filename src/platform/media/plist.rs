@@ -4,7 +4,6 @@ use scene_logic::{
     plist::{Value as Plist, binary, xml_tree},
 };
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
@@ -63,37 +62,15 @@ pub fn verify_xml_particle_texture(input: &str, file: &str) -> Result<(), JsValu
 }
 
 fn verify_particle_texture(plist: &Plist, file: &str) -> Result<(), &'static str> {
-    let Plist::Object(fields) = plist else {
-        return Err("Invalid particle plist");
-    };
-    if matches!(
-        fields.get("frames").map(AsRef::as_ref),
-        Some(Plist::Object(_) | Plist::Array(_))
-    ) || !["emitterType", "maxParticles", "particleLifespan"]
-        .iter()
-        .all(|key| fields.contains_key(*key))
-    {
-        return Err("Invalid particle plist");
-    }
-    let texture = fields
-        .get("textureImageData")
-        .ok_or("Missing textureImageData in particle plist")?;
-    let source =
-        AssetPath::new(file, PathUse::Runtime).map_err(|_| "Invalid particle plist path")?;
-    let declared = Plist::Object(BTreeMap::from([(
-        "textureImageData".to_owned(),
-        Rc::clone(texture),
-    )]));
-    match plist_texture(
-        &declared,
-        source,
-        Some(TextureStorage::Embedded),
-        None,
-        None,
-    ) {
-        Ok(AtlasTexture::Embedded(bytes)) if !bytes.is_empty() => Ok(()),
-        _ => Err("Invalid textureImageData in particle plist"),
-    }
+    use scene_logic::atlas::{ParticleTextureError, particle_texture};
+    AssetPath::new(file, PathUse::Runtime).map_err(|_| "Invalid particle plist path")?;
+    particle_texture(plist)
+        .map(|_| ())
+        .map_err(|error| match error {
+            ParticleTextureError::InvalidParticle => "Invalid particle plist",
+            ParticleTextureError::MissingImage => "Missing textureImageData in particle plist",
+            ParticleTextureError::InvalidImage => "Invalid textureImageData in particle plist",
+        })
 }
 
 fn atlas_plan(
