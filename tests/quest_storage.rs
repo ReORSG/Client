@@ -410,9 +410,19 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         "seed":"9223372036854777042", "player_id":"9223372036854775808",
         "gacha_id":0, "manifest_sha256":"b".repeat(64),
         "game_assets_commit":"c".repeat(40), "table_path":"./assets/gacha/gacha_rare_0.json",
-        "table_sha256":"a".repeat(64), "character_ids":vec![1003;10]
+        "table_sha256":"a".repeat(64), "character_ids":vec![1003;10],
+        "verified_ranks":{"1003":2}
     }]);
     assert!(apply(initial.clone(), "commitGacha", &draw).is_err());
+    let mut missing_rank = draw.clone();
+    missing_rank[0]["verified_ranks"] = json!({});
+    assert_eq!(
+        apply(issued["state"].clone(), "commitGacha", &missing_rank).unwrap_err(),
+        "正式rankを確認できないため、ガチャの取得を確定できません。"
+    );
+    let mut disabled = issued["state"].clone();
+    disabled["auto_sale_lock_min_rank"] = Value::Null;
+    assert!(apply(disabled, "commitGacha", &missing_rank).is_ok());
     for (field, invalid) in [
         ("player_id", json!(u64::MAX.to_string())),
         ("seed", json!("43")),
