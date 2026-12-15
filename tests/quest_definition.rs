@@ -85,6 +85,20 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert_eq!(economy["story_unlock_all"], false);
     assert_eq!(economy["first_reward_eligibility_lost"], false);
+    use reorsg_client::quest::progress::ProgressStatus;
+    let mut invalid_progress = economy.clone();
+    invalid_progress["leader"]["owned_instance_id"] = json!(2);
+    assert!(ProgressStatus::from_economy(&invalid_progress).is_err());
+    invalid_progress = economy.clone();
+    invalid_progress["story_unlock_all"] = json!(true);
+    assert!(ProgressStatus::from_economy(&invalid_progress).is_err());
+    invalid_progress["first_reward_eligibility_lost"] = json!(true);
+    assert!(ProgressStatus::from_economy(&invalid_progress).is_ok());
+    invalid_progress
+        .as_object_mut()
+        .unwrap()
+        .remove("first_reward_eligibility_lost");
+    assert!(ProgressStatus::from_economy(&invalid_progress).is_err());
     assert!(
         prepare_initial_quest_economy(
             &initial_sources,

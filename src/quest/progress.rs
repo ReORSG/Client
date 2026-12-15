@@ -1,0 +1,68 @@
+use crate::serialization::value::positive_safe_u64;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+const INVALID: &str = "進行状態の保存データが不正です。";
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OwnershipMode {
+    Standard,
+    UrSsrComplete,
+    FullComplete,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Leader {
+    pub owned_instance_id: u64,
+    pub character_id: u32,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ProgressStatus {
+    pub ownership_mode: Option<OwnershipMode>,
+    pub leader: Option<Leader>,
+    pub story_unlock_all: bool,
+    pub first_reward_eligibility_lost: bool,
+}
+
+impl ProgressStatus {
+    pub fn from_economy(economy: &Value) -> Result<Self, &'static str> {
+        let initialized = economy["progress_initialized"].as_bool().ok_or(INVALID)?;
+        let story_unlock_all = economy["story_unlock_all"].as_bool().ok_or(INVALID)?;
+        let first_reward_eligibility_lost = economy["first_reward_eligibility_lost"]
+            .as_bool()
+            .ok_or(INVALID)?;
+        let ownership_mode =
+            Option::<OwnershipMode>::deserialize(economy.get("ownership_mode").ok_or(INVALID)?)
+                .map_err(|_| INVALID)?;
+        let leader = Option::<Leader>::deserialize(economy.get("leader").ok_or(INVALID)?)
+            .map_err(|_| INVALID)?;
+        if initialized != ownership_mode.is_some()
+            || initialized != leader.is_some()
+            || story_unlock_all && (!initialized || !first_reward_eligibility_lost)
+        {
+            return Err(INVALID);
+        }
+        if let Some(leader) = leader {
+            let inventory = super::storage::owned_inventory(economy)?
+                .as_array()
+                .ok_or(INVALID)?;
+            if leader.character_id == 0
+                || !inventory.iter().any(|slot| {
+                    positive_safe_u64(&slot["owned_instance_id"]) == Some(leader.owned_instance_id)
+                        && slot["character_id"].as_u64() == Some(u64::from(leader.character_id))
+                })
+            {
+                return Err(INVALID);
+            }
+        }
+        Ok(Self {
+            ownership_mode,
+            leader,
+            story_unlock_all,
+            first_reward_eligibility_lost,
+        })
+    }
+}

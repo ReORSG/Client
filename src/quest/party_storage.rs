@@ -1,4 +1,5 @@
 use super::party::MAX_REVISION;
+use super::progress::{OwnershipMode, ProgressStatus};
 use crate::assets::{character_source::base_character_id, game_assets::Sources};
 use game_logic::model::Rarity;
 use serde_json::{Value, json};
@@ -38,9 +39,9 @@ pub fn prepare_initial_quest_economy(
 ) -> Result<InitialQuestEconomy, String> {
     use super::storage::InitialOwnership;
     let mode = match &ownership {
-        InitialOwnership::Standard => "standard",
-        InitialOwnership::UltraAndSuperSuperRareComplete(_) => "ur_ssr_complete",
-        InitialOwnership::FullComplete => "full_complete",
+        InitialOwnership::Standard => OwnershipMode::Standard,
+        InitialOwnership::UltraAndSuperSuperRareComplete(_) => OwnershipMode::UrSsrComplete,
+        InitialOwnership::FullComplete => OwnershipMode::FullComplete,
     };
     let mut economy = super::storage::initial_state_for(sources, ownership)?;
     let party_payload = initial_quest_parties(sources, &economy, INITIAL_PARTY_REVISION)?;
@@ -65,6 +66,7 @@ pub fn prepare_initial_quest_economy(
     economy["story_unlock_all"] = json!(false);
     economy["first_reward_eligibility_lost"] = json!(false);
     economy["leader"] = leader;
+    ProgressStatus::from_economy(&economy)?;
     Ok(InitialQuestEconomy {
         economy,
         party_payload,

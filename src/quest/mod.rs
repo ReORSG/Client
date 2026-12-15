@@ -378,6 +378,7 @@ mod metadata;
 pub mod party;
 pub mod party_storage;
 pub mod placement;
+pub mod progress;
 pub mod reward_capacity;
 pub mod reward_totals;
 pub mod start_settings;
