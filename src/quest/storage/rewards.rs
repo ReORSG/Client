@@ -540,7 +540,8 @@ pub(super) fn pending_reward(state: &Value) -> Result<Value, &'static str> {
         .ok_or("Invalid applied Run ledger")?;
     let mut applied_runs = BTreeSet::new();
     for run in ledger {
-        let id = count(run).ok_or("Invalid applied Run ledger")?;
+        let id = allocated_reward_run(state, run)
+            .ok_or("Unallocated Run ID in applied reward ledger")?;
         if !applied_runs.insert(id) {
             return Err("Duplicate Run ID in applied reward ledger");
         }
