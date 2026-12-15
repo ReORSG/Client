@@ -721,7 +721,7 @@ async function showQuestRecovery(recovery, autoReceive = true) {
     confirmation = retrying
       ? "再挑戦待ちの保存を削除します。元に戻せません。辞退しますか？"
       : "未完了のクエストの再開データを削除します。元に戻せません。破棄しますか？";
-    action = () => recovery.discard(inspected.checkpointDigest, kind);
+    action = () => recovery.discard(inspected.checkpointDigest, kind, result);
   } else if (kind === "reward") {
     const received = result.reward_applied === true;
     if (!received && autoReceive) {

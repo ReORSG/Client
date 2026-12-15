@@ -5,6 +5,8 @@ import {deletionPolicy, offlineTransaction, withLocks} from "./storage/offline-s
 import {LocalDeletion} from "./local-deletion/local-deletion.js";
 import {discardUnavailableCheckpoint, readQuestRecovery} from "../quest/storage/quest-storage.js";
 import {updateQuestReward} from "../quest/storage/quest-reward-storage.js";
+import {finishStoryQuestReturn} from "../economy/offline-economy.js";
+import {reportError} from "../shared/error-log.js";
 
 export async function openBootstrapQuestRecovery({id, hash}) {
   await init();
@@ -13,7 +15,18 @@ export async function openBootstrapQuestRecovery({id, hash}) {
   return {
     inspect:() => recover(control => control.pending
       ? ok({kind:"checkpoint_reset_pending"}) : readQuestRecovery(), {allowCheckpointJournal:true}),
-    discard:(digest, kind) => recover(() => discardUnavailableCheckpoint(digest, kind)),
+    discard:(digest, kind, result) => recover(async control => {
+      const generation = deletionPolicy("guard", control, null);
+      const discarded = await discardUnavailableCheckpoint(digest, kind);
+      if (discarded.ok && kind === "defeat_confirmation" && result) {
+        const cleared = await finishStoryQuestReturn(generation, result.quest_run_id, result.quest_id);
+        if (!cleared.ok) reportError("STORY_RETURN_RECOVERY_FAILED", {
+          component:"quest", operation:"clear_discarded_story_return",
+          detail:{diagnostic:cleared.code ?? cleared.reason}, exception:cleared.exception,
+        });
+      }
+      return discarded;
+    }),
     reward:(runId, acknowledge, plan = null, current) =>
       recover(() => updateQuestReward(runId, acknowledge, plan, current)),
     previewCheckpointReset:digest => recover(async () => {
