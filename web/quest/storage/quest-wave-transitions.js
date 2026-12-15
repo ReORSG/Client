@@ -36,11 +36,14 @@ export async function finalizeQuest(context, wave, storage, onRetired) {
     const run = JSON.parse(wave.quest_run_id());
     if (!run.ok) return run;
     const rewards = cleared => {
-      const result = JSON.parse(context.readCatalog().core.final_quest_rewards(wave, cleared));
+      const {core, marker} = context.readCatalog();
+      if (input.marker !== marker) return fail(QUEST_DATA_CHANGED);
+      const result = JSON.parse(core.final_quest_rewards(wave, cleared));
       return result.ok ? {ok:true, value:result.value.rewards} : result;
     };
-    const saved = await storage.finalize(run.value, wave.quest_id(), rewards,
-      checkpoint => JSON.parse(wave.matches_committed_checkpoint(checkpoint)));
+    const saved = await storage.finalize(run.value, wave.quest_id(), rewards, checkpoint =>
+      input.marker === context.readCatalog().marker
+        ? JSON.parse(wave.matches_committed_checkpoint(checkpoint)) : fail(QUEST_DATA_CHANGED));
     if (saved.ok) {
       context.detachClock(wave);
       await storage.release();
@@ -52,11 +55,13 @@ export async function finalizeQuest(context, wave, storage, onRetired) {
   }
 }
 export async function finalizeQuestDefeat(context, wave, storage) {
-  if (!context.readWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
+  const input = context.readWaveInput(wave);
+  if (!input) return fail(QUEST_DATA_CHANGED);
   const identity = JSON.parse(wave.retry_identity());
   if (!identity.ok) return identity;
-  const saved = await storage.finalizeDefeat(identity.value,
-    checkpoint => JSON.parse(wave.matches_committed_checkpoint(checkpoint)));
+  const saved = await storage.finalizeDefeat(identity.value, checkpoint =>
+    input.marker === context.readCatalog().marker
+      ? JSON.parse(wave.matches_committed_checkpoint(checkpoint)) : fail(QUEST_DATA_CHANGED));
   if (saved.ok) context.detachClock(wave);
   return saved;
 }
