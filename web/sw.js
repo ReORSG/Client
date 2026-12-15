@@ -114,7 +114,8 @@ async function bootEntryVerified(cache, entry) {
 async function verifiedBootEntry(cache, entry) {
   const url = new URL(entry.path, self.location);
   if (url.origin !== self.location.origin) return null;
-  return verifiedCachedBootResponse(await cache.match(url.href), entry);
+  const response = await cache.match(url.href).catch(() => null);
+  return verifiedCachedBootResponse(response, entry);
 }
 async function verifiedCachedBootResponse(response, entry) {
   const bytes = await readCachedBytes(response, entry.size_bytes);
