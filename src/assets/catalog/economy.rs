@@ -133,6 +133,48 @@ impl Catalog {
             .ok_or("Validated masters are unavailable")?;
         crate::quest::storage::initial_state(sources).map_err(str::to_owned)
     }
+
+    pub fn initial_ownership_rank_ids(
+        &self,
+        mode: crate::quest::progress::OwnershipMode,
+    ) -> Result<std::collections::BTreeSet<u32>, String> {
+        use crate::quest::progress::OwnershipMode;
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Validated masters are unavailable")?;
+        Ok(sources
+            .characters
+            .iter()
+            .filter(|(_, character)| mode == OwnershipMode::UrSsrComplete || character.bp == 0)
+            .map(|(&id, _)| character_source::base_character_id(id))
+            .collect())
+    }
+
+    pub fn prepare_initial_ownership(
+        &self,
+        mode: crate::quest::progress::OwnershipMode,
+        collections: &BTreeMap<u32, String>,
+    ) -> Result<crate::quest::party_storage::InitialQuestEconomy, String> {
+        let required = self.initial_ownership_rank_ids(mode)?;
+        let ranks = required
+            .into_iter()
+            .map(|id| {
+                collections
+                    .get(&id)
+                    .and_then(|text| character_source::collection_rarity(text))
+                    .map(|rank| (id, rank))
+                    .ok_or_else(|| {
+                        format!("Missing or invalid official rank for base Character {id}")
+                    })
+            })
+            .collect::<Result<BTreeMap<_, _>, _>>()?;
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Validated masters are unavailable")?;
+        crate::quest::party_storage::prepare_initial_quest_economy(sources, mode, &ranks)
+    }
     pub fn item_balances(&self, state: &Value) -> Result<Value, String> {
         use crate::quest::data::MAX_OFFLINE_AMOUNT;
         use std::collections::BTreeSet;

@@ -58,6 +58,19 @@ export async function readCharacterRarities(sceneAssets, characterIds, {storageL
   return checked.ok ? checked.value : new Map();
 }
 
+export function readInitialOwnershipCollections(sceneAssets, baseIds) {
+  return navigator.locks.request("asset-storage-io", {mode:"shared"}, async () => {
+    const paths = await activeCollectionPaths(sceneAssets);
+    const collections = {};
+    for (const id of baseIds) {
+      const relative = assetPolicy("characterRarityPath", id);
+      if (!relative.ok) throw new Error(relative.error);
+      collections[id] = await readCollection(sceneAssets, paths, relative.value);
+    }
+    return collections;
+  });
+}
+
 export async function readCharacterNameCollections(sceneAssets) {
   if (!sceneAssets) return names.map(() => "");
   const unavailable = (exception, source) => {

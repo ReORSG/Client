@@ -1,5 +1,5 @@
 import {CatalogQuestSession} from "../../quest/battle/catalog-quest-session.js";
-import {readCharacterNameCollections, readCharacterRarities} from "./character-name-collections.js";
+import {readCharacterNameCollections, readCharacterRarities, readInitialOwnershipCollections} from "./character-name-collections.js";
 import {CharacterFallback} from "./character-fallback.js";
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory} from "../../shared/io.js";
 import {corruptData} from "../distribution/distribution-errors.js";
@@ -159,6 +159,20 @@ export class GameAssets {
       ids => readCharacterRarities(this.#characterAssets, ids, {storageLocked:true}));
   }
   initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
+  async prepareInitialOwnership(mode) {
+    const prepared = await boundary(async () => {
+      const core = this.#core;
+      const published = this.#published;
+      const modeJson = JSON.stringify(mode);
+      const ids = JSON.parse(core.initial_ownership_rank_ids(modeJson));
+      if (!ids.ok) throw new Error(ids.error);
+      const collections = await readInitialOwnershipCollections(this.#characterAssets, ids.value);
+      if (core !== this.#core || published !== this.#published)
+        throw new Error("初回配布の準備中にゲームデータが変更されました。");
+      return JSON.parse(core.prepare_initial_ownership(modeJson, JSON.stringify(collections)));
+    });
+    return prepared.ok ? prepared.value : prepared;
+  }
   itemBalances(state) { return JSON.parse(this.#core.item_balances(JSON.stringify(state))); }
   async homeProgress() {
     const collections = await readCharacterNameCollections(this.#characterAssets);

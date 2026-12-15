@@ -15,6 +15,7 @@ const INITIAL_PARTY_REVISION: u64 = 1;
 const EQUIPMENT_SLOT_COUNT: usize = 2;
 
 /// Both values must be journaled together before the party payload is copied to OPFS.
+#[derive(serde::Serialize)]
 pub struct InitialQuestEconomy {
     pub economy: Value,
     pub party_payload: Value,
