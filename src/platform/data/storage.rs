@@ -40,7 +40,21 @@ pub fn quest_storage(state: &str, operation: &str, args: &str) -> String {
     let result = crate::serialization::json::parse(state)
         .and_then(|state| crate::serialization::json::parse(args).map(|args| (state, args)))
         .map_err(|_| "不正なQuest保存データです".to_owned())
-        .and_then(|(state, args)| crate::quest::storage::apply(state, operation, &args));
+        .and_then(|(state, args)| {
+            let mut result = crate::quest::storage::apply(state, operation, &args)?;
+            let economy = &result["state"];
+            // The browser's reward calculators use this answer to omit fixed clear rewards.
+            if operation == "questCleared" && crate::quest::progress::has_progress_fields(economy) {
+                let quest_id = args[0]
+                    .as_u64()
+                    .and_then(|id| u32::try_from(id).ok())
+                    .ok_or("Invalid Quest ID")?;
+                let eligible =
+                    crate::quest::progress::fixed_clear_reward_eligible(economy, quest_id)?;
+                result["answer"] = serde_json::Value::Bool(!eligible);
+            }
+            Ok(result)
+        });
     if operation == "recovery"
         && let Err(error) = &result
         && error == crate::quest::storage::UNSUPPORTED_CHECKPOINT_SCHEMA

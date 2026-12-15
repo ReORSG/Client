@@ -135,15 +135,7 @@ fn validate_fixed_reward_eligibility(
     fixed: &Value,
     breakdown: Option<&Value>,
 ) -> Result<(), &'static str> {
-    let has_progress = [
-        "progress_initialized",
-        "ownership_mode",
-        "leader",
-        "story_unlock_all",
-        "first_reward_eligibility_lost",
-    ]
-    .iter()
-    .any(|key| state.get(key).is_some());
+    let has_progress = crate::quest::progress::has_progress_fields(state);
     let blocked = if has_progress {
         let quest_id = quest
             .as_u64()

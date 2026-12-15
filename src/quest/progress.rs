@@ -4,6 +4,18 @@ use serde_json::Value;
 
 const INVALID: &str = "進行状態の保存データが不正です。";
 
+pub(crate) fn has_progress_fields(economy: &Value) -> bool {
+    [
+        "progress_initialized",
+        "ownership_mode",
+        "leader",
+        "story_unlock_all",
+        "first_reward_eligibility_lost",
+    ]
+    .iter()
+    .any(|key| economy.get(key).is_some())
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OwnershipMode {
