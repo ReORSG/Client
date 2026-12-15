@@ -14,7 +14,12 @@ const BOOTSTRAP_CACHE = "reorsg-bootstrap";
 const BOOTSTRAP_MANIFEST_LIMIT = 8_000_000;
 // Older recovery documents did not depend on a stylesheet.
 const BOOTSTRAP_STYLE = "bootstrap.css";
-const FIXED_BUILD_EXECUTABLE_KINDS = new Set(["html", "javascript", "wasm", "css"]);
+const FIXED_BUILD_EXECUTABLE_TYPES = new Map([
+  ["html", "text/html; charset=utf-8"],
+  ["javascript", "text/javascript"],
+  ["wasm", "application/wasm"],
+  ["css", "text/css"],
+]);
 const FIXED_BUILD_SHELL = [
   ["./index.html", "html"],
   ["./build-state.js", "javascript"],
@@ -105,10 +110,17 @@ async function verifiedBootEntry(cache, entry) {
   return verifiedCachedBootResponse(await cache.match(url.href), entry);
 }
 async function verifiedCachedBootResponse(response, entry) {
-  if (!response) return null;
+  if (!response?.ok) return null;
   const body = await response.clone().blob();
   if (body.size !== entry.size_bytes) return null;
-  return await sha256(await body.arrayBuffer()) === entry.sha256 ? response : null;
+  if (await sha256(await body.arrayBuffer()) !== entry.sha256) return null;
+  const contentType = FIXED_BUILD_EXECUTABLE_TYPES.get(entry.kind);
+  if (!contentType || response.headers.get("Content-Type") === contentType) return response;
+  const verified = new Response(response.body, {
+    headers:response.headers, status:response.status, statusText:response.statusText,
+  });
+  verified.headers.set("Content-Type", contentType);
+  return verified;
 }
 
 async function readFixedStorage(id, path, limit) {
@@ -175,7 +187,7 @@ function hasFixedBuildShell(manifest) {
 async function fixedBuildShellReady(cache, manifest) {
   if (!hasFixedBuildShell(manifest)) return false;
   for (const entry of manifest.files) {
-    if (!FIXED_BUILD_EXECUTABLE_KINDS.has(entry.kind)) continue;
+    if (!FIXED_BUILD_EXECUTABLE_TYPES.has(entry.kind)) continue;
     if (!await bootEntryVerified(cache, entry) && !await restoreFixedEntry(cache, manifest.client_build_id, entry))
       return false;
   }
@@ -1180,7 +1192,7 @@ async function fetchDistributionFile(request, event) {
   });
   if (fixed && !managed && url.pathname !== manifestLocation.pathname) return Response.error();
   if (saved) {
-    if (!fixed || !managed || !FIXED_BUILD_EXECUTABLE_KINDS.has(managed.kind)) return saved;
+    if (!fixed || !managed || !FIXED_BUILD_EXECUTABLE_TYPES.has(managed.kind)) return saved;
     const verified = await verifiedCachedBootResponse(saved, managed);
     if (verified) return verified;
   }

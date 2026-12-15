@@ -831,7 +831,9 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
   const legacyPage = await runInContext("fetchDistributionFile(request, {request})", context);
   assert.equal(legacyPage.headers.get("Location"), scope);
   assert.equal(bootstrapRecoveryUrl(scope+"builds/42/index.html", "quest").href, scope+"?repair=quest");
-  assert.equal(await (await fetchFixed("builds/42/app.js")).text(), app);
+  const cachedApp = await fetchFixed("builds/42/app.js");
+  assert.equal(cachedApp.headers.get("Content-Type"), "text/javascript");
+  assert.equal(await cachedApp.text(), app);
   assert.equal((await fetchFixed("builds/42/unlisted.js")).type, "error");
   assert.equal((await fetchFixed("builds/43/app.js")).type, "error");
   assert.equal((await fetchFixed("builds/42/missing.js")).type, "error");
