@@ -140,14 +140,22 @@ export async function recoverCheckpointWrite(directory) {
       return checkpointRecoveryFailure({...fail("中断した書込みと再開データが一致しません。"),
         kind:"corrupt", logContext:{actual_sha256:currentHash}},
         "compare_checkpoint_journal", checkpointWriteJournal);
+    const requireUnchangedEvidence = async () => {
+      if (!sameCheckpointBytes(await optionalCheckpointBytes(directory, checkpointWriteJournal), marker) ||
+          !sameCheckpointBytes(await optionalCheckpointBytes(directory, checkpointName), current))
+        throw new Error("復旧中に再開データが変更されました。保存データは保持されています。");
+    };
     if (action === "restore") {
       const backup = await readCheckpointBytes(directory, checkpointBackup);
       if (await digest(backup) !== previous) throw new Error("退避した再開データのSHA-256が一致しません。");
+      await requireUnchangedEvidence();
       await writeFile(directory, checkpointName, backup);
       if (!await checkpointBytesMatch(directory, checkpointName, backup))
         throw new Error("復元した再開データの読戻しに失敗しました。");
+    } else {
+      await requireUnchangedEvidence();
+      if (action === "discard_empty") await removeUncommittedCheckpoint(directory);
     }
-    if (action === "discard_empty") await removeUncommittedCheckpoint(directory);
     const partyId = recovery.value.party_id;
     await finishCheckpointWrite(directory, previous !== null, partyId,
       partyId == null ? undefined : checkpointDecoder.decode(current));
