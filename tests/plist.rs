@@ -2,15 +2,26 @@ use reorsg_client::{assets::plist, presentation::atlas};
 use serde_json::json;
 
 fn binary(object: &[u8]) -> Vec<u8> {
+    binary_objects(&[object])
+}
+
+fn binary_objects(objects: &[&[u8]]) -> Vec<u8> {
     let mut bytes = b"bplist00".to_vec();
-    bytes.extend(object);
+    let offsets: Vec<_> = objects
+        .iter()
+        .map(|object| {
+            let offset = u8::try_from(bytes.len()).unwrap();
+            bytes.extend_from_slice(object);
+            offset
+        })
+        .collect();
     let table = bytes.len();
-    bytes.push(8);
+    bytes.extend(offsets);
     let trailer = bytes.len();
     bytes.resize(trailer + 32, 0);
     bytes[trailer + 6] = 1;
     bytes[trailer + 7] = 1;
-    bytes[trailer + 15] = 1;
+    bytes[trailer + 15] = u8::try_from(objects.len()).unwrap();
     bytes[trailer + 24..].copy_from_slice(&(table as u64).to_be_bytes());
     bytes
 }
@@ -27,6 +38,10 @@ fn binary_scalars_and_cycles_are_checked() {
     );
     assert!(plist::binary(&binary(&[0xa1, 0])).is_err());
     assert!(plist::binary(&binary(&[0x5f, 0x1f])).is_err());
+    assert_eq!(
+        plist::binary(&binary_objects(&[&[0xa2, 1, 1], &[0x42, 1, 255]])).unwrap(),
+        json!([[1, 255], [1, 255]])
+    );
 }
 #[test]
 fn xml_dictionary_and_base64_preserve_binary_data() {

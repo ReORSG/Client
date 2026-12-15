@@ -1,6 +1,4 @@
-use crate::serialization::value::MAX_SAFE_INTEGER;
-use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use serde_json::{Value, json};
 
 pub fn base64(text: &str) -> Result<Vec<u8>, &'static str> {
     let mut input: Vec<char> = text
@@ -57,233 +55,70 @@ pub fn decimal(text: &str) -> Result<f64, &'static str> {
     }
 }
 pub fn xml_tree(node: &Value) -> Result<Value, &'static str> {
-    scene_logic::plist::xml_tree(node).map(|value| xml_value(&value))
+    let value = scene_logic::plist::xml_tree(node)?;
+    let mut remaining = usize::MAX;
+    json_value(&value, &mut remaining, 0, |integer| json!(integer as f64))
 }
 
-// The existing browser atlas adapter consumes JSON and expects plist data as byte arrays.
-fn xml_value(value: &scene_logic::plist::Value) -> Value {
+pub fn binary(data: &[u8]) -> Result<Value, &'static str> {
+    let value = scene_logic::plist::binary(data)?;
+    // A binary plist can share subtrees. Allow extra work up to the Client's
+    // JSON budget when expanding those references into the browser's tree.
+    let mut remaining = data
+        .len()
+        .saturating_add(crate::serialization::json::MAX_JSON_BYTES);
+    json_value(&value, &mut remaining, 0, |integer| json!(integer))
+}
+
+fn json_value(
+    value: &scene_logic::plist::Value,
+    remaining: &mut usize,
+    depth: usize,
+    integer: fn(i64) -> Value,
+) -> Result<Value, &'static str> {
     use scene_logic::plist::Value as Plist;
-    match value {
+    // Memoized binary objects can be encountered again deeper in the tree.
+    if depth >= 128 {
+        return Err("Plist JSON nesting limit exceeded");
+    }
+    charge(remaining, 1)?;
+    Ok(match value {
         Plist::Null => Value::Null,
         Plist::Boolean(value) => json!(value),
-        Plist::Integer(value) => json!(*value as f64),
+        Plist::Integer(value) => integer(*value),
         Plist::Real(value) => json!(value),
-        Plist::Data(bytes) => json!(bytes),
-        Plist::String(value) => json!(value),
-        Plist::Array(values) => Value::Array(values.iter().map(|value| xml_value(value)).collect()),
+        Plist::Data(bytes) => {
+            charge(remaining, bytes.len())?;
+            json!(bytes)
+        }
+        Plist::String(value) => {
+            charge(remaining, value.len())?;
+            json!(value)
+        }
+        Plist::Array(values) => Value::Array(
+            values
+                .iter()
+                .map(|value| json_value(value, remaining, depth + 1, integer))
+                .collect::<Result<_, _>>()?,
+        ),
         Plist::Object(entries) => Value::Object(
             entries
                 .iter()
-                .map(|(key, value)| (key.clone(), xml_value(value)))
-                .collect(),
+                .map(|(key, value)| {
+                    charge(remaining, key.len())?;
+                    Ok((
+                        key.clone(),
+                        json_value(value, remaining, depth + 1, integer)?,
+                    ))
+                })
+                .collect::<Result<_, &'static str>>()?,
         ),
-    }
+    })
 }
 
-struct Binary<'a> {
-    data: &'a [u8],
-    table: usize,
-    count: usize,
-    offset_size: usize,
-    ref_size: usize,
-    memo: BTreeMap<usize, Value>,
-    visiting: BTreeSet<usize>,
-}
-fn uint(data: &[u8], at: usize, size: usize) -> Result<u64, &'static str> {
-    if !(1..=8).contains(&size) {
-        return Err("Invalid plist integer bounds");
-    }
-    let end = at.checked_add(size).ok_or("Invalid plist integer bounds")?;
-    let bytes = data.get(at..end).ok_or("Invalid plist integer bounds")?;
-    let n = bytes.iter().fold(0u64, |n, b| (n << 8) | u64::from(*b));
-    if n > MAX_SAFE_INTEGER {
-        return Err("Plist integer exceeds safe range");
-    }
-    Ok(n)
-}
-impl Binary<'_> {
-    fn require(&self, at: usize, size: usize) -> Result<&[u8], &'static str> {
-        if at > self.table || size > self.table - at {
-            return Err("Truncated plist object");
-        }
-        Ok(&self.data[at..at + size])
-    }
-    fn reference(&mut self, at: usize) -> Result<Value, &'static str> {
-        let id = usize::try_from(uint(self.data, at, self.ref_size)?)
-            .map_err(|_| "Invalid plist reference")?;
-        self.parse(id)
-    }
-    fn parse(&mut self, id: usize) -> Result<Value, &'static str> {
-        if let Some(value) = self.memo.get(&id) {
-            return Ok(value.clone());
-        }
-        if id >= self.count || !self.visiting.insert(id) {
-            return Err("Invalid or cyclic plist reference");
-        }
-        let mut at = usize::try_from(uint(
-            self.data,
-            self.table + id * self.offset_size,
-            self.offset_size,
-        )?)
-        .map_err(|_| "Invalid plist object offset")?;
-        if at < 8 || at >= self.table {
-            return Err("Invalid plist object offset");
-        }
-        let tag = self.data[at];
-        at += 1;
-        let kind = tag >> 4;
-        let mut length = usize::from(tag & 15);
-        if [4, 5, 6, 10, 13].contains(&kind) && length == 15 {
-            let marker = self.require(at, 1)?[0];
-            at += 1;
-            if marker >> 4 != 1 {
-                return Err("Invalid plist length");
-            }
-            let size = 1usize << (marker & 15);
-            self.require(at, size)?;
-            length =
-                usize::try_from(uint(self.data, at, size)?).map_err(|_| "Invalid plist length")?;
-            at += size;
-        }
-        let value = self.value(kind, tag, at, length)?;
-        self.visiting.remove(&id);
-        self.memo.insert(id, value.clone());
-        Ok(value)
-    }
-    fn value(
-        &mut self,
-        kind: u8,
-        tag: u8,
-        at: usize,
-        length: usize,
-    ) -> Result<Value, &'static str> {
-        match kind {
-            0 => match tag {
-                0 => Ok(Value::Null),
-                8 => Ok(json!(false)),
-                9 => Ok(json!(true)),
-                _ => Err("Unsupported plist scalar"),
-            },
-            1 => {
-                let size = 1usize << length;
-                let bytes = self.require(at, size)?;
-                if size == 8 && bytes[0] >= 128 {
-                    let n = i64::from_be_bytes(
-                        bytes
-                            .try_into()
-                            .map_err(|_| "Invalid plist integer bounds")?,
-                    );
-                    if n < -(MAX_SAFE_INTEGER as i64) {
-                        return Err("Plist integer out of range");
-                    }
-                    Ok(json!(n))
-                } else {
-                    Ok(json!(uint(self.data, at, size)?))
-                }
-            }
-            2 => {
-                let bytes = self.require(at, 1usize << length)?;
-                let n = match bytes.len() {
-                    4 => f64::from(f32::from_be_bytes(
-                        bytes.try_into().map_err(|_| "Unsupported plist real")?,
-                    )),
-                    8 => {
-                        f64::from_be_bytes(bytes.try_into().map_err(|_| "Unsupported plist real")?)
-                    }
-                    _ => return Err("Unsupported plist real"),
-                };
-                if !n.is_finite() {
-                    return Err("Nonfinite plist real");
-                }
-                Ok(json!(n))
-            }
-            4 => Ok(json!(self.require(at, length)?)),
-            5 => Ok(json!(
-                std::str::from_utf8(self.require(at, length)?)
-                    .map_err(|_| "Invalid plist string")?
-            )),
-            6 => {
-                let bytes =
-                    self.require(at, length.checked_mul(2).ok_or("Truncated plist object")?)?;
-                let words = bytes
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|b| u16::from_be_bytes(*b))
-                    .collect::<Vec<_>>();
-                Ok(json!(
-                    String::from_utf16(&words).map_err(|_| "Invalid plist string")?
-                ))
-            }
-            10 => {
-                self.require(
-                    at,
-                    length
-                        .checked_mul(self.ref_size)
-                        .ok_or("Truncated plist object")?,
-                )?;
-                (0..length)
-                    .map(|i| self.reference(at + i * self.ref_size))
-                    .collect::<Result<Vec<_>, _>>()
-                    .map(|v| json!(v))
-            }
-            13 => {
-                self.require(
-                    at,
-                    length
-                        .checked_mul(self.ref_size * 2)
-                        .ok_or("Truncated plist object")?,
-                )?;
-                let mut map = Map::new();
-                for i in 0..length {
-                    let key = self.reference(at + i * self.ref_size)?;
-                    let key = key.as_str().ok_or("Invalid plist dictionary key")?;
-                    if map.contains_key(key) {
-                        return Err("Invalid plist dictionary key");
-                    }
-                    map.insert(
-                        key.to_owned(),
-                        self.reference(at + (length + i) * self.ref_size)?,
-                    );
-                }
-                Ok(Value::Object(map))
-            }
-            _ => Err("Unsupported binary plist object"),
-        }
-    }
-}
-pub fn binary(data: &[u8]) -> Result<Value, &'static str> {
-    if data.len() < 40 || !data.starts_with(b"bplist00") {
-        return Err("Invalid binary plist");
-    }
-    let trailer = data.len() - 32;
-    let offset_size = usize::from(data[trailer + 6]);
-    let ref_size = usize::from(data[trailer + 7]);
-    let offset = |at| usize::try_from(uint(data, at, 8)?).map_err(|_| "Invalid plist trailer");
-    let count = offset(trailer + 8)?;
-    let root = offset(trailer + 16)?;
-    let table = offset(trailer + 24)?;
-    let end = count
-        .checked_mul(offset_size)
-        .and_then(|n| table.checked_add(n))
-        .ok_or("Invalid plist trailer")?;
-    if count == 0
-        || root >= count
-        || ![1, 2, 4, 8].contains(&ref_size)
-        || ![1, 2, 4, 8].contains(&offset_size)
-        || table < 8
-        || end > trailer
-    {
-        return Err("Invalid plist trailer");
-    }
-    Binary {
-        data,
-        table,
-        count,
-        offset_size,
-        ref_size,
-        memo: BTreeMap::new(),
-        visiting: BTreeSet::new(),
-    }
-    .parse(root)
+fn charge(remaining: &mut usize, amount: usize) -> Result<(), &'static str> {
+    *remaining = remaining
+        .checked_sub(amount)
+        .ok_or("Plist JSON expansion limit exceeded")?;
+    Ok(())
 }
