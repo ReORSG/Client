@@ -1,6 +1,7 @@
 import {assetPolicy, boundary, fail, ok, readOpfsFile, readOpfsFileIfPresent} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {assetHash} from "../storage/asset-blob.js";
+import {verifyStoredAsset} from "../storage/asset-verification.js";
 import {isActiveBuildWritable, selectedClientBuild} from "../client-build/client-build-storage.js";
 import {FILENAME, GENERATIONS_PATH} from "./dictionary-generation-files.js";
 import {manifestName} from "./dictionary-release.js";
@@ -51,7 +52,9 @@ export async function withVerifiedStoryAsset({basename, extension, approvedPaths
         signal?.throwIfAborted();
         const file = await readOpfsFileIfPresent(path.slice(2).split("/"));
         if (!file) continue;
-        const hash = await assetHash(file, signal);
+        const recordedHash = await verifyStoredAsset(path, file, signal);
+        signal?.throwIfAborted();
+        const hash = recordedHash ?? await assetHash(file, signal);
         signal?.throwIfAborted();
         const verified = await verifyFile(file, path, hash);
         signal?.throwIfAborted();
