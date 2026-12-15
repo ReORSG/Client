@@ -300,6 +300,16 @@ fn acknowledged_quest_result(economy: &Value, result: &Value, run_id: u64, quest
         .is_ok()
 }
 
+fn acknowledged_pending_story_return(economy: &Value, generation: u64) -> Option<u64> {
+    let context = StoryQuestReturn::deserialize(&economy[QUEST_RETURN_PENDING]).ok()?;
+    let next_run = positive_safe_u64(&economy["next_run_id"])?;
+    let result = &economy["results"][context.run_id.to_string()];
+    (context.generation == generation
+        && context.is_valid(next_run)
+        && acknowledged_quest_result(economy, result, context.run_id, context.quest_id))
+    .then_some(context.run_id)
+}
+
 pub fn clear_acknowledged_story_recovery(economy: &mut Value, generation: u64) -> bool {
     if !economy["quest_entry_pending"].is_null() {
         return false;
@@ -307,6 +317,10 @@ pub fn clear_acknowledged_story_recovery(economy: &mut Value, generation: u64) -
     let mut changed = acknowledged_story_viewing_run(economy, generation).is_some();
     if changed {
         economy[STORY_JOURNAL] = Value::Null;
+    }
+    if acknowledged_pending_story_return(economy, generation).is_some() {
+        economy[QUEST_RETURN_PENDING] = Value::Null;
+        changed = true;
     }
     let Some(results) = economy["results"].as_object() else {
         return false;
@@ -369,13 +383,17 @@ pub fn finish_story_quest_return(
                 && context.generation == generation
         });
     let remove_journal = acknowledged_story_viewing_run(economy, generation) == Some(run_id);
+    let remove_pending = acknowledged_pending_story_return(economy, generation) == Some(run_id);
     if remove_context && let Some(result) = economy["results"][&key].as_object_mut() {
         result.remove("return_context");
     }
     if remove_journal {
         economy[STORY_JOURNAL] = Value::Null;
     }
-    remove_context || remove_journal
+    if remove_pending {
+        economy[QUEST_RETURN_PENDING] = Value::Null;
+    }
+    remove_context || remove_journal || remove_pending
 }
 
 pub(crate) fn clear_defeated_story_return_for_history(
