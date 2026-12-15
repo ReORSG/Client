@@ -10,6 +10,14 @@ fn exclusive_toggles_and_scroll_events_are_atomic() {
     let mut definition = scene();
     let reference = "ui.toggle button.a";
     definition["scroll_groups"]["list"]["members"] = json!([reference]);
+    definition["assets"]["ui"]["button"]["close"] = json!({
+        "px":0,"py":0,"sx":1,"sy":1,"rotate":0,
+        "events":[{"type":"hide_scroll_group","group":"list"}]
+    });
+    definition["asset_order"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("ui.button.close"));
     let mut state = View::default();
     state.call("initialize", &json!([definition])).unwrap();
     assert_eq!(
@@ -54,11 +62,9 @@ fn exclusive_toggles_and_scroll_events_are_atomic() {
         state.call("snapshot", &json!([])).unwrap()["overrides"],
         json!({})
     );
+    assert!(state.call("buttonEvents", &json!([reference])).is_err());
     state
-        .call(
-            "events",
-            &json!([[{"type":"hide_scroll_group","group":"list"}]]),
-        )
+        .call("buttonEvents", &json!(["ui.button.close"]))
         .unwrap();
     assert_eq!(
         state.call("visibility", &json!([])).unwrap()["groupVisibility"],

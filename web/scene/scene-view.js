@@ -274,9 +274,10 @@ export class SceneView {
     disposeSceneVisuals(state, this.renderer);
     disposeSceneAudio(state);
   }
-  applyEvents(events) {
+  applyEvents(events, reference) {
     const state=this.current;if(!state)return fail("No active Scene");
-    const result=this.command(state,"events",events);if(!result.ok)return result;
+    const result=reference===undefined ? this.command(state,"events",events) : this.command(state,"buttonEvents",reference);
+    if(!result.ok)return result;
     this.sync(state);this.refresh();return ok(null);
   }
   setQuestField(state, layer, nodes) {

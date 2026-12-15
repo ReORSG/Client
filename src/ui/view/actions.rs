@@ -83,26 +83,44 @@ impl View {
         Ok(())
     }
     pub(super) fn events(&mut self, events: &Value) -> Result<(), &'static str> {
-        let visibility = self.visibility()?;
-        let pairs: Vec<(String, bool)> =
-            serde_json::from_value(visibility["groupVisibility"].clone())
-                .map_err(|_| "Invalid group visibility")?;
-        let groups = pairs
-            .iter()
-            .map(|(name, visible)| (name.as_str(), *visible))
-            .collect();
-        let mut pending = BTreeMap::new();
         let button = json!({"events": events});
-        let commands = scroll_commands(&button).map_err(|_| "Invalid scroll event")?;
-        apply_group_commands(&groups, &mut pending, None, &commands)
-            .map_err(|_| "Invalid scroll event")?;
-        self.overrides.extend(
-            pending
-                .into_iter()
-                .map(|(group, value)| (group.to_owned(), value)),
-        );
+        let changes = self.scroll_event_changes(&button, None)?;
+        self.overrides.extend(changes);
         Ok(())
     }
+
+    pub(super) fn button_events(&mut self, reference: &str) -> Result<(), &'static str> {
+        let model = self
+            .models
+            .get(reference)
+            .filter(|model| model["kind"] == "button")
+            .ok_or("Unknown Scene button")?;
+        let changes = self.scroll_event_changes(&model["data"], model["group"].as_str())?;
+        self.overrides.extend(changes);
+        Ok(())
+    }
+
+    fn scroll_event_changes(
+        &self,
+        button: &Value,
+        source_group: Option<&str>,
+    ) -> Result<BTreeMap<String, bool>, &'static str> {
+        let commands = scroll_commands(button).map_err(|_| "Invalid scroll event")?;
+        if commands.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        self.with_visibility_graph(|graph, overrides| {
+            let mut pending = BTreeMap::new();
+            let visibility = graph.visibility(&graph.initial_on(), overrides);
+            apply_group_commands(&visibility.groups, &mut pending, source_group, &commands)
+                .map_err(|_| "Invalid scroll event")?;
+            Ok(pending
+                .into_iter()
+                .map(|(group, open)| (group.to_owned(), open))
+                .collect())
+        })
+    }
+
     fn proposed_toggle(
         &self,
         reference: &str,
@@ -112,18 +130,7 @@ impl View {
             .models
             .get_key_value(reference)
             .ok_or("Toggle unavailable")?;
-        let models = self
-            .models
-            .iter()
-            .map(|(name, model)| (name.as_str(), model))
-            .collect();
-        let groups = self.groups.keys().map(String::as_str).collect();
-        let overrides = self
-            .overrides
-            .iter()
-            .map(|(name, on)| (name.as_str(), *on))
-            .collect();
-        crate::ui::visibility::with_graph(&models, groups, overrides, |graph, overrides| {
+        self.with_visibility_graph(|graph, overrides| {
             let current = graph.initial_on();
             let before = graph.visibility(&current, overrides);
             let on = graph

@@ -59,6 +59,27 @@ impl View {
                 .collect(),
         )
     }
+    fn with_visibility_graph<T>(
+        &self,
+        operation: impl FnOnce(
+            &scene_logic::visibility::Graph<'_>,
+            &BTreeMap<&str, bool>,
+        ) -> Result<T, &'static str>,
+    ) -> Result<T, &'static str> {
+        super::visibility::with_graph(
+            &self
+                .models
+                .iter()
+                .map(|(name, model)| (name.as_str(), model))
+                .collect(),
+            self.groups.keys().map(String::as_str).collect(),
+            self.overrides
+                .iter()
+                .map(|(name, &open)| (name.as_str(), open))
+                .collect(),
+            operation,
+        )
+    }
     pub fn call(&mut self, method: &str, a: &Value) -> Outcome {
         let reference = a[0].as_str().unwrap_or_default();
         match method {
@@ -72,6 +93,10 @@ impl View {
             "loadPlan" => self.load_plan(&a[0], &a[1], a[2] == true, a[3] == true, a.get(4)),
             "events" => {
                 self.events(&a[0])?;
+                Ok(Value::Null)
+            }
+            "buttonEvents" => {
+                self.button_events(reference)?;
                 Ok(Value::Null)
             }
             "togglePlan" => self.toggle_plan(reference),

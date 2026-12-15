@@ -412,7 +412,7 @@ export class SceneRuntime {
     const directDraw = scene.scene === "gacha" && this.#gachaButtons.has(name) &&
       Object.hasOwn(scene.assets.ui.button, name);
     if (directDraw && button.transition) return fail("ガチャボタンにScene遷移は設定できません。");
-    const events = await this.#adapters.applyEvents(button.events ?? []);
+    const events = await this.#adapters.applyEvents(button.events ?? [], reference);
     if (!events.ok) return events;
     if (!this.#activationCurrent(scene, context)) return fail("Sceneの操作が失効しました");
     if (directDraw) {
