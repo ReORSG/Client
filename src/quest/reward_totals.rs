@@ -93,6 +93,7 @@ pub struct FinalizedRewards {
     pub gold_reward: Option<RewardLine>,
     pub gold_breakdown: GoldBreakdown,
     pub episode_pt_by_character_id: BTreeMap<u32, u64>,
+    pub episode_participant_order: Vec<u32>,
 }
 
 pub fn finalize(
@@ -140,6 +141,7 @@ pub(super) fn finalize_lines(
         }),
         gold_breakdown,
         episode_pt_by_character_id: totals.episode_pt_by_character_id,
+        episode_participant_order: members.iter().map(|member| member.character_id).collect(),
     })
 }
 

@@ -915,8 +915,18 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     state["balances"]["2"] = json!(10);
     state["episode_pt_by_character_id"] = json!({"1001":7490,"1003":7500,"1004":8000});
     let args = json!([1,23,[{"item_id":4,"count":3},{"item_id":5,"count":4294967296u64}],[{"item_id":4,"count":2}],
-        {"1001":125,"1002":100,"1003":100,"1004":100},{"item_id":2,"count":315}]);
+        {"1001":125,"1002":100,"1003":100,"1004":100},{"item_id":2,"count":315},
+        {"enemy":315,"fixed":0,"drop":0},[1004,1001,1003,1002]]);
+    let mut invalid_order = args.clone();
+    invalid_order[7] = json!([1004, 1001, 1003, 1003]);
+    let valid_without_order = apply(state.clone(), "finalize", &invalid_order).unwrap();
+    assert!(
+        valid_without_order["answer"]
+            .get("episode_participant_order")
+            .is_none()
+    );
     let finalized = apply(state, "finalize", &args).unwrap();
+    assert_eq!(finalized["answer"]["episode_participant_order"], args[7]);
     assert_eq!(
         finalized["answer"]["episode_pt_by_character_id"],
         json!({"1001":10,"1002":100})
@@ -956,6 +966,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         first["state"]["episode_pt_by_character_id"]
     );
     assert_eq!(first["answer"]["episode_summary"]["1003"]["points"], 7500);
+    assert_eq!(first["answer"]["episode_participant_order"], args[7]);
     assert_eq!(
         first["answer"]["episode_summary"]["1003"]["previous_points"],
         7500
@@ -1213,6 +1224,7 @@ fn clear_reward_totals_round_gold_once_and_credit_only_the_ability_owner() {
         })
     );
     assert_eq!(finalized.fixed_rewards, [fixed[1]]);
+    assert_eq!(finalized.episode_participant_order, [1001, 1002]);
     assert_eq!(finalized.drops, [drops[0], drops[2]]);
     assert_eq!(
         rewards.episode_pt_by_character_id,

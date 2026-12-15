@@ -127,11 +127,29 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
         "gold_reward":gold,"episode_pt_by_character_id":episode,
         "episode_participants":gross_episode.keys().collect::<Vec<_>>(),
         "episode_points_at_finalization":episode_points_at_finalization});
+    if let Some(order) = a
+        .get(7)
+        .and_then(|value| participant_order(value, gross_episode))
+    {
+        result["episode_participant_order"] = json!(order);
+    }
     if let Some(breakdown) = breakdown {
         result["gold_breakdown"] = breakdown.clone();
     }
     state["results"][&key] = result.clone();
     Ok(result)
+}
+
+fn participant_order(value: &Value, participants: &Map<String, Value>) -> Option<Vec<u32>> {
+    let order = serde_json::from_value::<Vec<u32>>(value.clone()).ok()?;
+    let ids = order
+        .iter()
+        .map(u32::to_string)
+        .collect::<std::collections::BTreeSet<_>>();
+    (order.len() == participants.len()
+        && ids.len() == order.len()
+        && participants.keys().all(|id| ids.contains(id)))
+    .then_some(order)
 }
 
 fn validate_fixed_reward_eligibility(
