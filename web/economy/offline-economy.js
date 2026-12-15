@@ -2,7 +2,7 @@ import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {QUEST_RUN_LOCK, QUEST_PARTY_LOCK, ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, requireBuildWritesAllowed, withLocks} from "../data/storage/offline-store.js";
 import {hasSavedQuestParties, synchronizeInitialQuestParties} from "../quest/party/quest-party-storage.js";
-import {hasQuestCheckpointEvidence} from "../quest/storage/checkpoint-files.js";
+import {hasActiveQuestCheckpoint, hasQuestCheckpointEvidence} from "../quest/storage/checkpoint-files.js";
 
 const INVENTORY_PATH = ["settings", "gacha"];
 const INVENTORY_FILE = "owned_characters.json";
@@ -159,7 +159,7 @@ export function saveStoryViewing(runLease, economyLease, target, completed, isCu
 // The caller has stopped the outstanding preparation before attempting cancellation.
 export function cancelStoryViewing(runLease, economyLease, target, isCurrentStory) {
   return writeStoryViewing(runLease, economyLease, target, isCurrentStory, async () => {
-    const hasCheckpoint = await hasQuestCheckpointEvidence();
+    const hasCheckpoint = await hasActiveQuestCheckpoint();
     return (state, request) => rustCore().cancel_offline_story_viewing(state, request, hasCheckpoint);
   });
 }
@@ -181,7 +181,7 @@ function writeStoryViewing(runLease, economyLease, target, isCurrentStory, prepa
 export function renewStoryViewing(runLease, economyLease, previous, target, isCurrentStory) {
   return runLease.perform(() => economyLease.perform(() => boundary(() =>
     withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
-      if (await hasQuestCheckpointEvidence()) throw new Error("クエストの保存を先に復旧してください。");
+      if (await hasActiveQuestCheckpoint()) throw new Error("クエストの保存を先に復旧してください。");
       return offlineTransaction((state, control) => {
         deletionPolicy("guard", control, target.generation);
         if (!isCurrentStory(target)) throw new Error("ストーリーの再開操作が更新されました。");
@@ -206,7 +206,7 @@ export async function readStoryViewingRecovery(questRecovery) {
 
 export function finishStoryQuestReturn(generation, runId, questId) {
   return boundary(() => withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
-    if (await hasQuestCheckpointEvidence()) return false;
+    if (await hasActiveQuestCheckpoint()) return false;
     return offlineTransaction((state, control) => {
       deletionPolicy("guard", control, generation);
       const result = JSON.parse(rustCore().finish_offline_story_quest_return(

@@ -9,7 +9,16 @@ export const checkpointWriteJournal = "quest.write.json";
 const expiredCheckpointWrite = "クエストの開始操作が更新されました。";
 export const QUEST_CHECKPOINT_WRITE_PATH = ".cache/" + checkpointWriteJournal;
 
-export async function hasQuestCheckpointEvidence() {
+export function hasQuestCheckpointEvidence() {
+  return hasCheckpointFile([checkpointName, checkpointWriteJournal, checkpointBackup]);
+}
+
+export function hasActiveQuestCheckpoint() {
+  // A backup left after journal removal is kept as evidence but cannot resume a run.
+  return hasCheckpointFile([checkpointName, checkpointWriteJournal]);
+}
+
+async function hasCheckpointFile(names) {
   let directory;
   try {
     directory = await opfsDirectory([".cache"]);
@@ -17,7 +26,7 @@ export async function hasQuestCheckpointEvidence() {
     if (error.name === "NotFoundError") return false;
     throw error;
   }
-  for (const name of [checkpointName, checkpointWriteJournal, checkpointBackup]) {
+  for (const name of names) {
     try {
       await directory.getFileHandle(name);
       return true;
