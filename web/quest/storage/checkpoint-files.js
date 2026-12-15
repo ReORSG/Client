@@ -67,6 +67,16 @@ export async function optionalCheckpointBytes(directory, name) {
   return new Uint8Array(await (await handle.getFile()).arrayBuffer());
 }
 
+async function removeUncommittedCheckpoint(directory) {
+  try {
+    await directory.removeEntry(checkpointName);
+  } catch (error) {
+    if (error.name !== "NotFoundError") throw error;
+  }
+  if (await optionalCheckpointBytes(directory, checkpointName) !== null)
+    throw new Error("未確定の再開データが残っています。");
+}
+
 async function finishCheckpointWrite(directory, hasBackup, partyId, committedText) {
   if (partyId !== undefined && partyId !== null) {
     await offlineTransaction((state, control) => {
@@ -108,7 +118,7 @@ export async function recoverCheckpointWrite(directory) {
       if (!await checkpointBytesMatch(directory, checkpointName, backup))
         throw new Error("復元した再開データの読戻しに失敗しました。");
     }
-    if (action === "discard_empty") await directory.removeEntry(checkpointName);
+    if (action === "discard_empty") await removeUncommittedCheckpoint(directory);
     const partyId = recovery.value.party_id;
     await finishCheckpointWrite(directory, previous !== null, partyId,
       partyId == null ? undefined : checkpointDecoder.decode(current));
@@ -171,7 +181,7 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
   if (!readback.ok || !readback.value) {
     const rollback = await boundary(async () => {
       if (previousBytes === null) {
-        await directory.removeEntry("quest.json");
+        await removeUncommittedCheckpoint(directory);
         return;
       }
       await writeFile(directory, "quest.json", previousBytes);
@@ -202,7 +212,7 @@ async function cancelCheckpointClose(directory, previousBytes) {
     } else {
       const placeholder = await optionalCheckpointBytes(directory, checkpointName);
       // Creating the handle can leave an empty file even though close was never called.
-      if (placeholder?.length === 0) await directory.removeEntry(checkpointName);
+      if (placeholder?.length === 0) await removeUncommittedCheckpoint(directory);
       else if (placeholder) throw new Error("未確定の再開データを確認できませんでした。");
     }
     await finishCheckpointWrite(directory, previousBytes !== null);
