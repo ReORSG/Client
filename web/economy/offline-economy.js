@@ -191,7 +191,7 @@ export function renewStoryViewing(runLease, economyLease, previous, target, isCu
     }))));
 }
 
-export async function readStoryViewingRecovery(questRecovery) {
+export async function readStoryViewingRecovery(questRecovery, verifyTarget) {
   if (!questRecovery.ok) return questRecovery;
   if (questRecovery.value.kind !== "home") return ok({kind:"quest"});
   const result = await boundary(() => withLocks([QUEST_RUN_LOCK, "offline-economy-write",
@@ -206,10 +206,11 @@ export async function readStoryViewingRecovery(questRecovery) {
     if (!story.ok || story.value.kind !== "story") return story;
     const parties = await readStoryRecoveryQuestParties();
     if (!parties.ok) return parties;
-    if (parties.value === null) return ok({...story.value, partyNeedsReview:true});
-    const inputs = JSON.parse(rustCore().check_story_recovery_party_inputs(
+    const inputs = parties.value === null ? ok(false) : JSON.parse(rustCore().check_story_recovery_party_inputs(
       parties.value, story.value.party_id, economy));
-    return inputs.ok ? ok({...story.value, partyNeedsReview:!inputs.value}) : inputs;
+    if (!inputs.ok) return inputs;
+    const verified = await verifyTarget(story.value, inputs.value ? parties.value : null, economy);
+    return verified.ok ? ok({...story.value, partyNeedsReview:!verified.value}) : verified;
   }));
   return result.ok ? result.value : result;
 }

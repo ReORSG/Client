@@ -1,6 +1,6 @@
 import init, * as wasm from "../pkg/reorsg_client.js";
 import {setRustCore} from "../shared/rust-core.js";
-import {boundary, fail, ok} from "../shared/io.js";
+import {assetPolicy, boundary, fail, ok, readOpfsFile} from "../shared/io.js";
 import {deletionPolicy, offlineTransaction, withLocks} from "./storage/offline-store.js";
 import {LocalDeletion} from "./local-deletion/local-deletion.js";
 import {discardUnavailableCheckpoint, readQuestRecovery} from "../quest/storage/quest-storage.js";
@@ -9,6 +9,8 @@ import {finishStoryQuestReturn, readStoryViewingRecovery} from "../economy/offli
 import {reportError} from "../shared/error-log.js";
 import {collectSavedEntries, parseGameAssetsManifest, readVerifiedCatalogManifest} from "./game-assets/game-assets-files.js";
 import {validateCatalog} from "./game-assets/game-assets-catalog-validation.js";
+import {readCharacterRarities} from "./game-assets/character-name-collections.js";
+import {dictionaryText, FILENAME, GENERATIONS_PATH} from "./dictionary/dictionary-generation-files.js";
 
 export async function openBootstrapQuestRecovery({id, hash}) {
   await init();
@@ -73,20 +75,20 @@ async function inspectOfflineRecovery(control, active) {
   if (control.pending) return ok({kind:"checkpoint_reset_pending"});
   const quest = await readQuestRecovery();
   if (!quest.ok || quest.value.kind !== "home") return quest;
-  const story = await readStoryViewingRecovery(quest);
-  if (!story.ok) return Object.assign(story, {diagnostic:"story_viewing_recovery_unverified"});
+  const story = await readStoryViewingRecovery(quest, async (target, parties, economy) => {
+    const attempt = await boundary(() => verifyStoryRecoveryTarget(active, target, parties, economy));
+    const verified = attempt.ok ? attempt.value : attempt;
+    return verified.ok ? verified : {...verified, storyQuestUnverified:true,
+      diagnostic:verified.diagnostic ?? verified.code ?? "story_recovery_quest_unverified"};
+  });
+  if (!story.ok) return {...story, diagnostic:story.diagnostic ?? "story_viewing_recovery_unverified"};
   if (story.value.kind === "quest") return readQuestRecovery();
   if (story.value.kind === "none") return quest;
-  const target = await boundary(() => verifyStoryRecoveryQuest(active, story.value.quest_id));
-  const verified = target.ok ? target.value : target;
-  if (!verified.ok) return {...verified,
-    storyQuestUnverified:true,
-    diagnostic:verified.diagnostic ?? verified.code ?? "story_recovery_quest_unverified"};
   return ok({kind:"story_viewing_pending", completed:story.value.completed,
     partyNeedsReview:story.value.partyNeedsReview});
 }
 
-async function verifyStoryRecoveryQuest(active, questId) {
+async function verifyStoryRecoveryTarget(active, target, parties, economy) {
   const marker = {clientBuildId:active.id, build:active.manifestHash, revision:active.gameAssetsHash,
     materialized:true, unavailable:[]};
   const raw = await readVerifiedCatalogManifest(marker, "missing_saved_file");
@@ -101,10 +103,41 @@ async function verifyStoryRecoveryQuest(active, questId) {
     const status = validateCatalog(catalog, parsed.value.text, saved.value.files, saved.value.failures);
     if (status.kind === "corrupt") return status;
     catalog.set_status(JSON.stringify(status));
-    return JSON.parse(catalog.quest_ready(JSON.stringify(questId)));
+    const quest = JSON.parse(catalog.quest_ready(JSON.stringify(target.quest_id)));
+    if (!quest.ok) return quest;
+    if (parties === null) return ok(false);
+    return await verifyStoryRecoveryParty(catalog, active, target, parties, economy);
   } finally {
     catalog.free();
   }
+}
+
+async function verifyStoryRecoveryParty(catalog, active, {quest_id:questId, party_id:partyId}, parties, economy) {
+  const ids = JSON.parse(catalog.saved_quest_follower_rank_ids(parties, economy, partyId));
+  if (!ids.ok) return ids;
+  let ranks = new Map();
+  if (ids.value.length) {
+    const dictionary = assetPolicy("dictionaryGeneration", JSON.stringify(active.dictionary));
+    if (!dictionary.ok) return dictionary;
+    const {generation_id:generation, files} = dictionary.value;
+    const reader = {
+      assetImportDictionaryGeneration:() => generation,
+      async importDictionary(extension) {
+        const expected = files[extension];
+        if (!expected) return null;
+        const file = await readOpfsFile([...GENERATIONS_PATH, String(generation), extension, FILENAME]);
+        return {generationId:generation, text:await dictionaryText(file, expected)};
+      },
+      readFile:readOpfsFile,
+    };
+    ranks = await readCharacterRarities(reader, ids.value, {storageLocked:true});
+  }
+  const projection = JSON.parse(catalog.project_saved_quest_placement(
+    parties, economy, partyId, JSON.stringify(Object.fromEntries(ranks))));
+  if (!projection.ok) return ok(false);
+  const {formation_id, members} = projection.value;
+  const admission = JSON.parse(catalog.validate_quest_admission_party(questId, JSON.stringify({formation_id, members})));
+  return ok(admission.ok);
 }
 
 function checkpointResetResult(outcome) {
