@@ -42,7 +42,7 @@ pub(super) const HEADER: [&str; 14] = [
     "SupportSkill",
 ];
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct CharacterSource {
     pub id: u32,
     pub attribute: u8,

@@ -37,7 +37,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     };
     use reorsg_client::quest::{
         party_storage::{initial_quest_parties, prepare_initial_quest_economy},
-        storage::InitialOwnership,
+        progress::OwnershipMode,
     };
     let initial_sources = Sources {
         items: reorsg_client::assets::offline_item_source::parse(
@@ -47,7 +47,9 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n",
             "1009,0,0,100,1,1,1,0,0,0,0,0,0,0\n",
             "1001,0,0,100,1,1,1,0,0,0,0,0,0,0\n",
-            "1003,0,0,100,1,1,1,0,0,0,0,0,0,0\n"
+            "1003,0,0,100,1,1,1,0,0,0,0,0,0,0\n",
+            "1010,0,1,100,1,1,1,0,0,0,0,0,0,0\n",
+            "1011,0,1,100,1,1,1,0,0,0,0,0,0,0\n"
         )).unwrap(),
         formations: [(1, Formation {
             name: String::new(), description: String::new(),
@@ -55,10 +57,30 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         })].into(),
         ..Default::default()
     };
-    let ranks = [(1001, 2), (1003, 3), (1009, 1)].into();
-    let prepared =
-        prepare_initial_quest_economy(&initial_sources, InitialOwnership::Standard, &ranks)
+    let ranks = [(1001, 2), (1003, 3), (1009, 1), (1010, 4), (1011, 2)].into();
+    let complete =
+        prepare_initial_quest_economy(&initial_sources, OwnershipMode::UrSsrComplete, &ranks)
             .unwrap();
+    assert_eq!(complete.economy["ownership_mode"], "ur_ssr_complete");
+    assert_eq!(complete.economy["next_owned_instance_id"], 5);
+    for (index, character) in [1001, 1003, 1009, 1010].into_iter().enumerate() {
+        assert_eq!(
+            complete.economy["owned_characters"][index]["character_id"],
+            character
+        );
+    }
+    let mut missing_rank = ranks.clone();
+    missing_rank.remove(&1011);
+    assert!(
+        prepare_initial_quest_economy(
+            &initial_sources,
+            OwnershipMode::UrSsrComplete,
+            &missing_rank
+        )
+        .is_err()
+    );
+    let prepared =
+        prepare_initial_quest_economy(&initial_sources, OwnershipMode::Standard, &ranks).unwrap();
     assert!(
         prepared
             .verify_party_readback(&prepared.party_payload.to_string())
@@ -143,7 +165,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert!(
         prepare_initial_quest_economy(
             &initial_sources,
-            InitialOwnership::Standard,
+            OwnershipMode::Standard,
             &[(1001, 2), (1003, 3)].into(),
         )
         .is_err()

@@ -34,16 +34,33 @@ impl InitialQuestEconomy {
 /// Existing progress and its irreversible reward eligibility require the reset contract.
 pub fn prepare_initial_quest_economy(
     sources: &Sources,
-    ownership: super::storage::InitialOwnership<'_>,
+    mode: OwnershipMode,
     ranks: &BTreeMap<u32, u8>,
 ) -> Result<InitialQuestEconomy, String> {
     use super::storage::InitialOwnership;
-    let mode = match &ownership {
-        InitialOwnership::Standard => OwnershipMode::Standard,
-        InitialOwnership::UltraAndSuperSuperRareComplete(_) => OwnershipMode::UrSsrComplete,
-        InitialOwnership::FullComplete => OwnershipMode::FullComplete,
+    let mut economy = match mode {
+        OwnershipMode::UrSsrComplete => {
+            let mut selected = Sources {
+                items: sources.items.clone(),
+                ..Sources::default()
+            };
+            for (&id, character) in &sources.characters {
+                let rank = official_rank(id, ranks).ok_or(
+                    "All Character ranks must be resolved for UR and SSR complete ownership",
+                )?;
+                if character.bp == 0 || matches!(rank, Rarity::Ur | Rarity::Ssr) {
+                    selected.characters.insert(id, character.clone());
+                }
+            }
+            super::storage::initial_state_for(&selected, InitialOwnership::FullComplete)?
+        }
+        OwnershipMode::Standard => {
+            super::storage::initial_state_for(sources, InitialOwnership::Standard)?
+        }
+        OwnershipMode::FullComplete => {
+            super::storage::initial_state_for(sources, InitialOwnership::FullComplete)?
+        }
     };
-    let mut economy = super::storage::initial_state_for(sources, ownership)?;
     let party_payload = initial_quest_parties(sources, &economy, INITIAL_PARTY_REVISION)?;
     let inventory = super::storage::owned_inventory(&economy)?
         .as_array()
@@ -73,6 +90,12 @@ pub fn prepare_initial_quest_economy(
     })
 }
 
+fn official_rank(id: u32, ranks: &BTreeMap<u32, u8>) -> Option<Rarity> {
+    ranks
+        .get(&base_character_id(id))
+        .and_then(|&rank| Rarity::try_from(u32::from(rank)).ok())
+}
+
 fn initial_leader(
     sources: &Sources,
     inventory: &[Value],
@@ -84,9 +107,7 @@ fn initial_leader(
         .iter()
         .filter(|(_, character)| character.bp == 0)
     {
-        let rank = ranks
-            .get(&base_character_id(id))
-            .and_then(|&rank| Rarity::try_from(u32::from(rank)).ok())
+        let rank = official_rank(id, ranks)
             .ok_or("Missing official rank for a default Quest Character")?;
         if eligible.insert(rank, character.id).is_some() {
             return Err("Invalid ranks for the default Quest Characters".into());
