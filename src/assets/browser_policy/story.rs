@@ -37,8 +37,11 @@ impl StoryLaunch {
     pub fn resolve_entry<'a>(
         &self,
         index: &'a StoryAssetIndex,
-    ) -> Result<&'a StoryAssetGroup, &'static str> {
-        index.resolve(STORY_ENTRY_FILENAME)
+        local_digest: impl FnMut(&str) -> Result<Option<[u8; 32]>, &'static str>,
+    ) -> Result<&'a str, &'static str> {
+        index
+            .resolve(STORY_ENTRY_FILENAME)?
+            .select_verified_path(local_digest)
     }
 }
 
