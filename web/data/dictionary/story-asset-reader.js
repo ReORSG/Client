@@ -67,6 +67,8 @@ export async function withVerifiedStoryEntry({part, questId, verifiedQuestIds, .
 export async function withVerifiedStoryAsset({basename, extension, approvedPaths, localRevision, verifyFile, signal}, useAsset) {
   const attempt = await boundary(() => navigator.locks.request("asset-storage-io", {mode:"shared", signal}, async () => {
     signal?.throwIfAborted();
+    await requireSettledAssetOperations();
+    signal?.throwIfAborted();
     const {StoryDictionary} = rustCore();
     if (!StoryDictionary.supports_extension(extension)) return fail("ストーリー素材の拡張子に対応していません。");
     const build = selectedClientBuild();
