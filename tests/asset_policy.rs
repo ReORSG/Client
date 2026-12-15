@@ -81,6 +81,27 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
         ])
     );
     let mut scene = scene;
+    let animation = &mut scene["assets"]["animation"]["spark"];
+    animation["embedded_textures"] = json!([
+        {"plist":"./assets/Effects/Spark.PLIST"},
+        {"plist":"./assets/Effects/.scene_generated/stale.plist"},
+    ]);
+    let paths = dispatch(
+        "sceneRuntimeDictionaryPaths",
+        &json!([scene.to_string(), "title"]),
+    )
+    .unwrap();
+    let paths = paths.as_array().unwrap();
+    assert!(paths.contains(&json!([
+        "./assets/Effects/Spark.PLIST",
+        "plist",
+        "Effects/spark.plist"
+    ])));
+    assert!(paths.contains(&json!([
+        "./assets/Effects/.scene_generated/stale.plist",
+        "plist",
+        null
+    ])));
     let part = json!({"file":"./assets/ui/cap.png","repeat":{"file":"./assets/ui/tile.png"},
         "edge_layout":{"mode":"separate","right":{"source":{"type":"plist_sprite","sprite":"edge.png",
             "plist":"./assets/ui/right.plist"}}}});

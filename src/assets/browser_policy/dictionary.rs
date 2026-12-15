@@ -5,6 +5,7 @@ use super::{
     asset_path_key, hash, import_extension, runtime_dictionary_extension, safe_asset,
     valid_asset_basename, valid_sha256,
 };
+use scene_logic::asset::{AssetPath, PathUse};
 use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,10 +25,9 @@ pub(super) fn scene_paths(
         .into_iter()
         .filter_map(|path| {
             let extension = runtime_dictionary_extension(path)?;
-            let key = path
-                .strip_prefix("./assets/")
-                .filter(|path| safe_asset(path))
-                .map(asset_path_key);
+            let key = AssetPath::new(path, PathUse::Runtime)
+                .ok()
+                .map(AssetPath::key);
             Some((path, extension, key))
         })
         .collect();
