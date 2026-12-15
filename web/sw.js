@@ -72,10 +72,15 @@ function cacheRevision(name) {
 }
 
 async function cachedManifest(cache, revision) {
+  return (await readCachedManifest(cache, revision))?.manifest ?? null;
+}
+
+async function readCachedManifest(cache, revision) {
   const marker = await cache.match(manifestUrl().href).catch(() => null);
   const bytes = await readCachedBytes(marker, BOOTSTRAP_MANIFEST_LIMIT);
   if (!bytes || await sha256(bytes) !== revision) return null;
-  return decodeStoredManifest(bytes);
+  const manifest = decodeStoredManifest(bytes);
+  return manifest ? {manifest, response:marker} : null;
 }
 
 async function readCachedBytes(response, limit) {
@@ -1185,10 +1190,10 @@ async function fetchDistributionFile(request, event) {
   if (request.mode === "navigate") url.searchParams.delete("client_trial");
   if (url.pathname.endsWith("/")) url.pathname += "index.html";
   const manifestLocation = manifestUrl();
-  const cached = await cachedManifest(cache, revision);
-  const restoredManifest = !cached && fixed
-    ? await readFixedManifest({id:Number(fixed[1]), manifestHash:revision}) : null;
-  const manifest = cached ?? restoredManifest?.manifest;
+  const cached = await readCachedManifest(cache, revision);
+  const verifiedManifest = cached ?? (fixed
+    ? await readFixedManifest({id:Number(fixed[1]), manifestHash:revision}) : null);
+  const manifest = verifiedManifest?.manifest;
   if (fixed) {
     if (!isFixedManifest(manifest) || manifest.client_build_id !== Number(fixed[1])) return Response.error();
     if (fixed[2] === "manifest.webmanifest") return Response.redirect(new URL(fixed[2], scope).href, 302);
@@ -1196,15 +1201,13 @@ async function fetchDistributionFile(request, event) {
     if (!logical.href.startsWith(scope)) return Response.error();
     url.pathname = logical.pathname;
   }
-  // Boot cached recovery code even if its manifest needs to be downloaded again.
-  if (!manifest && url.pathname === manifestLocation.pathname) return Response.error();
-  if (url.pathname === manifestLocation.pathname && restoredManifest)
-    return restoredManifest.response;
+  if (url.pathname === manifestLocation.pathname)
+    return !url.search && verifiedManifest ? verifiedManifest.response : Response.error();
   const managed = manifest?.files.find(entry => {
     const expected = new URL(entry.path, manifestLocation);
     return expected.origin === url.origin && expected.pathname === url.pathname;
   });
-  if (fixed && !managed && url.pathname !== manifestLocation.pathname) return Response.error();
+  if (fixed && !managed) return Response.error();
   const saved = await cache.match(url.href).catch(error => {
     if (!fixed || !managed || url.search) throw error;
     return null;
