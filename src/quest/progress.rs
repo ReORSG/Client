@@ -204,6 +204,33 @@ struct StoryQuestReturn {
     selection: serde_json::Map<String, Value>,
 }
 
+/// Keep durable Run return records usable after deletion invalidates old callers.
+pub(crate) fn advance_story_return_generation(economy: &mut Value, generation: u64, next: u64) {
+    let Some(next_run) = positive_safe_u64(&economy["next_run_id"]) else {
+        return;
+    };
+    if StoryQuestReturn::deserialize(&economy[QUEST_RETURN_PENDING]).is_ok_and(|context| {
+        context.generation == generation
+            && (1..next_run).contains(&context.run_id)
+            && super::categories::StoryPart::has_quest_id_format(context.quest_id)
+    }) {
+        economy[QUEST_RETURN_PENDING]["generation"] = Value::from(next);
+    }
+    if let Some(results) = economy["results"].as_object_mut() {
+        for (key, result) in results {
+            if StoryQuestReturn::deserialize(&result["return_context"]).is_ok_and(|context| {
+                context.generation == generation
+                    && (1..next_run).contains(&context.run_id)
+                    && *key == context.run_id.to_string()
+                    && result["quest_run_id"] == context.run_id
+                    && result["quest_id"] == context.quest_id
+            }) {
+                result["return_context"]["generation"] = Value::from(next);
+            }
+        }
+    }
+}
+
 /// Apply only to the state produced by a successful Continue commit.
 pub fn carry_story_quest_return_on_continue(economy: &mut Value) {
     let Ok(context) = StoryQuestReturn::deserialize(&economy[QUEST_RETURN_PENDING]) else {

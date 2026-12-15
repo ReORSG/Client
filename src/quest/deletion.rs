@@ -262,22 +262,22 @@ pub fn commit(
         return Err("Deletion already in progress");
     }
     let selected = categories(&confirmed["categories"])?;
-    if !state.is_null() {
-        if selected.contains("history") {
-            require_defeat_history_ready(&state, &confirmed["selection"])?;
-            super::progress::clear_defeated_story_return_for_history(
-                &mut state,
-                counter(&control["generation"])?,
-            )?;
-        }
-        let items = selected_items(&state, &selected, &confirmed["selection"]["masterItemIds"])?;
-        apply_economy(&mut state, &selected, &items)?;
-    }
+    let generation = counter(&control["generation"])?;
+    let next_generation = generation + 1;
     let id = counter(&control["next_operation_id"])?;
     if id == 0 {
         return Err("Invalid deletion operation ID");
     }
-    control["generation"] = json!(counter(&control["generation"])? + 1);
+    if !state.is_null() {
+        if selected.contains("history") {
+            require_defeat_history_ready(&state, &confirmed["selection"])?;
+            super::progress::clear_defeated_story_return_for_history(&mut state, generation)?;
+        }
+        let items = selected_items(&state, &selected, &confirmed["selection"]["masterItemIds"])?;
+        apply_economy(&mut state, &selected, &items)?;
+        super::progress::advance_story_return_generation(&mut state, generation, next_generation);
+    }
+    control["generation"] = json!(next_generation);
     control["next_operation_id"] = json!(id + 1);
     control["pending"] = json!({"id":id,"categories":selected,"files":confirmed["files"],"completed":[],"inventory_synced":!selected.contains("ownership")});
     Ok(json!({"state":state,"control":control}))
