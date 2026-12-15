@@ -1,6 +1,8 @@
 import {QUEST_RUN_LOCK, ASSET_STORAGE_WRITE_LOCKS, deletionPolicy,offlineTransaction,requireBuildWritesAllowed,withLocks} from "../storage/offline-store.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {QUEST_CHECKPOINT_WRITE_PATH} from "../../quest/storage/quest-storage.js";
+import {checkpointName, readCheckpointText} from "../../quest/storage/checkpoint-files.js";
+import {assetPolicy} from "../../shared/io.js";
 import {INVENTORY, file, inspectDeletionFiles, inspectDeletionPath, removeConfirmedFile, syncClearedInventory} from "./local-deletion-files.js";
 
 const LOCKS=[QUEST_RUN_LOCK,"offline-economy-write","reorsg-quest-party",...ASSET_STORAGE_WRITE_LOCKS];
@@ -31,24 +33,31 @@ export class LocalDeletion {
   }
   async #inspectSelection(selection) {
     requireSupportedCategories(selection.categories);
-    if (selection.categories.includes("checkpoint") && await file(QUEST_CHECKPOINT_WRITE_PATH))
+    const history = selection.categories.includes("history");
+    if ((history || selection.categories.includes("checkpoint")) && await file(QUEST_CHECKPOINT_WRITE_PATH))
       throw Object.assign(new Error("Questの再開データに未完了の保存処理があります。"),
         {supportCode:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"});
     if (selection.categories.length === 1 && selection.categories[0] === "checkpoint")
-      return inspectDeletionPath(".cache/quest.json");
-    return inspectDeletionFiles(selection.categories);
+      return {files:await inspectDeletionPath(".cache/" + checkpointName), selection};
+    const files = await inspectDeletionFiles(selection.categories);
+    if (!history) return {files, selection};
+    const checkpoint = await file(".cache/" + checkpointName);
+    const limit = assetPolicy("jsonByteLimit");
+    if (checkpoint && (!limit.ok || checkpoint.size > limit.value))
+      throw new Error("Questの再開データのサイズを確認できません。保存データは保持されています。");
+    return {files, selection:{...selection, historyCheckpoint:checkpoint ? await readCheckpointText(checkpoint) : null}};
   }
   async preview(selection){return withLocks(LOCKS,async()=>{
     await requireSettledAssetOperations();
-    const files = await this.#inspectSelection(selection);
+    const inspected = await this.#inspectSelection(selection);
     const {state,control}=await snapshot();
-    return deletionPolicy("prepare",state,control,this.#selection(selection,state),files,[]);
+    return deletionPolicy("prepare",state,control,this.#selection(inspected.selection,state),inspected.files,[]);
   });}
   async execute(confirmed){const result=await withLocks(LOCKS,async()=>{
     await requireSettledAssetOperations();
-    const files = await this.#inspectSelection(confirmed.selection);
+    const inspected = await this.#inspectSelection(confirmed.selection);
     await offlineTransaction((state,control)=>{
-      const current=deletionPolicy("prepare",state??null,control,this.#selection(confirmed.selection,state),files,[]);
+      const current=deletionPolicy("prepare",state??null,control,this.#selection(inspected.selection,state),inspected.files,[]);
       const committed=deletionPolicy("commit",state??null,control,confirmed,current);
       const result={control:committed.control,answer:null};
       if(state!==undefined)result.state=committed.state;

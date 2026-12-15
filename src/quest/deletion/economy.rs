@@ -124,10 +124,19 @@ pub(super) fn apply_economy(
             .as_object()
             .ok_or("Invalid reward history")?
         {
+            let run = positive_safe_u64(&result["quest_run_id"]).ok_or("Invalid result Run ID")?;
+            if result["outcome"] == "defeat" {
+                if *key != run.to_string()
+                    || result["result_finalized"] != true
+                    || ids.contains(&run)
+                {
+                    return Err("Invalid saved Quest defeat");
+                }
+                continue;
+            }
             if result["reward_applied"] != true || result["reward_receipt_acknowledged"] != true {
                 return Err("Unconfirmed reward history");
             }
-            let run = positive_safe_u64(&result["quest_run_id"]).ok_or("Invalid result Run ID")?;
             if *key != run.to_string()
                 || result
                     .get("result_finalized")

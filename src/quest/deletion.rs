@@ -99,6 +99,36 @@ fn available(state: &Value) -> Result<(), &'static str> {
     }
     Ok(())
 }
+
+fn require_defeat_history_ready(state: &Value, selection: &Value) -> Result<(), &'static str> {
+    let results = state["results"]
+        .as_object()
+        .ok_or("Invalid reward history")?;
+    if !results.values().any(|result| result["outcome"] == "defeat") {
+        return Ok(());
+    }
+    let invalid = "敗北履歴と再開データの対応を確認できません。保存データは保持されています。";
+    let observed = selection.get("historyCheckpoint").ok_or(invalid)?;
+    if observed.is_null() {
+        return Ok(());
+    }
+    let snapshot = crate::serialization::json::parse_value(observed.as_str().ok_or(invalid)?)
+        .map_err(|_| invalid)?;
+    if snapshot["schema_version"] != super::checkpoint::SCHEMA_VERSION
+        || super::checkpoint::validate_scheduling(&snapshot).is_err()
+    {
+        return Err(invalid);
+    }
+    let run =
+        crate::serialization::value::positive_safe_u64(&snapshot["quest_run_id"]).ok_or(invalid)?;
+    if results
+        .get(&run.to_string())
+        .is_some_and(|result| result["outcome"] == "defeat")
+    {
+        return Err("再挑戦待ちのQuestがあるため、敗北履歴を削除できません。");
+    }
+    Ok(())
+}
 pub fn prepare(
     state: &Value,
     control: &Value,
@@ -147,6 +177,9 @@ pub fn prepare(
     });
     if economic && state.is_null() {
         return Err("Offline economy is not initialized");
+    }
+    if selected.contains("history") {
+        require_defeat_history_ready(state, selection)?;
     }
     // Validate selected economic fields before showing a confirmation, without mutating the source.
     let mut preview = state.clone();
@@ -223,6 +256,9 @@ pub fn commit(
     }
     let selected = categories(&confirmed["categories"])?;
     if !state.is_null() {
+        if selected.contains("history") {
+            require_defeat_history_ready(&state, &confirmed["selection"])?;
+        }
         let items = selected_items(&state, &selected, &confirmed["selection"]["masterItemIds"])?;
         apply_economy(&mut state, &selected, &items)?;
     }
