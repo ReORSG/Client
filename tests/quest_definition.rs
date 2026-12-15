@@ -95,7 +95,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let mut fitted = prepared.economy.clone();
     fitted["owned_unit_settings"]["2"]["follower_owned_instance_ids"] = json!([0, 1]);
     assert_eq!(
-        placement.follower_rank_ids(1, &fitted).unwrap(),
+        placement.follower_rank_ids(Some(1), &fitted).unwrap(),
         [1001, 1003].into()
     );
     let projected = placement
@@ -103,6 +103,15 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .unwrap();
     assert_eq!(projected.members[1].body.character_id, 1003);
     assert_eq!(projected.members[1].follower_character_ids, [0, 1001]);
+    let mut partly_stale = prepared.party_payload.clone();
+    partly_stale["parties"][0]["members"][0]["owned_instance_id"] = json!(123);
+    let partly_stale = SavedPlacementCollection::parse(&partly_stale.to_string()).unwrap();
+    assert_eq!(
+        partly_stale
+            .available_ids(&fitted, &initial_sources, &ranks)
+            .unwrap(),
+        (2..=8).collect::<Vec<_>>()
+    );
     let stats = projected.members[1].battle_stats(&initial_sources).unwrap();
     assert_eq!(stats.max_hp, 110.0);
     assert_eq!(stats.attack, 1.1);

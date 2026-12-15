@@ -16,7 +16,7 @@ const EQUIPMENT_SLOT_COUNT: usize = 2;
 const INITIAL_UNIT_SETTINGS_REVISION: u64 = 1;
 pub(super) const UNIT_SETTINGS_REVISION: &str = "owned_unit_settings_revision";
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SavedPlacementCollection {
     pub schema_version: u32,
@@ -24,7 +24,7 @@ pub struct SavedPlacementCollection {
     pub parties: Vec<SavedPlacementParty>,
 }
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SavedPlacementParty {
     pub party_id: u32,
@@ -33,7 +33,7 @@ pub struct SavedPlacementParty {
     pub members: Vec<SavedPlacementMember>,
 }
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SavedPlacementMember {
     pub owned_instance_id: u64,
@@ -102,19 +102,42 @@ impl SavedPlacementCollection {
             .iter()
             .find(|party| party.party_id == party_id)
             .ok_or("Unknown saved Quest party")?;
-        let inventory = super::storage::owned_inventory(economy)?
-            .as_array()
-            .ok_or("Invalid Quest inventory")?;
-        let owned: BTreeMap<_, _> = inventory
-            .iter()
-            .filter_map(|slot| {
-                let instance =
-                    crate::serialization::value::positive_safe_u64(&slot["owned_instance_id"])?;
-                let id = u32::try_from(slot["character_id"].as_u64()?).ok()?;
-                Some((instance, id))
-            })
-            .collect();
+        self.project_party(
+            party,
+            &owned_party_characters(economy)?,
+            &owned_unit_settings(economy)?,
+            sources,
+            ranks,
+        )
+    }
+
+    pub fn available_ids(
+        &self,
+        economy: &Value,
+        sources: &Sources,
+        ranks: &BTreeMap<u32, u8>,
+    ) -> Result<Vec<u32>, String> {
+        let owned = owned_party_characters(economy)?;
         let settings = owned_unit_settings(economy)?;
+        Ok(self
+            .parties
+            .iter()
+            .filter_map(|party| {
+                self.project_party(party, &owned, &settings, sources, ranks)
+                    .ok()
+                    .map(|_| party.party_id)
+            })
+            .collect())
+    }
+
+    fn project_party(
+        &self,
+        party: &SavedPlacementParty,
+        owned: &BTreeMap<u64, u32>,
+        settings: &BTreeMap<u64, OwnedUnitSettings>,
+        sources: &Sources,
+        ranks: &BTreeMap<u32, u8>,
+    ) -> Result<ProjectedQuestParty, String> {
         let mut bodies = Vec::with_capacity(party.members.len());
         let mut followers = Vec::with_capacity(party.members.len());
         for member in &party.members {
@@ -132,7 +155,7 @@ impl SavedPlacementCollection {
             followers.push(project_followers(
                 member.character_id,
                 equipment,
-                &owned,
+                owned,
                 sources,
                 ranks,
             )?);
@@ -159,21 +182,21 @@ impl SavedPlacementCollection {
 
     pub fn follower_rank_ids(
         &self,
-        party_id: u32,
+        party_id: Option<u32>,
         economy: &Value,
     ) -> Result<BTreeSet<u32>, String> {
-        let party = self
-            .parties
-            .iter()
-            .find(|party| party.party_id == party_id)
-            .ok_or("Unknown saved Quest party")?;
         let settings = owned_unit_settings(economy)?;
         let mut instances = BTreeSet::new();
-        for member in &party.members {
-            let followers = &settings
-                .get(&member.owned_instance_id)
-                .ok_or("Quest party references a character instance that is no longer owned")?
-                .follower_owned_instance_ids;
+        for member in self
+            .parties
+            .iter()
+            .filter(|party| party_id.is_none_or(|id| party.party_id == id))
+            .flat_map(|party| &party.members)
+        {
+            let Some(settings) = settings.get(&member.owned_instance_id) else {
+                continue;
+            };
+            let followers = &settings.follower_owned_instance_ids;
             if followers.iter().any(|id| *id != 0) {
                 instances.insert(member.owned_instance_id);
                 instances.extend(followers.iter().copied().filter(|id| *id != 0));
@@ -224,6 +247,21 @@ impl SavedPlacementCollection {
         }
         Ok(collection)
     }
+}
+
+fn owned_party_characters(economy: &Value) -> Result<BTreeMap<u64, u32>, &'static str> {
+    let inventory = super::storage::owned_inventory(economy)?
+        .as_array()
+        .ok_or("Invalid Quest inventory")?;
+    Ok(inventory
+        .iter()
+        .filter_map(|slot| {
+            let instance =
+                crate::serialization::value::positive_safe_u64(&slot["owned_instance_id"])?;
+            let id = u32::try_from(slot["character_id"].as_u64()?).ok()?;
+            Some((instance, id))
+        })
+        .collect())
 }
 
 fn project_followers(

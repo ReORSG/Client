@@ -3,7 +3,12 @@ use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 impl GameAssetsCore {
-    pub fn saved_quest_follower_rank_ids(&self, text: &str, state: &str, party_id: u32) -> String {
+    pub fn saved_quest_follower_rank_ids(
+        &self,
+        text: &str,
+        state: &str,
+        party_id: Option<u32>,
+    ) -> String {
         let result = (|| {
             let economy = crate::serialization::json::parse_value(state)?;
             let placement = crate::quest::party_storage::SavedPlacementCollection::parse(text)?;
@@ -17,7 +22,7 @@ impl GameAssetsCore {
         &self,
         text: &str,
         state: &str,
-        party_id: u32,
+        party_id: Option<u32>,
         ranks: &str,
     ) -> String {
         let result = (|| {
