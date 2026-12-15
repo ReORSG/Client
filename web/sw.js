@@ -203,8 +203,13 @@ async function fixedBuildShellFailure(cache, manifest) {
   for (const entry of manifest.files) {
     if (!FIXED_BUILD_EXECUTABLE_TYPES.has(entry.kind)) continue;
     const cached = await bootEntryVerified(cache, entry);
-    const stored = await restoreFixedEntry(cache, manifest.client_build_id, entry, !cached);
-    if (!stored) return {reason:cached ? "opfs_shell_file_unverified" : "shell_file_unverified", path:entry.path};
+    const stored = await restoreFixedEntry(null, manifest.client_build_id, entry, false);
+    if (!stored) return {reason:cached ? "opfs_shell_file_unverified" : "download_required", path:entry.path};
+    if (!cached) {
+      await cache.put(bootstrapUrl(entry.path), stored);
+      if (!await bootEntryVerified(cache, entry))
+        return {reason:"shell_cache_write_unverified", path:entry.path};
+    }
   }
   return null;
 }
@@ -307,14 +312,22 @@ async function readBootstrapState() {
   });
   if (!cache) return {ok:true, ready:false, hasActive:true, pending:false, reason:"storage_unavailable"};
   const cached = await cachedManifest(cache, active.manifestHash);
-  const stored = await restoreFixedManifest(cache, active, !cached);
-  const manifest = cached ?? stored;
+  const stored = await readFixedManifest(active);
+  const manifest = cached ?? stored?.manifest;
   const legacy = manifest?.schema_version === 2 && manifest.client_build_id === active.id;
   let failure;
-  if (!isFixedManifest(manifest) || manifest.client_build_id !== active.id)
+  if (!manifest) failure = {reason:"download_required", path:MANIFEST};
+  else if (!isFixedManifest(manifest) || manifest.client_build_id !== active.id)
     failure = {reason:legacy ? "legacy_build_requires_recovery" : "active_manifest_unverified", path:MANIFEST};
   else if (!stored) failure = {reason:"opfs_manifest_unverified", path:MANIFEST};
-  else failure = await fixedBuildShellFailure(cache, manifest);
+  else {
+    if (!cached) {
+      await cache.put(manifestUrl().href, stored.response);
+      if (!await cachedManifest(cache, active.manifestHash))
+        failure = {reason:"manifest_cache_write_unverified", path:MANIFEST};
+    }
+    if (!failure) failure = await fixedBuildShellFailure(cache, manifest);
+  }
   const latest = await self.reorsgClientBuildState();
   if (latest.pending || latest.active?.id !== active.id || latest.active.manifestHash !== active.manifestHash ||
       latest.active.cacheName !== active.cacheName || latest.active.active_revision !== active.active_revision)
