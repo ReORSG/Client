@@ -58,14 +58,10 @@ export class CatalogQuestSession {
   changeActiveQuestOption(option, now) { this.#questClock.changeOption(option, now); }
   resumeQuestWave(checkpointDigest, current) {
     return resumeQuestCheckpoint(checkpointDigest,
-      async (checkpoint, storage) => {
-        const saved = JSON.parse(checkpoint);
-        const party = JSON.stringify({schema_version:3, ...saved.party_snapshot, revision:saved.party_revision});
-        const capacity = await storage.checkRewardCapacity(
-          cleared => this.#questRewardCapacity(saved.quest_id, party, cleared), saved.quest_id);
-        if (!capacity.ok) return capacity;
-        return this.verifyQuestCheckpoint(checkpoint, {restore:true, current});
-      }, current);
+      (checkpoint, storage) => this.verifyQuestCheckpoint(checkpoint, {
+        restore:true, current, beforeRestore:(questId, party) => storage.checkRewardCapacity(
+          cleared => this.#questRewardCapacity(questId, JSON.stringify(party), cleared), questId),
+      }), current);
   }
   startQuestWave(questId, readStartInputs, options) {
     return startCatalogQuestWave({

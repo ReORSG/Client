@@ -5,7 +5,7 @@ import {DECODER, readCatalogEntryBytes, readVerifiedCatalogManifest} from "../..
 export const QUEST_DATA_CHANGED = "Questの検証済みデータが更新されました。";
 
 export async function verifyCatalogQuestCheckpoint(wasm, readCatalog, rememberWave, checkpoint,
-  {restore = false, current = () => true} = {}) {
+  {restore = false, current = () => true, beforeRestore} = {}) {
   const {marker, core} = readCatalog();
   if (!marker) return {...fail("再開に必要な検証済みゲームデータがありません。"), kind: "missing"};
   const verified = await boundary(async () => {
@@ -22,6 +22,12 @@ export async function verifyCatalogQuestCheckpoint(wasm, readCatalog, rememberWa
     const {quest} = input.value;
     if (readCatalog().marker !== marker) return fail(QUEST_DATA_CHANGED);
     if (restore) {
+      if (beforeRestore) {
+        const capacity = await beforeRestore(plan.value.quest_id, plan.value.party);
+        if (!current()) return fail("クエストの再開操作が更新されました。");
+        if (readCatalog().marker !== marker) return fail(QUEST_DATA_CHANGED);
+        if (!capacity.ok) return capacity;
+      }
       const wave = core.restore_quest_wave(checkpoint, quest);
       rememberWave(wave, {marker, quest});
       return ok(wave);

@@ -71,6 +71,14 @@ impl Catalog {
         let wave_digest = snapshot["wave_definition_fingerprint_sha256"]
             .as_str()
             .ok_or("missing checkpoint Wave fingerprint")?;
-        Ok(json!({"entries":entries,"wave_index":wave_index,"wave_digest":wave_digest}))
+        Ok(
+            json!({"entries":entries,"wave_index":wave_index,"wave_digest":wave_digest,
+            "quest_id":quest_id,"party":{
+                "schema_version":crate::quest::party::SCHEMA_VERSION,
+                "revision":snapshot["party_revision"],
+                "formation_id":snapshot["party_snapshot"]["formation_id"],
+                "members":snapshot["party_snapshot"]["members"],
+            }}),
+        )
     }
 }
