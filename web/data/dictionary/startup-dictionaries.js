@@ -13,6 +13,12 @@ export async function prepareStartupDictionaries(options) {
   const attempt = await boundary(() => prepareDictionaries(options));
   const prepared = attempt.ok ? attempt.value : attempt;
   if (prepared.ok) return prepared;
+  if (prepared.code === STARTUP_DICTIONARY_BUILD_CHANGED ||
+      prepared.reason === "dictionary_generation_changed" || prepared.diagnostic === "dictionary_generation_changed") {
+    return {...prepared, exception:prepared.exception, kind:"deferred",
+      startupCode:"CLIENT_BUILD_MISMATCH",
+      startupMessage:"使用中のBuildまたは素材辞書が変更されました。起動ページを開き直してください。"};
+  }
   return {...prepared,
     exception:prepared.exception,
     path:prepared.path ?? prepared.exception?.assetPath,
