@@ -28,6 +28,29 @@ fn only_matching_pointer_in_same_scene_can_activate() {
     );
     assert!(input.call("pointer", &json!([])).unwrap().is_null());
     input.call("press", &json!([1, ["ui.button.a"]])).unwrap();
+    assert!(
+        input
+            .call("move", &json!([2, false, false]))
+            .unwrap()
+            .is_null()
+    );
+    assert!(
+        input
+            .call("move", &json!([1, true, true]))
+            .unwrap()
+            .is_null()
+    );
+    assert_eq!(
+        input.call("move", &json!([1, true, false])).unwrap(),
+        json!({"id":1,"ref":"ui.button.a"})
+    );
+    assert!(
+        input
+            .call("release", &json!([1, false, true, true]))
+            .unwrap()
+            .is_null()
+    );
+    input.call("press", &json!([1, ["ui.button.a"]])).unwrap();
     assert_eq!(
         input
             .call("release", &json!([1, false, true, true]))

@@ -14,6 +14,14 @@ const EXPIRED_CONTEXT: Context = Context {
     layout_revision: 0,
 };
 
+fn reported_context(current: &Value) -> Context {
+    if current == true {
+        CURRENT_CONTEXT
+    } else {
+        EXPIRED_CONTEXT
+    }
+}
+
 #[derive(Default)]
 pub struct Input {
     state: SharedInput<()>,
@@ -38,12 +46,14 @@ impl Input {
             "referenceFor" => Ok(pointer
                 .and_then(|id| self.state.owner(id))
                 .map_or(Value::Null, |_| json!(self.reference))),
+            "move" => Ok(pointer
+                .and_then(|id| {
+                    self.state
+                        .move_pointer(id, reported_context(&a[1]), a[2] == true)
+                })
+                .map_or(Value::Null, |press| self.snapshot(press))),
             "release" => {
-                let context = if a[2] == true {
-                    CURRENT_CONTEXT
-                } else {
-                    EXPIRED_CONTEXT
-                };
+                let context = reported_context(&a[2]);
                 Ok(pointer.and_then(|id| self.state.release(id, context, a[1] != false, a[3] == true))
                     .map_or(Value::Null, |release| {
                         json!({"pointer":self.snapshot(release.press),"valid":release.activate})

@@ -95,7 +95,9 @@ export class SceneInput {
   move(event) {
     const reference = this.policy("referenceFor", event.pointerId);
     if (reference === null) return;
-    if (this.pressedState !== this.view.current || !this.stayedInside(event, reference)) this.cancel();
+    const current = this.pressedState === this.view.current;
+    const cancelled = this.policy("move", event.pointerId, current, current && this.stayedInside(event, reference));
+    if (cancelled) this.releaseCapture(cancelled);
   }
 
   stayedInside(event, reference) {
