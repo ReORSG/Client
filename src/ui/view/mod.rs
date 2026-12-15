@@ -37,37 +37,6 @@ impl View {
         Self::prepare(scene).map(drop)
     }
 
-    pub fn scene_critical_bindings(scene: &super::scene::Scene) -> Result<Value, String> {
-        let scene = serde_json::to_value(scene).map_err(|error| error.to_string())?;
-        Self::critical_bindings(&scene).map_err(str::to_owned)
-    }
-
-    pub fn critical_bindings(scene: &Value) -> Outcome {
-        let view = Self::prepare(scene)?;
-        let critical = scene["critical"]
-            .as_array()
-            .ok_or("Invalid Scene critical references")?;
-        let mut bindings = Vec::with_capacity(critical.len());
-        for reference in critical {
-            let reference = reference
-                .as_str()
-                .ok_or("Invalid Scene critical reference")?;
-            let binding = if let Some(model) = view.models.get(reference) {
-                json!({
-                    "ref": reference,
-                    "model": {"kind": model["kind"], "data": model["data"], "imageStates": model["imageStates"]},
-                })
-            } else {
-                let source = reference
-                    .split_once('.')
-                    .map(|(kind, name)| &scene["assets"][kind][name]);
-                json!({"ref": reference, "source": source})
-            };
-            bindings.push(binding);
-        }
-        Ok(Value::Array(bindings))
-    }
-
     pub fn snapshot(&self) -> Value {
         let groups: Vec<_> = self
             .groups

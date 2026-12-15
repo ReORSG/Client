@@ -5,7 +5,7 @@ use scene_logic::{
     asset::{AssetPath, PathUse},
     document::{DocumentLayoutError, SceneDocument, ScrollGroupError},
     edit::{AssetRef, Kind},
-    layout::{LayoutError, Node},
+    layout::{LayoutError, Node, SceneLayout},
     loading::{Binding, Dependency, Plan, Priority, Role, Stage},
     scroll::membership_index,
     transition::{Controller, Identity, SceneName, Ticket},
@@ -331,6 +331,13 @@ impl View {
         let document: SceneDocument =
             serde_json::from_value(scene.clone()).map_err(|_| "Invalid Scene document")?;
         let layout = document.layout().map_err(layout_error)?;
+        Self::prepare_document(&document, &layout)
+    }
+
+    fn prepare_document(
+        document: &SceneDocument,
+        layout: &SceneLayout<'_, Value>,
+    ) -> Result<Self, &'static str> {
         let layers: BTreeMap<_, _> = layout
             .layers
             .iter()
@@ -352,8 +359,8 @@ impl View {
             }
             state.register(reference, node, layers.get(reference).copied())?;
         }
-        state.groups(&document)?;
-        state.validate_events(scene)?;
+        state.groups(document)?;
+        state.validate_events(&document.assets.se)?;
         if let Some((reference, node)) = layout
             .nodes
             .iter()
@@ -362,6 +369,33 @@ impl View {
             state.register(reference, node, None)?;
         }
         Ok(state)
+    }
+
+    pub fn scene_critical_bindings(scene: &super::super::scene::Scene) -> Result<Value, String> {
+        Self::document_critical_bindings(scene).map_err(str::to_owned)
+    }
+
+    pub fn critical_bindings(scene: &Value) -> Outcome {
+        let document: SceneDocument =
+            serde_json::from_value(scene.clone()).map_err(|_| "Invalid Scene document")?;
+        Self::document_critical_bindings(&document)
+    }
+
+    fn document_critical_bindings(document: &SceneDocument) -> Outcome {
+        let layout = document.layout().map_err(layout_error)?;
+        let view = Self::prepare_document(document, &layout)?;
+        let bindings = document.critical.iter().map(|reference| {
+            if let Some(model) = view.models.get(reference) {
+                return Ok(json!({
+                    "ref": reference,
+                    "model": {"kind": model["kind"], "data": model["data"], "imageStates": model["imageStates"]},
+                }));
+            }
+            let key = AssetRef::parse(reference).ok_or("Invalid Scene critical reference")?;
+            let node = layout.nodes.get(&key).ok_or("Invalid Scene critical reference")?;
+            Ok(json!({"ref": reference, "source": node.data}))
+        }).collect::<Result<_, _>>()?;
+        Ok(Value::Array(bindings))
     }
 }
 

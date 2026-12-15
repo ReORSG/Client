@@ -160,6 +160,17 @@ fn scene_load_plan_keeps_prefetch_separate_from_first_display_requirements() {
     let hidden = "ui.image.hidden";
     let bgm = "bgm.theme";
     let se = "se.prefetched";
+    definition["assets"]["bgm"]["theme"] = json!({"file":"./assets/theme.hca"});
+    definition["critical"] = json!([bgm, a]);
+    let bindings = View::critical_bindings(&definition).unwrap();
+    assert_eq!(
+        bindings[0],
+        json!({"ref":bgm,"source":{"file":"./assets/theme.hca"}})
+    );
+    assert_eq!(bindings[1]["ref"], a);
+    assert_eq!(bindings[1]["model"]["kind"], "toggle button");
+    let typed = reorsg_client::ui::scene::Scene::parse(&definition.to_string(), "home").unwrap();
+    assert_eq!(View::scene_critical_bindings(&typed).unwrap(), bindings);
     let input = json!({"critical":[a, a], "prefetch":[b, se]});
 
     let normal = state

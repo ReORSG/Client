@@ -10,7 +10,10 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl View {
-    pub(super) fn validate_events(&self, scene: &Value) -> Result<(), &'static str> {
+    pub(super) fn validate_events(
+        &self,
+        sound_effects: &BTreeMap<String, Value>,
+    ) -> Result<(), &'static str> {
         let groups = self
             .groups
             .keys()
@@ -19,7 +22,7 @@ impl View {
         for (reference, model) in &self.models {
             let mut shown = BTreeSet::new();
             if let Some(se) = model["data"]["se"].as_str().filter(|s| !s.is_empty())
-                && scene["assets"]["se"].get(se).is_none()
+                && !sound_effects.contains_key(se)
             {
                 return Err("Unknown Scene SE");
             }
