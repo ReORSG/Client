@@ -202,14 +202,14 @@ export async function readStoryViewingRecovery(questRecovery) {
       const economy = JSON.stringify(state ?? null);
       const story = JSON.parse(rustCore().read_offline_story_recovery(economy, JSON.stringify(epoch)));
       return {answer:{story, economy}};
-    });
+    }, false, {existingOnly:true});
     if (!story.ok || story.value.kind !== "story") return story;
     const parties = await readStoryRecoveryQuestParties();
     if (!parties.ok) return parties;
     if (parties.value === null) return ok({...story.value, partyNeedsReview:true});
-    const members = JSON.parse(rustCore().story_recovery_party_retains_owned_members(
+    const inputs = JSON.parse(rustCore().check_story_recovery_party_inputs(
       parties.value, story.value.party_id, economy));
-    return members.ok ? ok({...story.value, partyNeedsReview:!members.value}) : members;
+    return inputs.ok ? ok({...story.value, partyNeedsReview:!inputs.value}) : inputs;
   }));
   return result.ok ? result.value : result;
 }

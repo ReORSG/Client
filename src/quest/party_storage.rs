@@ -98,17 +98,20 @@ impl SavedPlacementCollection {
     }
 
     #[cfg(target_arch = "wasm32")]
-    pub(crate) fn retains_owned_members(
+    pub(crate) fn has_valid_local_party_inputs(
         &self,
         party_id: u32,
         economy: &Value,
     ) -> Result<bool, &'static str> {
         let owned = owned_party_characters(economy)?;
+        owned_unit_settings(economy)?;
         Ok(self.parties.iter().any(|party| {
+            let mut base_ids = BTreeSet::new();
             party.party_id == party_id
                 && !party.members.is_empty()
                 && party.members.iter().all(|member| {
                     owned.get(&member.owned_instance_id) == Some(&member.character_id)
+                        && base_ids.insert(base_character_id(member.character_id))
                 })
         }))
     }
