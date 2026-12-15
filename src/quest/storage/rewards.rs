@@ -1,6 +1,6 @@
 use super::reward_capacity::{amount_shortage, offline_balance};
 use super::{
-    MAX_SAFE, applied, count, episode_points, episode_reward_increment, integer, quest_clear_key,
+    MAX_SAFE, count, episode_points, episode_reward_increment, integer, quest_clear_key,
     quest_cleared, results,
 };
 use crate::quest::data::MAX_DROP_SLOTS;
@@ -89,6 +89,7 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
     validate_gold_breakdown(breakdown)?;
     let gross_episode = episode_points(episode)?;
     reward_totals(&a[2], &a[3], gold)?;
+    let run_is_applied = validated_applied_runs(state)?.contains(&run);
     if let Some(existing) = results(state)?.get(&key) {
         if existing["quest_run_id"] != run
             || existing["result_finalized"] != true
@@ -103,7 +104,7 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
         }
         validate_history_reward(existing)?;
         let received = existing["reward_applied"] == true;
-        if applied(state, run)? != received || (received && !quest_cleared(state, &a[1])?) {
+        if run_is_applied != received || (received && !quest_cleared(state, &a[1])?) {
             return Err("Quest result does not match the applied Run ledger or clear flag");
         }
         let stored = existing.get("episode_pt_by_character_id").unwrap_or(&empty);
@@ -113,7 +114,7 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
         }
         return Ok(existing.clone());
     }
-    if applied(state, run)? {
+    if run_is_applied {
         return Err("Quest result was deleted; this Run is already applied");
     }
     if super::pending(state)? {
@@ -320,7 +321,7 @@ fn receive_with_reductions(
         return read_applied_reward(state, requested_run, false);
     }
     validate_history_reward(result)?;
-    if applied(state, run)? {
+    if validated_applied_runs(state)?.contains(&run) {
         return Err("Quest Run reward was already applied");
     }
     validate_fixed_reward_eligibility(
@@ -411,7 +412,7 @@ fn build_recovery_plan(state: &Value, run: &Value) -> Result<Option<RecoveryPlan
         || result["outcome"] == "defeat"
         || result["result_finalized"] != true
         || result["reward_applied"] != false
-        || applied(state, id)?
+        || validated_applied_runs(state)?.contains(&id)
     {
         return Err("受取待ちのQuest結果がありません");
     }
