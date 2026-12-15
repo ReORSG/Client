@@ -25,6 +25,7 @@ pub struct View {
     preparation_ticket: Option<Ticket>,
 }
 impl View {
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn bind_ticket(&mut self, ticket: &Ticket) -> Result<(), &'static str> {
         if self.preparation_ticket.is_some() || self.scene_name != ticket.scene().as_str() {
             return Err("Invalid Scene preparation ticket");
