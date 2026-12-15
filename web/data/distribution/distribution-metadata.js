@@ -1,9 +1,10 @@
-import {assetPolicy, boundary, digest, fail, fetchBytes, ok, readBoundedBody} from "../../shared/io.js";
+import {assetPolicy, boundary, digest, fail, fetchBytes, ok, readBoundedBody, readOpfsFileIfPresent} from "../../shared/io.js";
 import {DICTIONARY_DIGESTS_PATH, GAME_ASSETS_MANIFEST_PATH, GAME_ASSETS_SOURCE_PATH} from "../game-assets/asset-source.js";
 import {corruptData, missingData} from "./distribution-errors.js";
 import {staticManifestPath, staticPrefix} from "./distribution-cache-names.js";
 import {checkPublishedClientBuild} from "../client-build/client-build-manifests.js";
-import {manifestHashHeader, manifestPlacementInput} from "./distribution-files.js";
+import {cacheDistributionManifest, manifestHashHeader, manifestPlacementInput} from "./distribution-files.js";
+import {buildStorageParts} from "../client-build/client-build-storage.js";
 
 export function readStagedDistributionMetadata(staged) {
   const decoder = new TextDecoder("utf-8", {fatal:true});
@@ -45,13 +46,24 @@ export async function readDistributionManifest({
   });
   let downloaded;
   let savedManifestHash;
+  let cacheToRestore;
   if (reuseActive) {
     const activeCache = await caches.open(activeName);
     const saved = await activeCache.match(manifestUrl);
-    if (!saved) return {...missingData("manifest", manifestPath, "missing_cached_file"),
+    savedManifestHash = saved?.headers.get(manifestHashHeader);
+    downloaded = saved ? await readBoundedBody(saved, limit) : null;
+    if (activeBuild && (!downloaded?.ok || savedManifestHash !== activeBuild.manifestHash ||
+        await digest(downloaded.value) !== activeBuild.manifestHash)) {
+      const stored = await readOpfsFileIfPresent(buildStorageParts(activeBuild.id, manifestPath));
+      if (stored) {
+        downloaded = await readBoundedBody(new Response(stored), limit);
+        savedManifestHash = activeBuild.manifestHash;
+        cacheToRestore = activeCache;
+        context.source = "active_opfs";
+      }
+    }
+    if (!downloaded) return {...missingData("manifest", manifestPath, "missing_cached_file"),
       logContext:{...context, stage:"read_manifest"}};
-    savedManifestHash = saved.headers.get(manifestHashHeader);
-    downloaded = await readBoundedBody(saved, limit);
   } else {
     downloaded = await fetchBytes(manifestPath, {networkOnly, limit: limit, signal});
     signal?.throwIfAborted();
@@ -102,5 +114,7 @@ export async function readDistributionManifest({
   const planned = assetPolicy(versioned ? "fixedBuildPlacement" : "manifest", JSON.stringify(manifest));
   if (!planned.ok) return corrupt(planned.error, "plan_manifest_paths", measured);
   if (planned.value.invalid_path) return corrupt("unmanaged_asset_path", "plan_manifest_paths", measured, planned.value.invalid_path);
+  signal?.throwIfAborted();
+  if (cacheToRestore) await cacheDistributionManifest(cacheToRestore, manifestUrl, downloaded.value, manifestHash);
   return ok({bytes: downloaded.value, manifestHash, identity: identity.value, manifest, planned: planned.value, files, versioned});
 }
