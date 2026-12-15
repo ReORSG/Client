@@ -2075,6 +2075,7 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
   owned[0] = {owned_instance_id:1, character_id:1001,level:1,limit_break:0};
   const initial = {initialized:true,story_read_flags:{},quest_clear_flags:{}, balances:{1:5,2:0,3:0,4:0}, results:{}, applied_runs:[],
     episode_pt_by_character_id:{}, gacha_receipts:{}, owned_characters:owned,
+    owned_sale_locks:{}, auto_sale_lock_min_rank:"SUPER SUPER RARE",
     next_run_id:1, next_owned_instance_id:2, next_gacha_operation_id:1,
     offline_balance_revision:0, inventory_revision:0, last_gacha_time_us:0};
   const noReinitialization = () => assert.fail("must preserve initialized state");
@@ -2171,7 +2172,7 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
       env.failures.add(copy);
       return {gacha_id:0,manifest_sha256:"b".repeat(64),
         game_assets_commit:"c".repeat(40),table_path:"./assets/gacha/gacha_rare_0.json",
-        table_sha256:"a".repeat(64),character_ids:[1001]};
+        table_sha256:"a".repeat(64),character_ids:[1001],verified_ranks:{1001:0}};
     }});
     assert.equal(playerReads,1);
     assert.equal(draw.kind,"recovery_required");
@@ -3423,7 +3424,8 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.deepEqual((await resolveCharacterDisplay(resumed,1001,"right")).value,selection);
     assert.equal((await removeCharacterDisplaySelection(resumed,1001,"right",epoch,undefined,selection)).ok,true);
     assert.equal((await resolveCharacterDisplay(resumed,1001,"right")).value,null);
-    env.records.set("state", {...funded.value, balances:{...funded.value.balances,3:100}});
+    env.records.set("state", {...funded.value, auto_sale_lock_min_rank:null,
+      balances:{...funded.value.balances,3:100}});
     assert.equal((await prepareOfflineEconomy(null)).inventory.ok,true);
     assert.equal((await resumed.quoteDraw("normal", 0, 10)).ok, false);
     assert.equal(env.records.get("state").next_gacha_operation_id, 1);
