@@ -3297,6 +3297,23 @@ test("Scene invalidation reloads only visuals that read the affected asset", asy
     assert.ok(previous.every(entry => entry.image.closed === (entry.path !== otherPath)));
     assert.ok(view.buttonData(refs[0]));
     assert.ok(view.buttonData(refs[1]));
+    const drawing = await view.prepare(scene,{});
+    assert.equal(drawing.ok,true);
+    const beforeRollback = decoded.length;
+    const setNodes = renderer.setNodes;
+    renderer.setNodes = function(nodes) {
+      this.setNodes = setNodes;
+      assets.assetEvents.dispatchEvent(invalidation);
+      setNodes.call(this, nodes);
+    };
+    const duringDraw = view.commit(drawing.value);
+    assert.equal(duringDraw.ok,false);
+    assert.equal(duringDraw.path,pressedPath);
+    assert.equal(view.current,prepared.value);
+    await view.dispose(drawing.value);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(decoded.slice(beforeRollback).map(entry => entry.path),[path,pressedPath]);
+    assert.ok(view.buttonData(refs[0]));
   } finally {
     view.destroy();
   }

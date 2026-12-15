@@ -17,6 +17,7 @@ export class SceneView {
   #pagePresent = true;
   #pendingInvalidations;
   #preparations = new Set();
+  #previousDuringDraw;
 
   constructor(renderer, assets, {
     setLoading = () => {},
@@ -62,7 +63,7 @@ export class SceneView {
           break;
         }
       }
-      const state = this.current;
+      const state = this.#previousDuringDraw === undefined ? this.current : this.#previousDuringDraw;
       if (!state || state.disposed) return;
       if (this.#pendingInvalidations?.state === state) {
         this.#pendingInvalidations.paths.add(detail.path);
@@ -262,10 +263,12 @@ export class SceneView {
     const old=this.current,oldDynamic=this.dynamic,oldField=this.questField;
     const pendingEffects = [];
     this.cancelPointer();this.current=state;this.dynamic=new Map();this.questField=state.questField ?? null;
+    this.#previousDuringDraw = old;
     try {
       if (!this.#animationForeground()) this.logic(state, "animationForeground", false, performance.now());
       this.refresh(pendingEffects);
       if (drawCurrent && !drawCurrent()) throw new Error("Scene準備要求が失効しました");
+      if (state.assetFailure) throw new Error(state.assetFailure.error);
     } catch (error) {
       this.current = old;
       this.dynamic = oldDynamic;
@@ -276,7 +279,9 @@ export class SceneView {
       } catch (restoreError) {
         return fail(`${error.message}\n画面の復元にも失敗しました: ${restoreError.message}`);
       }
-      return fail(error.message);
+      return state.assetFailure ?? fail(error.message);
+    } finally {
+      this.#previousDuringDraw = undefined;
     }
     this.#preparations.delete(state);
     if (state.scene.scene === "loading") state.firstDrawAt = performance.now();
