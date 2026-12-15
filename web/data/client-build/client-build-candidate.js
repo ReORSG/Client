@@ -6,7 +6,7 @@ import {validateStaticSources} from "../distribution/static-source-validation.js
 import {cacheDistributionManifest, manifestPlacementInput, storeStaticFile} from "../distribution/distribution-files.js";
 import {checkPublishedClientBuild} from "./client-build-manifests.js";
 import {buildCandidatePrefix, staticManifestPath} from "../distribution/distribution-cache-names.js";
-import {buildStorageParts, selectedClientBuild} from "./client-build-storage.js";
+import {buildStorageParts, matchesClientBuild, selectedClientBuild} from "./client-build-storage.js";
 import {INITIAL_PROGRESS_SCENE, SCENE_INDEX, isOptionalScene} from "../distribution/distribution-plan.js";
 import {prepareFile} from "./staging/build-file.js";
 import {prepareManagedAssets} from "./staging/managed-assets.js";
@@ -50,7 +50,7 @@ function initialSceneAssetSource(acquire) {
 
 export async function stageClientBuild(candidate, scope, onProgress, {
   readSource = null, repairActive = false, allowUnavailableFeatures = false, initial = false,
-  onInitialScene, signal,
+  onInitialScene, signal, expectedActive,
 } = {}) {
   signal?.throwIfAborted();
   let cacheName = buildCandidatePrefix + candidate.manifestHash;
@@ -60,7 +60,8 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     if (pending || preparing || dictionaryJournal)
       return {...fail("Clientの更新または辞書の切り替えが終わってから修復してください。"),
         kind:"deferred", diagnostic:"build_or_dictionary_update_pending"};
-    if (active?.id !== candidate.id || active.manifestHash !== candidate.manifestHash)
+    if (active?.id !== candidate.id || active.manifestHash !== candidate.manifestHash ||
+        (expectedActive && !matchesClientBuild(active, expectedActive)))
       return fail("修復するClient Buildが変更されました。");
     cacheName = active.cacheName;
     prior = active;

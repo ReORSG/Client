@@ -20,7 +20,7 @@ let rejectedCandidate;
 async function repairActiveDistribution(activeBuild, baseUrl, onProgress, signal) {
   const fixed = await readFixedClientBuild(activeBuild, signal);
   const scope = new URL("./", baseUrl);
-  const options = {repairActive:true, signal};
+  const options = {repairActive:true, expectedActive:activeBuild, signal};
   signal?.throwIfAborted();
   const repaired = fixed.ok ? await stageClientBuild(fixed.value, scope, onProgress, options) : fixed;
   signal?.throwIfAborted();

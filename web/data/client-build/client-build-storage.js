@@ -7,15 +7,19 @@ let selectedBuild = null;
 export function selectClientBuild(build) { selectedBuild = build; }
 export function selectedClientBuild() { return selectedBuild; }
 
-export async function isActiveBuildWritable(build) {
-  const matches = current => current?.id === build.id && current.manifestHash === build.manifestHash &&
+export function matchesClientBuild(current, build) {
+  return current != null && current.id === build.id && current.manifestHash === build.manifestHash &&
     current.cacheName === build.cacheName && current.active_revision === build.active_revision &&
     current.dictionary?.dictionary_version === build.dictionary?.dictionary_version &&
     current.dictionary?.generation_id === build.dictionary?.generation_id &&
     current.dictionary?.manifest_sha256 === build.dictionary?.manifest_sha256;
-  if (!matches(selectedBuild)) return false;
+}
+
+export async function isActiveBuildWritable(build) {
+  if (!matchesClientBuild(selectedBuild, build)) return false;
   const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
-  return matches(selectedBuild) && matches(active) && !pending && !preparing && !dictionaryJournal;
+  return matchesClientBuild(selectedBuild, build) && matchesClientBuild(active, build) &&
+    !pending && !preparing && !dictionaryJournal;
 }
 
 export function buildStorageParts(id, path) {

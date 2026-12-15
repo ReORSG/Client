@@ -6,16 +6,7 @@ import {ACTIVE_DICTIONARY_PATH, syncDictionaryPointer} from "../dictionary/dicti
 import {verifyAssetWriterStopped} from "../storage/asset-writer-state.js";
 import {reportError, setErrorLogClientIdentity} from "../../shared/error-log.js";
 import {verifyBuildDictionary} from "./client-build-dictionary-journal.js";
-
-function matchesStartupBuild(current, expected) {
-  return current != null && current.id === expected.id &&
-    current.manifestHash === expected.manifestHash &&
-    current.cacheName === expected.cacheName &&
-    current.active_revision === expected.active_revision &&
-    current.dictionary?.dictionary_version === expected.dictionary?.dictionary_version &&
-    current.dictionary?.generation_id === expected.dictionary?.generation_id &&
-    current.dictionary?.manifest_sha256 === expected.dictionary?.manifest_sha256;
-}
+import {matchesClientBuild} from "./client-build-storage.js";
 
 export async function resolveStartupBuild(pageId) {
   if (!navigator.serviceWorker?.controller || typeof indexedDB === "undefined")
@@ -41,8 +32,8 @@ export async function resolveStartupBuild(pageId) {
   const sameTrial = trial ? latest.pending?.id === trial.id &&
     latest.pending.previousRevision === trial.previousRevision : !latest.pending;
   const current = trial ? latest.pending?.candidate : latest.active;
-  if (!resolved?.ok || running?.id !== pageId || !matchesStartupBuild(running, expected) ||
-      !sameTrial || !matchesStartupBuild(current, expected) ||
+  if (!resolved?.ok || running?.id !== pageId || !matchesClientBuild(running, expected) ||
+      !sameTrial || !matchesClientBuild(current, expected) ||
       Boolean(trial) !== resolved.pending ||
       (trial && (trial.id !== resolved.trialId || trial.previousRevision !== resolved.baseRevision)))
     return {...fail("起動中のページと保存済みClient Buildが一致しません。ページを再読み込みしてください。"),
@@ -63,7 +54,7 @@ export async function syncActiveBuildDictionary(build) {
   if (!build) return;
   await verifyAssetWriterStopped(ACTIVE_DICTIONARY_PATH);
   const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
-  if (pending || preparing || dictionaryJournal || !matchesStartupBuild(active, build))
+  if (pending || preparing || dictionaryJournal || !matchesClientBuild(active, build))
     throw new Error("使用中の素材辞書が変更されました。");
   await syncDictionaryPointer(active.dictionary ?? null);
 }

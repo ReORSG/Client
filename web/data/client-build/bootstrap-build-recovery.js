@@ -19,7 +19,7 @@ export async function repairInstalledBuild({id, hash, onProgress}) {
     if (!fixed.ok) return fixed;
     const scope = (await navigator.serviceWorker.getRegistration())?.scope;
     if (!scope) return fail("修復するBuildの配信範囲を確認できません。");
-    return stageClientBuild(fixed.value, scope, onProgress, {repairActive:true});
+    return stageClientBuild(fixed.value, scope, onProgress, {repairActive:true, expectedActive:active});
   });
 }
 
