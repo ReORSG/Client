@@ -1,5 +1,5 @@
 use super::{MAX_SAFE, count, integer, resume, rewards};
-use crate::quest::categories::{NormalQuestKind, NormalQuestNumber};
+use crate::quest::categories::{NormalQuestKind, NormalQuestNumber, has_supported_quest_id_format};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -74,10 +74,12 @@ pub(super) fn prepare_continue(
         );
     }
     let (mut snapshot, new_run) = resume::retry_snapshot(state, previous, identity)?;
-    if snapshot["quest_id"]
+    let quest_id = snapshot["quest_id"]
         .as_u64()
         .and_then(|id| u32::try_from(id).ok())
-        .and_then(NormalQuestNumber::from_id)
+        .filter(|&id| has_supported_quest_id_format(id))
+        .ok_or("保存済みWaveのQuest IDが不正です。保存データは保持されています。")?;
+    if NormalQuestNumber::from_id(quest_id)
         .is_some_and(|number| number.kind == NormalQuestKind::GrandEscalier)
     {
         return Err("グラン・キーによるコンティニューは準備中です。");
