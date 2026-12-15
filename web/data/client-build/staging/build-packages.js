@@ -32,9 +32,9 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
   };
 
   async function prepareGroup(descriptor, entries) {
+    if (repairActive && await copyVerified(entries, candidate.id, true)) return ok(null);
     const marker = new URL(`__verified_package/${descriptor.path}`, scope);
     const reference = await cache.match(marker);
-    if (repairActive && await allMembersCached(entries)) return ok(null);
     if (reference && (await reference.text()) === descriptor.sha256 &&
         await copyVerified(entries, candidate.id)) return ok(null);
     if (active && matchingPackage(await (previous ??= readVerifiedManifest(active)), descriptor, entries) &&
@@ -54,23 +54,20 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
     return result;
   }
 
-  async function allMembersCached(entries) {
-    for (const entry of entries) {
-      signal?.throwIfAborted();
-      const verified = await verifyCachedStaticFile(cache, new URL(entry.path, scope), entry, "static");
-      if (!verified.ok) return false;
-    }
-    return true;
-  }
-
-  async function copyVerified(entries, buildId) {
+  async function copyVerified(entries, buildId, reuseCache = false) {
     const verified = [];
     for (const entry of entries) {
+      signal?.throwIfAborted();
+      if (reuseCache && (await verifyCachedStaticFile(cache, new URL(entry.path, scope), entry, "static")).ok)
+        continue;
       const file = await readOpfsFileIfPresent(buildStorageParts(buildId, entry.path.slice(2)));
       if (!file || !await assetMatches(file, entry.size_bytes, entry.sha256, signal)) return false;
-      verified.push(file);
+      verified.push({entry, file});
     }
-    for (const [index, entry] of entries.entries()) await cacheEntry(entry, verified[index]);
+    for (const {entry, file} of verified) {
+      signal?.throwIfAborted();
+      await cacheEntry(entry, file);
+    }
     return true;
   }
 
