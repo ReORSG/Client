@@ -123,13 +123,15 @@ export class SceneInput {
     const {pointer,valid}=released;
     const origin = this.pressedState;
     if (!this.releaseCapture(pointer) || !valid || !origin || view.current !== origin) return;
-    const model = origin.models.get(pointer.ref);
     const activationId = ++view.sequence;
     const report = (error, code = "SCENE_ACTION_FAILED", detail) => {
       if (this.#core && view.current === origin) view.onError(error, code, detail);
     };
-    if (model?.data.se) {
-      try { view.playAudio(origin, "se." + model.data.se, "se"); }
+    if (origin.models.has(pointer.ref)) {
+      try {
+        const effect = view.logic(origin, "effectReference", pointer.ref);
+        if (effect) view.playAudio(origin, effect, "se");
+      }
       catch (error) { report(error.message, "AUDIO_PLAYBACK_FAILED"); }
     }
     try {

@@ -1978,7 +1978,7 @@ test("owned card details require a continuous one-second touch", () => {
 });
 
 test("touch release activates once and releases browser capture", async () => {
-  const captures=new Set(),activations=[],errors=[],listeners=new Map();
+  const captures=new Set(),activations=[],effects=[],errors=[],listeners=new Map();
   const canvas={
     addEventListener(type, handler){listeners.set(type, handler);},
     removeEventListener(type){listeners.delete(type);},
@@ -1988,6 +1988,11 @@ test("touch release activates once and releases browser capture", async () => {
   };
   const state={models:new Map([["ui.button.a",{data:{}}]])};
   const view={renderer:{canvas,nodes:[{interactive:true,ref:"ui.button.a"}],hit:(_node,x)=>x<10},current:state,sequence:0,refresh(){},
+    logic(_state, method, ref) {
+      assert.deepEqual([method,ref],["effectReference","ui.button.a"]);
+      return "se.confirm";
+    },
+    playAudio(_state, reference, kind) { effects.push([reference,kind]); },
     activate(...args){activations.push(args);return {ok:true,value:null};},onError:error=>errors.push(error)};
   const input=new SceneInput(view),event={pointerId:1,pointerType:"touch",button:0,clientX:0,clientY:0};
   try {
@@ -2026,6 +2031,7 @@ test("touch release activates once and releases browser capture", async () => {
     }
     await new Promise(resolve=>setImmediate(resolve));
     assert.deepEqual(errors,[]);
+    assert.deepEqual(effects,[["se.confirm","se"]]);
     let finish;
     view.activate = () => new Promise(resolve => { finish = resolve; });
     input.press(event);
@@ -2265,6 +2271,7 @@ test("a button activates without pointer capture or a working audio device", () 
     renderer:{canvas, nodes:[{interactive:true, ref:"ui.button.title"}], hit:() => true},
     audio:{unlock() { throw new Error("No audio device"); }},
     current:{models:new Map([["ui.button.title", {data:{}}]])},
+    logic:() => null,
     sequence:0,
     refresh() {},
     onError:(_message, code) => failures.push(code),

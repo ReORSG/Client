@@ -22,6 +22,11 @@ pub(super) fn image_states(kind: &str) -> &'static [&'static str] {
 }
 
 impl View {
+    pub(super) fn effect_reference(&self, reference: &str) -> Option<AssetRef> {
+        let name = self.models.get(reference)?["data"]["se"].as_str()?;
+        AssetRef::new(Kind::Se, name)
+    }
+
     pub(super) fn sprite(&self, reference: &str, pressed: &Value) -> Outcome {
         let model = self.models.get(reference).ok_or("Unknown Scene model")?;
         let kind = model["kind"].as_str().unwrap_or_default();
@@ -62,11 +67,7 @@ impl View {
             .ok_or("Animation has no playback time")?;
         let mut sample = json!({"first":time.first,"seconds":time.seconds});
         if time.first
-            && let Some(effect) = self
-                .models
-                .get(reference)
-                .and_then(|model| model["data"]["se"].as_str())
-                .and_then(|name| AssetRef::new(Kind::Se, name))
+            && let Some(effect) = self.effect_reference(reference)
         {
             sample["effect"] = json!(effect.as_str());
         }
