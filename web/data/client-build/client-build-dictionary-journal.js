@@ -10,15 +10,19 @@ function matchesDictionary(dictionary, expected) {
     dictionary.manifest_sha256 === expected.manifest_sha256;
 }
 
+function requireCurrentRecovery(state, journal, active) {
+  const current = state.active;
+  const currentJournal = state.dictionaryJournal;
+  if (state.pending || !currentJournal || currentJournal.id !== journal.id ||
+      currentJournal.owner !== journal.owner || !current || current.id !== active.id ||
+      current.manifestHash !== active.manifestHash || current.cacheName !== active.cacheName ||
+      current.active_revision !== active.active_revision || !matchesDictionary(current.dictionary, active.dictionary))
+    throw new Error("復旧中に使用中のBuildまたは素材辞書の更新記録が変更されました。");
+}
+
 async function clearRestoredJournal(journal, active) {
   await reorsgClientBuildState(state => {
-    const current = state.active;
-    const currentJournal = state.dictionaryJournal;
-    if (state.pending || !currentJournal || currentJournal.id !== journal.id ||
-        currentJournal.owner !== journal.owner || !current || current.id !== active.id ||
-        current.manifestHash !== active.manifestHash || current.cacheName !== active.cacheName ||
-        current.active_revision !== active.active_revision || !matchesDictionary(current.dictionary, active.dictionary))
-      throw new Error("復旧中に使用中のBuildまたは素材辞書の更新記録が変更されました。");
+    requireCurrentRecovery(state, journal, active);
     return {...state, dictionaryJournal:null};
   });
 }
@@ -32,8 +36,10 @@ export async function recoverBuildDictionary({locked = false} = {}) {
       throw new Error("中断した辞書更新の復旧記録と使用中の素材辞書が一致しません。");
     await verifyAssetWriterStopped();
     const paths = await dictionaryObsoletePaths(journal.plan, journal.id);
-    await trackDestinationWrites(await allocateLocalId("operation_id"), paths,
-      () => applyDictionaryObsoleteFiles(journal.plan, journal.id, "restore"));
+    await trackDestinationWrites(await allocateLocalId("operation_id"), paths, async () => {
+      requireCurrentRecovery(await reorsgClientBuildState(), journal, active);
+      await applyDictionaryObsoleteFiles(journal.plan, journal.id, "restore");
+    });
     await clearRestoredJournal(journal, active);
   };
   if (locked) await restore();
