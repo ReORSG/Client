@@ -425,8 +425,8 @@ pub fn renew_story_viewing_request(
 impl StoryViewingTarget {
     fn is_valid(&self) -> bool {
         use crate::serialization::value::MAX_SAFE_INTEGER;
-        self.sid != 0
-            && self.sid == self.quest_id
+        self.sid == self.quest_id
+            && super::categories::StoryPart::has_quest_id_format(self.quest_id)
             && (1..=u64::from(super::party_storage::SAVED_PARTY_COUNT)).contains(&self.party_id)
             && self.generation <= MAX_SAFE_INTEGER
             && !self.request_id.is_empty()

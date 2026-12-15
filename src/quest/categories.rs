@@ -11,6 +11,16 @@ pub enum StoryPart {
 }
 
 impl StoryPart {
+    const ADOPTED: [Self; 8] = [
+        Self::Hortensia1,
+        Self::Hortensia2,
+        Self::Hortensia3,
+        Self::SideStory1,
+        Self::SideStory2,
+        Self::SideStory3,
+        Self::Zero,
+        Self::Reloaded,
+    ];
     const EPISODE_FACTOR: u32 = 100;
     const ZERO_RELOADED_PREFIX: u32 = 110_000;
 
@@ -65,6 +75,14 @@ impl StoryPart {
         let episode = u8::try_from(number % Self::EPISODE_FACTOR).ok()?;
         self.quest_id(incremental, episode, episode_exists)?;
         Some((incremental, episode))
+    }
+
+    /// Checks the ID format before the caller can consult the current episode inventory.
+    pub(super) fn has_quest_id_format(quest_id: u32) -> bool {
+        Self::ADOPTED.iter().any(|part| {
+            part.episode_from_quest_id(quest_id, |_, _, _| true)
+                .is_some()
+        })
     }
 }
 
