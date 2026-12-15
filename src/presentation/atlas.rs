@@ -142,6 +142,21 @@ fn rect(frame: &Value) -> Result<Option<(Vec<f64>, &'static str)>, &'static str>
     }
     Ok(None)
 }
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn page_group_names(frames: &Value) -> impl Iterator<Item = &str> {
+    frames
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, group)| {
+            let extension = name.rsplit_once('.')?.1.to_ascii_lowercase();
+            (["png", "webp", "jpg", "jpeg"].contains(&extension.as_str())
+                && group.is_object()
+                && matches!(rect(group), Ok(None)))
+            .then_some(name.as_str())
+        })
+}
 fn geometry(frame: &Value, rect: Vec<f64>, key: &str) -> Outcome {
     let rotated = first(frame, &["textureRotated", "rotated"])
         .map(|v| v.as_bool().ok_or("Invalid atlas rotation"))

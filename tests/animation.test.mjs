@@ -53,6 +53,22 @@ test("plist startup preflight checks the canonical external texture before decod
   }), /External atlas reference is unresolved or ambiguous/);
 });
 
+test("plist startup preflight uses the atlas page name after same-stem candidates", async () => {
+  const plist = Buffer.from("YnBsaXN0MDDRAQJWZnJhbWVz0gMEBQpYcGFnZS5wbmdec3RhbmRhbG9uZS5wbmfRBgdUaGVyb9EICVVmcmFtZVl7MCwwLDQsOH3RCAtZezQsMCw0LDh9CAsSFyAvMjc6QEpNAAAAAAAAAQEAAAAAAAAADAAAAAAAAAAAAAAAAAAAAFc=", "base64");
+  const source = {type:"plist_sprite", plist:"./assets/atlas/sheet.plist", sprite:"page.png/hero"};
+  const lookups = [];
+  const assets = {
+    async bytes() { return {bytes:plist}; },
+    async canonicalAssetPath(path) {
+      lookups.push(path);
+      if (path === "atlas/page.png" || path === "atlas/standalone.png") return path;
+    },
+    async file(path) { assert.equal(path, "./assets/atlas/page.png"); },
+  };
+  await confirmPlistSpriteFiles(source, assets);
+  assert.deepEqual(lookups, ["atlas/sheet.png", "atlas/sheet.jpg", "atlas/page.png"]);
+});
+
 const fixture = () => ({armature_data:[{name:"body",bone_data:[
   {name:"child",parent:"root",x:10,display_data:[{name:"child.png"}]},
   {name:"root",x:100,display_data:[{name:"root.png"}]},

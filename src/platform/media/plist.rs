@@ -1,6 +1,6 @@
 use scene_logic::{
     asset::{AssetPath, PathUse, TextureStorage},
-    atlas::{AtlasTexture, TextureError, plist_texture},
+    atlas::{AtlasTexture, ExternalTextures, TextureError, plist_texture},
     plist::{Value as Plist, binary, xml_tree},
 };
 use serde_json::{Value, json};
@@ -94,19 +94,53 @@ fn read_atlas(
     let frames = fields.get("frames").ok_or("Plist is not a sprite atlas")?;
     let mut remaining = input_size.saturating_add(crate::serialization::json::MAX_JSON_BYTES);
     let frames = crate::assets::plist::json_value(frames, &mut remaining, 0, integer)?;
-    let frames = crate::presentation::atlas::frames(&frames)?;
-    let extent = crate::assets::image_source::atlas_extent(&frames)?;
     let (texture, bytes) = match texture {
         AtlasTexture::Embedded(bytes) => (
             json!({"embedded":null}),
             Some(js_sys::Uint8Array::from(bytes.as_ref())),
         ),
-        AtlasTexture::External(candidates) => (json!({"tiers":candidates.tiers()}), None),
+        AtlasTexture::External(candidates) => (external_texture(candidates, file, &frames)?, None),
     };
+    let frames = crate::presentation::atlas::frames(&frames)?;
+    let extent = crate::assets::image_source::atlas_extent(&frames)?;
     Ok((
         json!({"frames":frames,"texture":texture,"extent":extent}),
         bytes,
     ))
+}
+
+fn external_texture(
+    candidates: ExternalTextures,
+    file: AssetPath<'_>,
+    frames: &Value,
+) -> Result<Value, &'static str> {
+    let mut tiers = candidates.tiers().to_vec();
+    let empty = Plist::Object(Default::default());
+    let pages = crate::presentation::atlas::page_group_names(frames)
+        .map(|page| {
+            let AtlasTexture::External(page_candidates) = plist_texture(
+                &empty,
+                file,
+                Some(TextureStorage::External),
+                Some(page),
+                None,
+            )
+            .map_err(|_| "Unsafe external atlas page reference")?
+            else {
+                return Err("Invalid external atlas page reference");
+            };
+            page_candidates
+                .tiers()
+                .first()
+                .and_then(|tier| tier.first())
+                .cloned()
+                .ok_or("Invalid external atlas page reference")
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if !pages.is_empty() {
+        tiers.push(pages);
+    }
+    Ok(json!({"tiers":tiers}))
 }
 
 fn atlas_buffers(plan: Result<(Value, Option<js_sys::Uint8Array>), &'static str>) -> js_sys::Array {
