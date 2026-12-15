@@ -135,10 +135,31 @@ fn validate_fixed_reward_eligibility(
     fixed: &Value,
     breakdown: Option<&Value>,
 ) -> Result<(), &'static str> {
-    if quest_cleared(state, quest)?
+    let has_progress = [
+        "progress_initialized",
+        "ownership_mode",
+        "leader",
+        "story_unlock_all",
+        "first_reward_eligibility_lost",
+    ]
+    .iter()
+    .any(|key| state.get(key).is_some());
+    let blocked = if has_progress {
+        let quest_id = quest
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .ok_or("Invalid Quest ID")?;
+        !crate::quest::progress::fixed_clear_reward_eligible(state, quest_id)?
+    } else {
+        quest_cleared(state, quest)?
+    };
+    if blocked
         && (!fixed.as_array().is_some_and(Vec::is_empty)
             || breakdown.is_some_and(|gold| gold["fixed"] != 0))
     {
+        if has_progress {
+            return Err("Quest is not eligible for fixed clear rewards");
+        }
         return Err("Fixed clear rewards already granted for this Quest");
     }
     Ok(())
@@ -346,6 +367,12 @@ fn build_recovery_plan(state: &Value, run: &Value) -> Result<Option<RecoveryPlan
     {
         return Err("受取待ちのQuest結果がありません");
     }
+    validate_fixed_reward_eligibility(
+        state,
+        &result["quest_id"],
+        &result["fixed_rewards"],
+        result.get("gold_breakdown"),
+    )?;
     let mut items = Vec::new();
     let item_totals = finalized_reward_totals(result)?;
     for (&id, &delta) in &item_totals {

@@ -119,6 +119,14 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let mut cleared = economy.clone();
     cleared["quest_clear_flags"]["11103.json"] = json!(true);
     assert_eq!(fixed_clear_reward_eligible(&cleared, 11103), Ok(false));
+    use reorsg_client::quest::storage::apply;
+    unlocked["next_run_id"] = json!(2);
+    let drop = json!({"item_id":1,"count":1});
+    assert!(apply(unlocked.clone(), "finalize", &json!([1, 11103, [drop], []])).is_err());
+    let pending = apply(unlocked, "finalize", &json!([1, 11103, [], [drop]])).unwrap();
+    let received = apply(pending["state"].clone(), "receive", &json!([1])).unwrap();
+    assert_eq!(received["state"]["balances"]["1"], 1);
+    assert_eq!(received["state"]["quest_clear_flags"]["11103.json"], true);
     let mut invalid_progress = economy.clone();
     invalid_progress["leader"]["owned_instance_id"] = json!(2);
     assert!(ProgressStatus::from_economy(&invalid_progress).is_err());
