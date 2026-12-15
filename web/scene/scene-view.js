@@ -300,10 +300,7 @@ export class SceneView {
           ...child.loadFailure, reference, scene:state.scene.scene};
       }
       if (!current()) return fail("Stale toggle activation");
-      const currentPlan = this.command(state,"togglePlan",ref);
-      if (!currentPlan.ok) return currentPlan;
-      if (currentPlan.value.some(reference => !state.ready.has(reference))) return fail("Stale toggle activation");
-      const changed=this.command(state,"toggle",ref);if(!changed.ok)return changed;
+      const changed=this.command(state,"toggle",ref,[...state.ready]);if(!changed.ok)return changed;
       this.sync(state);this.cancelPointer();this.refresh();return changed;
     }finally{this.toggleBusy=false;}
   }

@@ -75,6 +75,14 @@ fn toggle_only_waits_for_critical_assets_that_become_visible() {
         state.call("togglePlan", &button).unwrap(),
         json!(["ui.image.child"])
     );
+    assert_eq!(
+        state.call("toggle", &button),
+        Err("Stale toggle activation")
+    );
+    assert_eq!(
+        state.call("togglePlan", &button).unwrap(),
+        json!(["ui.image.child"])
+    );
     state
         .call(
             "events",
@@ -83,6 +91,13 @@ fn toggle_only_waits_for_critical_assets_that_become_visible() {
         .unwrap();
     assert_eq!(state.call("togglePlan", &button).unwrap(), json!([]));
     assert_eq!(state.call("toggle", &button).unwrap(), true);
+    state.call("initialize", &json!([definition])).unwrap();
+    assert_eq!(
+        state
+            .call("toggle", &json!(["ui.toggle button.b", ["ui.image.child"]]))
+            .unwrap(),
+        true
+    );
 
     let mut definition = scene();
     let target = "ui.image.panel";

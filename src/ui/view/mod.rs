@@ -113,7 +113,7 @@ impl View {
                 Ok(Value::Null)
             }
             "togglePlan" => self.toggle_plan(reference),
-            "toggle" => self.toggle(reference),
+            "toggle" => self.toggle(reference, a.get(1).unwrap_or(&Value::Array(Vec::new()))),
             "scroll" => {
                 let x = number(&a[1]).ok_or("Invalid scroll request")?;
                 let y = number(&a[2]).ok_or("Invalid scroll request")?;

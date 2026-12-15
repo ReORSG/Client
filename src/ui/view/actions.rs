@@ -1,4 +1,7 @@
-use super::{View, prepare::visible_references};
+use super::{
+    View,
+    prepare::{report_readiness, visible_references},
+};
 use crate::serialization::value::Outcome;
 use scene_logic::loading::{Priority, Stage};
 use scene_logic::scroll::{GroupCommand, apply_group_commands};
@@ -139,9 +142,16 @@ impl View {
     }
 
     pub(super) fn toggle_plan(&self, reference: &str) -> Outcome {
+        self.toggle_plan_for(&self.proposed_toggle(reference)?, None)
+    }
+
+    fn toggle_plan_for(
+        &self,
+        proposal: &BTreeMap<String, Value>,
+        ready: Option<&Value>,
+    ) -> Outcome {
         let before = self.visibility()?;
-        let proposal = self.proposed_toggle(reference)?;
-        let after = self.visibility_for(&proposal)?;
+        let after = self.visibility_for(proposal)?;
         let priorities = self
             .models
             .iter()
@@ -154,7 +164,7 @@ impl View {
                 (reference.as_str(), priority)
             })
             .collect();
-        let (plan, _) = self.binding_plan(
+        let (plan, ticket) = self.binding_plan(
             Stage::Toggle,
             &BTreeSet::new(),
             &visible_references(Some(&after)),
@@ -169,12 +179,17 @@ impl View {
                 (resource.priority() == Priority::Required).then_some(reference)
             })
             .collect();
+        if let Some(ready) = ready {
+            return report_readiness(plan, ticket, &pending, ready);
+        }
         Ok(json!(pending))
     }
 
-    pub(super) fn toggle(&mut self, reference: &str) -> Outcome {
+    pub(super) fn toggle(&mut self, reference: &str, ready: &Value) -> Outcome {
         let proposal = self.proposed_toggle(reference)?;
-        self.visibility_for(&proposal)?;
+        if self.toggle_plan_for(&proposal, Some(ready))?["ready"] != true {
+            return Err("Stale toggle activation");
+        }
         self.models = proposal;
         Ok(self.models[reference]["on"].clone())
     }

@@ -30,6 +30,22 @@ pub(super) fn required_references<'a>(
         .collect()
 }
 
+pub(super) fn report_readiness<'a>(
+    mut plan: Plan<'a>,
+    ticket: Ticket<'a>,
+    required: &[&'a str],
+    ready: &Value,
+) -> Outcome {
+    let ready = ready.as_array().ok_or("Invalid Scene readiness report")?;
+    let ready: BTreeSet<_> = ready.iter().filter_map(Value::as_str).collect();
+    for reference in required.iter().copied().filter(|name| ready.contains(name)) {
+        plan.complete(ticket, reference, Ok(&[]))
+            .map_err(|_| "Invalid Scene readiness binding")?;
+    }
+    Ok(json!({"ready": plan.critical_ready(),
+        "missing": required.iter().copied().find(|name| !ready.contains(name))}))
+}
+
 impl View {
     pub(super) fn load_plan(
         &self,
@@ -79,7 +95,7 @@ impl View {
         } else {
             Stage::Visible
         };
-        let (mut plan, ticket) = self.binding_plan(
+        let (plan, ticket) = self.binding_plan(
             stage,
             &critical.iter().copied().collect(),
             &visible,
@@ -93,14 +109,7 @@ impl View {
                 .filter(|reference| plan.resources()[reference].priority() == Priority::Required)
                 .collect();
         if let Some(ready) = ready {
-            let ready = ready.as_array().ok_or("Invalid Scene readiness report")?;
-            let ready: BTreeSet<_> = ready.iter().filter_map(Value::as_str).collect();
-            for reference in required.iter().copied().filter(|name| ready.contains(name)) {
-                plan.complete(ticket, reference, Ok(&[]))
-                    .map_err(|_| "Invalid Scene readiness binding")?;
-            }
-            return Ok(json!({"ready": plan.critical_ready(),
-                "missing": required.into_iter().find(|name| !ready.contains(name))}));
+            return report_readiness(plan, ticket, &required, ready);
         }
         let models: Vec<_> = self
             .models
