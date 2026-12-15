@@ -57,12 +57,16 @@ export async function readDistributionManifest({
       return null;
     });
     savedManifestHash = saved?.headers.get(manifestHashHeader);
-    downloaded = saved ? await readBoundedBody(saved, limit) : null;
+    if (saved) {
+      const read = await boundary(() => readBoundedBody(saved, limit, undefined, signal));
+      signal?.throwIfAborted();
+      downloaded = read.ok ? read.value : read;
+    }
     if (activeBuild && (!downloaded?.ok || savedManifestHash !== activeBuild.manifestHash ||
         await digest(downloaded.value) !== activeBuild.manifestHash)) {
       const stored = await readOpfsFileIfPresent(buildStorageParts(activeBuild.id, manifestPath));
       if (stored) {
-        downloaded = await readBoundedBody(new Response(stored), limit);
+        downloaded = await readBoundedBody(new Response(stored), limit, undefined, signal);
         savedManifestHash = activeBuild.manifestHash;
         cacheToRestore = activeCache;
         context.source = "active_opfs";
@@ -124,15 +128,17 @@ export async function readDistributionManifest({
   if (cacheToRestore) {
     const attempt = await boundary(async () => {
       await cacheDistributionManifest(cacheToRestore, manifestUrl, downloaded.value, manifestHash);
-      return cacheToRestore.match(manifestUrl);
+      const restored = await cacheToRestore.match(manifestUrl);
+      const readback = restored && await readBoundedBody(restored, limit, undefined, signal);
+      return {restored, readback};
     });
-    const restored = attempt.ok ? attempt.value : null;
-    const readback = restored && await readBoundedBody(restored, limit);
     signal?.throwIfAborted();
+    const {restored, readback} = attempt.ok ? attempt.value : {};
     if (networkOnly && (!readback?.ok || readback.value.byteLength !== downloaded.value.byteLength ||
         restored.headers.get(manifestHashHeader) !== manifestHash ||
         await digest(readback.value) !== manifestHash))
-      return corrupt("manifest_cache_readback_failed", "verify_restored_manifest", {expected_sha256:manifestHash});
+      return {...corrupt("manifest_cache_readback_failed", "verify_restored_manifest",
+        {expected_sha256:manifestHash}), exception:attempt.exception ?? readback?.exception};
   }
   return ok({bytes: downloaded.value, manifestHash, identity: identity.value, manifest, planned: planned.value, files, versioned});
 }
