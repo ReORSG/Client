@@ -43,12 +43,24 @@ export function checkpointRecoveryFailure(failure, stage, name = checkpointName)
 }
 
 export async function readCheckpointText(file) {
-  return checkpointDecoder.decode(await file.arrayBuffer());
+  return checkpointDecoder.decode(await readBoundedCheckpointBytes(file));
 }
 
 export async function readCheckpointBytes(directory, name) {
   const handle = await directory.getFileHandle(name);
-  return new Uint8Array(await (await handle.getFile()).arrayBuffer());
+  return readBoundedCheckpointBytes(await handle.getFile());
+}
+
+function requireCheckpointSize(size) {
+  const limit = assetPolicy("jsonByteLimit");
+  if (!limit.ok) throw new Error(limit.error);
+  if (size > limit.value)
+    throw new Error("クエストの再開データがサイズ上限を超えています。保存データは保持されます。");
+}
+
+async function readBoundedCheckpointBytes(file) {
+  requireCheckpointSize(file.size);
+  return new Uint8Array(await file.arrayBuffer());
 }
 
 async function checkpointBytesMatch(directory, name, expected) {
@@ -64,7 +76,7 @@ export async function optionalCheckpointBytes(directory, name) {
     if (error.name === "NotFoundError") return null;
     throw error;
   }
-  return new Uint8Array(await (await handle.getFile()).arrayBuffer());
+  return readBoundedCheckpointBytes(await handle.getFile());
 }
 
 async function removeUncommittedCheckpoint(directory) {
@@ -128,6 +140,7 @@ export async function recoverCheckpointWrite(directory) {
 export async function writeCheckpoint(directory, text, validate, previousBytes, confirm, current, partyId = null) {
   if (current && !current()) return fail(expiredCheckpointWrite);
   const expected = new TextEncoder().encode(text);
+  requireCheckpointSize(expected.byteLength);
   await writeFile(directory, "quest.pending.json", text);
   if (!await checkpointBytesMatch(directory, "quest.pending.json", expected))
     return fail("再開データの保存検証に失敗しました");
