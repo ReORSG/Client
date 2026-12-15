@@ -573,8 +573,20 @@ fn applied_reward_display(mut result: Value) -> Value {
         row["level"] = json!(super::displayed_episode_level(points));
         true
     });
-    if summary.len() != entries {
+    let invalid_totals = summary.len() != entries;
+    let invalid_order = result
+        .get("episode_participant_order")
+        .is_some_and(|order| {
+            let summary = result["episode_summary"].as_object().unwrap();
+            participant_order(order, summary).is_none()
+        });
+    if invalid_order && let Some(fields) = result.as_object_mut() {
+        fields.remove("episode_participant_order");
+    }
+    if invalid_totals {
         result["episode_display_issue"] = json!("invalid_episode_totals");
+    } else if invalid_order {
+        result["episode_display_issue"] = json!("invalid_participants");
     }
     result
 }
