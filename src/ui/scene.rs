@@ -252,7 +252,7 @@ fn title_gameplay_button(button: &Value) -> bool {
             Some(
                 "home"
                     | "gacha"
-                    | "unit"
+                    | "unit_hub"
                     | "unit_list"
                     | "unit_detail"
                     | "unit_enhance"

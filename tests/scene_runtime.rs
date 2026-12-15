@@ -10,13 +10,15 @@ fn title_removes_gameplay_buttons_and_their_scene_references() {
         "bgm":{},"se":{},"background":{},"animation":{},
         "ui":{"image":{},"window":{},"toggle button":{},"button":{
             "draw":{"transition":{"mode":"normal","scene":"gacha"}},
+            "manage":{"transition":{"mode":"normal","scene":"unit_hub"}},
             "sign_in":{"transition":{"mode":"normal","scene":"login"}}
         }}
-    },"asset_order":["ui.button.draw","ui.button.sign_in"],
+    },"asset_order":["ui.button.draw","ui.button.manage","ui.button.sign_in"],
       "critical":["ui.button.draw"],"prefetch":["ui.button.draw"],
       "scroll_groups":{"menu":{"members":["ui.button.draw","ui.button.sign_in"]}}});
     let parsed = Scene::parse(&scene.to_string(), "title").unwrap();
     assert!(!parsed.assets.ui.button.contains_key("draw"));
+    assert!(!parsed.assets.ui.button.contains_key("manage"));
     assert!(parsed.assets.ui.button.contains_key("sign_in"));
     assert_eq!(parsed.asset_order, ["ui.button.sign_in"]);
     assert!(parsed.critical.is_empty());
@@ -28,6 +30,10 @@ fn title_removes_gameplay_buttons_and_their_scene_references() {
     scene["scene"] = json!("home");
     let parsed = Scene::parse(&scene.to_string(), "home").unwrap();
     assert!(parsed.assets.ui.button.contains_key("draw"));
+    assert_eq!(
+        parsed.assets.ui.button["manage"]["transition"]["scene"],
+        "unit_hub"
+    );
 }
 
 #[test]
