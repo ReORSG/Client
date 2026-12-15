@@ -664,7 +664,9 @@ fn character_rarity_uses_the_base_id_and_preserves_unresolved_rank() {
 #[test]
 fn quest_routes_are_scoped_to_owned_manifest_entries_and_fail_per_feature() {
     use reorsg_client::assets::game_assets::quest_id;
-    use reorsg_client::quest::categories::{NormalQuestNumber, StoryPart, grand_key_cost};
+    use reorsg_client::quest::categories::{
+        MainStoryProgression, NormalQuestNumber, StoryPart, grand_key_cost,
+    };
     for id in [1_000_001, 1_006_004, 1_100_001, 1_201_010, 1_302_060] {
         let parsed = NormalQuestNumber::from_id(id).unwrap();
         assert_eq!(parsed.quest_id(), Some(id));
@@ -690,6 +692,31 @@ fn quest_routes_are_scoped_to_owned_manifest_entries_and_fail_per_feature() {
         assert_eq!(part.quest_id(incremental, episode, |_, _, _| true), sid);
     }
     assert_eq!(StoryPart::Zero.quest_id(0, 1, |_, _, _| false), None);
+    let progression = MainStoryProgression::from_verified_parts(
+        [&[11101, 11103, 11201], &[12301], &[13501, 19502]],
+        &[110001, 110201],
+        &[111601],
+    )
+    .unwrap();
+    for (quest, predecessor) in [
+        (11103, 11101),
+        (11201, 11103),
+        (12301, 11201),
+        (13501, 12301),
+        (19502, 13501),
+        (110001, 19502),
+        (110201, 110001),
+        (111601, 110201),
+    ] {
+        assert_eq!(progression.is_unlocked(quest, |_| false), Some(false));
+        assert_eq!(
+            progression.is_unlocked(quest, |id| id == predecessor),
+            Some(true)
+        );
+    }
+    assert_eq!(progression.is_unlocked(11101, |_| false), Some(true));
+    assert_eq!(progression.is_unlocked(11103, |id| id == 11103), Some(true));
+    assert_eq!(progression.is_unlocked(11102, |_| true), None);
     use reorsg_client::assets::browser_policy::{StoryAssetIndex, StoryLaunch};
     let dictionary = r#"{"AdvRedirectPage.html":{"path":"adventure/entry.html","paths":{}}}"#;
     let approved = "./assets/adventure/entry.html";

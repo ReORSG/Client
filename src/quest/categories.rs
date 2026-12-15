@@ -68,6 +68,53 @@ impl StoryPart {
     }
 }
 
+/// The caller supplies the complete, verified inventory for each main-story part.
+/// A partial distribution cannot establish which Quest ends a part.
+pub struct MainStoryProgression {
+    predecessors: std::collections::BTreeMap<u32, Option<u32>>,
+}
+
+impl MainStoryProgression {
+    pub fn from_verified_parts(
+        hortensia: [&[u32]; 3],
+        zero: &[u32],
+        reloaded: &[u32],
+    ) -> Result<Self, &'static str> {
+        let parts = [
+            (StoryPart::Hortensia1, hortensia[0]),
+            (StoryPart::Hortensia2, hortensia[1]),
+            (StoryPart::Hortensia3, hortensia[2]),
+            (StoryPart::Zero, zero),
+            (StoryPart::Reloaded, reloaded),
+        ];
+        let mut predecessors = std::collections::BTreeMap::new();
+        let mut previous = None;
+        for (part, quests) in parts {
+            if quests.is_empty() || !quests.is_sorted() {
+                return Err("Missing or unordered main-story episodes");
+            }
+            for &quest in quests {
+                if part.episode_from_quest_id(quest, |_, _, _| true).is_none()
+                    || predecessors.insert(quest, previous).is_some()
+                {
+                    return Err("Invalid or duplicate main-story Quest");
+                }
+                previous = Some(quest);
+            }
+        }
+        Ok(Self { predecessors })
+    }
+
+    pub fn is_unlocked(
+        &self,
+        quest: u32,
+        mut has_cleared: impl FnMut(u32) -> bool,
+    ) -> Option<bool> {
+        let previous = self.predecessors.get(&quest)?;
+        Some(has_cleared(quest) || previous.is_none_or(has_cleared))
+    }
+}
+
 pub fn grand_key_cost(floor: u8) -> Option<u8> {
     match floor {
         1..=20 => Some(1),
