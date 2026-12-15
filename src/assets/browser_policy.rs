@@ -134,6 +134,9 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         }
         "dictionaryDigestEntries" => dictionary_digests::dictionary_digest_entries(&a[0]),
         "dictionaryMatchesManifest" => dictionary_matches_manifest(&a[0], &a[1]),
+        "initialSceneNames" => {
+            dictionary::initial_scene_names(a[0].as_str().ok_or("Invalid initial Scene index")?)
+        }
         "sceneDictionaryPaths" | "sceneRuntimeDictionaryPaths" | "sceneDictionaryCompatibility" => {
             dictionary::scene_paths(
                 method,

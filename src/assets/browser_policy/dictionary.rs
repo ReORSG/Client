@@ -10,6 +10,24 @@ use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(super) fn initial_scene_names(text: &str) -> Result<Value, &'static str> {
+    use scene_logic::index::SceneIndexDocument;
+    use sha2::{Digest, Sha256};
+
+    let document = SceneIndexDocument::parse(text).map_err(|_| "Invalid initial Scene index")?;
+    let index = document
+        .verify(|bytes| Sha256::digest(bytes).into())
+        .map_err(|_| "Invalid initial Scene index")?;
+    let names = index
+        .entries()
+        .map(|(name, _)| name.as_str())
+        .collect::<Vec<_>>();
+    if names.is_empty() {
+        return Err("Empty initial Scene index");
+    }
+    Ok(json!(names))
+}
+
 pub(super) fn scene_paths(
     method: &str,
     text: &str,

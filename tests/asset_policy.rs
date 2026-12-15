@@ -32,6 +32,23 @@ fn fixed_build_placement_accepts_pinned_masters_but_rejects_local_data() {
 #[test]
 fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_values() {
     use reorsg_client::assets::browser_policy::dispatch;
+    use scene_logic::{
+        index::{SceneIndex, SceneIndexDocument},
+        transition::SceneName,
+    };
+    use sha2::{Digest, Sha256};
+    let index = SceneIndex::build(
+        ["title", "offline_loading", "online_only"].map(|name| SceneName::new(name).unwrap()),
+        |bytes| Sha256::digest(bytes).into(),
+    )
+    .unwrap();
+    let mut index = serde_json::to_value(SceneIndexDocument::from_index(&index)).unwrap();
+    let names = dispatch("initialSceneNames", &json!([index.to_string()])).unwrap();
+    for name in ["title", "offline_loading", "online_only"] {
+        assert!(names.as_array().unwrap().contains(&json!(name)));
+    }
+    index["scenes"][0]["scene_id"] = json!(0);
+    assert!(dispatch("initialSceneNames", &json!([index.to_string()])).is_err());
     let scene = json!({
         "version":2, "scene":"title",
         "assets":{
