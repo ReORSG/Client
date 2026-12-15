@@ -289,7 +289,7 @@ class AssetRouting(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, r"packages/scene_0001\.zip"):
                 server.required_distribution_manifest(root)
 
-    def test_https_build_uses_the_pinned_dictionary_and_fixed_publication_root(self):
+    def test_https_build_uses_the_checked_out_dictionary_and_fixed_publication_root(self):
         with tempfile.TemporaryDirectory() as temporary:
             temporary = pathlib.Path(temporary).resolve()
             client = temporary / "client"
@@ -303,8 +303,10 @@ class AssetRouting(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "dist"):
                     server.verify_build_destination(args, client / "dist")
                 commit = "a" * 40
+                dictionary_commit = "b" * 40
                 with patch.object(server.subprocess, "check_output", side_effect=[
                     commit + "\n", "scene/title.json\nscene/scene_downloading.json\n",
+                    dictionary_commit + "\n",
                 ]) as git:
                     with patch.object(server.subprocess, "run") as run:
                         server.prepare_build(args, root)
@@ -312,15 +314,17 @@ class AssetRouting(unittest.TestCase):
                 (root / "unrelated.txt").write_text("user data", encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "空のフォルダー"):
                     server.verify_build_destination(args, root)
-            self.assertEqual(git.call_count, 2)
+            self.assertEqual(git.call_count, 3)
             self.assertEqual(git.call_args_list[0].args[0], ["git", "-C", str(client), "rev-parse", "HEAD:assets"])
             self.assertEqual(git.call_args_list[1].args[0],
                 ["git", "-C", str(client / "assets"), "ls-tree", "-r", "--name-only", commit, "--",
                  "scene/title.json", "scene/scene_downloading.json"])
+            self.assertEqual(git.call_args_list[2].args[0],
+                ["git", "-C", str(client / "assets"), "rev-parse", "--verify", "HEAD^{commit}"])
             dictionary, build_call = (call.args[0] for call in run.call_args_list)
             self.assertEqual(dictionary[2:], [
                 "--output", str(root), "--game-assets", str(client / "assets"),
-                "--commit", "a" * 40, "--dictionary-version", "9",
+                "--commit", dictionary_commit, "--dictionary-version", "9",
             ])
             self.assertEqual(build_call[2:], ["--publication-root", str(root)])
             self.assertTrue(all(call.kwargs["check"] for call in run.call_args_list))

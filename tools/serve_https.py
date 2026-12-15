@@ -290,8 +290,13 @@ def prepare_build(args, root):
     if missing:
         raise ValueError("固定GameAssetsに必須のSceneがありません。"
                          f"コミット {commit} / 不足: {', '.join(missing)}")
+    dictionary_commit = subprocess.check_output(
+        ["git", "-C", str(repository), "rev-parse", "--verify", "HEAD^{commit}"], text=True,
+    ).strip()
+    print(f"GameAssets Build source: {commit}", file=sys.stderr)
+    print(f"GameAssets dictionary source: {dictionary_commit}", file=sys.stderr)
     subprocess.run([sys.executable, str(CLIENT_ROOT / "tools" / "publish_dictionary.py"),
-                    "--output", str(root), "--game-assets", str(repository), "--commit", commit,
+                    "--output", str(root), "--game-assets", str(repository), "--commit", dictionary_commit,
                     *version_options], check=True)
     command.extend(["--publication-root", str(root)])
     subprocess.run(command, check=True)
@@ -340,7 +345,7 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     parser.add_argument("--game-assets-manifest", type=pathlib.Path,
                         help="GameAssets kind classification manifest passed to --build")
     parser.add_argument("--managed-assets-root", type=pathlib.Path,
-                        help="Redistributable data input root passed to --build")
+                        help="Local GameAssets checkout. Build data uses the Client pin; the dictionary uses this checkout's HEAD.")
     parser.add_argument("--directory", type=pathlib.Path, default=CLIENT_ROOT / "target" / "local-publication",
                         help="Publication root to serve (default: Client/target/local-publication)")
     parser.add_argument("--cert", type=pathlib.Path,
