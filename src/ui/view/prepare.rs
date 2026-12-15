@@ -1,12 +1,13 @@
-use super::{View, drawing::image_states, group_viewport};
+use super::{SceneScrollGroup, View, drawing::image_states};
 use crate::presentation::scene_geometry;
 use crate::serialization::value::Outcome;
 use scene_logic::{
     asset::{AssetPath, PathUse},
-    document::{DocumentLayoutError, SceneDocument},
+    document::{DocumentLayoutError, SceneDocument, ScrollGroupError},
     edit::{AssetRef, Kind},
     layout::{LayoutError, Node},
     loading::{Binding, Dependency, Plan, Priority, Role, Stage},
+    scroll::membership_index,
     transition::{Controller, Identity, SceneName, Ticket},
 };
 use serde_json::{Value, json};
@@ -294,30 +295,37 @@ impl View {
         self.models.insert(reference.to_owned(), model);
         Ok(())
     }
-    fn groups(&mut self, scene: &Value) -> Result<(), &'static str> {
-        if let Some(groups) = scene["scroll_groups"].as_object() {
-            for (name, data) in groups {
-                if group_viewport(data).is_none() {
-                    return Err("Invalid scroll group");
-                }
-                for reference in data["members"]
-                    .as_array()
-                    .ok_or("Invalid scroll group members")?
-                {
-                    let model = self
-                        .models
-                        .get_mut(reference.as_str().ok_or("Invalid scroll membership")?)
-                        .ok_or("Invalid scroll membership")?;
-                    if model.get("group").is_some() {
-                        return Err("Invalid scroll membership");
-                    }
-                    model["group"] = json!(name);
-                }
-                let mut group = data.clone();
-                group["x"] = json!(0);
-                group["y"] = json!(0);
-                self.groups.insert(name.clone(), group);
+    fn groups(&mut self, document: &SceneDocument) -> Result<(), &'static str> {
+        let bindings = document
+            .scroll_group_bindings()
+            .map_err(|error| match error {
+                ScrollGroupError::InvalidMembers(_) => "Invalid scroll group members",
+                _ => "Invalid scroll group",
+            })?;
+        let membership = membership_index(
+            &self.models.keys().map(String::as_str).collect(),
+            bindings
+                .iter()
+                .map(|(&name, group)| (name, group.members.as_slice())),
+        )
+        .map_err(|_| "Invalid scroll membership")?;
+        // Membership is fully validated before adding group references.
+        for (reference, model) in &mut self.models {
+            if let Some(group) = membership.get(reference.as_str()) {
+                model["group"] = json!(group);
             }
+        }
+        for (name, binding) in bindings {
+            let mut data = document.scroll_groups[name].clone();
+            data["x"] = json!(0);
+            data["y"] = json!(0);
+            self.groups.insert(
+                name.to_owned(),
+                SceneScrollGroup {
+                    data,
+                    viewport: binding.viewport,
+                },
+            );
         }
         Ok(())
     }
@@ -346,7 +354,7 @@ impl View {
             }
             state.register(reference, node, layers.get(reference).copied())?;
         }
-        state.groups(scene)?;
+        state.groups(&document)?;
         state.validate_events(scene)?;
         if let Some((reference, node)) = layout
             .nodes

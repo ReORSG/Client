@@ -1,4 +1,4 @@
-use super::{View, group_viewport};
+use super::View;
 use crate::serialization::value::{Outcome, number};
 use scene_logic::animation::{AnimationClock, HiddenPlayback};
 use scene_logic::{button::pressed_transform, geometry::Affine};
@@ -128,11 +128,11 @@ impl View {
         let mut node = node.clone();
         if let Some(group) = model["group"].as_str() {
             let g = self.groups.get(group).ok_or("Invalid scroll group")?;
-            let view = group_viewport(g).ok_or("Invalid scroll bounds")?;
+            let view = g.viewport;
             let offset = view
                 .position([
-                    number(&g["x"]).ok_or("Invalid scroll offset")?,
-                    number(&g["y"]).ok_or("Invalid scroll offset")?,
+                    number(&g.data["x"]).ok_or("Invalid scroll offset")?,
+                    number(&g.data["y"]).ok_or("Invalid scroll offset")?,
                 ])
                 .ok_or("Invalid scroll offset")?;
             let mut translation = Affine::IDENTITY;

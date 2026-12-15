@@ -9,19 +9,16 @@ use scene_logic::transition::Ticket;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-fn group_viewport(group: &Value) -> Option<ScrollViewport> {
-    ScrollViewport::new(
-        [number(&group["px"])?, number(&group["py"])?],
-        [number(&group["width"])?, number(&group["height"])?],
-        [group["scroll_x"].as_bool()?, group["scroll_y"].as_bool()?],
-    )
+struct SceneScrollGroup {
+    data: Value,
+    viewport: ScrollViewport,
 }
 
 #[derive(Default)]
 pub struct View {
     scene_name: String,
     models: BTreeMap<String, Value>,
-    groups: BTreeMap<String, Value>,
+    groups: BTreeMap<String, SceneScrollGroup>,
     overrides: BTreeMap<String, bool>,
     order: Vec<String>,
     animation_clock: Option<AnimationClock>,
@@ -97,7 +94,12 @@ impl View {
     }
 
     pub fn snapshot(&self) -> Value {
-        json!({"models":self.models.iter().collect::<Vec<_>>(),"groups":self.groups.iter().collect::<Vec<_>>(),"order":self.order,"overrides":self.overrides})
+        let groups: Vec<_> = self
+            .groups
+            .iter()
+            .map(|(name, group)| (name, &group.data))
+            .collect();
+        json!({"models":self.models.iter().collect::<Vec<_>>(),"groups":groups,"order":self.order,"overrides":self.overrides})
     }
     fn visibility(&self) -> Outcome {
         self.visibility_for(&self.models)
@@ -131,16 +133,16 @@ impl View {
                     .groups
                     .get_mut(reference)
                     .ok_or("Invalid scroll request")?;
-                let view = group_viewport(g).ok_or("Invalid scroll group")?;
+                let view = g.viewport;
                 let [x, y] = view
                     .position([x, y])
                     .ok_or("Invalid scroll request")?
                     .offset();
                 if view.axes[0] {
-                    g["x"] = json!(x);
+                    g.data["x"] = json!(x);
                 }
                 if view.axes[1] {
-                    g["y"] = json!(y);
+                    g.data["y"] = json!(y);
                 }
                 Ok(Value::Null)
             }
