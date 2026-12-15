@@ -13,6 +13,13 @@ const SAVED_PARTY_COUNT: u32 = 8;
 const PLACEMENT_SCHEMA_VERSION: u32 = 6;
 const INITIAL_PARTY_REVISION: u64 = 1;
 const EQUIPMENT_SLOT_COUNT: usize = 2;
+const INITIAL_UNIT_SETTINGS_REVISION: u64 = 1;
+pub(super) const UNIT_SETTINGS_REVISION: &str = "owned_unit_settings_revision";
+
+pub fn owned_unit_settings_revision(economy: &Value) -> Result<u64, &'static str> {
+    crate::serialization::value::positive_safe_u64(&economy[UNIT_SETTINGS_REVISION])
+        .ok_or("所持個体の設定リビジョンが不正です。")
+}
 
 #[derive(Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -27,6 +34,7 @@ pub fn owned_unit_settings(
 ) -> Result<BTreeMap<u64, OwnedUnitSettings>, &'static str> {
     use crate::serialization::value::{MAX_SAFE_INTEGER, positive_safe_u64};
     const INVALID_SETTINGS: &str = "所持個体の設定データが不正です。";
+    owned_unit_settings_revision(economy)?;
     let inventory = super::storage::owned_inventory(economy)?
         .as_array()
         .ok_or(INVALID_SETTINGS)?;
@@ -117,6 +125,7 @@ pub fn prepare_initial_quest_economy(
         .collect::<serde_json::Map<_, _>>();
     let leader = initial_leader(sources, inventory, ranks)?;
     economy["owned_unit_settings"] = Value::Object(settings);
+    economy[UNIT_SETTINGS_REVISION] = json!(INITIAL_UNIT_SETTINGS_REVISION);
     economy["progress_initialized"] = json!(true);
     economy["ownership_mode"] = json!(mode);
     economy["story_unlock_all"] = json!(false);

@@ -279,12 +279,16 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
     }
     let has_unit_settings =
         state.get("owned_unit_settings").is_some() || super::progress::has_progress_fields(state);
-    let empty_settings = if has_unit_settings {
+    let settings_revision = if has_unit_settings {
         super::party_storage::owned_unit_settings(state)?;
-        Some(json!(super::party_storage::OwnedUnitSettings::default()))
+        Some(advance(
+            &state[super::party_storage::UNIT_SETTINGS_REVISION],
+        )?)
     } else {
         None
     };
+    let empty_settings =
+        settings_revision.map(|_| json!(super::party_storage::OwnedUnitSettings::default()));
     for ((index, character_id), next_instance) in free
         .into_iter()
         .zip(draw.character_ids)
@@ -317,6 +321,9 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
     state["balances"][item] = json!(balance);
     state["offline_balance_revision"] = json!(balance_revision);
     state["inventory_revision"] = json!(inventory_revision);
+    if let Some(revision) = settings_revision {
+        state[super::party_storage::UNIT_SETTINGS_REVISION] = json!(revision);
+    }
     let last = awarded
         .last()
         .and_then(|award| award["owned_instance_id"].as_u64());
