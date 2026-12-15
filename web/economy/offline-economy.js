@@ -208,7 +208,8 @@ export function persistInitialOwnership(prepared, expectedGeneration, isPreparat
   return boundary(() => withLocks([QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_LOCK,
     ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const copy = await inventoryCopy();
-    const existingParties = prepared !== null && await hasSavedQuestParties();
+    const existingProgress = prepared !== null &&
+      (await hasSavedQuestParties() || await hasQuestCheckpointEvidence());
     const journal = await offlineTransaction((state, control, initialized) => {
       deletionPolicy("guard", control, expectedGeneration);
       if (state !== undefined) {
@@ -220,7 +221,7 @@ export function persistInitialOwnership(prepared, expectedGeneration, isPreparat
         if (state.initial_party_pending === undefined) return {answer:null};
         return {answer:validatedJournal(state)};
       }
-      requireUninitializedEconomy(initialized, copy || existingParties);
+      requireUninitializedEconomy(initialized, copy || existingProgress);
       if (prepared === null) return {answer:null};
       if (!isPreparationCurrent()) throw new Error("初回配布の準備が失効しました。");
       const stateToCommit = {...prepared.economy, initial_party_pending:prepared.party_payload};
