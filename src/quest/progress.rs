@@ -131,14 +131,15 @@ struct StoryViewingJournal {
 }
 
 impl StoryViewingJournal {
-    fn read(saved: &Value) -> Result<Self, &'static str> {
-        use crate::serialization::value::MAX_SAFE_INTEGER;
-
+    fn read(economy: &Value) -> Result<Self, &'static str> {
         const CORRUPT: &str = "ストーリー閲覧の復旧記録が破損しています。";
-        let journal = Self::deserialize(saved).map_err(|_| CORRUPT)?;
+        let journal = Self::deserialize(&economy[STORY_JOURNAL]).map_err(|_| CORRUPT)?;
         if !journal.target.is_valid()
             || journal.candidate_run_id.is_some_and(|run_id| {
-                !journal.completed || !(1..=MAX_SAFE_INTEGER).contains(&run_id)
+                !journal.completed
+                    || run_id == 0
+                    || positive_safe_u64(&economy["next_run_id"])
+                        .is_none_or(|next_run| run_id >= next_run)
             })
         {
             return Err(CORRUPT);
@@ -260,7 +261,7 @@ pub fn check_story_quest_admission(economy: &Value, quest_id: &Value) -> Result<
     if economy[STORY_JOURNAL].is_null() {
         return Ok(());
     }
-    let journal = StoryViewingJournal::read(&economy[STORY_JOURNAL])?;
+    let journal = StoryViewingJournal::read(economy)?;
     let target = &journal.target;
     if !super::storage::story_read_flags(economy)?.contains_key(&target.sid.to_string()) {
         return Err("ストーリー閲覧の復旧記録が破損しています。");
@@ -280,7 +281,7 @@ pub fn story_viewing_recovery(economy: &Value, generation: u64) -> Result<Value,
         return Ok(Value::Null);
     }
     let progress = ProgressStatus::from_economy(economy)?;
-    let journal = StoryViewingJournal::read(&economy[STORY_JOURNAL])?;
+    let journal = StoryViewingJournal::read(economy)?;
     let target = &journal.target;
     let flags = super::storage::story_read_flags(economy)?;
     if progress.ownership_mode.is_none()
@@ -384,7 +385,7 @@ pub fn bind_story_viewing_checkpoint(
     if economy[STORY_JOURNAL].is_null() {
         return Ok(false);
     }
-    let journal = StoryViewingJournal::read(&economy[STORY_JOURNAL])?;
+    let journal = StoryViewingJournal::read(economy)?;
     let target = &journal.target;
     if target.generation != generation
         || target.party_id != party_id
@@ -406,7 +407,7 @@ pub fn clear_story_viewing_after_start(
     if economy[STORY_JOURNAL].is_null() {
         return Ok(false);
     }
-    let journal = StoryViewingJournal::read(&economy[STORY_JOURNAL])?;
+    let journal = StoryViewingJournal::read(economy)?;
     if !journal.completed
         || journal.target.generation != generation
         || snapshot["quest_id"] != journal.target.quest_id
@@ -432,7 +433,7 @@ pub fn complete_story_viewing(
     economy: &mut Value,
     target: &StoryViewingTarget,
 ) -> Result<(), String> {
-    let journal = StoryViewingJournal::read(&economy[STORY_JOURNAL])?;
+    let journal = StoryViewingJournal::read(economy)?;
     let read = super::storage::story_read_flags(economy)?;
     if journal.completed || journal.target != *target || !read.contains_key(&target.sid.to_string())
     {
