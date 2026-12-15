@@ -1,5 +1,9 @@
 use crate::platform::response;
-use serde_json::json;
+use scene_logic::{
+    document::{TransitionBinding, TransitionBindingError},
+    transition::RouteError,
+};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
 
@@ -38,9 +42,26 @@ pub fn validate_scene_critical_bindings(text: &str, name: &str) -> String {
 #[wasm_bindgen]
 pub fn resolve_transition(text: &str, condition_values: &str) -> String {
     response((|| {
-        let transition: crate::ui::scene::Transition = crate::serialization::json::parse(text)?;
+        let value: Value = crate::serialization::json::parse(text)?;
         let conditions: BTreeMap<String, bool> =
             crate::serialization::json::parse(condition_values)?;
-        Ok(json!(transition.resolve(&conditions)?))
+        let binding = TransitionBinding::parse(&value).map_err(|error| match error {
+            TransitionBindingError::Routes(RouteError::InvalidCount) => "invalid routes",
+            TransitionBindingError::Scene if value["mode"] == "normal" => {
+                "invalid scene destination"
+            }
+            TransitionBindingError::Scene
+            | TransitionBindingError::Condition
+            | TransitionBindingError::Routes(_) => "invalid conditional route",
+            _ => "invalid transition shape",
+        })?;
+        let destination = binding
+            .as_transition()
+            .resolve(|condition| conditions.get(condition).copied())
+            .map_err(|error| match error {
+                RouteError::UnboundCondition(name) => format!("unbound condition: {name}"),
+                _ => "invalid conditional route".into(),
+            })?;
+        Ok(json!(destination.map(|name| name.as_str())))
     })())
 }
