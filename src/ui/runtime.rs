@@ -33,9 +33,15 @@ pub struct Runtime {
     activating: bool,
     last_activation: u64,
     json_owns_transition: bool,
+    action: Option<ActionTransition>,
     activation_transition_issued: bool,
     activation_quest_loading_committed: bool,
     activation_quest_battle_attempted: bool,
+}
+
+struct ActionTransition {
+    has_transition: bool,
+    delegated: bool,
 }
 fn index_names(value: &Value) -> Result<Vec<SceneName<'_>>, &'static str> {
     let scenes = value["scenes"].as_array().ok_or("invalid Scene index")?;
@@ -62,6 +68,39 @@ impl Runtime {
             "setJsonOwnsTransition" => {
                 self.json_owns_transition = a[0] == true;
                 Ok(Value::Null)
+            }
+            "beginAction" => {
+                if !self.activating || self.action.is_some() {
+                    return Err("Sceneの操作が失効しました");
+                }
+                let has_transition = a[0] == true;
+                self.action = Some(ActionTransition {
+                    has_transition,
+                    delegated: false,
+                });
+                self.json_owns_transition = has_transition;
+                Ok(Value::Null)
+            }
+            "delegateAction" => {
+                let action = self
+                    .action
+                    .as_mut()
+                    .filter(|action| action.has_transition && !action.delegated)
+                    .ok_or("Sceneの遷移要求が更新されました")?;
+                action.delegated = true;
+                Ok(Value::Null)
+            }
+            "completeAction" => {
+                let action = self.action.take().ok_or("Sceneの操作が失効しました")?;
+                self.json_owns_transition = false;
+                let succeeded = a[0].as_bool().ok_or("Controllerの処理結果が不正です")?;
+                if !succeeded || action.delegated || !action.has_transition {
+                    return Ok(json!(false));
+                }
+                if a[1] != true {
+                    return Err("Controllerが画面遷移を許可していません");
+                }
+                Ok(json!(true))
             }
             "index" => Ok(json!(self.index.iter().collect::<Vec<_>>())),
             "setIndex" => self.set_index(&a[0]),
@@ -111,6 +150,8 @@ impl Runtime {
             }
             "finishActivation" => {
                 self.activating = false;
+                self.action = None;
+                self.json_owns_transition = false;
                 Ok(Value::Null)
             }
             "condition" => {

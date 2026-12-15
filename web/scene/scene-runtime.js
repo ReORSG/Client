@@ -422,29 +422,28 @@ export class SceneRuntime {
     return button.transition ? this.#followTransition(scene, button.transition, context) : ok(null);
   }
   async #activateBinding(binding, scene, transition, context) {
-    let delegated = false;
+    const started = this.#call("beginAction", Boolean(transition));
+    if (!started.ok) return started;
     let active = true;
     const continueTransition = transition ? async (expectedScenes, authorization, stage) => {
-      if (!active || delegated || !this.#activationCurrent(scene, context))
+      if (!active || !this.#activationCurrent(scene, context))
         return fail("Sceneの遷移要求が更新されました");
-      delegated = true;
+      const delegated = this.#call("delegateAction");
+      if (!delegated.ok) return delegated;
       return this.#followTransition(scene, transition, context, expectedScenes, authorization, stage,
         () => active && this.#active === scene);
     } : undefined;
-    this.#call("setJsonOwnsTransition", Boolean(transition));
     let action;
     try {
       action = await boundary(() => binding({...context, sceneOwnsTransition:Boolean(transition), continueTransition}));
     } finally {
       active = false;
-      this.#call("setJsonOwnsTransition", false);
     }
+    const decision = this.#call("completeAction", action.ok && typeof action.value?.ok === "boolean"
+      ? action.value.ok : null, action.value?.allowTransition === true);
     if (!action.ok) return action;
-    if (typeof action.value?.ok !== "boolean") return fail("Controllerの処理結果が不正です");
-    if (!action.value.ok || delegated || !transition) return action.value;
-    if (action.value.allowTransition !== true)
-      return fail("Controllerが画面遷移を許可していません");
-    return this.#followTransition(scene, transition, context);
+    if (!decision.ok) return decision;
+    return decision.value ? this.#followTransition(scene, transition, context) : action.value;
   }
   async #followTransition(scene, transition, context, expectedScenes, authorization, stage, pendingBinding) {
     const current = () => this.#activationCurrent(scene, context) && (!pendingBinding || pendingBinding());

@@ -326,6 +326,28 @@ fn transition_tickets_and_activation_gates_reject_repetition() {
     state.call("finishActivation", &json!([])).unwrap();
     assert!(state.call("beginActivation", &json!([1])).is_err());
     state.call("beginActivation", &json!([2])).unwrap();
+    state.call("beginAction", &json!([true])).unwrap();
+    assert_eq!(state.call("jsonOwnsTransition", &json!([])).unwrap(), true);
+    assert!(state.call("completeAction", &json!([true, false])).is_err());
+    assert_eq!(state.call("jsonOwnsTransition", &json!([])).unwrap(), false);
+    state.call("beginAction", &json!([true])).unwrap();
+    assert_eq!(
+        state.call("completeAction", &json!([true, true])).unwrap(),
+        true
+    );
+    state.call("beginAction", &json!([true])).unwrap();
+    state.call("delegateAction", &json!([])).unwrap();
+    assert!(state.call("delegateAction", &json!([])).is_err());
+    assert_eq!(
+        state.call("completeAction", &json!([true, true])).unwrap(),
+        false
+    );
+    state.call("beginAction", &json!([false])).unwrap();
+    assert!(state.call("delegateAction", &json!([])).is_err());
+    assert_eq!(
+        state.call("completeAction", &json!([true, true])).unwrap(),
+        false
+    );
     state.call("setJsonOwnsTransition", &json!([true])).unwrap();
     assert!(
         state
