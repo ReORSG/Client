@@ -149,10 +149,12 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
     if (!state.ready || !state.fixedBuildId || forceRecovery) {
       if (state.hasActive) {
         const questRequested = forceRecovery && requestedRecovery === "quest";
-        status.textContent = state.reason === "legacy_build_requires_recovery" || (state.ready && !state.fixedBuildId)
+        const recoveryMessage = state.reason === "legacy_build_requires_recovery" || (state.ready && !state.fixedBuildId)
           ? "旧形式の配布データが保存されています。復旧から現行の固定Buildを確認してください。"
           : questRequested ? "戦闘の表示を復旧できませんでした。保存済みのクエストを確認できます。"
+          : state.path ? "起動に必要な配布ファイルを検証できませんでした。使用中のBuildを修復してください。"
           : "使用中の配布データを固定世代から修復できます。";
+        status.textContent = [recoveryMessage, questRequested ? null : state.path].filter(Boolean).join("\n");
         questRecovery.textContent = "クエストの保存データを確認";
         if (state.ready) retry.textContent = "タイトル再試行";
         repair.hidden = false;
