@@ -18,6 +18,7 @@ fn group_viewport(group: &Value) -> Option<ScrollViewport> {
 
 #[derive(Default)]
 pub struct View {
+    scene_name: String,
     models: BTreeMap<String, Value>,
     groups: BTreeMap<String, Value>,
     overrides: BTreeMap<String, bool>,

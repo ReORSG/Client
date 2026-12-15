@@ -1,5 +1,6 @@
-use super::View;
+use super::{View, prepare::visible_references};
 use crate::serialization::value::Outcome;
+use scene_logic::loading::{Priority, Stage};
 use scene_logic::scroll::{GroupCommand, apply_group_commands};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -141,24 +142,32 @@ impl View {
         let before = self.visibility()?;
         let proposal = self.proposed_toggle(reference)?;
         let after = self.visibility_for(&proposal)?;
-        let visible_refs = |value: Value| -> Result<BTreeSet<String>, &'static str> {
-            let entries = value["visible"].as_array().ok_or("Invalid visibility")?;
-            entries
-                .iter()
-                .filter(|entry| entry[1] == true)
-                .map(|entry| {
-                    entry[0]
-                        .as_str()
-                        .map(str::to_owned)
-                        .ok_or("Invalid visibility reference")
-                })
-                .collect()
-        };
-        let before = visible_refs(before)?;
-        let after = visible_refs(after)?;
-        let pending: Vec<_> = after
-            .difference(&before)
-            .filter(|name| proposal[*name]["critical"] == true)
+        let priorities = self
+            .models
+            .iter()
+            .map(|(reference, model)| {
+                let priority = if model["critical"] == true {
+                    Priority::Required
+                } else {
+                    Priority::OnDemand
+                };
+                (reference.as_str(), priority)
+            })
+            .collect();
+        let plan = self.binding_plan(
+            Stage::Toggle,
+            &BTreeSet::new(),
+            &visible_references(Some(&after)),
+            &visible_references(Some(&before)),
+            None,
+            priorities,
+        )?;
+        let pending: Vec<_> = plan
+            .resources()
+            .iter()
+            .filter_map(|(&reference, resource)| {
+                (resource.priority() == Priority::Required).then_some(reference)
+            })
             .collect();
         Ok(json!(pending))
     }

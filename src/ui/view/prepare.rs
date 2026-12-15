@@ -5,6 +5,8 @@ use scene_logic::{
     document::{DocumentLayoutError, SceneDocument},
     edit::{AssetRef, Kind},
     layout::{LayoutError, Node},
+    loading::{Binding, Dependency, Plan, Priority, Role, Stage},
+    transition::{Controller, Identity, SceneName},
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,8 +45,9 @@ impl View {
             .map(|reference| reference.as_str().ok_or("Invalid Scene critical reference"))
             .collect::<Result<Vec<_>, _>>()?;
         let visibility = require_visible.then(|| self.visibility()).transpose()?;
-        let required_bgm = if require_visible { bgm.as_str() } else { None };
-        let required = required_references(critical.into_iter(), visibility.as_ref(), required_bgm);
+        let visible = visible_references(visibility.as_ref());
+        let required_bgm = bgm.as_str().filter(|_| require_visible);
+        let optional_bgm = bgm.as_str().filter(|_| !critical_only);
         let prefetch = !critical_only && !require_visible;
         let prefetched: Vec<_> = scene["prefetch"]
             .as_array()
@@ -53,32 +56,131 @@ impl View {
             .flatten()
             .filter_map(Value::as_str)
             .collect();
-        let eager: BTreeSet<_> = required
-            .iter()
-            .copied()
-            .chain(prefetched.iter().copied())
-            .collect();
+        let mut priorities = BTreeMap::new();
+        priorities.extend(self.models.iter().map(|(reference, model)| {
+            let priority = if model["prefetch"] == true {
+                Priority::Prefetch
+            } else {
+                Priority::OnDemand
+            };
+            (reference.as_str(), priority)
+        }));
+        priorities.extend(
+            prefetched
+                .iter()
+                .map(|&reference| (reference, Priority::Prefetch)),
+        );
+        for reference in critical.iter().copied().chain(required_bgm) {
+            priorities.entry(reference).or_insert(Priority::OnDemand);
+        }
+        let stage = if prefetch {
+            Stage::Entry
+        } else {
+            Stage::Visible
+        };
+        let plan = self.binding_plan(
+            stage,
+            &critical.iter().copied().collect(),
+            &visible,
+            &BTreeSet::new(),
+            required_bgm,
+            priorities,
+        )?;
+        let required: Vec<_> =
+            required_references(critical.into_iter(), visibility.as_ref(), required_bgm)
+                .into_iter()
+                .filter(|reference| plan.resources()[reference].priority() == Priority::Required)
+                .collect();
         let models: Vec<_> = self
             .models
-            .iter()
-            .filter(|(reference, model)| {
-                eager.contains(reference.as_str()) || (prefetch && model["prefetch"] == true)
+            .keys()
+            .filter(|reference| {
+                plan.resources()[reference.as_str()].priority() != Priority::OnDemand
             })
-            .map(|(reference, _)| reference)
             .collect();
         let mut seen_audio = BTreeSet::new();
         let audio: Vec<_> = required
             .iter()
             .copied()
             .chain(prefetched)
-            .chain(bgm.as_str().filter(|_| !critical_only))
+            .chain(optional_bgm)
             .filter(|reference| {
                 matches!(reference.split_once('.'), Some(("bgm" | "se", _)))
+                    && (optional_bgm == Some(*reference)
+                        || plan
+                            .resources()
+                            .get(reference)
+                            .is_some_and(|resource| resource.priority() != Priority::OnDemand))
                     && seen_audio.insert(*reference)
             })
             .collect();
         Ok(json!({"required":required,"models":models,"audio":audio,
             "groupVisibility":visibility.as_ref().map(|value| &value["groupVisibility"])}))
+    }
+
+    pub(super) fn binding_plan<'a>(
+        &'a self,
+        stage: Stage,
+        root_critical: &BTreeSet<&'a str>,
+        visible: &BTreeSet<&'a str>,
+        previously_visible: &BTreeSet<&'a str>,
+        bgm: Option<&'a str>,
+        priorities: BTreeMap<&'a str, Priority>,
+    ) -> Result<Plan<'a>, &'static str> {
+        // The browser prepares a model or an audio recording as a unit. Its
+        // adapter resolves that binding's physical files and decoded handles.
+        let scene = SceneName::new(&self.scene_name).ok_or("Invalid Scene name")?;
+        let ticket = Controller::default()
+            .begin(
+                scene,
+                Identity {
+                    build: "Client preparation",
+                    dictionary_generation: 0,
+                },
+            )
+            .map_err(|_| "Invalid Scene preparation")?;
+        let entries: Vec<_> = priorities
+            .into_iter()
+            .map(|(reference, priority)| {
+                let role = match reference.split_once('.') {
+                    Some(("bgm", _)) => Role::Bgm,
+                    Some(("se", _)) => Role::Se,
+                    Some(("animation", _)) => Role::Animation,
+                    Some(("background", _)) => Role::Background,
+                    _ => Role::Image,
+                };
+                (
+                    reference,
+                    priority,
+                    [Dependency {
+                        path: reference,
+                        role,
+                    }],
+                )
+            })
+            .collect();
+        let bindings = entries
+            .iter()
+            .map(|(reference, priority, dependencies)| {
+                (
+                    *reference,
+                    Binding {
+                        priority: *priority,
+                        dependencies,
+                    },
+                )
+            })
+            .collect();
+        Plan::prepare(
+            ticket,
+            stage,
+            root_critical,
+            visible,
+            previously_visible,
+            bgm,
+            &bindings,
+        )
+        .map_err(|_| "Invalid Scene preparation binding")
     }
 
     fn register(
@@ -162,6 +264,7 @@ impl View {
             .map(|(layer, reference)| (reference, layer))
             .collect();
         let mut state = Self {
+            scene_name: document.scene.clone(),
             order: layout
                 .layers
                 .iter()
@@ -186,6 +289,16 @@ impl View {
         }
         Ok(state)
     }
+}
+
+pub(super) fn visible_references(visibility: Option<&Value>) -> BTreeSet<&str> {
+    visibility
+        .and_then(|value| value["visible"].as_array())
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry[1] == true)
+        .filter_map(|entry| entry[0].as_str())
+        .collect()
 }
 
 fn layout_error(error: DocumentLayoutError) -> &'static str {
