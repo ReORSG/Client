@@ -195,6 +195,19 @@ export async function readStoryViewingRecovery(questRecovery) {
   return result.ok ? result.value : result;
 }
 
+export function finishStoryQuestReturn(generation, runId, questId) {
+  return boundary(() => withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    if (await hasQuestCheckpointEvidence()) return false;
+    return offlineTransaction((state, control) => {
+      deletionPolicy("guard", control, generation);
+      const result = JSON.parse(rustCore().finish_offline_story_quest_return(
+        JSON.stringify(state ?? null), JSON.stringify(generation), JSON.stringify(runId), questId));
+      if (!result.ok) throw new Error(result.error);
+      return result.value === null ? {answer:false} : {state:result.value, answer:true};
+    }, true);
+  }));
+}
+
 export async function prepareOfflineEconomy(initialState) {
   return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const copy = await inventoryCopy();

@@ -1,6 +1,32 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn finish_offline_story_quest_return(
+    state: &str,
+    generation: &str,
+    run: &str,
+    quest_id: u32,
+) -> String {
+    let result = (|| {
+        let mut economy = crate::serialization::json::parse_value(state)?;
+        let generation = crate::serialization::json::parse(generation)?;
+        let run = crate::serialization::json::parse(run)?;
+        let changed = crate::quest::progress::finish_story_quest_return(
+            &mut economy,
+            generation,
+            run,
+            quest_id,
+        );
+        Ok(if changed {
+            economy
+        } else {
+            serde_json::Value::Null
+        })
+    })();
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
 pub fn renew_offline_story_viewing(state: &str, previous: &str, target: &str) -> String {
     let result = (|| {
         let mut economy = crate::serialization::json::parse_value(state)?;

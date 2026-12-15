@@ -210,6 +210,19 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert!(story_quest_return(&started, 2, &json!(11103)).is_none());
     assert!(story_quest_return(&started, 1, &json!(11101)).is_none());
+    use reorsg_client::quest::progress::finish_story_quest_return;
+    let mut defeated = reorsg_client::quest::storage::apply(
+        started.clone(),
+        "finalizeDefeat",
+        &json!([{"quest_run_id":2,"quest_id":11101,"wave_index":1}]),
+    )
+    .unwrap()["state"]
+        .clone();
+    let result = defeated["results"]["2"].clone();
+    assert!(!finish_story_quest_return(&mut defeated, 1, 2, 11101));
+    assert!(finish_story_quest_return(&mut defeated, 0, 2, 11101));
+    assert!(defeated["quest_return_pending"].is_null());
+    assert_eq!(defeated["results"]["2"], result);
     use reorsg_client::quest::progress::carry_story_quest_return_on_continue;
     let mut continued = started.clone();
     continued["quest_entry_pending"] = json!({"old_run_id":1,"new_run_id":3,"quest_id":11101});

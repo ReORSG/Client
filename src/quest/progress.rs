@@ -175,6 +175,31 @@ pub fn story_quest_return(economy: &Value, run_id: u64, quest: &Value) -> Option
     (context.run_id == run_id && *quest == context.quest_id).then(|| saved.clone())
 }
 
+/// Call after the explicit return has completed and its checkpoint has been removed.
+pub fn finish_story_quest_return(
+    economy: &mut Value,
+    generation: u64,
+    run_id: u64,
+    quest_id: u32,
+) -> bool {
+    let Some(context) = story_quest_return(economy, run_id, &serde_json::json!(quest_id)) else {
+        return false;
+    };
+    let result = &economy["results"][run_id.to_string()];
+    if context["generation"] != generation
+        || !economy["quest_entry_pending"].is_null()
+        || result["quest_run_id"] != run_id
+        || result["quest_id"] != quest_id
+        || result["result_finalized"] != true
+        || (result["outcome"] != "defeat"
+            && (result["reward_applied"] != true || result["reward_receipt_acknowledged"] != true))
+    {
+        return false;
+    }
+    economy[QUEST_RETURN_PENDING] = Value::Null;
+    true
+}
+
 /// An existing viewing request must finish or be resolved before unrelated admission.
 pub fn check_story_quest_admission(economy: &Value, quest_id: &Value) -> Result<(), &'static str> {
     if economy[STORY_JOURNAL].is_null() {
