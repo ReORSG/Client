@@ -19,6 +19,12 @@ export function parsePlist(bytes) {
     : rustCore().parse_xml_plist_tree(input.xml));
 }
 
+export function verifyParticleTexture(bytes, file) {
+  const input = plistInput(bytes);
+  if (input.binary) return rustCore().verify_binary_particle_texture(input.binary, file);
+  return rustCore().verify_xml_particle_texture(input.xml, file);
+}
+
 export function parsePlistAtlas(bytes, source, {typedImage = false} = {}) {
   const input = plistInput(bytes);
   const argument = JSON.stringify(source);

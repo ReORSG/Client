@@ -121,6 +121,17 @@ test("Rust animation assets select unique frames and apply pivot and UV correcti
   await assert.rejects(confirmAnimationFiles(animation, {...modelAssets,
     file: async path => { if (path.endsWith("/root.png")) throw new Error("texture not installed"); },
   }), {assetPath:"./assets/models/root.png"});
+  const particle = "./assets/models/particle.plist";
+  const annotated = {...animation, embedded_textures:[{type:"plist_embedded", plist:particle, field:"textureImageData"}]};
+  const embedded = Buffer.from("YnBsaXN0MDDUAQIDBAUGBgdbZW1pdHRlclR5cGVcbWF4UGFydGljbGVzXxAQcGFydGljbGVMaWZlc3Bhbl8QEHRleHR1cmVJbWFnZURhdGEQABABTxAUc3ludGhldGljIHBpeGVsIGRhdGEIER0qPVBSVAAAAAAAAAEBAAAAAAAAAAgAAAAAAAAAAAAAAAAAAABr", "base64");
+  const missing = Buffer.from("YnBsaXN0MDDTAQIDBAUFW2VtaXR0ZXJUeXBlXG1heFBhcnRpY2xlc18QEHBhcnRpY2xlTGlmZXNwYW4QABABCA8bKDs9AAAAAAAAAQEAAAAAAAAABgAAAAAAAAAAAAAAAAAAAD8=", "base64");
+  const withParticle = plist => ({...modelAssets,
+    bytes: async file => file === particle ? {bytes:plist} : modelAssets.bytes(file),
+  });
+  await confirmAnimationFiles(annotated, withParticle(embedded));
+  for (const load of [confirmAnimationFiles, decodeAnimation]) {
+    await assert.rejects(load(annotated, withParticle(missing)), {assetPath:particle, message:/Missing textureImageData/});
+  }
   const length = bytes => {
     const encoded = Buffer.alloc(8);
     encoded.writeBigUInt64BE(BigInt(bytes.length));

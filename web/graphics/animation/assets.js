@@ -4,6 +4,22 @@ import {decodeAssetBytes, digest} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {plan, planValue} from "./asset-policy.js";
 import {AnimationDependencies} from "./dependencies.js";
+import {verifyParticleTexture} from "../atlas/plist.js";
+
+async function verifyParticleTextures(data, assets, signal) {
+  if (data.embedded_textures === undefined) return;
+  for (const file of plan("particlePlists", data.embedded_textures)) {
+    signal?.throwIfAborted();
+    try {
+      const {bytes} = await assets.bytes(file, {signal});
+      signal?.throwIfAborted();
+      verifyParticleTexture(bytes, file);
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw Object.assign(error instanceof Error ? error : new Error(String(error)), {assetPath:file});
+    }
+  }
+}
 
 function geometryInput(matrix, image, px, py, fraction = 1) {
   return [matrix, image.width, image.height, px, py, fraction];
@@ -117,6 +133,7 @@ export async function confirmAnimationFiles(data, assets, signal) {
   const {model} = readAnimation(data, await assets.bytes(data.file, {signal}));
   const deps = new AnimationDependencies(data.file, assets, true, signal);
   try {
+    await verifyParticleTextures(data, assets, signal);
     await loadDependencies(model, data.file, deps);
     if (model.kind === "armature") await loadArmatureImages(model, deps);
     else {
@@ -142,6 +159,7 @@ async function prepareAnimation(data, assets, loaded) {
     finally { deps.dispose(); }
   };
   try {
+    await verifyParticleTextures(data, assets, data.signal);
     await loadDependencies(model,data.file,deps);
     evaluate=model.kind==="armature"?await armatureRuntime(model,data.key,deps,selected):await widgetRuntime(model.raw,data.key,deps);
     if (data.structureSha256 !== undefined &&
