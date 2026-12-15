@@ -3,16 +3,15 @@ use serde_json::{Value, json};
 pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
     match method {
         "select_external" => {
-            let candidates: std::collections::BTreeSet<&str> = a[0]
+            let candidates: Vec<_> = a[0]
                 .as_array()
                 .ok_or("Invalid atlas candidates")?
                 .iter()
                 .map(|v| v.as_str().ok_or("Invalid atlas candidate"))
                 .collect::<Result<_, _>>()?;
-            if candidates.len() != 1 {
-                return Err("External atlas reference is unresolved or ambiguous");
-            }
-            Ok(json!(candidates.first()))
+            let path = scene_logic::atlas::select_texture(candidates)
+                .map_err(|_| "External atlas reference is unresolved or ambiguous")?;
+            Ok(json!(path))
         }
         "atlas" => atlas_texture(&a[0], &a[1]),
         "external" => external_texture(&a[0], &a[1]),

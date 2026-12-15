@@ -204,6 +204,7 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
         "pose" => pose(&a[0], &a[1], n(&a[2])?),
         "parseWidgets" => super::widget_source::parse(&a[0]),
         "atlasFrames" => super::atlas::frames(&a[0]),
+        "restoreAtlasFrame" => super::atlas::restore(&a[0], &a[1], &a[2]),
         "widgetPose" => super::widget::pose(&a[0], &a[1], n(&a[2])?),
         _ => Err("Unknown animation operation"),
     }

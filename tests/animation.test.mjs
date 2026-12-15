@@ -5,6 +5,7 @@ import test from "node:test";
 import {parseExportJson, pose, prepareArmaturePose, easing, hitTiming, multiply, multiplyBatch} from "../web/graphics/animation/sprite-animation.js";
 import {parseWidgets, prepareWidgetPose, widgetPose} from "../web/graphics/animation/widget-animation.js";
 import {base64, parsePlist} from "../web/graphics/atlas/plist.js";
+import {restoreSprite} from "../web/graphics/atlas/bitmap.js";
 import {dictionaryPaths} from "../web/scene/scene-assets.js";
 import {AnimationDependencies, confirmAnimationFiles, decodeAnimation, describeDisplayModel} from "../web/graphics/animation-assets.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
@@ -217,6 +218,32 @@ test("Rust plist adapters decode binary values and atlas geometry", () => {
   assert.equal(parsed.ok, true);
   assert.equal(parsed.value[0][1].ox, 3);
   assert.equal(parsed.value[0][1].oy, 2);
+});
+
+test("shared atlas restoration drives canvas copies and rejects sprites outside the texture", async () => {
+  const calls=[];
+  const originalCanvas=globalThis.OffscreenCanvas, originalBitmap=globalThis.createImageBitmap;
+  globalThis.OffscreenCanvas=class {
+    constructor(width,height){calls.push(["size",width,height]);}
+    getContext(){return Object.fromEntries(["translate","rotate","drawImage"].map(key=>[key,(...args)=>calls.push([key,...args])]));}
+  };
+  globalThis.createImageBitmap=async canvas=>canvas;
+  try {
+    const image={width:32,height:24};
+    const frame={x:4,y:3,sw:6,sh:4,width:12,height:14,ox:2,oy:3,rotated:true};
+    await restoreSprite(image,frame);
+    assert.deepEqual(calls, [["size",12,14],["translate",2,9],["rotate",-Math.PI/2],
+      ["drawImage",image,4,3,6,4,0,0,6,4]]);
+    calls.length=0;
+    await restoreSprite(image,{...frame,rotated:false});
+    assert.deepEqual(calls, [["size",12,14],["drawImage",image,4,3,6,4,2,3,6,4]]);
+    calls.length=0;
+    await assert.rejects(restoreSprite(image,{...frame,x:30}), /packed atlas frame bounds/);
+    assert.deepEqual(calls,[]);
+  } finally {
+    globalThis.OffscreenCanvas=originalCanvas;
+    globalThis.createImageBitmap=originalBitmap;
+  }
 });
 
 test("asset adapters expose validated paths and resolve texture dependencies", async () => {

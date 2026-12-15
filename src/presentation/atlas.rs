@@ -1,7 +1,51 @@
 use super::Outcome;
 use crate::serialization::value::number;
+use scene_logic::atlas::{Frame, Rotation, Trim};
+use scene_logic::uv::{PixelRect, TextureSize, UvRect};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+
+pub fn restore(frame: &Value, width: &Value, height: &Value) -> Outcome {
+    let integer = |value: &Value| {
+        let value = n(value)?;
+        if (0.0..=f64::from(u32::MAX)).contains(&value) && value.fract() == 0.0 {
+            Ok(value as u32)
+        } else {
+            Err("Invalid atlas frame bounds")
+        }
+    };
+    let atlas =
+        TextureSize::new(integer(width)?, integer(height)?).ok_or("Invalid atlas texture size")?;
+    let packed = PixelRect::new(
+        [integer(&frame["x"])?, integer(&frame["y"])?],
+        [integer(&frame["sw"])?, integer(&frame["sh"])?],
+        atlas,
+    )
+    .ok_or("Invalid packed atlas frame bounds")?;
+    let original = TextureSize::new(integer(&frame["width"])?, integer(&frame["height"])?)
+        .ok_or("Invalid atlas frame bounds")?;
+    let rotation = match frame["rotated"].as_bool() {
+        Some(true) => Rotation::Clockwise,
+        Some(false) => Rotation::None,
+        None => return Err("Invalid atlas rotation"),
+    };
+    let trim = Trim::TopLeft([integer(&frame["ox"])?, integer(&frame["oy"])?]);
+    let plan = Frame {
+        packed,
+        rotation,
+        original,
+        trim,
+    }
+    .restore(atlas, UvRect::FULL)
+    .map_err(|_| "Invalid atlas frame bounds")?;
+    let copy = plan.copy.ok_or("Empty atlas frame")?;
+    let [x, y] = copy.packed.origin();
+    let [width, height] = copy.packed.size();
+    Ok(
+        json!({"size":plan.output,"source":[x,y,width,height],"origin":copy.origin,
+        "rotated":copy.rotation == Rotation::Clockwise}),
+    )
+}
 
 pub fn source_plan(plist: &Value, source: &Value) -> Outcome {
     use crate::assets::image_source::{atlas_texture, external_texture};
