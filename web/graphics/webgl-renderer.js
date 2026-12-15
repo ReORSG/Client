@@ -1,4 +1,4 @@
-import {viewport, renderDrawGeometry, renderGeometry} from "./scene-geometry.js";
+import {viewport, renderDrawGeometryBatch, renderGeometry} from "./scene-geometry.js";
 
 const VERTEX=`#version 300 es
 in vec2 position; in vec2 uv; out vec2 texcoord;
@@ -121,7 +121,7 @@ export class WebGLRenderer {
       gl.disable(gl.SCISSOR_TEST);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);
       if(!this.view)return;
       gl.useProgram(this.program);gl.bindVertexArray(this.vao);gl.activeTexture(gl.TEXTURE0);
-      for(const node of this.nodes)if(node.visible!==false)this.drawNode(node);
+      this.drawSprites();
       if(gl.getError()!==gl.NO_ERROR)throw new Error("WebGL draw failed");
       this.pointerFrameReady = true;
     } catch (error) {
@@ -131,17 +131,21 @@ export class WebGLRenderer {
       this.onError(error.message, "GRAPHICS_DRAW_FAILED");
     }
   }
-  drawNode(node) {
-    if (node.layers) {
-      for (const layer of node.layers) this.drawSprite({...node,...layer});
-    } else this.drawSprite(node);
+  drawSprites() {
+    const sprites = this.nodes.filter(node => node.visible !== false)
+      .flatMap(node => node.layers ? node.layers.map(layer => ({...node, ...layer})) : [node]);
+    if (!sprites.length) return;
+    const records = sprites.map(node => ({matrix:node.drawMatrix ?? node.matrix,
+      geometry:node.geometry, clip:node.clip}));
+    const plans = renderDrawGeometryBatch(records, this.view, {width:this.rect.width,height:this.rect.height},
+      {width:this.canvas.width,height:this.canvas.height});
+    for (const [index, plan] of plans.entries()) {
+      if (plan) this.drawSprite(sprites[index], plan);
+    }
   }
 
-  drawSprite(node) {
+  drawSprite(node, plan) {
     const gl=this.gl;
-    const plan=renderDrawGeometry({matrix:node.drawMatrix??node.matrix,geometry:node.geometry,clip:node.clip},
-      this.view,{width:this.rect.width,height:this.rect.height},{width:this.canvas.width,height:this.canvas.height});
-    if(!plan)return;
     gl.enable(gl.SCISSOR_TEST);gl.scissor(...plan.scissor);
     const blend=node.blend??[770,771];
     gl.blendFunc(blend[0],blend[1]);gl.uniform4fv(this.uniforms.tint,node.tint??[1,1,1,1]);

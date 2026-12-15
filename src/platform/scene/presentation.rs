@@ -265,28 +265,33 @@ pub fn render_geometry(method: &str, input: &str) -> String {
 }
 
 #[wasm_bindgen]
-pub fn render_draw_geometry(input: &str) -> Result<JsValue, JsValue> {
+pub fn render_draw_geometry_batch(input: &str) -> Result<JsValue, JsValue> {
     let args =
         serde_json::from_str(input).map_err(|_| js_sys::Error::new("Invalid render arguments"))?;
-    let Some(plan) = crate::presentation::render::draw_plan(&args).map_err(js_sys::Error::new)?
-    else {
-        return Ok(JsValue::NULL);
-    };
-    let mut vertices = Vec::with_capacity(plan.patches.len());
-    let mut metadata = Vec::with_capacity(plan.patches.len());
-    for patch in plan.patches {
-        // JSON represented non-finite vertices as null, which Float32Array converted to zero.
-        vertices.push(
-            patch
-                .vertices
-                .map(|value| if value.is_finite() { value as f32 } else { 0.0 }),
-        );
-        metadata.push((patch.tiled, patch.uv));
-    }
+    let plans = crate::presentation::render::draw_plans(&args).map_err(js_sys::Error::new)?;
+    let mut vertices = Vec::new();
+    let metadata: Vec<_> =
+        plans
+            .into_iter()
+            .map(|plan| {
+                plan.map(|plan| {
+                    let patches: Vec<_> =
+                        plan.patches
+                            .into_iter()
+                            .map(|patch| {
+                                // JSON represented non-finite vertices as null, which Float32Array converted to zero.
+                                vertices.push(patch.vertices.map(|value| {
+                                    if value.is_finite() { value as f32 } else { 0.0 }
+                                }));
+                                (patch.tiled, patch.uv)
+                            })
+                            .collect();
+                    (plan.scissor, patches)
+                })
+            })
+            .collect();
     let result = js_sys::Array::new();
-    result.push(&JsValue::from_str(
-        &serde_json::json!([plan.scissor, metadata]).to_string(),
-    ));
+    result.push(&JsValue::from_str(&serde_json::json!(metadata).to_string()));
     result.push(js_sys::Float32Array::from(vertices.as_flattened()).as_ref());
     Ok(result.into())
 }

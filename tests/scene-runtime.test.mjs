@@ -2125,7 +2125,7 @@ test("the first tap after a canvas resize or safe-area change uses the redrawn b
   renderer.nodes = [node];
   const layout = renderer.layout;
   renderer.layout = () => {};
-  renderer.drawNode = () => {};
+  renderer.drawSprites = () => {};
   let drawError = 1282;
   renderer.gl = {NO_ERROR:0, viewport(){}, disable(){}, clearColor(){}, clear(){},
     useProgram(){}, bindVertexArray(){}, activeTexture(){}, getError:() => drawError};
@@ -3223,6 +3223,18 @@ test("Scene drawing keeps animated parts between their neighboring sprite layers
     assert.deepEqual(renderer.nodes.map(node => node.matrix[4]), [7, 7, 12, 7]);
     assert.deepEqual(renderer.nodes.map(node => node.clip),
       Array(4).fill({x:-50, y:-40, width:100, height:80}));
+    const webgl = Object.create(WebGLRenderer.prototype);
+    webgl.rect = webgl.canvas = {width:1280, height:720};
+    webgl.view = {left:0, top:0, width:1280, height:720, cx:640, cy:360, scale:1};
+    const [below, partA, partB, above] = renderer.nodes;
+    webgl.nodes = [below, {...below, clip:{...below.clip, x:1000}},
+      {layers:[{...partA, geometry:below.geometry}, {...partB, geometry:below.geometry}]}, above];
+    const uploaded = [];
+    webgl.drawSprite = (node, plan) => uploaded.push([node.image.name, plan.patches[0].vertices]);
+    webgl.drawSprites();
+    assert.deepEqual(uploaded.map(([name]) => name), ["below", "part-a", "part-b", "above"]);
+    assert.ok(uploaded.every(([, vertices]) => vertices instanceof Float32Array && vertices.length === 24));
+    assert.ok(uploaded[1][1][0] < uploaded[2][1][0]);
   } finally {
     view.destroy();
   }

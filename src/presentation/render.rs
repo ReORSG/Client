@@ -35,12 +35,12 @@ impl View {
         }
     }
 }
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 struct Size {
     width: f64,
     height: f64,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 struct FramebufferSize {
     width: u32,
     height: u32,
@@ -85,6 +85,18 @@ pub(crate) fn draw_plan(args: &Value) -> Result<Option<DrawPlan>, &'static str> 
         parse(&args[2])?,
         parse(&args[3])?,
     )
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn draw_plans(args: &Value) -> Result<Vec<Option<DrawPlan>>, &'static str> {
+    let nodes = args[0].as_array().ok_or("Invalid render nodes")?;
+    let view = parse(&args[1])?;
+    let size = parse(&args[2])?;
+    let canvas = parse(&args[3])?;
+    nodes
+        .iter()
+        .map(|node| draw(node, &view, size, canvas))
+        .collect()
 }
 
 fn draw(
