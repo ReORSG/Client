@@ -1,6 +1,6 @@
 use super::Outcome;
 use crate::serialization::value::number;
-use scene_logic::geometry::Viewport;
+use scene_logic::geometry::{Affine, Viewport};
 use scene_logic::scroll::{ScrollViewport, unique_scroll_target};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -22,6 +22,16 @@ struct View {
     top: f64,
     width: f64,
     height: f64,
+}
+impl View {
+    fn viewport(&self) -> Viewport {
+        Viewport {
+            scale: self.scale,
+            center: [self.cx, self.cy],
+            origin: [self.left, self.top],
+            size: [self.width, self.height],
+        }
+    }
 }
 #[derive(Deserialize)]
 struct Size {
@@ -87,6 +97,7 @@ fn draw(
 ) -> Result<Option<DrawPlan>, &'static str> {
     let clip = clip(view, node)?;
     let m: [f64; 6] = parse(&node["matrix"])?;
+    let viewport = view.viewport();
     if clip.width == 0.0 || clip.height == 0.0 || m[0] * m[3] - m[1] * m[2] == 0.0 {
         return Ok(None);
     }
@@ -126,12 +137,11 @@ fn draw(
         let projected = corners.map(|[x, y, u, v]| {
             let local_x = x - width / 2.0;
             let local_y = height / 2.0 - y;
-            let sx = m[0] * local_x + m[2] * local_y + m[4];
-            let sy = m[1] * local_x + m[3] * local_y + m[5];
+            let [x, y] = viewport.scene_to_surface(Affine(m).project([local_x, local_y]));
             // CSS -> clip coordinates: x'=2*x/width-1, y'=1-2*y/height; texture UV stays top-down.
             [
-                2.0 * (view.cx + sx * view.scale) / size.width - 1.0,
-                1.0 - 2.0 * (view.cy - sy * view.scale) / size.height,
+                2.0 * x / size.width - 1.0,
+                1.0 - 2.0 * y / size.height,
                 u,
                 v,
             ]
@@ -176,16 +186,14 @@ fn hit(node: &Value, view: &View, rect: &Value, client_x: f64, client_y: f64) ->
     if !contains(c, x, y) {
         return Ok(json!(false));
     }
-    let m: [f64; 6] = parse(&node["matrix"])?;
-    let det = m[0] * m[3] - m[1] * m[2];
-    if det == 0.0 || view.scale == 0.0 {
+    let matrix = Affine(parse(&node["matrix"])?);
+    let Some([local_x, local_y]) = view
+        .viewport()
+        .surface_to_scene([x, y])
+        .and_then(|point| matrix.unproject(point))
+    else {
         return Ok(json!(false));
-    }
-    // Invert viewport, then inverse affine matrix = adjugate / determinant.
-    let x = (x - view.cx) / view.scale - m[4];
-    let y = (view.cy - y) / view.scale - m[5];
-    let local_x = (m[3] * x - m[2] * y) / det;
-    let local_y = (-m[1] * x + m[0] * y) / det;
+    };
     Ok(json!(
         local_x.abs() <= n(&node["geometry"]["width"])? / 2.0
             && local_y.abs() <= n(&node["geometry"]["height"])? / 2.0
@@ -193,12 +201,7 @@ fn hit(node: &Value, view: &View, rect: &Value, client_x: f64, client_y: f64) ->
 }
 fn wheel(a: &Value) -> Outcome {
     let view: View = parse(&a[0])?;
-    let viewport = Viewport {
-        scale: view.scale,
-        center: [view.cx, view.cy],
-        origin: [view.left, view.top],
-        size: [view.width, view.height],
-    };
+    let viewport = view.viewport();
     let rect = &a[1];
     let point = [n(&a[2])? - n(&rect["left"])?, n(&a[3])? - n(&rect["top"])?];
     if view.scale <= 0.0
