@@ -24,6 +24,13 @@ pub struct SavedPlacementCollection {
     pub parties: Vec<SavedPlacementParty>,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlacementRevisions {
+    pub party_revision: u64,
+    pub owned_unit_settings_revision: u64,
+}
+
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SavedPlacementParty {
@@ -88,6 +95,19 @@ impl SavedPlacementCollection {
     pub fn parse(text: &str) -> Result<Self, String> {
         let value = crate::serialization::json::parse_value(text)?;
         Self::read(&value).map_err(str::to_owned)
+    }
+
+    pub fn verify_revisions(
+        &self,
+        economy: &Value,
+        expected: &PlacementRevisions,
+    ) -> Result<(), &'static str> {
+        if expected.party_revision != self.revision
+            || expected.owned_unit_settings_revision != owned_unit_settings_revision(economy)?
+        {
+            return Err(REVISION_CONFLICT);
+        }
+        Ok(())
     }
 
     pub fn project(

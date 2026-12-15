@@ -41,8 +41,12 @@ impl Catalog {
         economy: &Value,
         party_id: Option<u32>,
         ranks: &std::collections::BTreeMap<u32, u8>,
+        expected: Option<&crate::quest::party_storage::PlacementRevisions>,
     ) -> Result<Value, String> {
         let saved = crate::quest::party_storage::SavedPlacementCollection::parse(text)?;
+        if let Some(expected) = expected {
+            saved.verify_revisions(economy, expected)?;
+        }
         let sources = self
             .candidate
             .as_ref()

@@ -24,12 +24,22 @@ impl GameAssetsCore {
         state: &str,
         party_id: Option<u32>,
         ranks: &str,
+        expected: Option<String>,
     ) -> String {
         let result = (|| {
             let economy = crate::serialization::json::parse_value(state)?;
             let ranks = crate::serialization::json::parse(ranks)?;
-            self.0
-                .project_saved_quest_placement(text, &economy, party_id, &ranks)
+            let expected = expected
+                .as_deref()
+                .map(crate::serialization::json::parse)
+                .transpose()?;
+            self.0.project_saved_quest_placement(
+                text,
+                &economy,
+                party_id,
+                &ranks,
+                expected.as_ref(),
+            )
         })();
         crate::platform::response(result)
     }

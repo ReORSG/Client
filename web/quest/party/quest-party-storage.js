@@ -79,9 +79,10 @@ export class QuestPartyStorage {
   }
 
   // The owning sortie request keeps the economy and party leases while this reads the fixed inputs.
-  async readPlacementForSortie(expectedGeneration, partyId) {
+  async readPlacementForSortie(expectedGeneration, partyId, expectedRevisions) {
     if (!this.#projectPlacement || !Number.isSafeInteger(expectedGeneration) || expectedGeneration < 0)
       return conflict();
+    if (partyId != null && expectedRevisions == null) return conflict();
     const projected = await boundary(() => withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
       const saved = await readText();
       if (!saved.ok || saved.value === null) return saved;
@@ -89,7 +90,7 @@ export class QuestPartyStorage {
         deletionPolicy("guard", control, expectedGeneration);
         return {answer:state};
       }, false, {existingOnly:true});
-      return this.#projectPlacement(saved.value, state, partyId, {storageLocked:true});
+      return this.#projectPlacement(saved.value, state, partyId, {storageLocked:true, expectedRevisions});
     }));
     return projected.ok ? projected.value : projected;
   }
