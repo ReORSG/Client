@@ -79,7 +79,8 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
 
 async function readVerifiedManifest(active) {
   const file = await readOpfsFileIfPresent(buildStorageParts(active.id, "static_manifest.json"));
-  if (!file) return null;
+  const limit = assetPolicy("jsonByteLimit");
+  if (!file || !limit.ok || file.size > limit.value) return null;
   const bytes = await file.arrayBuffer();
   if (await digest(bytes) !== active.manifestHash) return null;
   const manifest = assetPolicy("distributedBuildManifest", new TextDecoder().decode(bytes));

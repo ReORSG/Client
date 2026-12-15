@@ -1,4 +1,4 @@
-import {assetPolicy, digest, fail, ok, readOpfsFileIfPresent} from "../../shared/io.js";
+import {assetPolicy, fail, ok, readOpfsFileIfPresent} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {projectBuildMetadata} from "../distribution/distribution-manifest-projection.js";
 import {isCatalogFeatureKind} from "../game-assets/game-assets-files.js";
@@ -11,6 +11,7 @@ import {INITIAL_PROGRESS_SCENE, SCENE_INDEX, isOptionalScene} from "../distribut
 import {prepareFile} from "./staging/build-file.js";
 import {prepareManagedAssets} from "./staging/managed-assets.js";
 import {buildPackageStaging} from "./staging/build-packages.js";
+import {assetMatches} from "../storage/asset-blob.js";
 
 function validateBuildMarkers(candidate, contents) {
   const decoder = new TextDecoder("utf-8", {fatal:true});
@@ -75,11 +76,11 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     return fail("更新候補の配布パスが不正です。");
   const manifestUrl = new URL(staticManifestPath, scope);
   const manifestParts = buildStorageParts(candidate.id, staticManifestPath);
+  const manifestEntry = {path:staticManifestPath, size_bytes:candidate.bytes.byteLength, sha256:candidate.manifestHash};
   const existing = await readOpfsFileIfPresent(manifestParts);
-  const manifestMatches = existing && await digest(await existing.arrayBuffer()) === candidate.manifestHash;
+  const manifestMatches = existing && await assetMatches(existing, manifestEntry.size_bytes, manifestEntry.sha256, signal);
   if (!repairActive && existing && !manifestMatches)
     return {...fail("同じBuild IDに異なる配布目録が保存されています。"), diagnostic:"client_build_manifest_conflict"};
-  const manifestEntry = {path:staticManifestPath, size_bytes:candidate.bytes.byteLength, sha256:candidate.manifestHash};
   signal?.throwIfAborted();
   await cacheDistributionManifest(cache, manifestUrl, candidate.bytes, candidate.manifestHash);
   const cachedManifest = await verifyCachedStaticFile(cache, manifestUrl, manifestEntry, "manifest");
