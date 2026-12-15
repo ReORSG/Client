@@ -1,7 +1,10 @@
 use super::dictionary::{dictionary_name_key, distribution_dictionary};
+use super::dictionary_revision::dictionary_generation;
+use super::release_manifests::stored_dictionary_manifest;
 use super::{runtime_dictionary_extension, valid_asset_basename};
 use crate::quest::categories::StoryPart;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 pub const STORY_ENTRY_FILENAME: &str = "AdvRedirectPage.html";
@@ -131,16 +134,41 @@ pub struct StoryAssetIndex {
 
 impl StoryAssetIndex {
     pub fn from_active_dictionary(
-        text: &str,
+        bytes: &[u8],
         extension: &str,
-        generation: u64,
+        active_record: &str,
+        release_manifest: &str,
         is_story_path: impl Fn(&str) -> bool,
     ) -> Result<Self, &'static str> {
-        use crate::serialization::value::MAX_SAFE_INTEGER;
-
-        if !(1..=MAX_SAFE_INTEGER).contains(&generation) {
-            return Err("invalid_story_dictionary_generation");
+        if !supported_story_extension(extension) {
+            return Err("unsupported_story_asset_extension");
         }
+        let active = dictionary_generation(active_record)?;
+        let generation = active["generation_id"]
+            .as_u64()
+            .ok_or("invalid_story_dictionary_generation")?;
+        if release_manifest.len() > crate::serialization::json::MAX_JSON_BYTES
+            || active["manifest_sha256"]
+                != format!("{:x}", Sha256::digest(release_manifest.as_bytes()))
+        {
+            return Err("story_dictionary_manifest_mismatch");
+        }
+        let auxiliary = stored_dictionary_manifest(release_manifest, &active)?;
+        let entry = if let Some(entry) = active["files"].get(extension) {
+            entry
+        } else {
+            let path = format!("{extension}/assets_dict.json");
+            auxiliary
+                .as_array()
+                .and_then(|files| files.iter().find(|entry| entry["path"] == path))
+                .ok_or("unavailable_story_dictionary")?
+        };
+        if entry["size_bytes"].as_u64() != Some(bytes.len() as u64)
+            || entry["sha256"] != format!("{:x}", Sha256::digest(bytes))
+        {
+            return Err("story_dictionary_file_mismatch");
+        }
+        let text = std::str::from_utf8(bytes).map_err(|_| "invalid_dictionary_utf8")?;
         let mut index = Self::from_dictionary(text, extension, is_story_path)?;
         index.generation = Some(generation);
         Ok(index)
