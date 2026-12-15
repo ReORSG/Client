@@ -316,6 +316,13 @@ test("embedded plist textures cross WASM as raw bytes", () => {
     particleLifespan:element("real","1"), textureImageData:element("data", payload.toString("base64")),
   }));
   core.verify_xml_particle_texture(particle(gzip), "./assets/particle.plist");
+  const empty = gzipSync(Buffer.alloc(0));
+  assert.throws(() => core.inflate_embedded_texture(empty), /Empty gzip embedded texture/);
+  assert.throws(() => core.verify_xml_particle_texture(particle(empty), "./assets/particle.plist"),
+    /Empty gzip embedded texture/);
+  const multiMember = Buffer.concat([empty,gzip]);
+  assert.deepEqual(core.inflate_embedded_texture(multiMember), bytes);
+  core.verify_xml_particle_texture(particle(multiMember), "./assets/particle.plist");
   const damaged = Buffer.from(gzip);
   damaged[damaged.length - 8] ^= 1;
   assert.throws(() => core.inflate_embedded_texture(damaged), /Invalid gzip embedded texture/);

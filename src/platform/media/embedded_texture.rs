@@ -1,17 +1,12 @@
 use flate2::read::MultiGzDecoder;
-use std::io::{self, Read};
+use std::io::Read;
 use wasm_bindgen::prelude::*;
 
 const GZIP_SIGNATURE: [u8; 2] = [0x1f, 0x8b];
 
 pub(super) fn verify(bytes: &[u8]) -> Result<(), &'static str> {
     if bytes.starts_with(&GZIP_SIGNATURE) {
-        let mut decoder = MultiGzDecoder::new(bytes);
-        let count =
-            io::copy(&mut decoder, &mut io::sink()).map_err(|_| "Invalid gzip embedded texture")?;
-        if count == 0 {
-            return Err("Empty gzip embedded texture");
-        }
+        read_gzip_texture(bytes, |_| Ok(()))?;
     }
     Ok(())
 }
@@ -21,23 +16,37 @@ pub fn inflate_embedded_texture(bytes: &js_sys::Uint8Array) -> Result<Option<Vec
     if bytes.length() < 2 || [bytes.get_index(0), bytes.get_index(1)] != GZIP_SIGNATURE {
         return Ok(None);
     }
-    let compressed = bytes.to_vec();
-    let mut decoder = MultiGzDecoder::new(compressed.as_slice());
     let mut output = Vec::new();
+    read_gzip_texture(&bytes.to_vec(), |chunk| {
+        output
+            .try_reserve(chunk.len())
+            .map_err(|_| "Embedded texture allocation failed")?;
+        output.extend_from_slice(chunk);
+        Ok(())
+    })
+    .map_err(JsValue::from_str)?;
+    Ok(Some(output))
+}
+
+fn read_gzip_texture(
+    bytes: &[u8],
+    mut consume: impl FnMut(&[u8]) -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    let mut decoder = MultiGzDecoder::new(bytes);
     let mut buffer = [0; 32 * 1024];
+    let mut has_content = false;
     loop {
         let count = decoder
             .read(&mut buffer)
-            .map_err(|_| JsValue::from_str("Invalid gzip embedded texture"))?;
+            .map_err(|_| "Invalid gzip embedded texture")?;
         if count == 0 {
-            if output.is_empty() {
-                return Err(JsValue::from_str("Empty gzip embedded texture"));
-            }
-            return Ok(Some(output));
+            return if has_content {
+                Ok(())
+            } else {
+                Err("Empty gzip embedded texture")
+            };
         }
-        output
-            .try_reserve(count)
-            .map_err(|_| JsValue::from_str("Embedded texture allocation failed"))?;
-        output.extend_from_slice(&buffer[..count]);
+        has_content = true;
+        consume(&buffer[..count])?;
     }
 }
