@@ -188,7 +188,11 @@ export class SceneRuntime {
       ? await this.#prepareResult(ticket, stage, stage?.signal)
       : await this.#prepareWithDeadline(ticket, acceptedAt, stage);
     const finished = this.#call("finishTransition", ticket, result.ok);
-    if (!finished.ok) return finished;
+    if (!finished.ok) {
+      const cancelled = this.#call("finishTransition", ticket, false);
+      if (cancelled.ok) this.#adapters.setLoading(false);
+      return finished;
+    }
     if (result.ok && enteringBattle) this.clearSceneStack();
     if (result.ok && !enteringBattle)
       this.#questLoadingOrigin = questAuthorized && name === "loading" ? previous?.scene : undefined;
@@ -355,7 +359,8 @@ export class SceneRuntime {
         staged?.publish();
         return ok(scene);
       };
-      return commitWithin ? await commitWithin(commit) : commit();
+      const completion = commitWithin ? await commitWithin(commit) : commit();
+      return completion.ok && !committed ? fail("Scene commit was not performed") : completion;
     } finally {
       if (!committed) {
         try { staged?.dispose(); }

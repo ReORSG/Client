@@ -29,6 +29,7 @@ fn transition_identity(value: &Value) -> Result<Identity<'_>, &'static str> {
 pub struct Runtime {
     index: BTreeMap<String, u64>,
     transition: Controller,
+    verified_transition: Option<Ticket>,
     activating: bool,
     last_activation: u64,
     json_owns_transition: bool,
@@ -111,12 +112,16 @@ impl Runtime {
             "finishTransition" => {
                 let ticket = self.pending_ticket(&a[0])?.clone();
                 if a[1] == true {
+                    if self.verified_transition.as_ref() != Some(&ticket) {
+                        return Err("Scene preparation is not verified");
+                    }
                     self.transition
                         .commit(&ticket, ticket.identity(), ticket.scene(), true)
                         .map_err(|_| "stale Scene completion")?;
                 } else {
                     self.transition.fail(&ticket);
                 }
+                self.verified_transition = None;
                 // Quest admission can still fail before the battle clock starts.
                 if self.activating
                     && a[1] == true
@@ -195,8 +200,9 @@ impl Runtime {
             .ok_or("stale Scene completion")
     }
 
-    fn verify_prepared(&self, a: &Value) -> Result<Value, &'static str> {
-        let ticket = self.pending_ticket(&a[0])?;
+    fn verify_prepared(&mut self, a: &Value) -> Result<Value, &'static str> {
+        let ticket = self.pending_ticket(&a[0])?.clone();
+        self.verified_transition = None;
         if ticket.identity() != transition_identity(&a[2])? {
             return Err("stale Scene completion");
         }
@@ -214,7 +220,11 @@ impl Runtime {
         let critical_ready = critical
             .iter()
             .all(|reference| reference.as_str().is_some_and(|name| ready.contains(name)));
-        Ok(json!(ticket.scene() == prepared && critical_ready))
+        let verified = ticket.scene() == prepared && critical_ready;
+        if verified {
+            self.verified_transition = Some(ticket);
+        }
+        Ok(json!(verified))
     }
     pub fn transition_issue(
         &self,

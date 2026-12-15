@@ -389,6 +389,10 @@ fn transition_tickets_and_activation_gates_reject_repetition() {
     assert_eq!(state.call("isPending", &json!([current])).unwrap(), true);
     let identity = json!({"version":"version","generation":0});
     let critical = json!(["background.main"]);
+    assert_eq!(
+        state.call("finishTransition", &json!([current, true])),
+        Err("Scene preparation is not verified")
+    );
     for (prepared, ready, expected) in [
         ("title", json!([]), false),
         ("other", critical.clone(), false),
@@ -424,6 +428,22 @@ fn transition_tickets_and_activation_gates_reject_repetition() {
         Err("stale Scene completion")
     );
     assert_eq!(state.call("isPending", &json!([current])).unwrap(), true);
+    assert_eq!(
+        state.call("finishTransition", &json!([current, true])),
+        Err("Scene preparation is not verified")
+    );
+    assert_eq!(
+        state.call(
+            "verifyPrepared",
+            &json!([current, "title", identity, critical, critical])
+        ),
+        Ok(json!(true))
+    );
+    assert_eq!(
+        state.call("finishTransition", &json!([current, true])),
+        Ok(json!(null))
+    );
+    assert_eq!(state.call("loading", &json!([])), Ok(json!(false)));
 }
 
 #[test]
@@ -436,11 +456,23 @@ fn quest_admission_can_continue_once_after_the_loading_scene_commits() {
         json!({"scene_name":name,"scene_id":u64::from_be_bytes(bytes)})
     });
     state.call("setIndex", &json!([{"scenes":scenes}])).unwrap();
+    let verify = |state: &mut Runtime, ticket: &serde_json::Value| {
+        assert_eq!(
+            state.call(
+                "verifyPrepared",
+                &json!([ticket, ticket["name"], ticket, [], []])
+            ),
+            Ok(json!(true))
+        );
+    };
     for (id, committed) in [(1, false), (2, true)] {
         state.call("beginActivation", &json!([id])).unwrap();
         let loading = state
             .call("beginTransition", &json!(["loading", "version", 1]))
             .unwrap();
+        if committed {
+            verify(&mut state, &loading);
+        }
         state
             .call("finishTransition", &json!([loading, committed]))
             .unwrap();
@@ -453,12 +485,14 @@ fn quest_admission_can_continue_once_after_the_loading_scene_commits() {
         let result = state.call("beginTransition", &battle);
         assert_eq!(result.is_ok(), committed);
         if let Ok(ticket) = result {
+            verify(&mut state, &ticket);
             state
                 .call("finishTransition", &json!([ticket, true]))
                 .unwrap();
             assert!(state.call("beginTransition", &battle).is_err());
             let origin = json!(["quest_select", "version", 1, "return"]);
             let ticket = state.call("beginTransition", &origin).unwrap();
+            verify(&mut state, &ticket);
             state
                 .call("finishTransition", &json!([ticket, true]))
                 .unwrap();

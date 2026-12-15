@@ -2802,6 +2802,7 @@ test("a guarded Scene transition prepares the field before committing once", asy
   events.length = 0;
   let captured;
   let failField = false;
+  let skipCommit = false;
   assert.equal(runtime.registerBinding(runtime.active,"ui.button.begin",async ({continueTransition}) => {
     events.push("saved");
     captured = continueTransition;
@@ -2811,6 +2812,7 @@ test("a guarded Scene transition prepares the field before committing once", asy
       assert.equal(runtime.active.scene,"quest_select");
       events.push("stage");
       if (failField) return {ok:false,error:"field unavailable"};
+      if (skipCommit) return {ok:true,commitWithin:async()=>({ok:true})};
       return {ok:true,value:{publish() { events.push("publish"); },dispose() {
         assert.fail("The committed field was disposed");
       }}};
@@ -2831,7 +2833,15 @@ test("a guarded Scene transition prepares the field before committing once", asy
   assert.deepEqual(events,["events","saved","condition","stage","dispose"]);
   events.length = 0;
   failField = false;
-  const started = await runtime.activate("ui.button.begin",{activationId:4,version:"version",generation:1});
+  skipCommit = true;
+  const skipped = await runtime.activate("ui.button.begin",{activationId:4,version:"version",generation:1});
+  assert.equal(skipped.error,"Scene commit was not performed");
+  assert.equal(runtime.active.scene,"quest_select");
+  assert.equal(runtime.loading,false);
+  assert.deepEqual(events,["events","saved","condition","stage","dispose"]);
+  events.length = 0;
+  skipCommit = false;
+  const started = await runtime.activate("ui.button.begin",{activationId:5,version:"version",generation:1});
   assert.equal(started.ok,true);
   assert.equal(runtime.active.scene,"quest_battle");
   assert.deepEqual(events,["events","saved","condition","stage","commit","publish"]);
