@@ -20,7 +20,7 @@ jobs:
           persist-credentials: false
 
       - name: Check out code dependencies
-        run: git submodule update --init --recursive -- GameLogic third_party/vgmstream
+        run: git -c 'url.https://github.com/.insteadOf=git@github.com:' submodule update --init --recursive -- GameLogic SceneLogic third_party/vgmstream
 
       - name: Install Rust WASM target
         run: rustup toolchain install stable --profile minimal --component clippy,rustfmt --target wasm32-unknown-unknown
@@ -62,7 +62,7 @@ jobs:
           data = json.loads(Path('metadata.json').read_text())
           root = next(p for p in data['packages'] if Path(p['manifest_path']).resolve() == Path('Cargo.toml').resolve())
           assert all(d['name'] not in {'game-server', 'public-api', 'private-api', 'guild-battle-coordinator'} for d in root['dependencies'])
-          assert all(not d.get('path') or d['name'] == 'GameLogic' for d in root['dependencies'])
+          assert all(not d.get('path') or d['name'] in {'GameLogic', 'scene_logic'} for d in root['dependencies'])
           PY
 
       - name: Build release WASM

@@ -1,20 +1,16 @@
+use scene_logic::{document::SceneDocument, transition::SceneName};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::{Deref, DerefMut};
 
-pub const SCENE_VERSION: u32 = 2;
+pub const SCENE_VERSION: u32 = scene_logic::migration::CURRENT_SCENE_VERSION;
 pub const MAX_SCENE_ID: u64 = (1_u64 << 48) - 1;
 const MAX_ASSETS: usize = 1000;
 const MAX_ASSET_DEPTH: usize = 8;
-const MAX_SCENE_NAME_BYTES: usize = 120;
 
 pub fn valid_name(name: &str) -> bool {
-    name != "scene_index"
-        && name.len() <= MAX_SCENE_NAME_BYTES
-        && name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-        && name
-            .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+    SceneName::new(name).is_some()
 }
 
 pub fn online_formation_entry_block(
@@ -32,34 +28,21 @@ pub fn online_formation_entry_block(
 }
 
 #[derive(Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Scene {
-    pub version: u32,
-    pub scene: String,
-    pub assets: Assets,
-    pub asset_order: Vec<String>,
-    pub critical: Vec<String>,
-    pub prefetch: Vec<String>,
-    #[serde(default)]
-    pub scroll_groups: BTreeMap<String, Value>,
+#[serde(transparent)]
+pub struct Scene(SceneDocument);
+
+impl Deref for Scene {
+    type Target = SceneDocument;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Assets {
-    pub bgm: BTreeMap<String, Value>,
-    pub se: BTreeMap<String, Value>,
-    pub background: BTreeMap<String, Value>,
-    pub ui: Ui,
-    pub animation: BTreeMap<String, Value>,
-}
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Ui {
-    pub image: BTreeMap<String, Value>,
-    pub button: BTreeMap<String, Value>,
-    #[serde(rename = "toggle button")]
-    pub toggle: BTreeMap<String, Value>,
-    pub window: BTreeMap<String, Value>,
+
+impl DerefMut for Scene {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
 }
 #[derive(Clone, Deserialize)]
 #[serde(tag = "mode", rename_all = "lowercase", deny_unknown_fields)]
@@ -96,9 +79,9 @@ impl Scene {
             remove_title_gameplay_hide_events(toggle, &removed);
         }
         for references in [
-            &mut self.asset_order,
-            &mut self.critical,
-            &mut self.prefetch,
+            &mut self.0.asset_order,
+            &mut self.0.critical,
+            &mut self.0.prefetch,
         ] {
             references.retain(|reference| !removed.contains(reference));
         }
