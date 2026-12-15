@@ -52,22 +52,27 @@ fn n(v: &Value) -> Result<f64, &'static str> {
     number(v).ok_or("Invalid plist geometry")
 }
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn page_group_names(frames: &Value) -> impl Iterator<Item = &str> {
-    frames
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(name, group)| {
-            let extension = name.rsplit_once('.')?.1.to_ascii_lowercase();
-            let has_rect = ["textureRect", "frame", "rect", "frameRect", "x"]
-                .iter()
-                .any(|key| group.get(key).is_some())
-                || (!group["position"].is_null() && !group["size"].is_null());
-            (["png", "webp", "jpg", "jpeg"].contains(&extension.as_str())
-                && group.is_object()
-                && !has_rect)
-                .then_some(name.as_str())
-        })
+pub(crate) fn page_group_names(frames: &Plist) -> impl Iterator<Item = &str> {
+    let groups = match frames {
+        Plist::Object(groups) => Some(groups),
+        _ => None,
+    };
+    groups.into_iter().flatten().filter_map(|(name, group)| {
+        let Plist::Object(fields) = group.as_ref() else {
+            return None;
+        };
+        let extension = name.rsplit_once('.')?.1.to_ascii_lowercase();
+        let has_rect = ["textureRect", "frame", "rect", "frameRect", "x"]
+            .iter()
+            .any(|key| fields.contains_key(*key))
+            || ["position", "size"].iter().all(|key| {
+                fields
+                    .get(*key)
+                    .is_some_and(|value| !matches!(value.as_ref(), Plist::Null))
+            });
+        (["png", "webp", "jpg", "jpeg"].contains(&extension.as_str()) && !has_rect)
+            .then_some(name.as_str())
+    })
 }
 
 fn plist_value(value: &Value) -> Plist {

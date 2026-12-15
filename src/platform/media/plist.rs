@@ -18,7 +18,7 @@ pub fn parse_xml_plist_tree(input: &str) -> String {
 
 #[wasm_bindgen]
 pub fn read_binary_plist_atlas(bytes: &[u8], source: &str) -> js_sys::Array {
-    atlas_buffers(read_atlas(binary(bytes), source, bytes.len(), |n| json!(n)))
+    atlas_buffers(read_atlas(binary(bytes), source))
 }
 
 #[wasm_bindgen]
@@ -26,7 +26,7 @@ pub fn read_xml_plist_atlas(input: &str, source: &str) -> js_sys::Array {
     let plist = serde_json::from_str(input)
         .map_err(|_| "Invalid plist XML tree")
         .and_then(|value| xml_tree(&value));
-    atlas_buffers(read_atlas(plist, source, input.len(), |n| json!(n as f64)))
+    atlas_buffers(read_atlas(plist, source))
 }
 
 fn xml_plist(input: &str) -> crate::serialization::value::Outcome {
@@ -65,8 +65,6 @@ fn verify_particle_texture(plist: &Plist, file: &str) -> Result<(), &'static str
 fn read_atlas(
     plist: Result<Rc<Plist>, &'static str>,
     source: &str,
-    input_size: usize,
-    integer: fn(i64) -> Value,
 ) -> Result<(Value, Option<js_sys::Uint8Array>), &'static str> {
     let plist = plist?;
     let source: Value =
@@ -105,12 +103,7 @@ fn read_atlas(
             json!({"embedded":null}),
             Some(js_sys::Uint8Array::from(bytes.as_ref())),
         ),
-        AtlasTexture::External(candidates) => {
-            let mut remaining =
-                input_size.saturating_add(crate::serialization::json::MAX_JSON_BYTES);
-            let pages = crate::assets::plist::json_value(frames, &mut remaining, 0, integer)?;
-            (external_texture(candidates, file, &pages)?, None)
-        }
+        AtlasTexture::External(candidates) => (external_texture(candidates, file, frames)?, None),
     };
     Ok((
         json!({"frames":frame_plan,"texture":texture,"extent":extent}),
@@ -121,7 +114,7 @@ fn read_atlas(
 fn external_texture(
     candidates: ExternalTextures,
     file: AssetPath<'_>,
-    frames: &Value,
+    frames: &Plist,
 ) -> Result<Value, &'static str> {
     let mut tiers = candidates.tiers().to_vec();
     let empty = Plist::Object(Default::default());
