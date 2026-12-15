@@ -204,6 +204,9 @@ pub fn local_deletion(method: &str, input: &str) -> String {
                 "initial" => Ok(d::initial_control()),
                 "options" => Ok(d::options()),
                 "clearedInventory" => d::cleared_inventory(&a[0]),
+                "historyCheckpointIdentity" => d::history_checkpoint_identity(
+                    a[0].as_str().ok_or("Invalid history checkpoint")?,
+                ),
                 "guard" => d::guard(&a[0], &a[1]),
                 "category" => {
                     d::file_category(a[0].as_str().ok_or("Invalid deletion path")?, &a[1])

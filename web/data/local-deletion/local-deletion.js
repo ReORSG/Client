@@ -45,7 +45,9 @@ export class LocalDeletion {
     const limit = assetPolicy("jsonByteLimit");
     if (checkpoint && (!limit.ok || checkpoint.size > limit.value))
       throw new Error("Questの再開データのサイズを確認できません。保存データは保持されています。");
-    return {files, selection:{...selection, historyCheckpoint:checkpoint ? await readCheckpointText(checkpoint) : null}};
+    const historyCheckpoint = checkpoint === null ? null
+      : deletionPolicy("historyCheckpointIdentity", await readCheckpointText(checkpoint));
+    return {files, selection:{...selection, historyCheckpoint}};
   }
   async preview(selection){return withLocks(LOCKS,async()=>{
     await requireSettledAssetOperations();

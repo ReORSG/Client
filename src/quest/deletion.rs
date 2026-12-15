@@ -1,5 +1,6 @@
 //! Explicit local deletion plans. Browser adapters perform only the confirmed file operations.
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
 mod economy;
@@ -100,6 +101,22 @@ fn available(state: &Value) -> Result<(), &'static str> {
     Ok(())
 }
 
+const INVALID_HISTORY_CHECKPOINT: &str =
+    "敗北履歴と再開データの対応を確認できません。保存データは保持されています。";
+
+pub fn history_checkpoint_identity(text: &str) -> Result<Value, &'static str> {
+    let snapshot =
+        crate::serialization::json::parse_value(text).map_err(|_| INVALID_HISTORY_CHECKPOINT)?;
+    if snapshot["schema_version"] != super::checkpoint::SCHEMA_VERSION
+        || super::checkpoint::validate_scheduling(&snapshot).is_err()
+    {
+        return Err(INVALID_HISTORY_CHECKPOINT);
+    }
+    let run = crate::serialization::value::positive_safe_u64(&snapshot["quest_run_id"])
+        .ok_or(INVALID_HISTORY_CHECKPOINT)?;
+    Ok(json!({"quest_run_id":run, "sha256":format!("{:x}", Sha256::digest(text.as_bytes()))}))
+}
+
 fn require_defeat_history_ready(state: &Value, selection: &Value) -> Result<(), &'static str> {
     let results = state["results"]
         .as_object()
@@ -107,20 +124,15 @@ fn require_defeat_history_ready(state: &Value, selection: &Value) -> Result<(), 
     if !results.values().any(|result| result["outcome"] == "defeat") {
         return Ok(());
     }
-    let invalid = "敗北履歴と再開データの対応を確認できません。保存データは保持されています。";
-    let observed = selection.get("historyCheckpoint").ok_or(invalid)?;
+    let observed = selection
+        .get("historyCheckpoint")
+        .ok_or(INVALID_HISTORY_CHECKPOINT)?;
     if observed.is_null() {
         return Ok(());
     }
-    let snapshot = crate::serialization::json::parse_value(observed.as_str().ok_or(invalid)?)
-        .map_err(|_| invalid)?;
-    if snapshot["schema_version"] != super::checkpoint::SCHEMA_VERSION
-        || super::checkpoint::validate_scheduling(&snapshot).is_err()
-    {
-        return Err(invalid);
-    }
-    let run =
-        crate::serialization::value::positive_safe_u64(&snapshot["quest_run_id"]).ok_or(invalid)?;
+    let run = crate::serialization::value::positive_safe_u64(&observed["quest_run_id"])
+        .filter(|_| crate::assets::browser_policy::hash(&observed["sha256"]))
+        .ok_or(INVALID_HISTORY_CHECKPOINT)?;
     if results
         .get(&run.to_string())
         .is_some_and(|result| result["outcome"] == "defeat")
