@@ -305,15 +305,20 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   });
   return (build, request) => {
     if (!activeBuild || activeBuild.manifestHash !== build.manifestHash || activeBuild.active_revision !== build.active_revision) {
+      startupRequest?.cancel();
+      startupRequest = undefined;
+      automaticRequest?.abort();
       activeBuild = build;
       prepared = null;
       showActions();
     }
     if (request) {
+      if (startupRequest !== request) startupRequest?.cancel();
       startupRequest = request;
       const expected = activeBuild;
       void request.ready.then(({status}) => {
-        if (status === "response" && activeBuild === expected) show("更新確認データ取得中…");
+        if (status === "response" && activeBuild === expected && !request.signal.aborted)
+          show("更新確認データ取得中…");
       });
       const discovery = discoverStartupUpdates(activeBuild, request).finally(() => {
         if (startupRequest === request) startupRequest = undefined;
