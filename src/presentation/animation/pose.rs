@@ -1,4 +1,4 @@
-use super::{active_key, n, transform};
+use super::{active_key, n, normalize_segment, transform};
 use crate::presentation::Outcome;
 use scene_logic::animation::{
     ARMATURE_FPS, Bone, DrawProperties, Keyframe, Timeline, Transform, logical_frame,
@@ -65,31 +65,18 @@ fn pose_keys(
     let Some(end) = keys.get(index + 1).filter(|_| start["tweenFrame"] == true) else {
         return Ok(vec![first]);
     };
-    let start_frame = n(&start["fi"])?;
-    let end_frame = n(&end["fi"])?;
+    first.frame = n(&start["fi"])?;
     first.tween = Some(n(&start["twE"])?);
     let mut second = sampled_frame(end)?;
+    second.frame = n(&end["fi"])?;
     if shared_frame.is_some() {
-        first.frame = start_frame;
-        second.frame = end_frame;
-    } else {
-        if at <= start_frame {
-            return Ok(vec![first]);
-        }
-        // Sampling at 1 with keys at 0 and (end - start) / (at - start)
-        // preserves interpolation progress when the authored frame is not a u32.
-        let end_time = (end_frame - start_frame) / (at - start_frame);
-        if end_time == f64::INFINITY {
-            return Ok(vec![first]);
-        }
-        if !end_time.is_finite() || end_time <= 0.0 {
-            return Err("Invalid animation timeline");
-        }
-        second.frame = end_time.max(1.0);
-        second.display = first.display;
-        second.draw = first.draw;
+        return Ok(vec![first, second]);
     }
-    Ok(vec![first, second])
+    let second = normalize_segment(first, second, at)?;
+    first.frame = 0.0;
+    let mut keys = vec![first];
+    keys.extend(second);
+    Ok(keys)
 }
 
 fn sample_bones(

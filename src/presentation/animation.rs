@@ -1,6 +1,9 @@
-use super::{Outcome, lerp};
+use super::Outcome;
 use crate::serialization::value::number;
-use scene_logic::{animation::Transform, geometry::Affine};
+use scene_logic::{
+    animation::{DrawProperties, Keyframe, Timeline, Transform},
+    geometry::Affine,
+};
 use serde_json::{Value, json};
 
 mod pose;
@@ -33,6 +36,29 @@ fn active_key(frames: &[Value], at: f64) -> Result<usize, &'static str> {
     Ok(index)
 }
 
+fn normalize_segment(
+    first: Keyframe,
+    mut second: Keyframe,
+    at: f64,
+) -> Result<Option<Keyframe>, &'static str> {
+    if at <= first.frame {
+        return Ok(None);
+    }
+    // Sampling at 1 with keys at 0 and (end - start) / (at - start)
+    // preserves interpolation progress when the authored frame is not a u32.
+    let end_time = (second.frame - first.frame) / (at - first.frame);
+    if end_time == f64::INFINITY {
+        return Ok(None);
+    }
+    if !end_time.is_finite() || end_time <= 0.0 {
+        return Err("Invalid animation timeline");
+    }
+    second.frame = end_time.max(1.0);
+    second.display = first.display;
+    second.draw = first.draw;
+    Ok(Some(second))
+}
+
 pub fn sample(frames: &Value, at: f64) -> Outcome {
     let Some(frames) = frames.as_array().filter(|f| !f.is_empty()) else {
         return Ok(Value::Null);
@@ -43,19 +69,46 @@ pub fn sample(frames: &Value, at: f64) -> Outcome {
     let Some(b) = frames.get(index + 1).filter(|_| a["tweenFrame"] == true) else {
         return Ok(value);
     };
-    // Interpolation uses direct skew differences, without shortest-angle wrapping.
-    let r = easing(
-        n(&a["twE"])?,
-        ((at - n(&a["fi"])?) / (n(&b["fi"])? - n(&a["fi"])?)).clamp(0.0, 1.0),
-    );
-    for key in ["x", "y", "cX", "cY", "kX", "kY"] {
-        value[key] = json!(lerp(n(&a[key])?, n(&b[key])?, r));
+    let key = |value: &Value, tween| {
+        let mut color = [0.0; 4];
+        for (index, component) in color.iter_mut().enumerate() {
+            *component = n(&value["color"][index])?;
+        }
+        Ok(Keyframe {
+            frame: n(&value["fi"])?,
+            transform: transform(value)?,
+            tween,
+            color,
+            display: None,
+            draw: DrawProperties::default(),
+        })
+    };
+    let mut first = key(a, Some(n(&a["twE"])?))?;
+    let second = normalize_segment(first, key(b, None)?, at)?;
+    first.frame = 0.0;
+    let interpolated = match second {
+        Some(second) => Timeline::new(&[first, second])
+            .map_err(|_| "Invalid animation timeline")?
+            .sample(1)
+            .ok_or("Missing animation sample")?,
+        None => first,
+    };
+    let Transform {
+        position: [x, y],
+        scale: [sx, sy],
+        skew: [kx, ky],
+    } = interpolated.transform;
+    for (name, channel) in [
+        ("x", x),
+        ("y", y),
+        ("cX", sx),
+        ("cY", sy),
+        ("kX", kx),
+        ("kY", ky),
+    ] {
+        value[name] = json!(channel);
     }
-    let mut color = Vec::new();
-    for i in 0..4 {
-        color.push(lerp(n(&a["color"][i])?, n(&b["color"][i])?, r));
-    }
-    value["color"] = json!(color);
+    value["color"] = json!(interpolated.color);
     Ok(value)
 }
 
