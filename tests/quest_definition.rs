@@ -85,7 +85,9 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert_eq!(economy["story_unlock_all"], false);
     assert_eq!(economy["first_reward_eligibility_lost"], false);
-    use reorsg_client::quest::progress::{ProgressStatus, enable_story_unlock_all};
+    use reorsg_client::quest::progress::{
+        ProgressStatus, enable_story_unlock_all, fixed_clear_reward_eligible,
+    };
     let mut unlocked = economy.clone();
     assert!(enable_story_unlock_all(&mut unlocked, true).is_err());
     assert_eq!(unlocked, economy);
@@ -112,6 +114,11 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(story.is_viewing_unlocked(11102, &unlocked), Ok(None));
     unlocked["story_unlock_all"] = json!(false);
     assert_eq!(story.is_viewing_unlocked(11103, &unlocked), Ok(Some(false)));
+    assert_eq!(fixed_clear_reward_eligible(&economy, 11103), Ok(true));
+    assert_eq!(fixed_clear_reward_eligible(&unlocked, 11103), Ok(false));
+    let mut cleared = economy.clone();
+    cleared["quest_clear_flags"]["11103.json"] = json!(true);
+    assert_eq!(fixed_clear_reward_eligible(&cleared, 11103), Ok(false));
     let mut invalid_progress = economy.clone();
     invalid_progress["leader"]["owned_instance_id"] = json!(2);
     assert!(ProgressStatus::from_economy(&invalid_progress).is_err());

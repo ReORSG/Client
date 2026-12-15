@@ -67,6 +67,17 @@ impl ProgressStatus {
     }
 }
 
+/// Shared by fixed Quest clear rewards, including those for story Quests.
+pub fn fixed_clear_reward_eligible(economy: &Value, quest_id: u32) -> Result<bool, &'static str> {
+    let progress = ProgressStatus::from_economy(economy)?;
+    let cleared = super::storage::quest_clear_flags(economy)?;
+    if progress.ownership_mode.is_none() {
+        return Err("所持モードが未確定です");
+    }
+    Ok(!progress.first_reward_eligibility_lost
+        && !cleared.contains_key(&format!("{quest_id}.json")))
+}
+
 /// Prepare the update while holding the economy lock and checking the active Quest Run.
 pub fn enable_story_unlock_all(
     economy: &mut Value,
