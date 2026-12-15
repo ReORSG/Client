@@ -236,17 +236,20 @@ export async function generation() {
 }
 
 export async function enableOfflineStoryUnlock(expectedGeneration, current = () => true) {
-  return boundary(() => {
+  return boundary(async () => {
     if (!Number.isSafeInteger(expectedGeneration) || expectedGeneration < 0)
       throw new Error("ストーリー設定の保存世代を確認できません。");
-    return withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], () =>
-      offlineTransaction((state, control) => {
+    const {hasActiveQuestCheckpoint} = await import("../../quest/storage/checkpoint-files.js");
+    return withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+      const hasActiveQuest = await hasActiveQuestCheckpoint();
+      return offlineTransaction((state, control) => {
         deletionPolicy("guard", control, expectedGeneration);
         if (!current()) throw new Error("ストーリー設定の操作が更新されました。");
-        const result = JSON.parse(rustCore().enable_offline_story_unlock(JSON.stringify(state ?? null)));
+        const result = JSON.parse(rustCore().enable_offline_story_unlock(JSON.stringify(state ?? null), hasActiveQuest));
         if (!result.ok) throw new Error(result.error);
         return result.value === null ? {answer:false} : {state:result.value, answer:true};
-      }, true));
+      }, true);
+    });
   });
 }
 

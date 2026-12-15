@@ -102,7 +102,10 @@ pub fn enable_story_unlock_all(
     if progress.story_unlock_all {
         return Ok(());
     }
-    if has_active_quest || super::storage::pending(economy)? {
+    if has_active_quest
+        || !economy["quest_entry_pending"].is_null()
+        || super::storage::pending(economy)?
+    {
         return Err("未完了のQuestがあります");
     }
     economy["story_unlock_all"] = Value::Bool(true);

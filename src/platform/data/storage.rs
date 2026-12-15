@@ -172,11 +172,11 @@ pub fn validate_initial_party_journal(state: &str) -> String {
 }
 
 #[wasm_bindgen]
-pub fn enable_offline_story_unlock(state: &str) -> String {
+pub fn enable_offline_story_unlock(state: &str, has_active_quest: bool) -> String {
     let result = crate::serialization::json::parse_value(state).and_then(|mut economy| {
         let already_unlocked = economy["story_unlock_all"] == true;
         // The browser owns the Quest Run lock throughout this transaction.
-        crate::quest::progress::enable_story_unlock_all(&mut economy, false)?;
+        crate::quest::progress::enable_story_unlock_all(&mut economy, has_active_quest)?;
         Ok(if already_unlocked {
             serde_json::Value::Null
         } else {
