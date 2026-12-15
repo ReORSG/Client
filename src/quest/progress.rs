@@ -199,3 +199,22 @@ pub fn complete_story_viewing(
     economy[STORY_JOURNAL]["completed"] = Value::Bool(true);
     Ok(())
 }
+
+/// Cancel only after the caller has safely stopped preparation and checked for a durable Snapshot.
+pub fn cancel_completed_story_viewing(
+    economy: &mut Value,
+    target: &StoryViewingTarget,
+    has_durable_snapshot: bool,
+) -> Result<(), String> {
+    if has_durable_snapshot {
+        return Err("確定済みのQuest開始を復旧してください。".into());
+    }
+    let journal = story_viewing_recovery(economy, target.generation)?;
+    let journal: StoryViewingJournal = serde_json::from_value(journal)
+        .map_err(|_| "取消可能なストーリー閲覧の復旧記録がありません。")?;
+    if !journal.completed || journal.target != *target {
+        return Err("現在のストーリー閲覧と取消要求が一致しません。".into());
+    }
+    economy[STORY_JOURNAL] = Value::Null;
+    Ok(())
+}

@@ -1,6 +1,25 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn cancel_offline_story_viewing(
+    state: &str,
+    target: &str,
+    has_durable_snapshot: bool,
+) -> String {
+    let result = (|| {
+        let mut economy = crate::serialization::json::parse_value(state)?;
+        let target = crate::serialization::json::parse(target)?;
+        crate::quest::progress::cancel_completed_story_viewing(
+            &mut economy,
+            &target,
+            has_durable_snapshot,
+        )?;
+        Ok(economy)
+    })();
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
 pub fn read_offline_story_recovery(state: &str, generation: &str) -> String {
     let result = (|| {
         let economy = crate::serialization::json::parse_value(state)?;

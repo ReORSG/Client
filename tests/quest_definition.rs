@@ -149,6 +149,16 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert!(complete_story_viewing(&mut viewing, &target()).is_err());
     assert_eq!(viewing["quest_clear_flags"], economy["quest_clear_flags"]);
     assert_eq!(viewing["balances"], economy["balances"]);
+    use reorsg_client::quest::progress::cancel_completed_story_viewing;
+    let mut in_progress = pending;
+    assert!(cancel_completed_story_viewing(&mut in_progress, &target(), false).is_err());
+    let completed = viewing.clone();
+    assert!(cancel_completed_story_viewing(&mut viewing, &target(), true).is_err());
+    assert!(cancel_completed_story_viewing(&mut viewing, &stale, false).is_err());
+    assert_eq!(viewing, completed);
+    cancel_completed_story_viewing(&mut viewing, &target(), false).unwrap();
+    assert!(viewing["story_viewing_pending"].is_null());
+    assert_eq!(viewing["story_read_flags"]["11101"], true);
     use reorsg_client::quest::progress::{
         ProgressStatus, enable_story_unlock_all, fixed_clear_reward_eligible,
     };
