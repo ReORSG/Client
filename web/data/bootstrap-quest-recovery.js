@@ -7,6 +7,8 @@ import {discardUnavailableCheckpoint, readQuestRecovery} from "../quest/storage/
 import {updateQuestReward} from "../quest/storage/quest-reward-storage.js";
 import {finishStoryQuestReturn, readStoryViewingRecovery} from "../economy/offline-economy.js";
 import {reportError} from "../shared/error-log.js";
+import {collectSavedEntries, parseGameAssetsManifest, readVerifiedCatalogManifest} from "./game-assets/game-assets-files.js";
+import {validateCatalog} from "./game-assets/game-assets-catalog-validation.js";
 
 export async function openBootstrapQuestRecovery({id, hash}) {
   await init();
@@ -61,13 +63,13 @@ export async function openBootstrapQuestRecovery({id, hash}) {
         if (!allowCheckpointJournal || !checkpointOnly(deletionPolicy("resume", saved.value, [])))
           return fail("別のデータ削除が未完了です。保存データは保持されています。");
       }
-      return work(saved.value);
+      return work(saved.value, active);
     }));
     return result.ok ? result.value : result;
   }
 }
 
-async function inspectOfflineRecovery(control) {
+async function inspectOfflineRecovery(control, active) {
   if (control.pending) return ok({kind:"checkpoint_reset_pending"});
   const quest = await readQuestRecovery();
   if (!quest.ok || quest.value.kind !== "home") return quest;
@@ -75,8 +77,34 @@ async function inspectOfflineRecovery(control) {
   if (!story.ok) return Object.assign(story, {diagnostic:"story_viewing_recovery_unverified"});
   if (story.value.kind === "quest") return readQuestRecovery();
   if (story.value.kind === "none") return quest;
+  const target = await boundary(() => verifyStoryRecoveryQuest(active, story.value.quest_id));
+  const verified = target.ok ? target.value : target;
+  if (!verified.ok) return {...verified,
+    storyQuestUnverified:true,
+    diagnostic:verified.diagnostic ?? verified.code ?? "story_recovery_quest_unverified"};
   return ok({kind:"story_viewing_pending", completed:story.value.completed,
     partyNeedsReview:story.value.partyNeedsReview});
+}
+
+async function verifyStoryRecoveryQuest(active, questId) {
+  const marker = {clientBuildId:active.id, build:active.manifestHash, revision:active.gameAssetsHash,
+    materialized:true, unavailable:[]};
+  const raw = await readVerifiedCatalogManifest(marker, "missing_saved_file");
+  if (!raw.ok) return raw;
+  const parsed = parseGameAssetsManifest(wasm, raw.value);
+  if (!parsed.ok) return parsed;
+  const entries = parsed.value.files.filter(entry => entry.kind !== "scene_json");
+  const saved = await collectSavedEntries(wasm, null, entries, marker, () => {});
+  if (!saved.ok) return saved;
+  const catalog = new wasm.GameAssetsCore();
+  try {
+    const status = validateCatalog(catalog, parsed.value.text, saved.value.files, saved.value.failures);
+    if (status.kind === "corrupt") return status;
+    catalog.set_status(JSON.stringify(status));
+    return JSON.parse(catalog.quest_ready(JSON.stringify(questId)));
+  } finally {
+    catalog.free();
+  }
 }
 
 function checkpointResetResult(outcome) {
