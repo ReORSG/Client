@@ -258,6 +258,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   signal.throwIfAborted();
   const request = checkAtStartup ? startStartupManifestRequest() : null;
   if (request) {
+    signal.addEventListener("abort", () => request.cancel(), {once:true});
     startupTask(signal, "ダウンロードチェック中", 0, null);
     if (wasInitialized) void request.ready.then(({at}) => { if (!signal.aborted) title.start(at); });
   } else if (normal && wasInitialized) title.start();
