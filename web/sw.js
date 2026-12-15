@@ -202,7 +202,8 @@ async function fixedBuildShellFailure(cache, manifest) {
   if (missing) return {reason:"required_shell_entry_missing", path:missing[0]};
   for (const entry of manifest.files) {
     if (!FIXED_BUILD_EXECUTABLE_TYPES.has(entry.kind)) continue;
-    if (!await bootEntryVerified(cache, entry) && !await restoreFixedEntry(cache, manifest.client_build_id, entry))
+    const cached = cache && await bootEntryVerified(cache, entry);
+    if (!cached && !await restoreFixedEntry(null, manifest.client_build_id, entry, false))
       return {reason:"shell_file_unverified", path:entry.path};
   }
   return null;
@@ -299,8 +300,9 @@ async function readBootstrapState() {
   const {active, pending} = state;
   if (!active || pending) return {ok:true, ready:false, hasActive:Boolean(active), pending:Boolean(pending),
     initialInterrupted:!active && Boolean(state.initialStage)};
-  const cache = await caches.open(active.cacheName);
-  const manifest = await cachedManifest(cache, active.manifestHash) ?? await restoreFixedManifest(cache, active);
+  const cache = await caches.open(active.cacheName).catch(() => null);
+  const cached = cache && await cachedManifest(cache, active.manifestHash);
+  const manifest = cached ?? await restoreFixedManifest(null, active, false);
   const legacy = manifest?.schema_version === 2 && manifest.client_build_id === active.id;
   const failure = isFixedManifest(manifest) && manifest.client_build_id === active.id
     ? await fixedBuildShellFailure(cache, manifest)
@@ -714,7 +716,8 @@ async function readActiveBootstrapFile(path, navigation = false, styleHash) {
   if (!BOOTSTRAP_FILES.has(path) || typeof self.reorsgClientBuildState !== "function") return null;
   const {active} = await self.reorsgClientBuildState();
   if (!active) return null;
-  const cache = await caches.has(active.cacheName) ? await caches.open(active.cacheName) : null;
+  const exists = await caches.has(active.cacheName).catch(() => false);
+  const cache = exists ? await caches.open(active.cacheName).catch(() => null) : null;
   const cached = cache && await cachedManifest(cache, active.manifestHash);
   const manifest = cached ?? await restoreFixedManifest(cache, active, false);
   if (!isFixedManifest(manifest) || manifest.client_build_id !== active.id) return null;
@@ -1186,12 +1189,15 @@ async function fetchDistributionFile(request, event) {
   if (!name) return fixed ? Response.error() : fetch(request);
   const revision = name.startsWith(UPDATE_PREFIX) ? name.slice(UPDATE_PREFIX.length) : cacheRevision(name);
   if (revision === null) return Response.error();
-  const cache = await caches.open(name);
+  const cache = await caches.open(name).catch(error => {
+    if (!fixed) throw error;
+    return null;
+  });
   const url = new URL(request.url);
   if (request.mode === "navigate") url.searchParams.delete("client_trial");
   if (url.pathname.endsWith("/")) url.pathname += "index.html";
   const manifestLocation = manifestUrl();
-  const cached = await readCachedManifest(cache, revision);
+  const cached = cache ? await readCachedManifest(cache, revision) : null;
   const verifiedManifest = cached ?? (fixed
     ? await readFixedManifest({id:Number(fixed[1]), manifestHash:revision}) : null);
   const manifest = verifiedManifest?.manifest;
@@ -1209,7 +1215,7 @@ async function fetchDistributionFile(request, event) {
     return expected.origin === url.origin && expected.pathname === url.pathname;
   });
   if (fixed && !managed) return Response.error();
-  const saved = await cache.match(url.href).catch(error => {
+  const saved = cache && await cache.match(url.href).catch(error => {
     if (!fixed || !managed || url.search) throw error;
     return null;
   });
