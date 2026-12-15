@@ -84,19 +84,9 @@ impl View {
                 .filter(|model| model["kind"] == "button")
                 .and_then(|model| number(&model["data"]["press_scale"]))
         {
-            let mut draw = node["matrix"].clone();
-            let idle =
-                serde_json::from_value::<[f64; 6]>(draw.clone()).map_err(|_| "Invalid matrix")?;
-            let draw_transform =
-                pressed_transform(Affine(idle), scale).ok_or("Invalid press scale")?;
-            let [a, b, c, d, _, _] = draw_transform.0;
-            draw.as_array_mut().ok_or("Invalid matrix")?[..4].clone_from_slice(&[
-                json!(a),
-                json!(b),
-                json!(c),
-                json!(d),
-            ]);
-            node["drawMatrix"] = draw;
+            let idle = Affine(read_matrix(&node["matrix"])?);
+            let draw = pressed_transform(idle, scale).ok_or("Invalid press scale")?;
+            node["drawMatrix"] = json!(draw.0);
         }
         Ok(json!({"sprite": sprite, "node": node}))
     }
@@ -143,12 +133,8 @@ impl View {
                     number(&g.data["y"]).ok_or("Invalid scroll offset")?,
                 ])
                 .ok_or("Invalid scroll offset")?;
-            let mut translation = Affine::IDENTITY;
-            translation.0[4] = number(&node["matrix"][4]).ok_or("Invalid matrix")?;
-            translation.0[5] = number(&node["matrix"][5]).ok_or("Invalid matrix")?;
-            let [_, _, _, _, x, y] = offset.move_content(translation).0;
-            node["matrix"][4] = json!(x);
-            node["matrix"][5] = json!(y);
+            let placement = Affine(read_matrix(&node["matrix"])?);
+            node["matrix"] = json!(offset.move_content(placement).0);
             let [x, y] = view.rect.origin;
             let [width, height] = view.rect.size;
             node["clip"] = json!({"x":x,"y":y,"width":width,"height":height});
