@@ -2,7 +2,7 @@ use super::scene::Scene;
 use scene_logic::{
     edit::{AssetRef, Kind},
     index::SceneIndex,
-    transition::{Controller, Identity, LoadError, SceneName},
+    transition::{Controller, Identity, SceneName, Ticket},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -28,8 +28,7 @@ fn transition_identity(value: &Value) -> Result<Identity<'_>, &'static str> {
 #[derive(Default)]
 pub struct Runtime {
     index: BTreeMap<String, u64>,
-    serial: u64,
-    pending: Option<Value>,
+    transition: Controller,
     activating: bool,
     last_activation: u64,
     json_owns_transition: bool,
@@ -42,6 +41,12 @@ pub struct Runtime {
 struct ActionTransition {
     has_transition: bool,
     delegated: bool,
+}
+
+fn ticket_value(ticket: &Ticket) -> Value {
+    let identity = ticket.identity();
+    json!({"request":ticket.request(), "version":identity.build,
+        "generation":identity.dictionary_generation, "name":ticket.scene().as_str()})
 }
 fn index_names(value: &Value) -> Result<Vec<SceneName<'_>>, &'static str> {
     let scenes = value["scenes"].as_array().ok_or("invalid Scene index")?;
@@ -62,7 +67,7 @@ fn index_names(value: &Value) -> Result<Vec<SceneName<'_>>, &'static str> {
 impl Runtime {
     pub fn call(&mut self, method: &str, a: &Value) -> Result<Value, &'static str> {
         match method {
-            "loading" => Ok(json!(self.pending.is_some())),
+            "loading" => Ok(json!(self.transition.pending().is_some())),
             "activating" => Ok(json!(self.activating)),
             "jsonOwnsTransition" => Ok(json!(self.json_owns_transition)),
             "setJsonOwnsTransition" => {
@@ -117,11 +122,16 @@ impl Runtime {
                     .map_err(|_| "Invalid Scene routes")
             }
             "beginTransition" => self.begin_transition(a),
-            "isPending" => Ok(json!(self.pending.as_ref() == Some(&a[0]))),
+            "isPending" => Ok(json!(self.pending_ticket(&a[0]).is_ok())),
             "verifyPrepared" => self.verify_prepared(a),
             "finishTransition" => {
-                if self.pending.as_ref() != Some(&a[0]) {
-                    return Err("stale Scene completion");
+                let ticket = self.pending_ticket(&a[0])?.clone();
+                if a[1] == true {
+                    self.transition
+                        .commit(&ticket, ticket.identity(), ticket.scene(), true)
+                        .map_err(|_| "stale Scene completion")?;
+                } else {
+                    self.transition.fail(&ticket);
                 }
                 // Quest admission can still fail before the battle clock starts.
                 if self.activating
@@ -130,7 +140,6 @@ impl Runtime {
                 {
                     self.activation_quest_loading_committed = a[0]["name"] == "loading";
                 }
-                self.pending = None;
                 Ok(Value::Null)
             }
             "beginActivation" => {
@@ -200,14 +209,18 @@ impl Runtime {
             _ => Err("Unknown Scene runtime operation"),
         }
     }
+    fn pending_ticket(&self, value: &Value) -> Result<&Ticket, &'static str> {
+        self.transition
+            .pending()
+            .filter(|ticket| ticket_value(ticket) == *value)
+            .ok_or("stale Scene completion")
+    }
+
     fn verify_prepared(&self, a: &Value) -> Result<Value, &'static str> {
-        if self.pending.as_ref() != Some(&a[0]) {
+        let ticket = self.pending_ticket(&a[0])?;
+        if ticket.identity() != transition_identity(&a[2])? {
             return Err("stale Scene completion");
         }
-        let name = a[0]["name"]
-            .as_str()
-            .and_then(SceneName::new)
-            .ok_or("invalid Scene destination")?;
         let prepared = a[1]
             .as_str()
             .and_then(SceneName::new)
@@ -222,22 +235,7 @@ impl Runtime {
         let critical_ready = critical
             .iter()
             .all(|reference| reference.as_str().is_some_and(|name| ready.contains(name)));
-        // The installed SceneLogic borrows its ticket strings, so the runtime
-        // retains the asynchronous request and uses the shared commit check here.
-        let mut controller = Controller::default();
-        let request = controller
-            .begin(name, transition_identity(&a[0])?)
-            .map_err(|_| "invalid Scene request")?;
-        match controller.commit(
-            &request,
-            transition_identity(&a[2])?,
-            prepared,
-            critical_ready,
-        ) {
-            Ok(()) => Ok(json!(true)),
-            Err(LoadError::NotReady) => Ok(json!(false)),
-            Err(_) => Err("stale Scene completion"),
-        }
+        Ok(json!(ticket.scene() == prepared && critical_ready))
     }
     pub fn transition_issue(
         &self,
@@ -256,7 +254,7 @@ impl Runtime {
         Ok(Value::Null)
     }
     fn set_index(&mut self, index: &Value) -> Result<Value, &'static str> {
-        if self.pending.is_some() {
+        if self.transition.pending().is_some() {
             return Err("Scene transition pending");
         }
         self.index = Self::parse_index(index, |value, id| value.as_u64() == Some(id))?;
@@ -291,22 +289,33 @@ impl Runtime {
         if self.activating && self.activation_transition_issued && !quest_continuation {
             return Err("同じ入力から複数の画面遷移はできません");
         }
-        if self.pending.is_some() {
+        if self.transition.pending().is_some() {
             return Err("画面の読み込み中です");
         }
         let name = a[0]
             .as_str()
             .filter(|name| self.index.contains_key(*name))
+            .and_then(SceneName::new)
             .ok_or("遷移先のSceneが登録されていません")?;
         let generation = a[2]
             .as_u64()
             .filter(|v| *v <= MAX_SAFE)
             .ok_or("invalid Scene generation")?;
-        self.serial = self
-            .serial
-            .checked_add(1)
-            .filter(|v| *v <= MAX_SAFE)
-            .ok_or("invalid Scene generation")?;
+        let build = a[1].as_str().ok_or("invalid Scene build")?;
+        let ticket = self
+            .transition
+            .begin(
+                name,
+                Identity {
+                    build,
+                    dictionary_generation: generation,
+                },
+            )
+            .map_err(|_| "invalid Scene request")?;
+        if ticket.request() > MAX_SAFE {
+            self.transition.fail(&ticket);
+            return Err("invalid Scene generation");
+        }
         if self.activating {
             self.activation_transition_issued = true;
             if quest_continuation && a[3] == true {
@@ -315,9 +324,6 @@ impl Runtime {
                 self.activation_quest_loading_committed = false;
             }
         }
-        let ticket =
-            json!({"request":self.serial,"version":a[1],"generation":generation,"name":name});
-        self.pending = Some(ticket.clone());
-        Ok(ticket)
+        Ok(ticket_value(&ticket))
     }
 }
