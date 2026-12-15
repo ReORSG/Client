@@ -60,9 +60,20 @@ async function loadDependencies(model,file,deps) {
     }
   }
 }
-async function armatureRuntime(model,key,deps,selected) {
-  await loadArmatureImages(model,deps);
-  return armatureMovement(model.armatures.get(selected),key);
+async function prepareAnimationModel(data, model, deps, signal) {
+  await verifyParticleTextures(data, deps.assets, signal);
+  await loadDependencies(model, data.file, deps);
+  if (model.kind === "armature") {
+    await loadArmatureImages(model, deps);
+    return null;
+  }
+  const widget = parseWidgets(model.raw);
+  const action = widget.actions.get(data.key);
+  if (!action) throw new Error("Unknown widget action key");
+  for (const node of widget.nodes) {
+    if (node.image) node.sprite = await deps.sprite(node.image);
+  }
+  return {widget, action};
 }
 function armatureMovement(armature,key) {
   const movement=armature?.movements.get(key);
@@ -83,10 +94,8 @@ function armatureMovement(armature,key) {
     Object.freeze({name,sourceDuration})));
   return evaluate;
 }
-async function widgetRuntime(root,key,deps) {
-  const model=parseWidgets(root),action=model.actions.get(key);if(!action)throw new Error("Unknown widget action key");
-  for(const node of model.nodes)if(node.image)node.sprite=await deps.sprite(node.image);
-  const pose = prepareWidgetPose(model, action);
+function widgetRuntime({widget, action}) {
+  const pose = prepareWidgetPose(widget, action);
   const evaluate = elapsed=>{
     const result=pose.evaluate(elapsed);
     const geometry = result.draw.length ? plan("geometryBatch", result.draw.map(d =>
@@ -133,14 +142,7 @@ export async function confirmAnimationFiles(data, assets, signal) {
   const {model} = readAnimation(data, await assets.bytes(data.file, {signal}));
   const deps = new AnimationDependencies(data.file, assets, true, signal);
   try {
-    await verifyParticleTextures(data, assets, signal);
-    await loadDependencies(model, data.file, deps);
-    if (model.kind === "armature") await loadArmatureImages(model, deps);
-    else {
-      const widgets = parseWidgets(model.raw);
-      if (!widgets.actions.has(data.key)) throw new Error("Unknown widget action key");
-      for (const node of widgets.nodes) if (node.image) await deps.sprite(node.image);
-    }
+    await prepareAnimationModel(data, model, deps, signal);
     signal?.throwIfAborted();
   } finally { deps.dispose(); }
 }
@@ -159,9 +161,8 @@ async function prepareAnimation(data, assets, loaded) {
     finally { deps.dispose(); }
   };
   try {
-    await verifyParticleTextures(data, assets, data.signal);
-    await loadDependencies(model,data.file,deps);
-    evaluate=model.kind==="armature"?await armatureRuntime(model,data.key,deps,selected):await widgetRuntime(model.raw,data.key,deps);
+    const widget = await prepareAnimationModel(data, model, deps, data.signal);
+    evaluate = widget ? widgetRuntime(widget) : armatureMovement(model.armatures.get(selected), data.key);
     if (data.structureSha256 !== undefined &&
         data.structureSha256 !== await structureFingerprint(data.file, model, loaded.bytes, deps)) {
       const error = new Error("Selected display model dependencies have changed");
