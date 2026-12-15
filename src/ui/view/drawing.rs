@@ -1,5 +1,6 @@
 use super::{View, group_viewport};
 use crate::serialization::value::{Outcome, number};
+use scene_logic::animation::{AnimationClock, HiddenPlayback};
 use scene_logic::{button::pressed_transform, geometry::Affine};
 use serde_json::{Value, json};
 
@@ -46,10 +47,18 @@ impl View {
 
     pub(super) fn animation_time(&mut self, reference: &str, now: &Value) -> Outcome {
         let now = number(now).ok_or("Invalid animation clock")?;
-        let first = !self.started.contains_key(reference);
-        let start = *self.started.entry(reference.to_owned()).or_insert(now);
-        // Animation elapsed seconds = (browser timestamp - first visible timestamp) / 1000.
-        Ok(json!({"first":first,"seconds":(now-start)/1000.0}))
+        // A Scene's animations have historically continued while their assets are hidden.
+        let clock = self
+            .animation_clock
+            .get_or_insert_with(|| AnimationClock::new(HiddenPlayback::Continue));
+        clock
+            .set_visible(reference, true, now)
+            .map_err(|_| "Invalid animation clock")?;
+        let time = clock
+            .sample(reference, now)
+            .map_err(|_| "Invalid animation clock")?
+            .ok_or("Animation has no playback time")?;
+        Ok(json!({"first":time.first,"seconds":time.seconds}))
     }
 
     pub(super) fn sprite_node(&self, reference: &str, pressed: &Value, matrix: &Value) -> Outcome {

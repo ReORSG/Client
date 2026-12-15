@@ -3,6 +3,7 @@ mod drawing;
 mod prepare;
 
 use crate::serialization::value::{Outcome, number};
+use scene_logic::animation::AnimationClock;
 use scene_logic::scroll::ScrollViewport;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,7 +22,7 @@ pub struct View {
     groups: BTreeMap<String, Value>,
     overrides: BTreeMap<String, bool>,
     order: Vec<String>,
-    started: BTreeMap<String, f64>,
+    animation_clock: Option<AnimationClock>,
 }
 impl View {
     pub fn validate_definition(scene: &Value) -> Result<(), &'static str> {

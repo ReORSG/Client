@@ -6,6 +6,31 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 #[test]
+fn scene_animation_clock_retains_each_assets_activation_time() {
+    let mut view = View::default();
+    assert_eq!(
+        view.call("animationTime", &json!(["animation.a", 100]))
+            .unwrap(),
+        json!({"first":true,"seconds":0.0})
+    );
+    assert_eq!(
+        view.call("animationTime", &json!(["animation.b", 350]))
+            .unwrap(),
+        json!({"first":true,"seconds":0.0})
+    );
+    assert_eq!(
+        view.call("animationTime", &json!(["animation.a", 600]))
+            .unwrap(),
+        json!({"first":false,"seconds":0.5})
+    );
+    assert_eq!(
+        view.call("animationTime", &json!(["animation.b", 600]))
+            .unwrap(),
+        json!({"first":false,"seconds":0.25})
+    );
+}
+
+#[test]
 fn exclusive_toggle_plan_does_not_commit_the_visibility_change() {
     let mut first = json!({"px":0,"py":0,"sx":1,"sy":1,"rotate":0,"default":"on","group":"tab"});
     let image = json!({"px":0,"py":0,"sx":1,"sy":1,"rotate":0});
