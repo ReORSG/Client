@@ -198,10 +198,13 @@ export function renewStoryViewing(runLease, economyLease, previous, target, isCu
 export async function readStoryViewingRecovery(questRecovery) {
   if (!questRecovery.ok) return questRecovery;
   if (questRecovery.value.kind !== "home") return ok(null);
-  const result = await boundary(() => offlineTransaction((state, control) => {
-    const epoch = deletionPolicy("guard", control, null);
-    return {answer:JSON.parse(rustCore().read_offline_story_recovery(
-      JSON.stringify(state ?? null), JSON.stringify(epoch)))};
+  const result = await boundary(() => withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    if (await hasActiveQuestCheckpoint()) return ok(null);
+    return offlineTransaction((state, control) => {
+      const epoch = deletionPolicy("guard", control, null);
+      return {answer:JSON.parse(rustCore().read_offline_story_recovery(
+        JSON.stringify(state ?? null), JSON.stringify(epoch)))};
+    });
   }));
   return result.ok ? result.value : result;
 }
