@@ -39,15 +39,6 @@ pub fn validate_scene_critical_bindings(text: &str, name: &str) -> String {
 
 #[wasm_bindgen]
 pub fn resolve_transition(text: &str, condition_values: &str) -> String {
-    resolve_transition_with(text, condition_values, false)
-}
-
-#[wasm_bindgen]
-pub fn resolve_transition_step(text: &str, condition_values: &str) -> String {
-    resolve_transition_with(text, condition_values, true)
-}
-
-fn resolve_transition_with(text: &str, condition_values: &str, step: bool) -> String {
     response((|| {
         let value: Value = crate::serialization::json::parse(text)?;
         let conditions: BTreeMap<String, bool> =
@@ -58,9 +49,54 @@ fn resolve_transition_with(text: &str, condition_values: &str, step: bool) -> St
             .resolve(|condition| conditions.get(condition).copied())
         {
             Ok(destination) => Ok(json!(destination.map(|name| name.as_str()))),
-            Err(RouteError::UnboundCondition(name)) if step => Ok(json!({"condition":name})),
             Err(RouteError::UnboundCondition(name)) => Err(format!("unbound condition: {name}")),
             Err(_) => Err("invalid conditional route".into()),
         }
     })())
+}
+
+#[wasm_bindgen]
+pub struct SceneRouteEvaluation {
+    definition: Result<Value, String>,
+    conditions: BTreeMap<String, bool>,
+    awaiting: Option<String>,
+}
+
+#[wasm_bindgen]
+impl SceneRouteEvaluation {
+    #[wasm_bindgen(constructor)]
+    pub fn new(text: &str) -> Self {
+        Self {
+            definition: crate::serialization::json::parse(text),
+            conditions: BTreeMap::new(),
+            awaiting: None,
+        }
+    }
+
+    pub fn step(&mut self) -> String {
+        let result = (|| {
+            let value = self.definition.as_ref().map_err(String::as_str)?;
+            let binding = ParsedTransition::parse(value)?;
+            match binding
+                .binding()
+                .resolve(|name| self.conditions.get(name).copied())
+            {
+                Ok(destination) => Ok(json!(destination.map(|name| name.as_str()))),
+                Err(RouteError::UnboundCondition(name)) => {
+                    self.awaiting = Some(name.to_owned());
+                    Ok(json!({"condition":name}))
+                }
+                Err(_) => Err("invalid conditional route"),
+            }
+        })();
+        response(result.map_err(str::to_owned))
+    }
+
+    pub fn submit(&mut self, value: bool) -> bool {
+        let Some(name) = self.awaiting.take() else {
+            return false;
+        };
+        self.conditions.insert(name, value);
+        true
+    }
 }

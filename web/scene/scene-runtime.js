@@ -440,21 +440,24 @@ export class SceneRuntime {
   }
   async #followTransition(scene, transition, context, expectedScenes, authorization, stage, pendingBinding) {
     const current = () => this.#activationCurrent(scene, context) && (!pendingBinding || pendingBinding());
-    const values = Object.create(null);
-    const definition = JSON.stringify(transition);
+    const evaluation = new this.#wasm.SceneRouteEvaluation(JSON.stringify(transition));
     let destination;
-    for (;;) {
-      if (!current()) return fail("Sceneの遷移要求が更新されました");
-      destination = JSON.parse(this.#wasm.resolve_transition_step(definition, JSON.stringify(values)));
-      if (!destination.ok || destination.value === null) return destination;
-      if (typeof destination.value === "string") break;
-      const {condition} = destination.value;
-      const evaluate = this.#conditions.get(condition);
-      if (!evaluate) return fail("未結線の遷移条件: " + condition);
-      const evaluated = await boundary(() => evaluate(context));
-      if (!evaluated.ok) return evaluated;
-      if (typeof evaluated.value !== "boolean") return fail("遷移条件がbool値ではありません");
-      values[condition] = evaluated.value;
+    try {
+      for (;;) {
+        if (!current()) return fail("Sceneの遷移要求が更新されました");
+        destination = JSON.parse(evaluation.step());
+        if (!destination.ok || destination.value === null) return destination;
+        if (typeof destination.value === "string") break;
+        const {condition} = destination.value;
+        const evaluate = this.#conditions.get(condition);
+        if (!evaluate) return fail("未結線の遷移条件: " + condition);
+        const evaluated = await boundary(() => evaluate(context));
+        if (!evaluated.ok) return evaluated;
+        if (typeof evaluated.value !== "boolean") return fail("遷移条件がbool値ではありません");
+        if (!current() || !evaluation.submit(evaluated.value)) return fail("Sceneの遷移要求が更新されました");
+      }
+    } finally {
+      evaluation.free();
     }
     if (expectedScenes !== undefined && ![expectedScenes].flat().includes(destination.value))
       return fail("Controllerが要求したSceneと遷移先が一致しません");
