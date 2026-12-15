@@ -28,7 +28,7 @@ export async function withVerifiedStoryEntry({part, questId, verifiedQuestIds, .
     useEntry({...asset, sid, storyIndex}));
 }
 
-// The trusted caller hands off the file while the storage read lock is still held.
+// Prepare the reference under the read lock and publish the result only after revalidation.
 export async function withVerifiedStoryAsset({basename, extension, approvedPaths, localRevision, verifyFile, signal}, useAsset) {
   const attempt = await boundary(() => navigator.locks.request("asset-storage-io", {mode:"shared", signal}, async () => {
     signal?.throwIfAborted();
@@ -66,9 +66,14 @@ export async function withVerifiedStoryAsset({basename, extension, approvedPaths
         if (!await isActiveBuildWritable(build)) return fail("使用中の素材辞書が変更されました。");
         signal?.throwIfAborted();
         const path = reference.path_if_current(generation, BigInt(localRevision()), verifiedDigests);
-        return ok(await useAsset({
+        const prepared = await useAsset({
           path, file:files.get(path), dictionaryGeneration:active.generation_id, localChangeRevision:revision,
-        }));
+        });
+        signal?.throwIfAborted();
+        if (!await isActiveBuildWritable(build)) return fail("使用中の素材辞書が変更されました。");
+        signal?.throwIfAborted();
+        reference.path_if_current(generation, BigInt(localRevision()), verifiedDigests);
+        return ok(prepared);
       } finally {
         reference.free();
       }
