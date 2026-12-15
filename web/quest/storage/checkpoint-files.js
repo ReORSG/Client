@@ -6,6 +6,7 @@ import {reportError} from "../../shared/error-log.js";
 export const checkpointDecoder = new TextDecoder("utf-8", {fatal:true});
 export const checkpointName = "quest.json";
 const checkpointBackup = "quest.previous.json";
+const checkpointPending = "quest.pending.json";
 export const checkpointWriteJournal = "quest.write.json";
 const expiredCheckpointWrite = "クエストの開始操作が更新されました。";
 export const QUEST_CHECKPOINT_WRITE_PATH = ".cache/" + checkpointWriteJournal;
@@ -95,6 +96,18 @@ async function removeUncommittedCheckpoint(directory) {
     throw new Error("未確定の再開データが残っています。");
 }
 
+async function removeCheckpointTemporaryFile(directory, name, code) {
+  try {
+    await directory.removeEntry(name);
+  } catch (error) {
+    if (error.name !== "NotFoundError")
+      reportError(code, {
+        component:"quest", operation:"remove_checkpoint_temporary_file", exception:error,
+        detail:{path:"./.cache/" + name},
+      });
+  }
+}
+
 async function finishCheckpointWrite(directory, hasBackup, partyId, committedText) {
   if (partyId !== undefined && partyId !== null) {
     await offlineTransaction((state, control) => {
@@ -107,17 +120,9 @@ async function finishCheckpointWrite(directory, hasBackup, partyId, committedTex
   }
   // Removing the journal first leaves an inert backup if cleanup is interrupted.
   await directory.removeEntry(checkpointWriteJournal);
-  if (hasBackup) {
-    try {
-      await directory.removeEntry(checkpointBackup);
-    } catch (error) {
-      if (error.name !== "NotFoundError")
-        reportError("QUEST_CHECKPOINT_BACKUP_CLEANUP_FAILED", {
-          component:"quest", operation:"remove_checkpoint_backup", exception:error,
-          detail:{path:"./.cache/" + checkpointBackup},
-        });
-    }
-  }
+  if (hasBackup)
+    await removeCheckpointTemporaryFile(directory, checkpointBackup, "QUEST_CHECKPOINT_BACKUP_CLEANUP_FAILED");
+  await removeCheckpointTemporaryFile(directory, checkpointPending, "QUEST_CHECKPOINT_PENDING_CLEANUP_FAILED");
 }
 
 export async function recoverCheckpointWrite(directory) {
@@ -166,8 +171,8 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
   if (!sameCheckpointBytes(previous.value, previousBytes))
     return fail("再開データが変更されました。保存状態を確認し直してください。");
   if (current && !current()) return fail(expiredCheckpointWrite);
-  await writeFile(directory, "quest.pending.json", text);
-  if (!await checkpointBytesMatch(directory, "quest.pending.json", expected))
+  await writeFile(directory, checkpointPending, text);
+  if (!await checkpointBytesMatch(directory, checkpointPending, expected))
     return fail("再開データの保存検証に失敗しました");
   const checked = await validate(text);
   if (!checked.ok) return {...fail("再開データの保存検証に失敗しました"), ...checked};
