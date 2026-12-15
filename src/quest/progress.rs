@@ -234,18 +234,14 @@ fn acknowledged_story_viewing_run(economy: &Value, generation: u64) -> Option<u6
 }
 
 fn acknowledged_quest_result(economy: &Value, result: &Value, run_id: u64, quest_id: u32) -> bool {
-    result["quest_run_id"] == run_id
-        && result["quest_id"] == quest_id
-        && result["outcome"] != "defeat"
-        && result["result_finalized"] == true
-        && result["reward_applied"] == true
+    result["quest_id"] == quest_id
         && result["reward_receipt_acknowledged"] == true
-        && economy["applied_runs"].as_array().is_some_and(|runs| {
-            runs.iter().all(|id| positive_safe_u64(id).is_some())
-                && runs.iter().any(|id| *id == run_id)
-        })
-        && super::storage::quest_clear_flags(economy)
-            .is_ok_and(|flags| flags.contains_key(&format!("{quest_id}.json")))
+        && super::storage::apply(
+            economy.clone(),
+            "readAppliedReward",
+            &serde_json::json!([run_id, true]),
+        )
+        .is_ok()
 }
 
 pub fn clear_acknowledged_story_recovery(economy: &mut Value, generation: u64) -> bool {
