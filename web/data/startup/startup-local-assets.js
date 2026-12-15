@@ -3,7 +3,7 @@ import {boundary, ok} from "../../shared/io.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
 import {beginAssetWriterRecovery} from "../storage/asset-writer-state.js";
 import {pendingRecoveryImports, recoverInterruptedImports} from "../storage/recovery-import-journal.js";
-import {recoverInitialOwnership} from "../../economy/offline-economy.js";
+import {clearAcknowledgedStoryReturns, recoverInitialOwnership} from "../../economy/offline-economy.js";
 
 export async function prepareStartupLocalAssets() {
   const checked = await boundary(async () => {
@@ -24,5 +24,9 @@ export async function prepareStartupLocalAssets() {
   if (!economy.ok) return {...economy,
     startupCode:"INITIAL_OWNERSHIP_RECOVERY_FAILED",
     startupMessage:"初回配布の保存を復旧できませんでした。ページを再読み込みしてください。"};
+  const storyReturns = await clearAcknowledgedStoryReturns();
+  if (!storyReturns.ok) return {...storyReturns,
+    startupCode:"STORY_RETURN_RECOVERY_FAILED",
+    startupMessage:"確認済みクエストの帰還情報を整理できませんでした。起動を再試行してください。"};
   return ok(new SceneAssets());
 }

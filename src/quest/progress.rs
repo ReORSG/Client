@@ -192,6 +192,27 @@ pub fn story_quest_return(economy: &Value, run_id: u64, quest: &Value) -> Option
     (context.run_id == run_id && *quest == context.quest_id).then(|| saved.clone())
 }
 
+pub fn clear_acknowledged_story_returns(economy: &mut Value) -> bool {
+    if !economy["quest_entry_pending"].is_null() {
+        return false;
+    }
+    let Some(results) = economy["results"].as_object_mut() else {
+        return false;
+    };
+    let mut changed = false;
+    for result in results.values_mut().filter(|result| {
+        result["result_finalized"] == true
+            && result["outcome"] != "defeat"
+            && result["reward_applied"] == true
+            && result["reward_receipt_acknowledged"] == true
+    }) {
+        if let Some(fields) = result.as_object_mut() {
+            changed |= fields.remove("return_context").is_some();
+        }
+    }
+    changed
+}
+
 /// Call after the explicit return has completed and its checkpoint has been removed.
 pub fn finish_story_quest_return(
     economy: &mut Value,

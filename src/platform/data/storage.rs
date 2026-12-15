@@ -1,6 +1,18 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn clear_acknowledged_story_returns(state: &str) -> String {
+    let result = crate::serialization::json::parse_value(state).map(|mut economy| {
+        if crate::quest::progress::clear_acknowledged_story_returns(&mut economy) {
+            economy
+        } else {
+            serde_json::Value::Null
+        }
+    });
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
 pub fn finish_offline_story_quest_return(
     state: &str,
     generation: &str,

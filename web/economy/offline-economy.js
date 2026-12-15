@@ -219,6 +219,23 @@ export function finishStoryQuestReturn(generation, runId, questId) {
   }));
 }
 
+export async function clearAcknowledgedStoryReturns() {
+  const cleanup = (state, control) => {
+    if (state === undefined || control.pending) return {};
+    deletionPolicy("guard", control, null);
+    const cleaned = JSON.parse(rustCore().clear_acknowledged_story_returns(JSON.stringify(state)));
+    if (!cleaned.ok) throw new Error(cleaned.error);
+    return cleaned.value === null ? {} : {state:cleaned.value};
+  };
+  const result = await boundary(async () => {
+    const needed = await offlineTransaction((state, control) => ({answer:cleanup(state, control).state !== undefined}));
+    if (needed) await withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS],
+      () => offlineTransaction(cleanup, true));
+  });
+  // An active owner may still need its return context.
+  return ["STORAGE_BUSY", "STORAGE_LOCK_UNAVAILABLE"].includes(result.code) ? ok(null) : result;
+}
+
 export async function prepareOfflineEconomy(initialState) {
   return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const copy = await inventoryCopy();
