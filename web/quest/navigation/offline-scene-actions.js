@@ -1,5 +1,20 @@
-import {fail} from "../../shared/io.js";
+import {boundary, fail} from "../../shared/io.js";
+import {readOfflineOwnershipSettings} from "../../economy/offline-economy.js";
 import {readQuestRecovery} from "../storage/quest-storage.js";
+
+export function installInitialOwnershipGate(view, runtime) {
+  const checkEntry = view.checkEntry;
+  view.checkEntry = async (name, signal) => {
+    if (name === "home" && runtime.active?.scene === "title") {
+      signal?.throwIfAborted();
+      const saved = await boundary(readOfflineOwnershipSettings);
+      signal?.throwIfAborted();
+      if (!saved.ok) return saved;
+      if (saved.value.mode === null) return fail("ゲームを始めるには所持モードを確定してください。");
+    }
+    return checkEntry(name, signal);
+  };
+}
 
 export function installHomeRewardGate(view, runtime) {
   const checkEntry = view.checkEntry;

@@ -40,7 +40,8 @@ import {decodeScene} from "./scene/scene-schema.js";
 import {installOfflineHomeView} from "./quest/navigation/offline-home-view.js";
 import {installQuestBattleScene} from "./quest/battle/quest-battle-scene.js";
 import {installLocalControllers} from "./quest/local-controllers.js";
-import {createOfflineSceneVisit, installHomeRewardGate, installOfflineSceneActions} from "./quest/navigation/offline-scene-actions.js";
+import {createOfflineSceneVisit, installHomeRewardGate, installInitialOwnershipGate,
+  installOfflineSceneActions} from "./quest/navigation/offline-scene-actions.js";
 
 const message = document.querySelector("#message");
 const startupProgress = document.querySelector("#startup-progress");
@@ -481,6 +482,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   };
   const homeView = installOfflineHomeView(runtime, {current:isCurrentRuntime});
   installHomeRewardGate(view, runtime);
+  installInitialOwnershipGate(view, runtime);
   const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
     (id, revision) => runRepairableSceneAction(() => runtime.startOfflineQuest(id, revision)),
     checkGameDataRevision,
