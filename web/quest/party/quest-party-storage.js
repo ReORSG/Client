@@ -302,6 +302,8 @@ export class QuestPartyStorage {
       }
     }));
     if (!written.ok) {
+      if (written.exception?.ioStopUnconfirmed)
+        return Object.assign(written, {kind:"recovery_required"});
       if (previous !== null) return written;
       const removed = await boundary(async () => {
         const current = await readFile();

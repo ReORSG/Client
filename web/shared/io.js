@@ -150,7 +150,9 @@ export async function writeFile(directory, name, bytes, beforeCommit) {
     try {
       await writer.abort();
     } catch (abortError) {
-      if (checkingCommit) throw new AggregateError([error, abortError], "書き込みの中断を確認できませんでした。");
+      if (checkingCommit)
+        throw Object.assign(new AggregateError([error, abortError], "書き込みの中断を確認できませんでした。"),
+          {ioStopUnconfirmed:true});
       // A stream that failed during write or close may already be aborted.
     }
     throw error;
