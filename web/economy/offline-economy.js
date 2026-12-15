@@ -73,7 +73,13 @@ export function setAutoSaleLockRank(rank, previous, current) {
 
 async function synchronizeInventory(inventory, copy) {
   const text = JSON.stringify(inventory);
-  if (copy && await (await copy.getFile()).text() === text) return false;
+  if (copy) {
+    try {
+      if (await (await copy.getFile()).text() === text) return false;
+    } catch (error) {
+      if (error.name !== "NotFoundError") throw error;
+    }
+  }
   await requireBuildWritesAllowed();
   const directory = await opfsDirectory(INVENTORY_PATH, true);
   await writeFile(directory, INVENTORY_FILE, text);
