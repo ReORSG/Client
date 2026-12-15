@@ -6,33 +6,40 @@ export async function updateQuestReward(runId, acknowledge, confirmedRecovery = 
   const acquired = await acquireQuestLease();
   if (!acquired.ok) return acquired;
   const storage = acquired.value;
+  let result;
   try {
-    const recovery = await storage.recoveryState();
-    if (!current()) return expiredRewardAction();
-    if (!recovery.ok) return recovery;
-    if (recovery.value.kind !== "reward" || recovery.value.result.quest_run_id !== runId)
-      return await storage.readAppliedReward(runId, acknowledge);
-    if (acknowledge) return await storage.acknowledge(runId, current);
-    if (recovery.value.result.reward_applied !== true && confirmedRecovery === null) {
-      const plan = await storage.rewardRecoveryPlan(runId);
-      if (!plan.ok) return plan;
-      if (plan.value?.read_only) return {
-        ...fail(plan.value.reason), kind:"read_only_recovery",
-      };
-      if (plan.value !== null) return {
-        ...fail("報酬を受け取るための空き容量が不足しています。"),
-        kind: "capacity",
-        plan: plan.value,
-      };
-    }
-    const received = confirmedRecovery === null || recovery.value.result.reward_applied === true
-      ? await storage.receive(runId, current)
-      : await storage.receiveRecovered(runId, confirmedRecovery, current);
-    if (!received.ok) return received;
-    const checked = await storage.recoveryState();
-    const checkpointCleanupError = checked.ok ? checked.value?.result?.checkpointCleanupError : checked.error;
-    return checkpointCleanupError ? ok({...received.value, checkpointCleanupError}) : received;
+    result = await updateWhileLocked(storage, runId, acknowledge, confirmedRecovery, current);
   } finally {
     await storage.release();
   }
+  return current() ? result : expiredRewardAction();
+}
+
+async function updateWhileLocked(storage, runId, acknowledge, confirmedRecovery, current) {
+  const recovery = await storage.recoveryState();
+  if (!current()) return expiredRewardAction();
+  if (!recovery.ok) return recovery;
+  if (recovery.value.kind !== "reward" || recovery.value.result.quest_run_id !== runId)
+    return storage.readAppliedReward(runId, acknowledge);
+  if (acknowledge) return storage.acknowledge(runId, current);
+  if (recovery.value.result.reward_applied !== true && confirmedRecovery === null) {
+    const plan = await storage.rewardRecoveryPlan(runId);
+    if (!current()) return expiredRewardAction();
+    if (!plan.ok) return plan;
+    if (plan.value?.read_only) return {
+      ...fail(plan.value.reason), kind:"read_only_recovery",
+    };
+    if (plan.value !== null) return {
+      ...fail("報酬を受け取るための空き容量が不足しています。"),
+      kind: "capacity",
+      plan: plan.value,
+    };
+  }
+  const received = confirmedRecovery === null || recovery.value.result.reward_applied === true
+    ? await storage.receive(runId, current)
+    : await storage.receiveRecovered(runId, confirmedRecovery, current);
+  if (!received.ok) return received;
+  const checked = await storage.recoveryState();
+  const checkpointCleanupError = checked.ok ? checked.value?.result?.checkpointCleanupError : checked.error;
+  return checkpointCleanupError ? ok({...received.value, checkpointCleanupError}) : received;
 }
