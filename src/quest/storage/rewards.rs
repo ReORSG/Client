@@ -526,7 +526,9 @@ pub(super) fn read_applied_reward(
 }
 
 pub(super) fn is_unacknowledged(result: &Value) -> bool {
-    result["outcome"] != "defeat" && result["reward_receipt_acknowledged"] != true
+    // A confirmation without a persisted receipt still requires recovery validation.
+    result["outcome"] != "defeat"
+        && (result["reward_receipt_acknowledged"] != true || result["reward_applied"] != true)
 }
 
 pub(super) fn pending_reward(state: &Value) -> Result<Value, &'static str> {
