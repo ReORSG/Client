@@ -4,6 +4,7 @@ import {confirmPlistSpriteFiles} from "../../graphics/atlas/plist-sprite.js";
 import {confirmAnimationFiles} from "../../graphics/animation-assets.js";
 import {confirmCriticalSceneBindings} from "../../scene/startup/critical-assets.js";
 import {decodeCriticalSceneBindings} from "../../scene/scene-schema.js";
+import {isActiveBuildWritable} from "../client-build/client-build-storage.js";
 import {CHARACTER_FALLBACK} from "./asset-source.js";
 
 export async function checkInitialSceneResourceFiles(sceneIndex, readScene, assets, signal, onProgress) {
@@ -69,11 +70,12 @@ export async function checkInitialSceneResourceFiles(sceneIndex, readScene, asse
 }
 
 export async function prepareStartupGameData({
-  gameAssets, files, readScene, sceneIndex, wasm, recoveryAssets, hasSource, networkOnly,
+  gameAssets, files, readScene, sceneIndex, activeBuild, wasm, recoveryAssets, hasSource, networkOnly,
   pendingDeletion, firstConnection, signal, startupDownloadCancel, onProgress,
   onVerifiedInitial,
 }) {
   let initiallyPrepared = null;
+  let initialResources = null;
   if (!pendingDeletion) {
     const attempt = await boundary(() => gameAssets.prepareCharacterFallback(
       files.find(entry => entry.path === CHARACTER_FALLBACK.slice(2)),
@@ -98,22 +100,37 @@ export async function prepareStartupGameData({
     if (firstConnection) {
       if (initiallyPrepared?.ok === false) return {...initiallyPrepared, setup:true};
       if (publication && publication.stored !== publication.total) return {ok:false, setup:true, publication};
-      const resources = await checkInitialSceneResourceFiles(sceneIndex, readScene, recoveryAssets, signal,
-        (complete, total) => onProgress?.("初回起動に必要な素材を確認しています…", complete, total));
-      if (!resources.ok) return {...resources, setup:true,
-        startupCode:"INITIAL_SCENE_RESOURCE_UNAVAILABLE",
-        startupMessage:"初回起動に必要な素材を確認できませんでした。"};
+      const dictionary = await recoveryAssets.assetImportDictionaryGeneration();
+      initialResources = recoveryAssets.trackAdmissionAssets(signal);
+      initialResources.registerAssetCheck(async () => {
+        if (dictionary !== null && dictionary === await recoveryAssets.assetImportDictionaryGeneration() &&
+            await isActiveBuildWritable(activeBuild)) return ok(null);
+        return fail("初回確認中に配布データまたは素材辞書が変更されました。");
+      });
+      const attempt = await boundary(() => checkInitialSceneResourceFiles(sceneIndex, readScene, recoveryAssets, signal,
+        (complete, total) => onProgress?.("初回起動に必要な素材を確認しています…", complete, total)));
+      const resources = attempt.ok ? attempt.value : attempt;
+      if (!resources.ok) {
+        initialResources.close();
+        return initialResourceFailure(resources);
+      }
     }
     if (initiallyPrepared?.ok && (!publication || publication.stored === publication.total))
       await onVerifiedInitial?.();
     const checked = await checkSavedTitle(readScene, wasm, recoveryAssets, signal);
     if (!checked.ok) {
+      initialResources?.close();
       const initialTitlePending = initiallyPrepared?.ok !== false &&
         (!publication || publication.stored === publication.total);
       return {...checked, setup:firstConnection, initialTitlePending, publication};
     }
   }
-  return ok(initiallyPrepared);
+  return {...ok(initiallyPrepared), initialResources};
+}
+
+export function initialResourceFailure(failure) {
+  return {...failure, setup:true, startupCode:"INITIAL_SCENE_RESOURCE_UNAVAILABLE",
+    startupMessage:"初回起動に必要な素材を確認できませんでした。"};
 }
 
 export async function checkSavedTitle(readScene, wasm, assets, signal) {

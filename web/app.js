@@ -14,7 +14,7 @@ import {recordActiveClientVersion} from "./data/client-build/client-build-startu
 import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
 import {GameAssets} from "./data/game-assets/game-assets.js";
 import {showMasterDiagnostics} from "./data/game-assets/game-data-diagnostics.js";
-import {prepareStartupGameData} from "./data/game-assets/startup-game-data.js";
+import {initialResourceFailure, prepareStartupGameData} from "./data/game-assets/startup-game-data.js";
 import {installGameplayEntry} from "./scene/gameplay-entry.js";
 import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery} from "./data/startup/startup-recovery-ui.js";
 import {checkGameDataRevision as checkPublishedGameDataRevision} from "./data/game-assets/game-data-revision.js";
@@ -246,14 +246,24 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const pendingDeletion = savedDeletion.ok && savedDeletion.value.control.pending;
   const preparedGameData = await prepareStartupGameData({
     gameAssets, files: distribution.value.files, readScene: (name, readSignal) => distribution.value.readScene(name, readSignal),
-    sceneIndex, wasm, recoveryAssets, hasSource: source !== null, networkOnly, pendingDeletion, firstConnection,
+    sceneIndex, activeBuild:versioned, wasm, recoveryAssets, hasSource: source !== null, networkOnly, pendingDeletion, firstConnection,
     signal, startupDownloadCancel,
     onProgress:firstConnection ? (task, complete, total, bytes) => startupTask(signal, task, complete, total, bytes) : reportProgress,
   });
   signal.throwIfAborted();
   if (!preparedGameData.ok) return preparedGameData;
   const initiallyPrepared = preparedGameData.value;
-  if (request) await request.ready;
+  const initialResources = preparedGameData.initialResources;
+  try {
+    if (request) await request.ready;
+    if (initialResources) {
+      const attempt = await boundary(() => initialResources.verify());
+      const verified = attempt.ok ? attempt.value : attempt;
+      if (!verified.ok) return initialResourceFailure(verified);
+    }
+  } finally {
+    initialResources?.close();
+  }
   signal.throwIfAborted();
   title.start();
   signal.throwIfAborted();
