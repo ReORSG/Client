@@ -134,7 +134,7 @@ impl Runtime {
                 &reference,
                 |scene| self.index.contains_key(scene.as_str()),
                 |condition| conditions.is_none_or(|names| names.contains(condition)),
-            )? {
+            ) {
                 return Ok(issue);
             }
         }

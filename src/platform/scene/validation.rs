@@ -1,8 +1,6 @@
 use crate::platform::response;
-use scene_logic::{
-    document::{TransitionBinding, TransitionBindingError},
-    transition::RouteError,
-};
+use crate::ui::scene::ParsedTransition;
+use scene_logic::transition::RouteError;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
@@ -45,18 +43,9 @@ pub fn resolve_transition(text: &str, condition_values: &str) -> String {
         let value: Value = crate::serialization::json::parse(text)?;
         let conditions: BTreeMap<String, bool> =
             crate::serialization::json::parse(condition_values)?;
-        let binding = TransitionBinding::parse(&value).map_err(|error| match error {
-            TransitionBindingError::Routes(RouteError::InvalidCount) => "invalid routes",
-            TransitionBindingError::Scene if value["mode"] == "normal" => {
-                "invalid scene destination"
-            }
-            TransitionBindingError::Scene
-            | TransitionBindingError::Condition
-            | TransitionBindingError::Routes(_) => "invalid conditional route",
-            _ => "invalid transition shape",
-        })?;
+        let binding = ParsedTransition::parse(&value)?;
         let destination = binding
-            .as_transition()
+            .binding()
             .resolve(|condition| conditions.get(condition).copied())
             .map_err(|error| match error {
                 RouteError::UnboundCondition(name) => format!("unbound condition: {name}"),

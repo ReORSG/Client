@@ -1,6 +1,6 @@
 use scene_logic::transition::{Route as SharedRoute, RouteError, Transition as SharedTransition};
 use scene_logic::{
-    document::{SceneDocument, attached_text},
+    document::{SceneDocument, TransitionBinding, TransitionBindingError, attached_text},
     transition::SceneName,
 };
 use serde::{Deserialize, Serialize};
@@ -59,6 +59,11 @@ pub enum Transition {
 pub struct Route {
     pub condition: String,
     pub scene: String,
+}
+
+pub(crate) struct ParsedTransition<'a> {
+    value: &'a Value,
+    binding: TransitionBinding<'a>,
 }
 
 impl Scene {
@@ -226,7 +231,7 @@ impl Scene {
         Ok(())
     }
 
-    pub(crate) fn button_transitions(&self) -> Result<Vec<(String, Transition)>, String> {
+    pub(crate) fn button_transitions(&self) -> Result<Vec<(String, ParsedTransition<'_>)>, String> {
         let mut transitions = Vec::new();
         for (name, button) in &self.assets.ui.button {
             collect_button_transition(name, button, &mut transitions)?;
@@ -395,21 +400,18 @@ fn remove_title_gameplay_hide_events(toggle: &mut Value, removed: &BTreeSet<Stri
     });
 }
 
-fn collect_button_transition(
+fn collect_button_transition<'a>(
     name: &str,
-    button: &Value,
-    transitions: &mut Vec<(String, Transition)>,
+    button: &'a Value,
+    transitions: &mut Vec<(String, ParsedTransition<'a>)>,
 ) -> Result<(), String> {
     validate_button_appearance(button).map_err(|error| format!("ui.button.{name}: {error}"))?;
     if button.get("action").is_some() {
         return Err(format!("ui.button.{name}: Scene v52 has no action key"));
     }
     if let Some(value) = button.get("transition") {
-        let transition: Transition = serde_json::from_value(value.clone())
-            .map_err(|error| format!("ui.button.{name}: {error}"))?;
-        transition
-            .validate()
-            .map_err(|error| format!("ui.button.{name}: {error}"))?;
+        let transition =
+            ParsedTransition::parse(value).map_err(|error| format!("ui.button.{name}: {error}"))?;
         transitions.push((format!("ui.button.{name}"), transition));
     }
     Ok(())
@@ -533,10 +535,10 @@ fn shown_assets(entry: &Value) -> impl Iterator<Item = &Value> {
         .map(|event| &event["asset"])
 }
 
-fn collect_shown_transitions(
-    toggle: &Value,
+fn collect_shown_transitions<'a>(
+    toggle: &'a Value,
     depth: usize,
-    transitions: &mut Vec<(String, Transition)>,
+    transitions: &mut Vec<(String, ParsedTransition<'a>)>,
 ) -> Result<(), String> {
     for asset in shown_assets(toggle) {
         if depth == MAX_ASSET_DEPTH {
@@ -658,33 +660,51 @@ impl Transition {
                 })
         })
     }
+}
+
+impl<'a> ParsedTransition<'a> {
+    pub(crate) fn parse(value: &'a Value) -> Result<Self, &'static str> {
+        let binding = TransitionBinding::parse(value).map_err(|error| match error {
+            TransitionBindingError::Routes(RouteError::InvalidCount) => "invalid routes",
+            TransitionBindingError::Scene if value["mode"] == "normal" => {
+                "invalid scene destination"
+            }
+            TransitionBindingError::Scene
+            | TransitionBindingError::Condition
+            | TransitionBindingError::Routes(_) => "invalid conditional route",
+            _ => "invalid transition shape",
+        })?;
+        Ok(Self { value, binding })
+    }
+
+    pub(crate) fn binding(&self) -> SharedTransition<'_> {
+        self.binding.as_transition()
+    }
 
     pub(super) fn reference_issue(
         &self,
         reference: &str,
         known_scene: impl Fn(SceneName<'_>) -> bool,
         known_condition: impl Fn(&str) -> bool,
-    ) -> Result<Option<Value>, String> {
-        self.with_shared(|transition| {
-            let errors = transition.diagnostics(known_scene, known_condition);
-            if errors.is_empty() {
-                return Ok(None);
-            }
-            Ok(match self {
-                Self::Normal { scene } => Some(serde_json::json!({"reference":reference,"scene":scene})),
-                Self::Conditional { routes } => routes.iter().find_map(|route| {
-                    let missing_scene = errors.iter().any(|error| {
-                        matches!(error, RouteError::MissingScene(scene) if scene.as_str() == route.scene)
-                    });
-                    let missing_condition = errors.iter().any(|error| {
-                        matches!(error, RouteError::UnboundCondition(condition) if *condition == route.condition)
-                    });
-                    (missing_scene || missing_condition).then(|| serde_json::json!({
-                        "reference":reference,"scene":route.scene,"condition":route.condition,
-                        "missingScene":missing_scene,"missingCondition":missing_condition,
-                    }))
-                }),
-            })
+    ) -> Option<Value> {
+        let errors = self.binding().diagnostics(known_scene, known_condition);
+        if errors.is_empty() {
+            return None;
+        }
+        if self.value["mode"] == "normal" {
+            return Some(serde_json::json!({"reference":reference,"scene":self.value["scene"]}));
+        }
+        self.value["routes"].as_array()?.iter().find_map(|route| {
+            let missing_scene = errors.iter().any(|error| {
+                matches!(error, RouteError::MissingScene(scene) if route["scene"] == scene.as_str())
+            });
+            let missing_condition = errors.iter().any(|error| {
+                matches!(error, RouteError::UnboundCondition(condition) if route["condition"] == *condition)
+            });
+            (missing_scene || missing_condition).then(|| serde_json::json!({
+                "reference":reference,"scene":route["scene"],"condition":route["condition"],
+                "missingScene":missing_scene,"missingCondition":missing_condition,
+            }))
         })
     }
 }
