@@ -47,7 +47,7 @@ async function prepareDictionaries({
     signal.throwIfAborted();
     if (error.supportCode === STARTUP_DICTIONARY_BUILD_CHANGED) throw error;
     if (networkOnly) {
-      const repaired = await repairSavedDictionaryRelease({signal, onProgress});
+      const repaired = await repairSavedDictionaryRelease({signal, onProgress, expectedBuild:activeBuild});
       signal.throwIfAborted();
       if (repaired && !repaired.ok) return repaired;
       if (repaired?.ok || (!activeBuild && await repairActiveDictionaryGeneration())) {

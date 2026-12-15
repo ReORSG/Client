@@ -2,7 +2,7 @@ import {assetPolicy, boundary, digest, fail, ok, opfsDirectory, readDirectoryFil
   writeFile} from "../../shared/io.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
-import {selectedClientBuild} from "../client-build/client-build-storage.js";
+import {isActiveBuildWritable, selectedClientBuild} from "../client-build/client-build-storage.js";
 import {verifiedBytes} from "../distribution/distribution-files.js";
 import {GENERATIONS_PATH} from "./dictionary-generation-files.js";
 import {readActiveRecord, syncDictionaryPointer} from "./dictionary-pointer.js";
@@ -31,19 +31,16 @@ async function checkReplacementDictionary(failure, active, signal, onProgress) {
     candidateVersion:version, candidateDiagnostic:"candidate_files_verified"};
 }
 
-export async function repairSavedDictionaryRelease({signal, onProgress = () => {}} = {}) {
-  const selected = selectedClientBuild();
+export async function repairSavedDictionaryRelease({
+  signal, onProgress = () => {}, expectedBuild = selectedClientBuild(),
+} = {}) {
   const readActive = async () => {
-    if (selected) {
-      const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
-      if (selectedClientBuild() !== selected || pending || preparing || dictionaryJournal ||
-          active?.id !== selected.id || active?.manifestHash !== selected.manifestHash ||
-          active?.active_revision !== selected.active_revision ||
-          active?.dictionary?.generation_id !== selected.dictionary?.generation_id ||
-          active?.dictionary?.manifest_sha256 !== selected.dictionary?.manifest_sha256)
-        throw Object.assign(new Error("使用中の素材辞書が変更されました。"),
-          {supportCode:"ASSET_DICTIONARY_REPAIR_FAILED", reason:"dictionary_generation_changed"});
-      const record = assetPolicy("dictionaryGeneration", JSON.stringify(active.dictionary));
+    if (selectedClientBuild() !== expectedBuild ||
+        (expectedBuild && (!await isActiveBuildWritable(expectedBuild) || selectedClientBuild() !== expectedBuild)))
+      throw Object.assign(new Error("使用中の素材辞書が変更されました。"),
+        {supportCode:"ASSET_DICTIONARY_REPAIR_FAILED", reason:"dictionary_generation_changed"});
+    if (expectedBuild) {
+      const record = assetPolicy("dictionaryGeneration", JSON.stringify(expectedBuild.dictionary));
       if (!record.ok) throw new Error(record.error);
       return record.value;
     }
@@ -108,7 +105,7 @@ export async function repairSavedDictionaryRelease({signal, onProgress = () => {
         return {...fail("保存した辞書目録の読戻しに失敗しました。"), diagnostic:"dictionary_manifest_readback_failed"};
     }
     signal?.throwIfAborted();
-    if (selected) await syncDictionaryPointer(current);
+    if (expectedBuild) await syncDictionaryPointer(await readActive());
     return ok(null);
   });
 }
