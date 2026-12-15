@@ -1,7 +1,8 @@
 use super::Outcome;
 use crate::serialization::value::number;
 use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
-use scene_logic::uv::UvRect;
+use scene_logic::uv::{TextureSize, UvRect};
+use scene_logic::window::{Fill, OutputLimits, SliceMode, Window};
 use serde_json::{Value, json};
 
 fn num(value: &Value) -> Result<f64, &'static str> {
@@ -95,21 +96,19 @@ fn viewport(width: f64, height: f64, inset: &Value) -> Outcome {
         "left":left,"top":top,"width":width,"height":height}))
 }
 
-fn uv_rect(uv: Option<&Value>) -> Result<[f64; 4], &'static str> {
+fn uv_rect(uv: Option<&Value>) -> Result<UvRect, &'static str> {
     let Some(uv) = uv else {
-        return Ok(UvRect::FULL.edges());
+        return Ok(UvRect::FULL);
     };
     let u0 = num(&uv["u0"])?;
     let u1 = num(&uv["u1"])?;
     let v0 = num(&uv["v0"])?;
     let v1 = num(&uv["v1"])?;
-    UvRect::new([u0, v0, u1, v1])
-        .map(UvRect::edges)
-        .ok_or("scene_definition_error: invalid UV")
+    UvRect::new([u0, v0, u1, v1]).ok_or("scene_definition_error: invalid UV")
 }
 
 fn image(image: &Value, data: &Value) -> Outcome {
-    let [u0, v0, u1, v1] = uv_rect(data.get("uv").filter(|uv| !uv.is_null()))?;
+    let [u0, v0, u1, v1] = uv_rect(data.get("uv").filter(|uv| !uv.is_null()))?.edges();
     // Selected image extent = texture dimensions * normalized UV span.
     let width = num(&image["width"])? * (u1 - u0);
     let height = num(&image["height"])? * (v1 - v0);
@@ -136,98 +135,96 @@ fn background(image: &Value) -> Outcome {
 
 const INVALID_SLICE: &str = "scene_definition_error: invalid slice";
 
-struct WindowDimensions {
-    output: [f64; 2],
-    edges: [[f64; 2]; 2],
-}
+// Client renders slice patches directly and does not allocate a raster of the output size.
+const WINDOW_LIMITS: OutputLimits = OutputLimits {
+    max_side: u32::MAX,
+    max_pixels: u64::MAX,
+};
 
 pub(crate) fn validate_window(data: &Value) -> Result<(), &'static str> {
-    window_dimensions(data).map(drop)
+    read_window(data)?
+        .0
+        .output_size(WINDOW_LIMITS)
+        .map(|_| ())
+        .map_err(|_| INVALID_SLICE)
 }
 
-fn window_dimensions(data: &Value) -> Result<WindowDimensions, &'static str> {
-    uv_rect(data.get("uv"))?;
-    let size = [num(&data["size"]["width"])?, num(&data["size"]["height"])?];
-    let edges = [
-        [num(&data["slice"]["left"])?, num(&data["slice"]["right"])?],
-        [num(&data["slice"]["top"])?, num(&data["slice"]["bottom"])?],
-    ];
-    let split = match data.get("slice_mode").map(Value::as_str) {
-        None | Some(Some("nine")) => [true, true],
-        Some(Some("horizontal")) => [true, false],
-        Some(Some("vertical")) => [false, true],
-        _ => return Err(INVALID_SLICE),
-    };
-    if !matches!(data["fill"].as_str(), Some("repeat" | "stretch"))
-        || data["alpha"] != "source"
-        || data.get("source").is_some()
-    {
+fn pixel_dimension(value: &Value) -> Result<u32, &'static str> {
+    let value = num(value)?;
+    if !(0.0..=f64::from(u32::MAX)).contains(&value) || value.fract() != 0.0 {
         return Err(INVALID_SLICE);
     }
-    let mut output = [0.0; 2];
-    for (axis, key) in ["sx", "sy"].into_iter().enumerate() {
-        let [first, last] = edges[axis];
-        let minimum = first + last + 1.0;
-        let scale = data.get(key).map_or(Ok(1.0), num)?;
-        // Destination extent = round_ties_even(authored extent * axis scale).
-        output[axis] = (size[axis] * scale).round_ties_even();
-        if edges[axis].iter().any(|edge| {
-            if split[axis] {
-                *edge < 1.0 || edge.fract() != 0.0
-            } else {
-                *edge != 0.0
-            }
-        }) || size[axis].fract() != 0.0
-            || !(minimum..=8192.0).contains(&size[axis])
-            || !output[axis].is_finite()
-            || output[axis] < minimum
-        {
-            return Err(INVALID_SLICE);
-        }
+    Ok(value as u32)
+}
+
+fn read_window(data: &Value) -> Result<(Window, UvRect), &'static str> {
+    let uv = uv_rect(data.get("uv"))?;
+    let size = [
+        pixel_dimension(&data["size"]["width"])?,
+        pixel_dimension(&data["size"]["height"])?,
+    ];
+    let edges = [
+        [
+            pixel_dimension(&data["slice"]["left"])?,
+            pixel_dimension(&data["slice"]["right"])?,
+        ],
+        [
+            pixel_dimension(&data["slice"]["top"])?,
+            pixel_dimension(&data["slice"]["bottom"])?,
+        ],
+    ];
+    let mode = match data.get("slice_mode").map(Value::as_str) {
+        None | Some(Some("nine")) => SliceMode::Nine,
+        Some(Some("horizontal")) => SliceMode::Horizontal,
+        Some(Some("vertical")) => SliceMode::Vertical,
+        _ => return Err(INVALID_SLICE),
+    };
+    let fill = match data["fill"].as_str() {
+        Some("repeat") => Fill::Repeat,
+        Some("stretch") => Fill::Stretch,
+        _ => return Err(INVALID_SLICE),
+    };
+    if data["alpha"] != "source" || data.get("source").is_some() {
+        return Err(INVALID_SLICE);
     }
-    Ok(WindowDimensions { output, edges })
+    let scale = [
+        data.get("sx").map_or(Ok(1.0), num)?,
+        data.get("sy").map_or(Ok(1.0), num)?,
+    ];
+    Ok((
+        Window {
+            size,
+            scale,
+            edges,
+            mode,
+            fill,
+        },
+        uv,
+    ))
 }
 
 fn window(image: &Value, data: &Value) -> Outcome {
-    let WindowDimensions {
-        output: [width, height],
-        edges: [[left, right], [top, bottom]],
-    } = window_dimensions(data)?;
-    let iw = num(&image["width"])?;
-    let ih = num(&image["height"])?;
-    let [u0, v0, u1, v1] = uv_rect(data.get("uv"))?;
-    // Source edges are restored individually to integer pixels using nearest-even rounding.
-    let x0 = (u0 * iw).round_ties_even();
-    let x1 = (u1 * iw).round_ties_even();
-    let y0 = (v0 * ih).round_ties_even();
-    let y1 = (v1 * ih).round_ties_even();
-    if x1 - x0 < left + right + 1.0 || y1 - y0 < top + bottom + 1.0 {
-        return Err(INVALID_SLICE);
-    }
-    let xs = [x0, x0 + left, x1 - right, x1];
-    let ys = [y0, y0 + top, y1 - bottom, y1];
-    let dx = [0.0, left, width - right, width];
-    let dy = [0.0, top, height - bottom, height];
-    let repeat = data["fill"] == "repeat";
-    let mut patches = Vec::with_capacity(9);
-    for row in 0..3 {
-        for col in 0..3 {
-            // Patch extent is the difference of adjacent edges; UV = source edge / texture extent.
-            let sw = xs[col + 1] - xs[col];
-            let sh = ys[row + 1] - ys[row];
-            if sw == 0.0 || sh == 0.0 {
-                continue;
-            }
-            let dw = dx[col + 1] - dx[col];
-            let dh = dy[row + 1] - dy[row];
-            let tile_x = repeat && col == 1 && left > 0.0;
-            let tile_y = repeat && row == 1 && top > 0.0;
-            // Repetition count = destination extent / source tile extent; one quad per patch.
-            patches.push(json!({"x":dx[col],"y":dy[row],"width":dw,"height":dh,
-            "u0":xs[col]/iw,"v0":ys[row]/ih,"u1":xs[col+1]/iw,"v1":ys[row+1]/ih,
-            "repeatX":if tile_x {dw/sw} else {1.0},
-            "repeatY":if tile_y {dh/sh} else {1.0},"tiled":repeat}));
-        }
-    }
+    let (window, uv) = read_window(data)?;
+    let texture = TextureSize::new(
+        pixel_dimension(&image["width"])?,
+        pixel_dimension(&image["height"])?,
+    )
+    .ok_or(INVALID_SLICE)?;
+    let geometry = window
+        .geometry(texture, uv, WINDOW_LIMITS)
+        .map_err(|_| INVALID_SLICE)?;
+    let [width, height] = geometry.size.map(f64::from);
+    let patches: Vec<_> = geometry
+        .patches
+        .into_iter()
+        .map(|patch| {
+            let [x, y] = patch.origin.map(f64::from);
+            let [width, height] = patch.size.map(f64::from);
+            let [u0, v0, u1, v1] = patch.uv.edges();
+            let [repeat_x, repeat_y] = patch.repetitions;
+            json!({"x":x,"y":y,"width":width,"height":height,"u0":u0,"v0":v0,"u1":u1,"v1":v1,
+            "repeatX":repeat_x,"repeatY":repeat_y,"tiled":window.fill == Fill::Repeat})
+        })
+        .collect();
     Ok(json!({"width":width,"height":height,"patches":patches}))
 }
