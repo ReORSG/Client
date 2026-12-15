@@ -203,6 +203,13 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         Ok(false)
     );
     assert_eq!(started["story_read_flags"]["11101"], true);
+    use reorsg_client::quest::progress::story_quest_return;
+    assert_eq!(
+        story_quest_return(&started, 2, &json!(11101)),
+        Some(started["quest_return_pending"].clone())
+    );
+    assert!(story_quest_return(&started, 2, &json!(11103)).is_none());
+    assert!(story_quest_return(&started, 1, &json!(11101)).is_none());
     use reorsg_client::quest::progress::carry_story_quest_return_on_continue;
     let mut continued = started.clone();
     continued["quest_entry_pending"] = json!({"old_run_id":1,"new_run_id":3,"quest_id":11101});

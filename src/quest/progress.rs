@@ -164,14 +164,15 @@ pub(crate) fn take_story_quest_return(
     run_id: u64,
     quest: &Value,
 ) -> Option<Value> {
-    let saved = &economy[QUEST_RETURN_PENDING];
-    let context = StoryQuestReturn::deserialize(saved).ok()?;
-    if context.run_id != run_id || *quest != context.quest_id {
-        return None;
-    }
-    let return_context = saved.clone();
+    let return_context = story_quest_return(economy, run_id, quest)?;
     economy[QUEST_RETURN_PENDING] = Value::Null;
     Some(return_context)
+}
+
+pub fn story_quest_return(economy: &Value, run_id: u64, quest: &Value) -> Option<Value> {
+    let saved = &economy[QUEST_RETURN_PENDING];
+    let context = StoryQuestReturn::deserialize(saved).ok()?;
+    (context.run_id == run_id && *quest == context.quest_id).then(|| saved.clone())
 }
 
 /// An existing viewing request must finish or be resolved before unrelated admission.

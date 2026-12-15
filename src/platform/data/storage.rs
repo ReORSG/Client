@@ -201,6 +201,28 @@ pub fn quest_storage(state: &str, operation: &str, args: &str) -> String {
                     crate::quest::progress::fixed_clear_reward_eligible(economy, quest_id)?;
                 result["answer"] = serde_json::Value::Bool(!eligible);
             }
+            // Defeat stays recoverable and may become a Continue, so keep its context pending.
+            let defeated = match operation {
+                "finalizeDefeat" => Some(&result["answer"]),
+                "recovery" if result["answer"]["kind"] == "defeat_confirmation" => {
+                    Some(&result["answer"]["result"])
+                }
+                _ => None,
+            };
+            if let Some(defeated) = defeated
+                && let Some(run_id) = defeated["quest_run_id"].as_u64()
+                && let Some(context) = crate::quest::progress::story_quest_return(
+                    &result["state"],
+                    run_id,
+                    &defeated["quest_id"],
+                )
+            {
+                if operation == "recovery" {
+                    result["answer"]["result"]["return_context"] = context;
+                } else {
+                    result["answer"]["return_context"] = context;
+                }
+            }
             Ok(result)
         });
     if operation == "recovery"
