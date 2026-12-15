@@ -213,10 +213,21 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
   if (current && !current()) return cancelBeforeJournal();
   const journal = new TextEncoder().encode(record.value);
   const journalWrite = await boundary(async () => {
-    await writeFile(directory, checkpointWriteJournal, journal);
+    await writeFile(directory, checkpointWriteJournal, journal, requireCurrent);
     if (!await checkpointBytesMatch(directory, checkpointWriteJournal, journal))
       throw new Error("再開データの中断記録を検証できませんでした");
   });
+  if (journalWrite.exception === cancellation) {
+    const stopped = await boundary(async () => {
+      const placeholder = await optionalCheckpointBytes(directory, checkpointWriteJournal);
+      if (placeholder === null) return;
+      if (placeholder.length !== 0)
+        throw new Error("未確定の書込みジャーナルを確認できませんでした。");
+      await directory.removeEntry(checkpointWriteJournal);
+    });
+    return stopped.ok ? cancelBeforeJournal()
+      : checkpointRecoveryFailure(stopped, "cancel_checkpoint_journal", checkpointWriteJournal);
+  }
   if (!journalWrite.ok) return checkpointRecoveryFailure(journalWrite, "write_checkpoint_journal", checkpointWriteJournal);
   if (current && !current()) {
     const finished = await boundary(() => finishCheckpointWrite(directory, previousBytes !== null));
