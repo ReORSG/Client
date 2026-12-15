@@ -1,5 +1,6 @@
 use super::View;
 use crate::serialization::value::{Outcome, number};
+use scene_logic::{button::pressed_transform, geometry::Affine};
 use serde_json::{Value, json};
 
 const IDLE: &str = "idle";
@@ -62,10 +63,17 @@ impl View {
                 .and_then(|model| number(&model["data"]["press_scale"]))
         {
             let mut draw = node["matrix"].clone();
-            // Uniform local press scale multiplies only the linear terms of the affine matrix.
-            for index in 0..4 {
-                draw[index] = json!(number(&draw[index]).ok_or("Invalid matrix")? * scale);
-            }
+            let idle =
+                serde_json::from_value::<[f64; 6]>(draw.clone()).map_err(|_| "Invalid matrix")?;
+            let draw_transform =
+                pressed_transform(Affine(idle), scale).ok_or("Invalid press scale")?;
+            let [a, b, c, d, _, _] = draw_transform.0;
+            draw.as_array_mut().ok_or("Invalid matrix")?[..4].clone_from_slice(&[
+                json!(a),
+                json!(b),
+                json!(c),
+                json!(d),
+            ]);
             node["drawMatrix"] = draw;
         }
         Ok(json!({"sprite": sprite, "node": node}))
