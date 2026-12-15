@@ -2511,7 +2511,9 @@ test("Rust Scene state releases failed transitions and validates binding identit
     ready({ok:true});
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(reads,[]);
-    const scene={scene:"title",assets:{ui:{button:{start:{}},"toggle button":{}}}};
+    const scene={version:2,scene:"title",assets:{bgm:{},se:{},background:{},animation:{},
+      ui:{image:{},button:{start:{}},"toggle button":{},window:{}}},
+      asset_order:["ui.button.start"],critical:[],prefetch:[]};
     const execute=()=>({ok:true,value:null});
     assert.equal(runtime.registerBinding(scene,"ui.button.start",execute).ok,true);
     const bindings=resolveBindings({[id]:{start:{action:"start"}}},new Map([["title",scene]]),new Map([["title",id]]),new Map([["start",{kind:"button",execute}]]));
@@ -2532,7 +2534,7 @@ test("Rust Scene state releases failed transitions and validates binding identit
     scene.assets.ui["toggle button"].start = {};
     assert.equal(resolveBindings(registry,scenes,index,new Map([["start",sceneHandler]])).ok,false);
     delete scene.assets.ui["toggle button"].start;
-    const childOnly = {scene:"title",assets:{ui:{button:{},
+    const childOnly = {...scene,assets:{...scene.assets,ui:{...scene.assets.ui,button:{},
       "toggle button":{menu:{events:[{type:"show",asset:{group:"button",name:"start",data:{}}}]}}}}};
     assert.equal(resolveBindings(registry,new Map([["title",childOnly]]),index,
       new Map([["start",sceneHandler]])).ok,false);

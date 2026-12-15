@@ -1,5 +1,6 @@
 use crate::serialization::json::canonical_positive_safe_u64;
-use scene_logic::bindings::{BindingError, Control, Controls, Handler, InteractiveKind};
+use scene_logic::bindings::{BindingError, Handler, InteractiveKind};
+use scene_logic::document::SceneDocument;
 use scene_logic::transition::SceneName;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -65,18 +66,11 @@ pub fn resolve(input: &Value) -> Result<Value, &'static str> {
                 Ok((name.as_str(), action))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let controls = Controls::new(CONTROL_KINDS.into_iter().flat_map(|(label, kind)| {
-            scene["assets"]["ui"][label]
-                .as_object()
-                .into_iter()
-                .flatten()
-                .map(move |(name, entry)| Control {
-                    name,
-                    kind,
-                    root: true,
-                    has_transition: entry.get("transition").is_some(),
-                })
-        }));
+        let document: SceneDocument = serde_json::from_value(scene.clone())
+            .map_err(|_| "Action対応表のScene定義が不正です")?;
+        let controls = document
+            .control_index()
+            .map_err(|_| "Action対応表のScene定義が不正です")?;
         let resolved = controls
             .actions(scene_id, actions, &handlers)
             .map_err(binding_error)?;
