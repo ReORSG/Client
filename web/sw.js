@@ -299,6 +299,10 @@ async function readBootstrapState() {
   const failure = isFixedManifest(manifest) && manifest.client_build_id === active.id
     ? await fixedBuildShellFailure(cache, manifest)
     : {reason:legacy ? "legacy_build_requires_recovery" : "active_manifest_unverified", path:MANIFEST};
+  const latest = await self.reorsgClientBuildState();
+  if (latest.pending || latest.active?.id !== active.id || latest.active.manifestHash !== active.manifestHash ||
+      latest.active.cacheName !== active.cacheName || latest.active.active_revision !== active.active_revision)
+    return {ok:false, reason:"active_build_changed"};
   const ready = failure === null;
   return {ok:true, ready, hasActive:true, pending:Boolean(pending),
     fixedBuildId:ready ? active.id : null, ...failure};
