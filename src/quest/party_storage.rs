@@ -17,6 +17,16 @@ pub struct InitialQuestEconomy {
     pub party_payload: Value,
 }
 
+impl InitialQuestEconomy {
+    pub fn verify_party_readback(&self, text: &str) -> Result<(), String> {
+        let actual = crate::serialization::json::parse_value(text)?;
+        if actual != self.party_payload {
+            return Err("初期クエスト編成の保存内容が確定した編成と一致しません。".into());
+        }
+        Ok(())
+    }
+}
+
 pub fn prepare_initial_quest_economy(
     sources: &Sources,
     ownership: super::storage::InitialOwnership<'_>,

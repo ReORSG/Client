@@ -57,6 +57,23 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     };
     let prepared =
         prepare_initial_quest_economy(&initial_sources, InitialOwnership::Standard).unwrap();
+    assert!(
+        prepared
+            .verify_party_readback(&prepared.party_payload.to_string())
+            .is_ok()
+    );
+    let mut incorrect = prepared.party_payload.clone();
+    incorrect["parties"][7]["members"][0]["owned_instance_id"] = json!(99);
+    assert!(
+        prepared
+            .verify_party_readback(&incorrect.to_string())
+            .is_err()
+    );
+    let duplicate_revision = format!(
+        r#"{{"revision":1,{}"#,
+        &prepared.party_payload.to_string()[1..]
+    );
+    assert!(prepared.verify_party_readback(&duplicate_revision).is_err());
     let economy = prepared.economy;
     let initial = prepared.party_payload;
     assert_eq!(initial["schema_version"], 6);
