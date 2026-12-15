@@ -10,7 +10,11 @@ use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn initial_scene_names(text: &str) -> Result<Value, &'static str> {
+pub(super) fn initial_scene_names(
+    text: &str,
+    manifest_paths: &Value,
+) -> Result<Value, &'static str> {
+    use super::distribution::SCENE_DIRECTORY;
     use scene_logic::index::SceneIndexDocument;
     use sha2::{Digest, Sha256};
 
@@ -24,6 +28,29 @@ pub(super) fn initial_scene_names(text: &str) -> Result<Value, &'static str> {
         .collect::<Vec<_>>();
     if names.is_empty() {
         return Err("Empty initial Scene index");
+    }
+    let expected: BTreeSet<_> = names
+        .iter()
+        .map(|name| format!("{SCENE_DIRECTORY}{name}.json"))
+        .collect();
+    let mut listed = BTreeSet::new();
+    for path in manifest_paths
+        .as_array()
+        .ok_or("Invalid initial Scene manifest")?
+    {
+        let path = path.as_str().ok_or("Invalid initial Scene manifest path")?;
+        if path == "assets/scene/scene_index.json"
+            || !path.starts_with(SCENE_DIRECTORY)
+            || !path.ends_with(".json")
+        {
+            continue;
+        }
+        if !listed.insert(path.to_owned()) {
+            return Err("Duplicate initial Scene manifest path");
+        }
+    }
+    if listed != expected {
+        return Err("Initial Scene index and manifest list different files");
     }
     Ok(json!(names))
 }

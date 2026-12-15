@@ -43,12 +43,45 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
     )
     .unwrap();
     let mut index = serde_json::to_value(SceneIndexDocument::from_index(&index)).unwrap();
-    let names = dispatch("initialSceneNames", &json!([index.to_string()])).unwrap();
+    let mut manifest_paths = vec![
+        "assets/scene/title.json",
+        "assets/scene/offline_loading.json",
+        "assets/scene/online_only.json",
+        "assets/scene/scene_index.json",
+        "runtime_config.json",
+    ];
+    let names = dispatch(
+        "initialSceneNames",
+        &json!([index.to_string(), manifest_paths]),
+    )
+    .unwrap();
     for name in ["title", "offline_loading", "online_only"] {
         assert!(names.as_array().unwrap().contains(&json!(name)));
     }
+    manifest_paths.push("assets/scene/unindexed.json");
+    assert!(
+        dispatch(
+            "initialSceneNames",
+            &json!([index.to_string(), manifest_paths])
+        )
+        .is_err()
+    );
+    manifest_paths.pop();
+    assert!(
+        dispatch(
+            "initialSceneNames",
+            &json!([index.to_string(), &manifest_paths[1..]])
+        )
+        .is_err()
+    );
     index["scenes"][0]["scene_id"] = json!(0);
-    assert!(dispatch("initialSceneNames", &json!([index.to_string()])).is_err());
+    assert!(
+        dispatch(
+            "initialSceneNames",
+            &json!([index.to_string(), manifest_paths])
+        )
+        .is_err()
+    );
     let scene = json!({
         "version":2, "scene":"title",
         "assets":{

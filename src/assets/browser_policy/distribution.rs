@@ -3,7 +3,7 @@ use crate::assets::character_source;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-const SCENE_DIRECTORY: &str = "assets/scene/";
+pub(super) const SCENE_DIRECTORY: &str = "assets/scene/";
 const INITIAL_SCENES: [&str; 2] = [
     "assets/scene/scene_index.json",
     "assets/scene/scene_downloading.json",
