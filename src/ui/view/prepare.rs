@@ -32,14 +32,14 @@ pub(super) fn required_references<'a>(
 
 pub(super) fn report_readiness<'a>(
     mut plan: Plan<'a>,
-    ticket: Ticket<'a>,
+    ticket: Ticket,
     required: &[&'a str],
     ready: &Value,
 ) -> Outcome {
     let ready = ready.as_array().ok_or("Invalid Scene readiness report")?;
     let ready: BTreeSet<_> = ready.iter().filter_map(Value::as_str).collect();
     for reference in required.iter().copied().filter(|name| ready.contains(name)) {
-        plan.complete(ticket, reference, Ok(&[]))
+        plan.complete(&ticket, reference, Ok(&[]))
             .map_err(|_| "Invalid Scene readiness binding")?;
     }
     Ok(json!({"ready": plan.critical_ready(),
@@ -146,7 +146,7 @@ impl View {
         previously_visible: &BTreeSet<&'a str>,
         bgm: Option<&'a str>,
         priorities: BTreeMap<&'a str, Priority>,
-    ) -> Result<(Plan<'a>, Ticket<'a>), &'static str> {
+    ) -> Result<(Plan<'a>, Ticket), &'static str> {
         // The browser prepares a model or an audio recording as a unit. Its
         // adapter resolves that binding's physical files and decoded handles.
         let scene = SceneName::new(&self.scene_name).ok_or("Invalid Scene name")?;
@@ -192,7 +192,7 @@ impl View {
             })
             .collect();
         Plan::prepare(
-            ticket,
+            &ticket,
             stage,
             root_critical,
             visible,

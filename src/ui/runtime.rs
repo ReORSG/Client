@@ -229,7 +229,7 @@ impl Runtime {
             .begin(name, transition_identity(&a[0])?)
             .map_err(|_| "invalid Scene request")?;
         match controller.commit(
-            request,
+            &request,
             transition_identity(&a[2])?,
             prepared,
             critical_ready,
