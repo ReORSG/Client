@@ -55,7 +55,7 @@ function openInstalledEntry(entry) {
 }
 
 async function checkedInstalledBytes(entry) {
-  return checkedBytes(entry, await fileBytes(await openInstalledEntry(entry)));
+  return checkedFileBytes(entry, await openInstalledEntry(entry));
 }
 
 export async function readVerifiedCatalogManifest(marker, missingReason) {
@@ -77,7 +77,7 @@ export async function readVerifiedCatalogManifest(marker, missingReason) {
 
 export async function readCatalogEntryBytes(entry, clientBuildId) {
   return clientBuildId
-    ? checkedBytes(entry, await fileBytes(await openBuildFile(clientBuildId, entry.path.slice(2))))
+    ? checkedFileBytes(entry, await openBuildFile(clientBuildId, entry.path.slice(2)))
     : checkedInstalledBytes(entry);
 }
 
@@ -98,6 +98,11 @@ export async function checkedBytes(entry, bytes) {
   if (bytes.byteLength !== entry.size_bytes) return corruptData("game_assets", entry.path, "size_mismatch");
   if (await digest(bytes) !== entry.sha256) return corruptData("game_assets", entry.path, "hash_mismatch");
   return ok(bytes);
+}
+
+async function checkedFileBytes(entry, file) {
+  if (file.size !== entry.size_bytes) return corruptData("game_assets", entry.path, "size_mismatch");
+  return checkedBytes(entry, await fileBytes(file));
 }
 
 export function decodeImageBitmap(wasm, extension, bytes) {
@@ -182,8 +187,7 @@ export async function readVerifiedEntry(wasm, entry, files, openFile, checkLocal
       if (error.name === "NotFoundError") return missingData("game_assets", entry.path, "missing_saved_file");
       throw error;
     }
-    if (file.size !== entry.size_bytes) return corruptData("game_assets", entry.path, "size_mismatch");
-    const checked = await checkedBytes(entry, await fileBytes(file));
+    const checked = await checkedFileBytes(entry, file);
     if (!checked.ok) return checked;
     const decoded = await decodeFile(wasm, entry, checked.value, files, checkLocalScene);
     if (decoded.diagnostic === "invalid_utf8" && isCatalogFeatureKind(entry.kind)) {
