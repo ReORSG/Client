@@ -193,6 +193,16 @@ test("particle file probes resolve the plist's external texture by authored path
   await assert.rejects(confirmAnimationFiles(animation, {...assets,
     file:async file => { if (file === external) throw new Error("particle image not installed"); },
   }), {assetPath:external});
+  const bytes = assets.bytes;
+  const canonicalChecked = [];
+  await confirmAnimationFiles(animation, {...assets,
+    bytes:async file => file === plist ? {bytes:particle, path:"models/resolved/particle.plist"} : bytes(file),
+    file:async file => canonicalChecked.push(file),
+  });
+  assert.equal(canonicalChecked[0], "./assets/models/resolved/particles/dot.png");
+  await assert.rejects(confirmAnimationFiles(animation, {...assets,
+    paths:async () => [],
+  }), {assetPath:"particle.plist"});
   const unsafe = Buffer.from(particle);
   const original = Buffer.from("particles/dot.png");
   const offset = unsafe.indexOf(original);

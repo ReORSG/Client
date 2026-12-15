@@ -66,13 +66,14 @@ async function loadDependencies(model,deps,particles = new Set()) {
       if (display.type !== 2) continue;
       const reference = display.plist ?? display.name;
       const file = deps.resolve(reference);
-      if (!file) throw new Error("Unresolved animation particle plist");
+      if (!file) throw Object.assign(new Error("Unresolved animation particle plist: " + reference),
+        {assetPath:reference});
       if (particles.has(file)) continue;
       let external;
       try {
-        const {bytes} = await deps.assets.bytes(file, {signal:deps.signal});
+        const {bytes, path} = await deps.assets.bytes(file, {signal:deps.signal});
         deps.signal?.throwIfAborted();
-        external = inspectParticleSource(bytes, file);
+        external = inspectParticleSource(bytes, path === undefined ? file : "./assets/" + path);
       } catch (error) {
         deps.signal?.throwIfAborted();
         throw Object.assign(error instanceof Error ? error : new Error(String(error)), {assetPath:file});
