@@ -66,3 +66,23 @@ impl ProgressStatus {
         })
     }
 }
+
+/// Prepare the update while holding the economy lock and checking the active Quest Run.
+pub fn enable_story_unlock_all(
+    economy: &mut Value,
+    has_active_quest: bool,
+) -> Result<(), &'static str> {
+    let progress = ProgressStatus::from_economy(economy)?;
+    if progress.ownership_mode.is_none() {
+        return Err("所持モードが未確定です");
+    }
+    if progress.story_unlock_all {
+        return Ok(());
+    }
+    if has_active_quest || super::storage::pending(economy)? {
+        return Err("未完了のQuestがあります");
+    }
+    economy["story_unlock_all"] = Value::Bool(true);
+    economy["first_reward_eligibility_lost"] = Value::Bool(true);
+    Ok(())
+}
