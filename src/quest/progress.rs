@@ -126,6 +126,8 @@ pub struct StoryViewingTarget {
 struct StoryViewingJournal {
     target: StoryViewingTarget,
     completed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    candidate_run_id: Option<u64>,
 }
 
 const STORY_JOURNAL: &str = "story_viewing_pending";
@@ -197,10 +199,59 @@ pub fn begin_story_viewing(economy: &mut Value, target: StoryViewingTarget) -> R
     economy[STORY_JOURNAL] = serde_json::to_value(StoryViewingJournal {
         target,
         completed: false,
+        candidate_run_id: None,
     })
     .map_err(|error| error.to_string())?;
     economy["story_read_flags"][sid] = Value::Bool(true);
     Ok(())
+}
+
+/// Associate an allocated Run before attempting to persist its start.
+pub fn bind_story_viewing_run(
+    economy: &mut Value,
+    target: &StoryViewingTarget,
+    run_id: u64,
+) -> Result<(), String> {
+    let journal = story_viewing_recovery(economy, target.generation)?;
+    let journal: StoryViewingJournal = serde_json::from_value(journal)
+        .map_err(|_| "出撃に対応するストーリー閲覧記録がありません。")?;
+    let next_run =
+        positive_safe_u64(&economy["next_run_id"]).ok_or("Questの採番情報が不正です。")?;
+    if !journal.completed
+        || journal.target != *target
+        || run_id == 0
+        || run_id >= next_run
+        || journal
+            .candidate_run_id
+            .is_some_and(|previous| run_id < previous)
+    {
+        return Err("ストーリー閲覧と出撃候補が一致しません。".into());
+    }
+    economy[STORY_JOURNAL]["candidate_run_id"] = serde_json::json!(run_id);
+    Ok(())
+}
+
+/// Consume the journal only after reading back the durable start for this Run.
+pub fn clear_story_viewing_after_start(
+    economy: &mut Value,
+    generation: u64,
+    snapshot: &Value,
+) -> Result<bool, String> {
+    if economy[STORY_JOURNAL].is_null() {
+        return Ok(false);
+    }
+    let journal = StoryViewingJournal::deserialize(&economy[STORY_JOURNAL])
+        .map_err(|error| error.to_string())?;
+    if !journal.completed
+        || journal.target.generation != generation
+        || snapshot["quest_id"] != journal.target.quest_id
+        || positive_safe_u64(&snapshot["quest_run_id"]) != journal.candidate_run_id
+        || journal.candidate_run_id.is_none()
+    {
+        return Err("保存済みのQuest開始とストーリー閲覧が一致しません。".into());
+    }
+    economy[STORY_JOURNAL] = Value::Null;
+    Ok(true)
 }
 
 /// Records a completion already authenticated by the viewing controller.
