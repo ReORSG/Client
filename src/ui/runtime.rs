@@ -1,5 +1,9 @@
 use super::scene::Scene;
-use scene_logic::{index::SceneIndex, transition::SceneName};
+use scene_logic::{
+    edit::{AssetRef, Kind},
+    index::SceneIndex,
+    transition::SceneName,
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -107,11 +111,12 @@ impl Runtime {
                 let scene = &a[0];
                 let reference = a[1]
                     .as_str()
+                    .and_then(AssetRef::parse)
                     .ok_or("実Sceneに存在するButtonだけを登録できます")?;
+                let (kind, name) = reference.parts();
                 if a[2] != true
-                    || reference
-                        .strip_prefix("ui.button.")
-                        .is_none_or(|name| scene["assets"]["ui"]["button"].get(name).is_none())
+                    || kind != Kind::Button
+                    || scene["assets"]["ui"]["button"].get(name).is_none()
                 {
                     return Err("実Sceneに存在するButtonだけを登録できます");
                 }
@@ -119,7 +124,20 @@ impl Runtime {
                     .index
                     .get(scene["scene"].as_str().unwrap_or_default())
                     .ok_or("SceneIDが未登録です")?;
-                Ok(json!(format!("{id}/{reference}")))
+                Ok(json!(format!("{id}/{}", reference.as_str())))
+            }
+            "activationControl" => {
+                let reference = a[0]
+                    .as_str()
+                    .and_then(AssetRef::parse)
+                    .ok_or("unknown Scene button")?;
+                let (kind, name) = reference.parts();
+                let kind = match kind {
+                    Kind::Button => "button",
+                    Kind::Toggle => "toggle button",
+                    _ => return Err("unknown Scene button"),
+                };
+                Ok(json!({"kind":kind,"name":name}))
             }
             _ => Err("Unknown Scene runtime operation"),
         }

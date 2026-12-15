@@ -1965,8 +1965,8 @@ test("touch release activates once and releases browser capture", async () => {
     hasPointerCapture(id){return captures.has(id);},
     releasePointerCapture(id){captures.delete(id);},
   };
-  const state={models:new Map([["button.a",{data:{}}]])};
-  const view={renderer:{canvas,nodes:[{interactive:true,ref:"button.a"}],hit:(_node,x)=>x<10},current:state,sequence:0,refresh(){},
+  const state={models:new Map([["ui.button.a",{data:{}}]])};
+  const view={renderer:{canvas,nodes:[{interactive:true,ref:"ui.button.a"}],hit:(_node,x)=>x<10},current:state,sequence:0,refresh(){},
     activate(...args){activations.push(args);return {ok:true,value:null};},onError:error=>errors.push(error)};
   const input=new SceneInput(view),event={pointerId:1,pointerType:"touch",button:0,clientX:0,clientY:0};
   try {
@@ -1977,23 +1977,23 @@ test("touch release activates once and releases browser capture", async () => {
     assert.deepEqual(activations,[]);
     delete view.renderer.pointerLayoutCurrent;
     input.press(event);
-    assert.equal(input.pointer.ref,"button.a");
+    assert.equal(input.pointer.ref,"ui.button.a");
     input.release({...event,pointerId:2,getCoalescedEvents:() => assert.fail("Only the owning Pointer is hit-tested")});
     assert.equal(captures.has(1),true);
     input.release(event);
     input.release(event);
-    assert.deepEqual(activations,[["button.a",1]]);
+    assert.deepEqual(activations,[["ui.button.a",1]]);
     assert.equal(captures.size,0);
     input.press(event);
     input.move({...event,getCoalescedEvents:() => [{clientX:20,clientY:0},event]});
     assert.equal(input.pointer,null);
     input.release(event);
-    assert.deepEqual(activations,[["button.a",1]]);
+    assert.deepEqual(activations,[["ui.button.a",1]]);
     input.press(event);
     input.release({...event,getCoalescedEvents:() => [{clientX:20,clientY:0},event]});
     assert.equal(input.pointer,null);
     assert.equal(captures.size,0);
-    assert.deepEqual(activations,[["button.a",1]]);
+    assert.deepEqual(activations,[["ui.button.a",1]]);
     for (const type of ["pointercancel", "lostpointercapture"]) {
       input.press(event);
       listeners.get(type)({...event, pointerId:2});
@@ -2001,7 +2001,7 @@ test("touch release activates once and releases browser capture", async () => {
       listeners.get(type)(event);
       assert.equal(input.pointer, null);
       input.release(event);
-      assert.deepEqual(activations,[["button.a",1]]);
+      assert.deepEqual(activations,[["ui.button.a",1]]);
     }
     await new Promise(resolve=>setImmediate(resolve));
     assert.deepEqual(errors,[]);
@@ -2013,13 +2013,13 @@ test("touch release activates once and releases browser capture", async () => {
     finish({ok:false,error:"Obsolete scene failure"});
     await Promise.resolve();
     assert.deepEqual(errors,[]);
-    state.models.get("button.a").data.se = "fixture";
+    state.models.get("ui.button.a").data.se = "fixture";
     view.playAudio = () => { throw new Error("Audio failed"); };
     view.activate = () => { throw new Error("Current scene failure"); };
     input.press(event);
     input.release(event);
     assert.deepEqual(errors,["Audio failed","Current scene failure"]);
-    delete state.models.get("button.a").data.se;
+    delete state.models.get("ui.button.a").data.se;
     view.activate = ref => activations.push([ref,view.sequence]);
     canvas.releasePointerCapture = id => {
       captures.delete(id);
@@ -2028,7 +2028,7 @@ test("touch release activates once and releases browser capture", async () => {
     input.press(event);
     input.release(event);
     input.release(event);
-    assert.deepEqual(activations,[["button.a",1],["button.a",4]]);
+    assert.deepEqual(activations,[["ui.button.a",1],["ui.button.a",4]]);
     assert.equal(captures.size,0);
     view.refresh = () => { throw new Error("Pressed redraw failed"); };
     input.press(event);
@@ -2040,7 +2040,7 @@ test("touch release activates once and releases browser capture", async () => {
     input.release(event);
     assert.equal(input.pointer,null);
     assert.equal(captures.size,0);
-    assert.deepEqual(activations,[["button.a",1],["button.a",4]]);
+    assert.deepEqual(activations,[["ui.button.a",1],["ui.button.a",4]]);
     assert.deepEqual(errors.slice(-2), ["Pressed redraw failed", "Release redraw failed"]);
   } finally {input.destroy();}
 });

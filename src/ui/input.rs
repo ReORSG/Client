@@ -1,4 +1,7 @@
-use scene_logic::input::{Context, Hit, HitSelection, Input as SharedInput, Press, Target};
+use scene_logic::{
+    edit::{AssetRef, Kind},
+    input::{Context, Hit, HitSelection, Input as SharedInput, Press, Target},
+};
 use serde_json::{Value, json};
 
 // The browser retains the Scene and layout identity and reports whether both are current.
@@ -64,11 +67,14 @@ impl Input {
         let targets = hits
             .iter()
             .map(|hit| {
-                let reference = hit.as_str().ok_or("Invalid pointer reference")?;
-                let target = if reference.starts_with("ui.toggle button.") {
-                    Target::Toggle(())
-                } else {
-                    Target::Button(())
+                let reference = hit
+                    .as_str()
+                    .and_then(AssetRef::parse)
+                    .ok_or("Invalid pointer reference")?;
+                let target = match reference.parts().0 {
+                    Kind::Toggle => Target::Toggle(()),
+                    Kind::Button => Target::Button(()),
+                    _ => return Err("Invalid pointer reference"),
                 };
                 Ok(Hit {
                     target,

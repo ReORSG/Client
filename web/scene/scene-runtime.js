@@ -388,9 +388,10 @@ export class SceneRuntime {
     if (reference === "start_game")
       return scene.scene === "title" ? this.transition("home", context.version, context.generation) : fail("タイトル画面ではありません。");
     if (scene.scene === "loading") return fail("クエストの準備中です。");
-    if (reference.startsWith("ui.toggle button.")) return this.#activateToggle(scene, reference, context);
-    const name = reference.startsWith("ui.button.") ? reference.slice("ui.button.".length) : null;
-    if (name === null) return fail("unknown Scene button");
+    const control = this.#call("activationControl", reference);
+    if (!control.ok) return control;
+    const {kind, name} = control.value;
+    if (kind === "toggle button") return this.#activateToggle(scene, reference, context);
     const button = this.#adapters.buttonData
       ? this.#adapters.buttonData(reference)
       : scene.assets.ui.button[name];
