@@ -35,7 +35,10 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     use reorsg_client::quest::checkpoint::{
         NormalHitModifiers, validate_saved_party, validate_saved_stats,
     };
-    use reorsg_client::quest::{party_storage::initial_quest_parties, storage::initial_state};
+    use reorsg_client::quest::{
+        party_storage::{initial_quest_parties, prepare_initial_quest_economy},
+        storage::InitialOwnership,
+    };
     let initial_sources = Sources {
         items: reorsg_client::assets::offline_item_source::parse(
             "ID,Name,Description\n1,聖王石,\n2,ゴールド,\n3,騎士ポイント,\n4,騎士メダル,\n",
@@ -52,8 +55,10 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         })].into(),
         ..Default::default()
     };
-    let economy = initial_state(&initial_sources).unwrap();
-    let initial = initial_quest_parties(&initial_sources, &economy, 1).unwrap();
+    let prepared =
+        prepare_initial_quest_economy(&initial_sources, InitialOwnership::Standard).unwrap();
+    let economy = prepared.economy;
+    let initial = prepared.party_payload;
     assert_eq!(initial["schema_version"], 6);
     assert_eq!(initial["revision"], 1);
     let parties = initial["parties"].as_array().unwrap();

@@ -9,6 +9,25 @@ const INITIAL_FORMATION_ID: u32 = 1;
 const INITIAL_MEMBER_COUNT: usize = 3;
 const SAVED_PARTY_COUNT: u32 = 8;
 const PLACEMENT_SCHEMA_VERSION: u32 = 6;
+const INITIAL_PARTY_REVISION: u64 = 1;
+
+/// Both values must be journaled together before the party payload is copied to OPFS.
+pub struct InitialQuestEconomy {
+    pub economy: Value,
+    pub party_payload: Value,
+}
+
+pub fn prepare_initial_quest_economy(
+    sources: &Sources,
+    ownership: super::storage::InitialOwnership<'_>,
+) -> Result<InitialQuestEconomy, String> {
+    let economy = super::storage::initial_state_for(sources, ownership)?;
+    let party_payload = initial_quest_parties(sources, &economy, INITIAL_PARTY_REVISION)?;
+    Ok(InitialQuestEconomy {
+        economy,
+        party_payload,
+    })
+}
 
 pub fn initial_quest_parties(
     sources: &Sources,
