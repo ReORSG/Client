@@ -15,10 +15,10 @@ export async function repairInstalledBuild({id, hash, onProgress}) {
     if (active?.id !== id || active.manifestHash !== hash || pending || preparing || dictionaryJournal)
       return fail("修復対象のBuildが変更されたか、ほかの更新処理が実行中です。");
     await requireSettledAssetOperations();
-    const fixed = await readFixedClientBuild({id, manifestHash:hash});
-    if (!fixed.ok) return fixed;
     const scope = (await navigator.serviceWorker.getRegistration())?.scope;
     if (!scope) return fail("修復するBuildの配信範囲を確認できません。");
+    const fixed = await readFixedClientBuild({id, manifestHash:hash}, undefined, scope);
+    if (!fixed.ok) return fixed;
     return stageClientBuild(fixed.value, scope, onProgress, {repairActive:true, expectedActive:active});
   });
 }

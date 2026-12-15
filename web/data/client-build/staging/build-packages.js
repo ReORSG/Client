@@ -1,9 +1,10 @@
 import {assetPolicy, digest, fail, fetchBytes, ok, readOpfsFileIfPresent} from "../../../shared/io.js";
 import {assetMatches} from "../../storage/asset-blob.js";
 import {matchingPackage, readPackageEntry, withFixedPackage} from "../../distribution/packages/fixed-package-source.js";
+import {verifyCachedStaticFile} from "../../distribution/distribution-files.js";
 import {buildStorageParts, selectedClientBuild} from "../client-build-storage.js";
 
-export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBytes, onProgress, prior}) {
+export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBytes, onProgress, prior, repairActive}) {
   const descriptors = new Map((candidate.generation?.packages ?? []).map(entry => [entry.path, entry]));
   const members = new Map();
   const paths = new Map();
@@ -33,6 +34,7 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
   async function prepareGroup(descriptor, entries) {
     const marker = new URL(`__verified_package/${descriptor.path}`, scope);
     const reference = await cache.match(marker);
+    if (repairActive && await allMembersCached(entries)) return ok(null);
     if (reference && (await reference.text()) === descriptor.sha256 &&
         await copyVerified(entries, candidate.id)) return ok(null);
     if (active && matchingPackage(await (previous ??= readVerifiedManifest(active)), descriptor, entries) &&
@@ -50,6 +52,15 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
     });
     if (result.ok) await cache.put(marker, new Response(descriptor.sha256));
     return result;
+  }
+
+  async function allMembersCached(entries) {
+    for (const entry of entries) {
+      signal?.throwIfAborted();
+      const verified = await verifyCachedStaticFile(cache, new URL(entry.path, scope), entry, "static");
+      if (!verified.ok) return false;
+    }
+    return true;
   }
 
   async function copyVerified(entries, buildId) {

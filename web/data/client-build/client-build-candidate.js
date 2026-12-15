@@ -93,7 +93,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   const {order} = plan.value;
   let received = 0;
   const receivedByFile = new Map();
-  const packages = buildPackageStaging(candidate, scope, cache, plan.value, {signal, onProgress, onBytes:recordBytes, prior});
+  const packages = buildPackageStaging(candidate, scope, cache, plan.value, {signal, onProgress, onBytes:recordBytes, prior, repairActive});
   const totalBytes = packages.totalBytes;
   const progress = () => onProgress("Clientを取得・検証中", contents.size, manifest.files.length,
     {received, total:Number.isSafeInteger(totalBytes) ? totalBytes : null});

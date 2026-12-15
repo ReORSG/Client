@@ -486,10 +486,14 @@ async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare", 
   if (!repair) return prepareInitialBootstrapInstall(clientId, signal, onManifestBoundary);
   const activeCacheName = state.active.cacheName;
   const cached = request !== "bootstrap-replacement-prepare" && activeCacheName && await caches.has(activeCacheName)
-    ? await cachedManifest(await caches.open(activeCacheName), state.active.manifestHash) : null;
-  const legacy = cached?.schema_version === 2 && cached.client_build_id === state.active.id;
+    ? await readCachedManifest(await caches.open(activeCacheName), state.active.manifestHash) : null;
+  const legacy = cached?.manifest.schema_version === 2 && cached.manifest.client_build_id === state.active.id;
+  const local = request !== "bootstrap-replacement-prepare" && !legacy
+    ? (isFixedManifest(cached?.manifest) && cached.manifest.client_build_id === state.active.id
+      ? cached : await readFixedManifest(state.active)) : null;
   let release = legacy || request === "bootstrap-replacement-prepare" ? {reason:"fixed_build_unavailable"}
-    : await fixedActiveBootstrapRelease(state.active);
+    : local ? {hash:state.active.manifestHash, manifest:local.manifest, raw:await local.response.arrayBuffer()}
+    : await fixedActiveBootstrapRelease(state.active, signal);
   const replacing = release.reason === "fixed_build_unavailable";
   if (replacing) {
     try { release = await fixedBootstrapRelease(); }
