@@ -1,6 +1,6 @@
 use super::Outcome;
 use crate::serialization::value::number;
-use scene_logic::drawing::{Rect as SceneRect, Surface};
+use scene_logic::drawing::{Placement, Rect as SceneRect, Surface};
 use scene_logic::geometry::{Affine, Viewport};
 use scene_logic::scroll::{ScrollViewport, unique_scroll_target};
 use serde::{Deserialize, Serialize};
@@ -50,17 +50,19 @@ fn parse<T: serde::de::DeserializeOwned>(v: &Value) -> Result<T, &'static str> {
 fn n(v: &Value) -> Result<f64, &'static str> {
     number(v).ok_or("Invalid render geometry")
 }
+fn scene_clip(node: &Value) -> Result<Option<SceneRect>, &'static str> {
+    if node["clip"].is_null() {
+        return Ok(None);
+    }
+    let c: Rect = parse(&node["clip"])?;
+    Ok(Some(SceneRect {
+        origin: [c.x, c.y],
+        size: [c.width, c.height],
+    }))
+}
+
 fn clip(view: &View, node: &Value) -> Result<Option<SceneRect>, &'static str> {
-    let scene_clip = if node["clip"].is_null() {
-        None
-    } else {
-        let c: Rect = parse(&node["clip"])?;
-        Some(SceneRect {
-            origin: [c.x, c.y],
-            size: [c.width, c.height],
-        })
-    };
-    Ok(view.viewport().surface_clip(scene_clip))
+    Ok(view.viewport().surface_clip(scene_clip(node)?))
 }
 #[derive(Serialize)]
 pub(crate) struct DrawPatch {
@@ -168,21 +170,24 @@ fn hit(node: &Value, view: &View, rect: &Value, client_x: f64, client_y: f64) ->
     }
     let x = client_x - n(&rect["left"])?;
     let y = client_y - n(&rect["top"])?;
-    if !clip(view, node)?.is_some_and(|rect| rect.contains([x, y])) {
-        return Ok(json!(false));
-    }
+    let [width, height] = [
+        n(&node["geometry"]["width"])?,
+        n(&node["geometry"]["height"])?,
+    ];
     let matrix = Affine(parse(&node["matrix"])?);
-    let Some([local_x, local_y]) = view
-        .viewport()
-        .surface_to_scene([x, y])
-        .and_then(|point| matrix.unproject(point))
-    else {
-        return Ok(json!(false));
+    let placement = Placement {
+        draw: matrix,
+        input: matrix,
+        local_bounds: SceneRect {
+            // The local rectangle is centered on the sprite origin.
+            origin: [-width / 2.0, -height / 2.0],
+            size: [width, height],
+        },
+        scroll_clip: scene_clip(node)?,
+        visible: true,
+        enabled: true,
     };
-    Ok(json!(
-        local_x.abs() <= n(&node["geometry"]["width"])? / 2.0
-            && local_y.abs() <= n(&node["geometry"]["height"])? / 2.0
-    ))
+    Ok(json!(placement.hit(view.viewport(), [x, y])))
 }
 fn wheel(a: &Value) -> Outcome {
     let view: View = parse(&a[0])?;

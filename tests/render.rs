@@ -39,6 +39,15 @@ fn renderer_emits_two_triangles_and_inverts_hit_coordinates() {
         dispatch("hit", &json!([node,view(),{"left":10,"top":20},750,401])).unwrap(),
         json!(false)
     );
+    let empty_node = json!({"matrix":[1,0,0,1,0,0],"geometry":{"width":0,"height":80}});
+    assert_eq!(
+        dispatch(
+            "hit",
+            &json!([empty_node,view(),{"left":0,"top":0},640,360])
+        )
+        .unwrap(),
+        json!(false)
+    );
 }
 #[test]
 fn title_background_hit_excludes_the_canvas_margins() {
