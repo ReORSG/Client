@@ -3,6 +3,7 @@ import {explainChangedDrawQuote, inventorySyncError} from "./economy-errors.js";
 import {showOfflineDraw} from "./draw-receipt-panel.js";
 import {characterLists} from "./character-lists.js";
 import {installUnitListOptions} from "./unit-list-options.js";
+import {installUnitSaleLocks} from "./unit-sale-locks.js";
 import {prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt} from "./offline-economy.js";
 
 export function installOfflineEconomyUI(runtime, {current, showError, repairGameData,
@@ -25,6 +26,11 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
   const inventoryReadRetry = inventory.querySelector("#offline-unit-inventory-retry");
   const enhancementStatus = document.querySelector("#offline-unit-enhancement-status");
   const characters = characterLists(() => runtime.gameAssets, showError, current);
+  const saleLocks = installUnitSaleLocks(inventory.querySelector("#offline-unit-sale-locks"), {
+    readOwnedList,
+    readNames:() => runtime.gameAssets.characterChoices(),
+    current:() => current() && scene === "unit_list",
+  });
   const listOptions = readOwnedList ? installUnitListOptions(document.getElementById("offline-unit-order"), async (options, stillCurrent) => {
     const visit = sceneVisit;
     if (scene !== "unit_list" || !runtime.offlineEconomy?.value?.owned) return false;
@@ -258,6 +264,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     },
     setScene(name) {
       const visit = ++sceneVisit;
+      saleLocks?.reset();
       const returningToList = scene === "unit_detail" && name === "unit_list";
       if (scene === "unit_list" && name === "unit_detail") listScroll = owned.scrollTop;
       else if (!returningToList) {
@@ -301,6 +308,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       sceneVisit++;
       pendingDrawReceipt = null;
       scene = null;
+      saleLocks?.reset();
       inventoryRetry.onclick = lookup.onclick = drawResult.ontoggle = inventoryReadRetry.onclick = null;
       repair.onclick = null;
       characters.clear(owned);

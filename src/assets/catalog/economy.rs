@@ -6,6 +6,13 @@ use std::collections::BTreeMap;
 impl Catalog {
     pub fn owned_list(&self, state: &Value, options: &Value) -> Result<Value, String> {
         let mut rows = self.sort_owned(state, options, false)?;
+        if options["include_sale_locks"] == true {
+            for owned in rows.as_array_mut().unwrap() {
+                let id = owned["owned_instance_id"].to_string();
+                owned["sale_locked"] = json!(state["owned_sale_locks"][id] == true);
+                owned["inventory_revision"] = state["inventory_revision"].clone();
+            }
+        }
         let Some(mode) = options["display"].as_str().filter(|mode| *mode != "name") else {
             return Ok(rows);
         };
