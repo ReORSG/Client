@@ -881,11 +881,17 @@ test("startup enters recovery before reading a title when the required fallback 
   }
 });
 
-test("startup reports a missing fixed Build dictionary without starting a new acquisition", async () => {
+test("startup reports a missing fixed Build dictionary without starting a new acquisition", async t => {
   const path = "./assets/dict/active.json";
   const error = Object.assign(new DOMException("Dictionary missing", "NotFoundError"), {assetPath:path});
+  const activeBuild = {id:7, manifestHash:"a".repeat(64), cacheName:"build-7", active_revision:1};
+  const previousBuild = selectedClientBuild();
+  t.after(() => selectClientBuild(previousBuild));
+  selectClientBuild(activeBuild);
+  t.mock.method(globalThis, "reorsgClientBuildState", async () => ({active:activeBuild}));
+  const {signal} = new AbortController();
   const result = await prepareStartupDictionaries({
-    activeBuild:{id:7},
+    activeBuild, signal,
     sceneAssets:{prepareDictionaries:async () => { throw error; }},
     onCancelable:() => assert.fail("Fixed Build retry must not begin initial dictionary acquisition"),
   });
@@ -893,7 +899,7 @@ test("startup reports a missing fixed Build dictionary without starting a new ac
   assert.equal(result.path, path);
   assert.equal(result.exception, error);
   const empty = await prepareStartupDictionaries({
-    activeBuild:{id:7},
+    activeBuild, signal,
     sceneAssets:{prepareDictionaries:async () => {}, dictionaries:new Map([["png",{paths:new Set()}]])},
     onCancelable:() => assert.fail("A verified empty fixed dictionary must not trigger acquisition"),
   });
@@ -2083,7 +2089,7 @@ test("a verified sibling repairs a damaged committed copy and preserves evidence
 test("committed recovery fixes a recoverable item while preserving an unresolved sibling item",
   t => checkCommittedImportRepair(t, "mixed"));
 
-test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {
+test("committed economy survives a failed OPFS copy and refuses a missing principal", async () => {
   const env = browser();
   const copy = "settings/gacha/owned_characters.json";
   const owned = Array(9999).fill({owned_instance_id:0,character_id:0,level:0,limit_break:0});
@@ -2095,14 +2101,15 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     offline_balance_revision:0, inventory_revision:0, last_gacha_time_us:0};
   const noReinitialization = () => assert.fail("must preserve initialized state");
   try {
+    env.records.set("state", initial);
     env.failures.add(copy);
-    const first = await prepareOfflineEconomy(() => ({ok:true, value:initial}));
+    const first = await prepareOfflineEconomy();
     assert.equal(first.state.ok,true);
     assert.equal(first.inventory.ok,false);
     assert.equal(env.records.get("economy-initialized"),true);
     assert.deepEqual(env.records.get("state"),initial);
     env.failures.delete(copy);
-    assert.equal((await prepareOfflineEconomy(noReinitialization)).inventory.ok,true);
+    assert.equal((await prepareOfflineEconomy()).inventory.ok,true);
     assert.deepEqual(JSON.parse(env.files.get(copy)),owned);
     await checkOfflineDrawStorage();
     const quote = await checkOfflineDrawStorage("HolyStone", 1);
@@ -2273,7 +2280,7 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     env.records.delete("state");
     env.files.delete(copy);
     await assert.rejects(readOfflineDrawHistory(), /正本が見つかりません/);
-    await assert.rejects(prepareOfflineEconomy(noReinitialization), /正本が見つかりません/);
+    await assert.rejects(prepareOfflineEconomy(), /正本が見つかりません/);
     assert.equal(env.records.has("state"),false);
     env.records.delete("economy-initialized");
     env.files.set(copy, "[]");
