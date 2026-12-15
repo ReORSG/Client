@@ -165,6 +165,22 @@ pub(crate) fn gacha_button_issues(scene: &Scene) -> Vec<String> {
         .collect()
 }
 
+fn invalid_toggle_event(toggle: &Value, reference: &str) -> Option<String> {
+    for (index, event) in toggle["events"].as_array()?.iter().enumerate() {
+        let path = format!("{reference}.events[{index}]");
+        match event["type"].as_str() {
+            Some("show") if event["asset"]["group"] == "toggle button" => {
+                if let Some(error) = invalid_toggle_event(&event["asset"]["data"], &path) {
+                    return Some(error);
+                }
+            }
+            Some("show" | "hide" | "show_scroll_group") => {}
+            kind => return Some(format!("{path}: unsupported type {}", json!(kind))),
+        }
+    }
+    None
+}
+
 pub(crate) fn verify(build: &Path, manifest: &Value, dictionary: &Path) -> Result<(), String> {
     let dictionary_manifest = dictionary.join("asset_dictionary_manifest.json");
     if dictionary_manifest.is_file() {
@@ -214,8 +230,19 @@ pub(crate) fn verify(build: &Path, manifest: &Value, dictionary: &Path) -> Resul
         }
         let definition =
             serde_json::to_value(&scene).map_err(|error| format!("{path}: {error}"))?;
-        View::validate_definition(&definition)
-            .map_err(|error| format!("{path}: scene_definition_error: {error}"))?;
+        View::validate_definition(&definition).map_err(|error| {
+            let detail = (error == "Invalid toggle event")
+                .then(|| {
+                    scene.assets.ui.toggle.iter().find_map(|(name, toggle)| {
+                        invalid_toggle_event(toggle, &format!("ui.toggle button.{name}"))
+                    })
+                })
+                .flatten();
+            format!(
+                "{path}: scene_definition_error: {}",
+                detail.as_deref().unwrap_or(error)
+            )
+        })?;
         let issue = runtime
             .transition_issue(&scene, Some(&conditions))
             .map_err(|error| format!("{path}: {error}"))?;
@@ -276,6 +303,11 @@ mod tests {
         assert_eq!(
             gacha_button_issues(&gacha),
             ["gacha_button_missing: ui.button.normal_gacha (found under ui.image.normal_gacha)"]
+        );
+        let unsupported = json!({"events":[{"type":"show_existing"}]});
+        assert_eq!(
+            invalid_toggle_event(&unsupported, "ui.toggle button.tab"),
+            Some("ui.toggle button.tab.events[0]: unsupported type \"show_existing\"".into())
         );
         let index =
             json!({"scenes":[{"scene_name":"title","scene_id":0xaaf232064610_u64}]}).to_string();
