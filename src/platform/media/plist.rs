@@ -43,23 +43,54 @@ pub fn verify_binary_particle_texture(bytes: &[u8], file: &str) -> Result<(), Js
 }
 
 #[wasm_bindgen]
+pub fn read_binary_particle_texture(
+    bytes: &[u8],
+    file: &str,
+) -> Result<js_sys::Uint8Array, JsValue> {
+    read_particle_texture(binary(bytes), file)
+}
+
+#[wasm_bindgen]
+pub fn read_xml_particle_texture(input: &str, file: &str) -> Result<js_sys::Uint8Array, JsValue> {
+    read_particle_texture(parse_particle_xml(input), file)
+}
+
+#[wasm_bindgen]
 pub fn verify_xml_particle_texture(input: &str, file: &str) -> Result<(), JsValue> {
-    let tree =
-        serde_json::from_str(input).map_err(|_| JsValue::from_str("Invalid plist XML tree"))?;
-    xml_tree(&tree)
+    parse_particle_xml(input)
         .and_then(|plist| verify_particle_texture(&plist, file))
         .map_err(JsValue::from_str)
 }
 
+fn parse_particle_xml(input: &str) -> Result<Rc<Plist>, &'static str> {
+    let tree = serde_json::from_str(input).map_err(|_| "Invalid plist XML tree")?;
+    xml_tree(&tree)
+}
+
+fn read_particle_texture(
+    plist: Result<Rc<Plist>, &'static str>,
+    file: &str,
+) -> Result<js_sys::Uint8Array, JsValue> {
+    let plist = plist.map_err(JsValue::from_str)?;
+    let bytes = particle_payload(&plist, file).map_err(JsValue::from_str)?;
+    Ok(js_sys::Uint8Array::from(bytes.as_ref()))
+}
+
 fn verify_particle_texture(plist: &Plist, file: &str) -> Result<(), &'static str> {
+    super::embedded_texture::verify(&particle_payload(plist, file)?)
+}
+
+fn particle_payload<'a>(
+    plist: &'a Plist,
+    file: &str,
+) -> Result<std::borrow::Cow<'a, [u8]>, &'static str> {
     use scene_logic::atlas::{ParticleTextureError, particle_texture};
     AssetPath::new(file, PathUse::Runtime).map_err(|_| "Invalid particle plist path")?;
-    let bytes = particle_texture(plist).map_err(|error| match error {
+    particle_texture(plist).map_err(|error| match error {
         ParticleTextureError::InvalidParticle => "Invalid particle plist",
         ParticleTextureError::MissingImage => "Missing textureImageData in particle plist",
         ParticleTextureError::InvalidImage => "Invalid textureImageData in particle plist",
-    })?;
-    super::embedded_texture::verify(&bytes)
+    })
 }
 
 fn read_atlas(

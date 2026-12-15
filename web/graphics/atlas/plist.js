@@ -25,6 +25,12 @@ export function verifyParticleTexture(bytes, file) {
   return rustCore().verify_xml_particle_texture(input.xml, file);
 }
 
+export function readParticleTexture(bytes, file) {
+  const input = plistInput(bytes);
+  return input.binary ? rustCore().read_binary_particle_texture(input.binary, file)
+    : rustCore().read_xml_particle_texture(input.xml, file);
+}
+
 export function parsePlistAtlas(bytes, source) {
   const input = plistInput(bytes);
   const argument = JSON.stringify(source);

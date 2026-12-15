@@ -78,7 +78,7 @@ const fixture = () => ({armature_data:[{name:"body",bone_data:[
 ]}]}]});
 const parse = value => parseExportJson(new TextEncoder().encode(JSON.stringify(value)));
 
-test("Rust animation assets select unique frames and apply pivot and UV corrections", async () => {
+test("Rust animation assets select unique frames and apply pivot and UV corrections", async t => {
   const deps = new AnimationDependencies("./assets/test.ExportJson",{});
   const image = {width:100,height:40};
   deps.registerAtlas("./assets/test.plist",{frames:new Map([["Hero.PNG",{}]]),async sprite(){return image;}});
@@ -152,6 +152,21 @@ test("Rust animation assets select unique frames and apply pivot and UV correcti
     {fingerprint:"a".repeat(64),structureSha256:createHash("sha256").update(framed).digest("hex"),armatures:["body"]});
   assert.deepEqual(decoded.sort(),["./assets/models/child.png","./assets/models/root.png"]);
   assert.deepEqual(closed.sort(),decoded);
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aJ1sAAAAASUVORK5CYII=", "base64");
+  const particlePlist = Buffer.from("YnBsaXN0MDDUAQIDBAUGBgdbZW1pdHRlclR5cGVcbWF4UGFydGljbGVzXxAQcGFydGljbGVMaWZlc3Bhbl8QEHRleHR1cmVJbWFnZURhdGEQABABTxBRH4sIAAAAAAAC/+sM8HPn5ZLiYmBg4PX0cAkC0owgzMECJLfK8DABKW5PF8eQilvJf/7LMzAzMzG8n6UeDRRm8HT1c1nnlNAEALnjCwhEAAAACBEdKj1QUlQAAAAAAAABAQAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAqA==", "base64");
+  const previousBitmap = Object.getOwnPropertyDescriptor(globalThis, "createImageBitmap");
+  t.after(() => previousBitmap ? Object.defineProperty(globalThis, "createImageBitmap", previousBitmap)
+    : delete globalThis.createImageBitmap);
+  let particleClosed = 0;
+  const bitmap = {width:1,height:1,close(){particleClosed++;}};
+  Object.defineProperty(globalThis, "createImageBitmap", {configurable:true, value:async blob => {
+    assert.deepEqual(Buffer.from(await blob.arrayBuffer()), png);
+    return bitmap;
+  }});
+  const prepared = await decodeAnimation(annotated, withParticle(particlePlist));
+  assert.ok(prepared.images.includes(bitmap));
+  prepared.dispose();
+  assert.equal(particleClosed, 1);
   await assert.rejects(decodeAnimation({
     file:"./assets/models/test.ExportJson",key:"walk",armatureName:"body",fingerprint:"b".repeat(64),
   },modelAssets),{name:"StaleDisplayModelError"});

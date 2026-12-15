@@ -4,24 +4,36 @@ import {decodeAssetBytes, digest} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {plan, planValue} from "./asset-policy.js";
 import {AnimationDependencies} from "./dependencies.js";
-import {verifyParticleTexture} from "../atlas/plist.js";
+import {readParticleTexture, verifyParticleTexture} from "../atlas/plist.js";
+import {embeddedImage} from "../atlas/bitmap.js";
 
-async function verifyParticleTextures(data, assets, signal) {
-  const verified = new Set();
-  if (data.embedded_textures === undefined) return verified;
+async function loadParticleTextures(data, deps, signal) {
+  const loaded = new Set();
+  if (data.embedded_textures === undefined) return loaded;
   for (const file of plan("particlePlists", data.embedded_textures)) {
     signal?.throwIfAborted();
     try {
-      const {bytes, path} = await assets.bytes(file, {signal});
+      const {bytes, path} = await deps.assets.bytes(file, {signal});
       signal?.throwIfAborted();
-      verifyParticleTexture(bytes, file);
-      verified.add(path === undefined ? file : "./assets/" + path);
+      const canonical = path === undefined ? file : "./assets/" + path;
+      if (loaded.has(canonical)) continue;
+      if (deps.inspect) {
+        verifyParticleTexture(bytes, file);
+      } else {
+        const image = await embeddedImage(readParticleTexture(bytes, file));
+        if (signal?.aborted) {
+          image.close();
+          signal.throwIfAborted();
+        }
+        deps.images.set("particle:" + canonical, image);
+      }
+      loaded.add(canonical);
     } catch (error) {
       signal?.throwIfAborted();
       throw Object.assign(error instanceof Error ? error : new Error(String(error)), {assetPath:file});
     }
   }
-  return verified;
+  return loaded;
 }
 
 function geometryInput(matrix, image, px, py, fraction = 1) {
@@ -64,7 +76,7 @@ async function loadDependencies(model,deps,particles) {
   }
 }
 async function prepareAnimationModel(data, model, deps, signal) {
-  const particles = await verifyParticleTextures(data, deps.assets, signal);
+  const particles = await loadParticleTextures(data, deps, signal);
   await loadDependencies(model, deps, particles);
   if (model.kind === "armature") {
     await loadArmatureImages(model, deps);
