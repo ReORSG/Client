@@ -134,7 +134,9 @@ impl View {
                 ])
                 .ok_or("Invalid scroll offset")?;
             let placement = Affine(read_matrix(&node["matrix"])?);
-            node["matrix"] = json!(offset.move_content(placement).0);
+            let [_, _, _, _, x, y] = offset.move_content(placement).0;
+            node["matrix"][4] = json!(x);
+            node["matrix"][5] = json!(y);
             let [x, y] = view.rect.origin;
             let [width, height] = view.rect.size;
             node["clip"] = json!({"x":x,"y":y,"width":width,"height":height});
