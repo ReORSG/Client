@@ -354,12 +354,22 @@ pub(super) fn validate_drop_carryover(
     next: &serde_json::Value,
 ) -> Result<(), &'static str> {
     let invalid = "Questの確定済みドロップ記録が以前の保存内容と一致しません";
+    let previous_wave = u32::deserialize(&previous["resume_wave_index"]).map_err(|_| invalid)?;
     let previous = DropHistory::deserialize(previous).map_err(|_| invalid)?;
     let next = DropHistory::deserialize(next).map_err(|_| invalid)?;
     if !next.drop_results.starts_with(&previous.drop_results)
         || !next
             .drop_evaluated_enemies
             .starts_with(&previous.drop_evaluated_enemies)
+    {
+        return Err(invalid);
+    }
+    if next.drop_results[previous.drop_results.len()..]
+        .iter()
+        .any(|drop| drop.wave_index < previous_wave)
+        || next.drop_evaluated_enemies[previous.drop_evaluated_enemies.len()..]
+            .iter()
+            .any(|enemy| enemy.wave_index < previous_wave)
     {
         return Err(invalid);
     }

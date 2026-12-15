@@ -668,6 +668,28 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         "wave_plans":[], "drop_results":[], "drop_slot_count":0, "drop_evaluated_enemies":[]});
     let current = json!([snapshot.to_string()]);
     assert!(apply(state.clone(), "canSave", &current).is_ok());
+    let mut previous_wave = snapshot.clone();
+    previous_wave["resume_wave_index"] = json!(2);
+    let mut next_wave = previous_wave.clone();
+    next_wave["resume_wave_index"] = json!(3);
+    next_wave["drop_evaluated_enemies"] = json!([{"wave_index":2,"enemy_position":1}]);
+    assert!(
+        apply(
+            state.clone(),
+            "canSave",
+            &json!([next_wave.to_string(), previous_wave.to_string()]),
+        )
+        .is_ok()
+    );
+    next_wave["drop_evaluated_enemies"][0]["wave_index"] = json!(1);
+    assert!(
+        apply(
+            state.clone(),
+            "canSave",
+            &json!([next_wave.to_string(), previous_wave.to_string()]),
+        )
+        .is_err()
+    );
     let identity = json!({"quest_run_id":1,"quest_id":23,"wave_index":1});
     assert!(
         apply(
