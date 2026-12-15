@@ -19,7 +19,7 @@ export async function prepareStartupLocalAssets() {
     startupCode:"LOCAL_ASSET_RECOVERY_FAILED",
     startupMessage:"ブラウザーの保存領域を開けませんでした。ページを再読み込みしてください。"};
   const economy = await recoverInitialOwnership();
-  if (economy.code === "OFFLINE_PROGRESS_INCOMPATIBLE") return {...economy,
+  if (["OFFLINE_PROGRESS_INCOMPATIBLE", "OFFLINE_ECONOMY_STATE_MISSING"].includes(economy.code)) return {...economy,
     startupCode:economy.code,
     startupMessage:"保存済みの進行データを確認できません。復旧可能な保存データが必要です。"};
   if (!economy.ok) return {...economy,

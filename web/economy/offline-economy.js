@@ -313,15 +313,26 @@ export async function persistInitialOwnership(mode, expectedGeneration, isPrepar
 }
 
 export async function recoverInitialOwnership() {
-  const pending = await boundary(() => offlineTransaction((state, control, initialized) => {
-    if (state === undefined) {
-      requireUninitializedEconomy(initialized, null);
-      return {answer:null};
-    }
+  const readStatus = () => offlineTransaction((state, control, initialized) => {
+    if (state === undefined) return {answer:control.pending == null ? {absent:true, initialized} : null};
     validateOfflineProgress(state);
     if (state.initial_party_pending === undefined) return {answer:null};
     return {answer:{generation:deletionPolicy("guard", control, null)}};
-  }, false, {initialOwnershipRecovery:true}));
+  }, false, {initialOwnershipRecovery:true});
+  const pending = await boundary(async () => {
+    const observed = await readStatus();
+    if (!observed?.absent) return observed;
+    return withLocks([QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_LOCK, ...ASSET_STORAGE_WRITE_LOCKS],
+      async () => {
+        const latest = await readStatus();
+        if (!latest?.absent) return latest;
+        if (latest.initialized !== undefined || await inventoryCopy() ||
+            await hasSavedQuestParties() || await hasQuestCheckpointEvidence())
+          throw Object.assign(new Error("保存済みデータがありますが、オフライン経済の正本が見つかりません。"),
+            {supportCode:"OFFLINE_ECONOMY_STATE_MISSING"});
+        return null;
+      });
+  });
   if (!pending.ok || pending.value === null) return pending;
   return persistInitialOwnership(null, pending.value.generation);
 }
