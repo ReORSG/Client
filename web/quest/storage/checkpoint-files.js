@@ -122,10 +122,14 @@ export async function recoverCheckpointWrite(directory) {
     const current = await optionalCheckpointBytes(directory, checkpointName);
     const currentHash = current && await digest(current);
     const recovery = assetPolicy("questCheckpointWriteRecovery", checkpointDecoder.decode(marker), currentHash);
-    if (!recovery.ok) throw new Error("再開データの中断記録が不正です。");
+    if (!recovery.ok)
+      return checkpointRecoveryFailure({...fail("再開データの中断記録が不正です。"),
+        diagnostic:recovery.error}, "validate_checkpoint_journal", checkpointWriteJournal);
     const {action, previous_sha256:previous} = recovery.value;
-    if (action === "preserve") return {...fail("中断した書込みと再開データが一致しません。"),
-      code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED", kind:"corrupt", checkpointDigest:currentHash};
+    if (action === "preserve")
+      return checkpointRecoveryFailure({...fail("中断した書込みと再開データが一致しません。"),
+        kind:"corrupt", logContext:{actual_sha256:currentHash}},
+        "compare_checkpoint_journal", checkpointWriteJournal);
     if (action === "restore") {
       const backup = await readCheckpointBytes(directory, checkpointBackup);
       if (await digest(backup) !== previous) throw new Error("退避した再開データのSHA-256が一致しません。");
