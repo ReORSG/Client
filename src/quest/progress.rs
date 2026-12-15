@@ -431,7 +431,7 @@ impl StoryViewingTarget {
 /// Starts a verified viewing request before the isolated page receives control.
 pub fn begin_story_viewing(economy: &mut Value, target: StoryViewingTarget) -> Result<(), String> {
     let progress = ProgressStatus::from_economy(economy)?;
-    super::storage::story_read_flags(economy)?;
+    let read_flags = super::storage::story_read_flags(economy)?;
     require_no_pending_story_return(economy)?;
     if progress.ownership_mode.is_none()
         || super::storage::pending(economy)?
@@ -443,6 +443,9 @@ pub fn begin_story_viewing(economy: &mut Value, target: StoryViewingTarget) -> R
         return Err("ストーリー閲覧の復旧記録が不正か、既に存在します。".into());
     }
     let sid = target.sid.to_string();
+    if read_flags.contains_key(&sid) {
+        return Err("既読のストーリーは閲覧せず出撃準備へ進んでください。".into());
+    }
     economy[STORY_JOURNAL] = serde_json::to_value(StoryViewingJournal {
         target,
         completed: false,
