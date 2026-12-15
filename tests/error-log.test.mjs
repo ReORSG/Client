@@ -225,9 +225,14 @@ test("a fixed Build is read from its verified Active cache and projects only man
     game_assets_commit_sha:commit, supported_dictionary_schema_versions:[1], files:entries});
   const hash = createHash("sha256").update(raw).digest("hex");
   const previous = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  const navigatorBefore = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   let cachedManifest = raw;
   let cachedHash = hash;
   t.after(() => previous ? Object.defineProperty(globalThis, "caches", previous) : delete globalThis.caches);
+  t.after(() => navigatorBefore ? Object.defineProperty(globalThis, "navigator", navigatorBefore) : delete globalThis.navigator);
+  Object.defineProperty(globalThis, "navigator", {configurable:true, value:{storage:{
+    getDirectory:async () => ({getDirectoryHandle:async () => { throw new DOMException("Missing", "NotFoundError"); }}),
+  }}});
   Object.defineProperty(globalThis, "caches", {configurable:true, value:{
     open:async () => ({match:async () => new Response(cachedManifest, {headers:{"X-ReORSG-Manifest-SHA256":cachedHash}})}),
   }});
