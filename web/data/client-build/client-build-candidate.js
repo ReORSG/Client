@@ -4,6 +4,7 @@ import {projectBuildMetadata} from "../distribution/distribution-manifest-projec
 import {isCatalogFeatureKind} from "../game-assets/game-assets-files.js";
 import {validateStaticSources} from "../distribution/static-source-validation.js";
 import {cacheDistributionManifest, manifestPlacementInput, storeStaticFile, verifyCachedStaticFile} from "../distribution/distribution-files.js";
+import {restoreActiveManifestFile} from "../distribution/distribution-downloads.js";
 import {checkPublishedClientBuild} from "./client-build-manifests.js";
 import {buildCandidatePrefix, staticManifestPath} from "../distribution/distribution-cache-names.js";
 import {buildStorageParts, matchesClientBuild, selectedClientBuild} from "./client-build-storage.js";
@@ -77,9 +78,9 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   const manifestUrl = new URL(staticManifestPath, scope);
   const manifestParts = buildStorageParts(candidate.id, staticManifestPath);
   const manifestEntry = {path:staticManifestPath, size_bytes:candidate.bytes.byteLength, sha256:candidate.manifestHash};
-  const existing = await readOpfsFileIfPresent(manifestParts);
+  const existing = !repairActive && await readOpfsFileIfPresent(manifestParts);
   const manifestMatches = existing && await assetMatches(existing, manifestEntry.size_bytes, manifestEntry.sha256, signal);
-  if (!repairActive && existing && !manifestMatches)
+  if (existing && !manifestMatches)
     return {...fail("同じBuild IDに異なる配布目録が保存されています。"), diagnostic:"client_build_manifest_conflict"};
   signal?.throwIfAborted();
   await cacheDistributionManifest(cache, manifestUrl, candidate.bytes, candidate.manifestHash);
@@ -87,7 +88,9 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   if (!cachedManifest.ok) return cachedManifest;
   signal?.throwIfAborted();
   if (!manifestMatches) {
-    const savedManifest = await storeStaticFile(manifestParts, candidate.bytes, manifestEntry, "manifest", signal);
+    const savedManifest = repairActive
+      ? await restoreActiveManifestFile(candidate, staticManifestPath, candidate.bytes, signal)
+      : await storeStaticFile(manifestParts, candidate.bytes, manifestEntry, "manifest", signal);
     if (!savedManifest.ok) return savedManifest;
   }
   const contents = new Map();
