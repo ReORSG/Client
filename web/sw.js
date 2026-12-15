@@ -202,8 +202,8 @@ async function fixedBuildShellFailure(cache, manifest) {
   if (missing) return {reason:"required_shell_entry_missing", path:missing[0]};
   for (const entry of manifest.files) {
     if (!FIXED_BUILD_EXECUTABLE_TYPES.has(entry.kind)) continue;
-    const cached = cache && await bootEntryVerified(cache, entry);
-    if (!cached && !await restoreFixedEntry(null, manifest.client_build_id, entry, false))
+    const cached = await bootEntryVerified(cache, entry);
+    if (!cached && !await restoreFixedEntry(cache, manifest.client_build_id, entry))
       return {reason:"shell_file_unverified", path:entry.path};
   }
   return null;
@@ -301,8 +301,9 @@ async function readBootstrapState() {
   if (!active || pending) return {ok:true, ready:false, hasActive:Boolean(active), pending:Boolean(pending),
     initialInterrupted:!active && Boolean(state.initialStage)};
   const cache = await caches.open(active.cacheName).catch(() => null);
-  const cached = cache && await cachedManifest(cache, active.manifestHash);
-  const manifest = cached ?? await restoreFixedManifest(null, active, false);
+  if (!cache) return {ok:true, ready:false, hasActive:true, pending:false, reason:"storage_unavailable"};
+  const cached = await cachedManifest(cache, active.manifestHash);
+  const manifest = cached ?? await restoreFixedManifest(cache, active);
   const legacy = manifest?.schema_version === 2 && manifest.client_build_id === active.id;
   const failure = isFixedManifest(manifest) && manifest.client_build_id === active.id
     ? await fixedBuildShellFailure(cache, manifest)
