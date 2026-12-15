@@ -86,9 +86,9 @@ async function readCachedManifest(cache, revision) {
 async function readCachedBytes(response, limit) {
   if (!response?.ok) return null;
   try {
-    const body = await response.clone().blob();
-    return body.size <= limit ? await body.arrayBuffer() : null;
+    return await readBootstrapBytes(response.clone(), limit);
   } catch {
+    void response.body?.cancel().catch(() => {});
     return null;
   }
 }
@@ -357,17 +357,19 @@ async function rememberBootstrap() {
 }
 
 async function readBootstrapBytes(response, limit) {
-  if (!response.ok || !response.body || !Number.isSafeInteger(limit) || limit < 1)
+  if (!response.ok || !Number.isSafeInteger(limit) || limit < 0)
     throw new Error("Bootstrap response is unavailable");
-  const reader = response.body.getReader();
+  if (!response.body) return new Uint8Array();
   const bytes = new Uint8Array(limit);
+  const reader = response.body.getReader();
   let size = 0;
   try {
     while (true) {
       const result = await reader.read();
       if (result.done) return bytes.subarray(0, size);
       if (result.value.byteLength > limit - size) {
-        await reader.cancel();
+        // A cloned response can wait for the other branch before resolving cancellation.
+        void reader.cancel().catch(() => {});
         throw Object.assign(new Error("Bootstrap response exceeds the size limit"),
           {actualSize:size + result.value.byteLength});
       }
