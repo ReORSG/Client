@@ -723,6 +723,17 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     assert_eq!(paid["balances"]["1"], 0);
     assert_eq!(paid["quest_entry_pending"], retry["answer"]);
     assert!(apply(paid.clone(), "allocateRun", &capacity).is_err());
+    let mut unsupported = paid.clone();
+    let mut unsupported_snapshot = changed;
+    unsupported_snapshot["schema_version"] = json!(u32::MAX);
+    let text = unsupported_snapshot.to_string();
+    let hash = {
+        use sha2::{Digest, Sha256};
+        format!("{:x}", Sha256::digest(text.as_bytes()))
+    };
+    unsupported["quest_entry_pending"]["snapshot"] = json!(text);
+    unsupported["quest_entry_pending"]["snapshot_sha256"] = json!(hash);
+    assert!(apply(unsupported, "finishQuestEntry", &json!([hash])).is_err());
     let finished = apply(
         paid,
         "finishQuestEntry",

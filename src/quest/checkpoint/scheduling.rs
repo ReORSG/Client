@@ -1,5 +1,6 @@
 use super::{
-    CalculationFingerprints, DisplayFingerprints, WaveControls, restore_wave_controls, valid_sha256,
+    CalculationFingerprints, DisplayFingerprints, SCHEMA_VERSION, WaveControls,
+    restore_wave_controls, valid_sha256,
 };
 use crate::quest::data::{F32Bits, U64Decimal};
 use serde::Deserialize;
@@ -41,7 +42,8 @@ fn validate_wave_start(snapshot: &serde_json::Value) -> Result<WaveControls, &'s
     ];
     if snapshot.as_object().is_none_or(|root| {
         root.len() != KEYS.len() || KEYS.iter().any(|key| !root.contains_key(*key))
-    }) {
+    }) || snapshot["schema_version"].as_u64() != Some(u64::from(SCHEMA_VERSION))
+    {
         return Err(invalid);
     }
     if snapshot["quest_id"]
