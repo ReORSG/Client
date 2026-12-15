@@ -195,7 +195,11 @@ export class GameAssets {
     const result = await persistInitialOwnership(mode, expectedGeneration,
       () => core === this.#core && published === this.#published && evidence?.active() === true && isPreparationCurrent(),
       selected => this.prepareInitialOwnership(selected, {storageLocked:true}),
-      () => evidence.verifyLocked());
+      async () => {
+        const checked = await boundary(() => evidence.verifyLocked());
+        const verified = checked.ok ? checked.value : checked;
+        return verified.ok ? verified : {...verified, exception:verified.exception, initialResourcesInvalidated:true};
+      });
     if (result.ok) {
       evidence?.close();
       if (this.#initialResourceEvidence === evidence) this.#initialResourceEvidence = null;
