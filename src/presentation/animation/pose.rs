@@ -1,4 +1,4 @@
-use super::{active_key, n, sample, transform};
+use super::{active_key, n, transform};
 use crate::presentation::Outcome;
 use scene_logic::animation::{
     ARMATURE_FPS, Bone, DrawProperties, Keyframe, Timeline, Transform, logical_frame,
@@ -59,21 +59,36 @@ fn pose_keys(
     let Some(keys) = frames.as_array().filter(|keys| !keys.is_empty()) else {
         return Ok(Vec::new());
     };
-    if shared_frame.is_none() {
-        // The pinned shared public API samples u32 frames. Keep the legacy
-        // result for fractional loop boundaries and longer movements.
-        return Ok(vec![sampled_frame(&sample(frames, at)?)?]);
-    }
     let index = active_key(keys, at)?;
     let start = &keys[index];
     let mut first = sampled_frame(start)?;
     let Some(end) = keys.get(index + 1).filter(|_| start["tweenFrame"] == true) else {
         return Ok(vec![first]);
     };
-    first.frame = n(&start["fi"])?;
+    let start_frame = n(&start["fi"])?;
+    let end_frame = n(&end["fi"])?;
     first.tween = Some(n(&start["twE"])?);
     let mut second = sampled_frame(end)?;
-    second.frame = n(&end["fi"])?;
+    if shared_frame.is_some() {
+        first.frame = start_frame;
+        second.frame = end_frame;
+    } else {
+        if at <= start_frame {
+            return Ok(vec![first]);
+        }
+        // Sampling at 1 with keys at 0 and (end - start) / (at - start)
+        // preserves interpolation progress when the authored frame is not a u32.
+        let end_time = (end_frame - start_frame) / (at - start_frame);
+        if end_time == f64::INFINITY {
+            return Ok(vec![first]);
+        }
+        if !end_time.is_finite() || end_time <= 0.0 {
+            return Err("Invalid animation timeline");
+        }
+        second.frame = end_time.max(1.0);
+        second.display = first.display;
+        second.draw = first.draw;
+    }
     Ok(vec![first, second])
 }
 
@@ -134,7 +149,7 @@ pub(crate) fn pose(armature: &Value, movement: &Value, elapsed: f64) -> Outcome 
     let mut draw = Vec::new();
     for (index, (bone, pose)) in bones
         .iter()
-        .zip(shared_pose(&input, shared_frame.unwrap_or(0)).map_err(|_| "Invalid armature pose")?)
+        .zip(shared_pose(&input, shared_frame.unwrap_or(1)).map_err(|_| "Invalid armature pose")?)
         .enumerate()
     {
         let Some(display_index) = pose.display else {
