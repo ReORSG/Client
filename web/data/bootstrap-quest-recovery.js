@@ -73,7 +73,9 @@ async function inspectOfflineRecovery(control) {
   if (!quest.ok || quest.value.kind !== "home") return quest;
   const story = await readStoryViewingRecovery(quest);
   if (!story.ok) return Object.assign(story, {diagnostic:"story_viewing_recovery_unverified"});
-  return story.value === null ? quest : ok({kind:"story_viewing_pending", completed:story.value.completed});
+  // A checkpoint or pending reward may have taken precedence during the story lookup.
+  if (story.value === null) return readQuestRecovery();
+  return ok({kind:"story_viewing_pending", completed:story.value.completed});
 }
 
 function checkpointResetResult(outcome) {
