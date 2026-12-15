@@ -4,7 +4,7 @@ import {decodeAssetBytes, digest} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {plan, planValue} from "./asset-policy.js";
 import {AnimationDependencies} from "./dependencies.js";
-import {readParticleTexture, verifyParticleTexture} from "../atlas/plist.js";
+import {inspectParticleSource, readParticleTexture, verifyParticleTexture} from "../atlas/plist.js";
 import {embeddedImage} from "../atlas/bitmap.js";
 
 async function loadParticleTextures(data, deps, signal) {
@@ -39,14 +39,14 @@ async function loadParticleTextures(data, deps, signal) {
 function geometryInput(matrix, image, px, py, fraction = 1) {
   return [matrix, image.width, image.height, px, py, fraction];
 }
-async function loadArmatureImages(model,deps) {
-  // Validate all images in the set before publishing any part of it.
-  const displays = [];
+function* armatureDisplays(model) {
   for (const armature of model.armatures.values()) {
-    for (const bone of armature.bones.values()) {
-      for (const display of bone.displays) displays.push(display);
-    }
+    for (const bone of armature.bones.values()) yield* bone.displays;
   }
+}
+async function loadArmatureImages(model,deps) {
+  // File probes handle particle dependencies separately from sprite frames.
+  const displays = [...armatureDisplays(model)].filter(display => !deps.inspect || display.type !== 2);
   if (!displays.length) return;
   const textures = plan("textureBatch", displays.map(display => display.name), [...model.textures.values()]);
   for (const [index, d] of displays.entries()) {
@@ -59,8 +59,28 @@ async function loadArmatureImages(model,deps) {
     }
   }
 }
-async function loadDependencies(model,deps,particles) {
+async function loadDependencies(model,deps,particles = new Set()) {
   await deps.initialize();
+  if (deps.inspect && model.kind === "armature") {
+    for (const display of armatureDisplays(model)) {
+      if (display.type !== 2) continue;
+      const reference = display.plist ?? display.name;
+      const file = deps.resolve(reference);
+      if (!file) throw new Error("Unresolved animation particle plist");
+      if (particles.has(file)) continue;
+      let external;
+      try {
+        const {bytes} = await deps.assets.bytes(file, {signal:deps.signal});
+        deps.signal?.throwIfAborted();
+        external = inspectParticleSource(bytes, file);
+      } catch (error) {
+        deps.signal?.throwIfAborted();
+        throw Object.assign(error instanceof Error ? error : new Error(String(error)), {assetPath:file});
+      }
+      if (external) await deps.confirmFile(external);
+      particles.add(file);
+    }
+  }
   const dependencies=planValue(model.dependencies);
   const resolved = deps.resolveBatch([...dependencies.atlases, ...dependencies.images]);
   // Consume results in authored order so earlier file errors keep their precedence.
@@ -68,7 +88,7 @@ async function loadDependencies(model,deps,particles) {
     const path = planValue(outcome);
     if (index < dependencies.atlases.length) {
       if (!path) throw new Error("Unresolved animation plist");
-      if (!particles?.has(path)) await deps.atlas(path);
+      if (!particles.has(path)) await deps.atlas(path);
     } else {
       if (!path) throw new Error("Unresolved animation texture dependency");
       if (deps.inspect) await deps.confirmFile(path);

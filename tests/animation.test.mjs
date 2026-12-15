@@ -174,6 +174,33 @@ test("Rust animation assets select unique frames and apply pivot and UV correcti
     {...modelAssets,paths:async () => []}),/Unresolved animation image/);
 });
 
+test("particle file probes resolve the plist's external texture by authored path", async () => {
+  const plist = "./assets/models/particle.plist";
+  const external = "./assets/models/particles/dot.png";
+  const particle = Buffer.from("YnBsaXN0MDDUAQIDBAUGBgdbZW1pdHRlclR5cGVcbWF4UGFydGljbGVzXxAQcGFydGljbGVMaWZlc3Bhbl8QD3RleHR1cmVGaWxlTmFtZRAAEAFfEBFwYXJ0aWNsZXMvZG90LnBuZwgRHSo9T1FTAAAAAAAAAQEAAAAAAAAACAAAAAAAAAAAAAAAAAAAAGc=", "base64");
+  const source = {...fixture(), config_file_path:["particle.plist"]};
+  source.armature_data[0].bone_data[0].display_data = [{displayType:2,name:"particle.plist"}];
+  const animation = {file:"./assets/models/test.ExportJson",key:"walk"};
+  const checked = [];
+  const assets = {
+    bytes:async file => ({bytes:file === plist ? particle : new TextEncoder().encode(JSON.stringify(source))}),
+    paths:async extension => extension === "plist" ? ["models/particle.plist"]
+      : extension === "png" ? ["models/root.png","models/particles/dot.png"] : [],
+    file:async file => { checked.push(file); },
+  };
+  await confirmAnimationFiles(animation, assets);
+  assert.deepEqual(checked, [external, "./assets/models/root.png"]);
+  await assert.rejects(confirmAnimationFiles(animation, {...assets,
+    file:async file => { if (file === external) throw new Error("particle image not installed"); },
+  }), {assetPath:external});
+  const unsafe = Buffer.from(particle);
+  const original = Buffer.from("particles/dot.png");
+  const offset = unsafe.indexOf(original);
+  assert.notEqual(offset, -1);
+  Buffer.from("../escaped/aa.png").copy(unsafe, offset);
+  assert.throws(() => core.inspect_binary_particle_source(unsafe, plist), /Invalid particle textureFileName/);
+});
+
 test("Rust armatures preserve draw order and the selected effect timing", async () => {
   const model = parse(fixture()), body = model.armatures.get("body");
   assert.deepEqual(body.ordered.map(b => b.name), ["root","child"]);
