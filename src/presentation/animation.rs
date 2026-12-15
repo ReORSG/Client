@@ -29,11 +29,18 @@ fn matrix(v: &Value) -> Result<Matrix, &'static str> {
 }
 pub use scene_logic::animation::easing;
 fn active_key(frames: &[Value], at: f64) -> Result<usize, &'static str> {
-    let mut index = 0;
-    while index + 1 < frames.len() && n(&frames[index + 1]["fi"])? <= at {
-        index += 1;
+    // Parsed Armature timelines are sorted by frame. Find the upper bound so
+    // sampling still selects the last matching key and holds the first in pre-roll.
+    let (mut start, mut end) = (0, frames.len());
+    while start < end {
+        let middle = start + (end - start) / 2;
+        if n(&frames[middle]["fi"])? <= at {
+            start = middle + 1;
+        } else {
+            end = middle;
+        }
     }
-    Ok(index)
+    Ok(start.saturating_sub(1))
 }
 
 fn normalize_segment(
