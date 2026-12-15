@@ -766,6 +766,12 @@ async function showQuestRecovery(recovery, autoReceive = true) {
         status.textContent += inspected.value.hasPartyAlternatives
           ? " 保存された編成は使用できません。出撃時は別の編成を選択してください。"
           : " 保存された編成を確認してください。";
+      if (inspected.value.entryUnverified) {
+        status.textContent += " ストーリーの起動ページを確認できません。素材の取り込み状態を確認してください。";
+        questAction.textContent = "保存状態の確認を再試行";
+        questAction.hidden = false;
+        questAction.onclick = () => withQuestRecoveryControls(() => showQuestRecovery(recovery, false));
+      }
       return;
     }
     const cleared = "再開・再挑戦・報酬受け取りを待っているクエストはありません。";

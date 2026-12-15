@@ -11,6 +11,7 @@ import {collectSavedEntries, parseGameAssetsManifest, readVerifiedCatalogManifes
 import {validateCatalog} from "./game-assets/game-assets-catalog-validation.js";
 import {readCharacterRarities} from "./game-assets/character-name-collections.js";
 import {dictionaryText, FILENAME, GENERATIONS_PATH} from "./dictionary/dictionary-generation-files.js";
+import {verifyStoredStoryEntry} from "./dictionary/story-asset-reader.js";
 
 export async function openBootstrapQuestRecovery({id, hash}) {
   await init();
@@ -85,7 +86,8 @@ async function inspectOfflineRecovery(control, active) {
   if (story.value.kind === "quest") return readQuestRecovery();
   if (story.value.kind === "none") return quest;
   return ok({kind:"story_viewing_pending", completed:story.value.completed,
-    partyNeedsReview:story.value.partyNeedsReview, hasPartyAlternatives:story.value.hasPartyAlternatives});
+    partyNeedsReview:story.value.partyNeedsReview, hasPartyAlternatives:story.value.hasPartyAlternatives,
+    entryUnverified:story.value.entryUnverified});
 }
 
 async function verifyStoryRecoveryTarget(active, target, parties, economy) {
@@ -105,8 +107,15 @@ async function verifyStoryRecoveryTarget(active, target, parties, economy) {
     catalog.set_status(JSON.stringify(status));
     const quest = JSON.parse(catalog.quest_ready(JSON.stringify(target.quest_id)));
     if (!quest.ok) return quest;
-    if (parties === null) return ok({partyNeedsReview:true, hasPartyAlternatives:false});
-    return await verifyStoryRecoveryParty(catalog, active, target, parties, economy);
+    const party = parties === null ? ok({partyNeedsReview:true, hasPartyAlternatives:false})
+      : await verifyStoryRecoveryParty(catalog, active, target, parties, economy);
+    if (!party.ok || target.completed) return party;
+    const entry = await boundary(() => verifyStoredStoryEntry(active.dictionary));
+    if (!entry.ok) reportError("STORY_RECOVERY_ENTRY_UNVERIFIED", {
+      component:"quest", operation:"verify_story_recovery_entry",
+      detail:{diagnostic:entry.code ?? entry.reason}, exception:entry.exception,
+    });
+    return ok({...party.value, entryUnverified:!entry.ok});
   } finally {
     catalog.free();
   }

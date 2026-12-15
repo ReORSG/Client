@@ -2,6 +2,7 @@ import {assetPolicy, boundary, fail, ok, readOpfsFile, readOpfsFileIfPresent} fr
 import {rustCore} from "../../shared/rust-core.js";
 import {assetHash} from "../storage/asset-blob.js";
 import {verifyStoredAsset} from "../storage/asset-verification.js";
+import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {isActiveBuildWritable, selectedClientBuild} from "../client-build/client-build-storage.js";
 import {FILENAME, GENERATIONS_PATH} from "./dictionary-generation-files.js";
 import {manifestName} from "./dictionary-release.js";
@@ -15,6 +16,39 @@ async function readDictionaryBytes(parts, signal) {
   const bytes = await file.arrayBuffer();
   signal?.throwIfAborted();
   return new Uint8Array(bytes);
+}
+
+// The caller holds the active Build and asset-storage locks for this inspection.
+export async function verifyStoredStoryEntry(active) {
+  await requireSettledAssetOperations();
+  const root = [...GENERATIONS_PATH, String(active.generation_id)];
+  const manifest = await readDictionaryBytes([...root, manifestName]);
+  const bytes = await readDictionaryBytes([...root, "html", FILENAME]);
+  const dictionary = rustCore().StoryDictionary.for_entry(bytes, JSON.stringify(active), manifest);
+  try {
+    const paths = dictionary.entry_candidate_paths(BigInt(active.generation_id));
+    const {verifiedDigests} = await readStoryCandidates(paths);
+    dictionary.verify_entry(verifiedDigests);
+  } finally {
+    dictionary.free();
+  }
+}
+
+async function readStoryCandidates(paths, signal) {
+  const files = new Map();
+  const digests = Object.create(null);
+  for (const path of paths) {
+    signal?.throwIfAborted();
+    const file = await readOpfsFileIfPresent(path.slice(2).split("/"));
+    if (!file) continue;
+    const recordedHash = await verifyStoredAsset(path, file, signal);
+    signal?.throwIfAborted();
+    const hash = recordedHash ?? await assetHash(file, signal);
+    signal?.throwIfAborted();
+    files.set(path, {file, hash});
+    digests[path] = hash.match(/../g).map(byte => Number.parseInt(byte, 16));
+  }
+  return {files, verifiedDigests:JSON.stringify(digests)};
 }
 
 // Only a verified episode inventory can authorize reading the fixed entry page.
@@ -46,20 +80,7 @@ export async function withVerifiedStoryAsset({basename, extension, approvedPaths
     signal?.throwIfAborted();
     const dictionary = new StoryDictionary(bytes, extension, JSON.stringify(active), manifest, [...approvedPaths]);
     try {
-      const files = new Map();
-      const digests = Object.create(null);
-      for (const path of dictionary.candidate_paths(basename, generation)) {
-        signal?.throwIfAborted();
-        const file = await readOpfsFileIfPresent(path.slice(2).split("/"));
-        if (!file) continue;
-        const recordedHash = await verifyStoredAsset(path, file, signal);
-        signal?.throwIfAborted();
-        const hash = recordedHash ?? await assetHash(file, signal);
-        signal?.throwIfAborted();
-        files.set(path, {file, hash});
-        digests[path] = hash.match(/../g).map(byte => Number.parseInt(byte, 16));
-      }
-      const verifiedDigests = JSON.stringify(digests);
+      const {files, verifiedDigests} = await readStoryCandidates(dictionary.candidate_paths(basename, generation), signal);
       const reference = dictionary.resolve_verified_asset(basename, generation, BigInt(revision), verifiedDigests);
       async function currentPath() {
         signal?.throwIfAborted();

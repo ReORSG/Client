@@ -82,6 +82,44 @@ type StoryAssetDigests = std::collections::BTreeMap<String, [u8; 32]>;
 
 #[wasm_bindgen]
 impl StoryDictionary {
+    pub fn for_entry(
+        dictionary: &[u8],
+        active_record: &str,
+        release_manifest: &[u8],
+    ) -> Result<StoryDictionary, JsValue> {
+        crate::assets::browser_policy::StoryAssetIndex::from_active_dictionary(
+            dictionary,
+            "html",
+            active_record,
+            release_manifest,
+            |path| {
+                path.strip_prefix("./assets/")
+                    .is_some_and(crate::assets::browser_policy::safe_asset)
+            },
+        )
+        .map(Self)
+        .map_err(JsValue::from_str)
+    }
+
+    pub fn entry_candidate_paths(&self, generation: u64) -> Result<Vec<String>, JsValue> {
+        self.candidate_paths(
+            crate::assets::browser_policy::STORY_ENTRY_FILENAME,
+            generation,
+        )
+    }
+
+    pub fn verify_entry(&self, verified_digests: &str) -> Result<(), JsValue> {
+        let digests: StoryAssetDigests = crate::serialization::json::parse(verified_digests)
+            .map_err(|_| JsValue::from_str("invalid_story_asset_digests"))?;
+        self.0
+            .resolve_verified_path(
+                crate::assets::browser_policy::STORY_ENTRY_FILENAME,
+                |path| Ok(digests.get(path).copied()),
+            )
+            .map(|_| ())
+            .map_err(JsValue::from_str)
+    }
+
     pub fn supports_extension(extension: &str) -> bool {
         crate::assets::browser_policy::supported_story_extension(extension)
     }
