@@ -702,6 +702,26 @@ fn quest_routes_are_scoped_to_owned_manifest_entries_and_fail_per_feature() {
         "AdvRedirectPage.html?sid=110001&storyIndex=0"
     );
     assert_eq!(launch.resolve_entry(&entries).unwrap().paths, [approved]);
+    let grouped = serde_json::json!({
+        "AdvRedirectPage.html":{"path":"","paths":{
+            ("a".repeat(64)):["adventure/second.html","adventure/first.html"]
+        }}
+    });
+    let grouped = StoryAssetIndex::from_dictionary(&grouped.to_string(), "html", |_| true).unwrap();
+    let candidates = launch.resolve_entry(&grouped).unwrap();
+    assert_eq!(
+        candidates.select_verified_path(|_| Ok(Some([2; 32]))),
+        Ok("./assets/adventure/first.html")
+    );
+    assert_eq!(
+        candidates
+            .select_verified_path(|path| Ok(Some([u8::from(path.ends_with("first.html")); 32]))),
+        Err("ambiguous_story_asset")
+    );
+    assert_eq!(
+        candidates.select_verified_path(|_| Ok(None)),
+        Err("unavailable_story_asset")
+    );
     let unapproved = StoryAssetIndex::from_dictionary(dictionary, "html", |_| false).unwrap();
     assert!(launch.resolve_entry(&unapproved).is_err());
     assert!(StoryLaunch::for_episode(StoryPart::Zero, 0, 1, |_, _, _| false).is_none());

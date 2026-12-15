@@ -49,6 +49,33 @@ pub struct StoryAssetGroup {
     pub paths: Vec<String>,
 }
 
+impl StoryAssetGroup {
+    /// The caller supplies digests only for local files verified against the active
+    /// dictionary generation, storage revision and the local content record.
+    pub fn select_verified_path(
+        &self,
+        mut local_digest: impl FnMut(&str) -> Result<Option<[u8; 32]>, &'static str>,
+    ) -> Result<&str, &'static str> {
+        let mut selected: Option<(&str, [u8; 32])> = None;
+        for path in &self.paths {
+            let Some(digest) = local_digest(path)? else {
+                continue;
+            };
+            if let Some((previous_path, previous_digest)) = selected {
+                if digest != previous_digest {
+                    return Err("ambiguous_story_asset");
+                }
+                selected = Some((previous_path.min(path.as_str()), digest));
+            } else {
+                selected = Some((path, digest));
+            }
+        }
+        selected
+            .map(|(path, _)| path)
+            .ok_or("unavailable_story_asset")
+    }
+}
+
 /// A name index for one extension in the Active dictionary generation.
 pub struct StoryAssetIndex {
     entries: BTreeMap<String, Vec<StoryAssetGroup>>,
