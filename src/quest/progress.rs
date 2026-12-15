@@ -325,11 +325,15 @@ pub fn clear_acknowledged_story_recovery(economy: &mut Value, generation: u64) -
     let Some(results) = economy["results"].as_object() else {
         return false;
     };
+    let Some(next_run) = positive_safe_u64(&economy["next_run_id"]) else {
+        return changed;
+    };
     let acknowledged_keys: Vec<_> = results
         .iter()
         .filter_map(|(key, result)| {
             let context = StoryQuestReturn::deserialize(&result["return_context"]).ok()?;
             (context.generation == generation
+                && context.is_valid(next_run)
                 && *key == context.run_id.to_string()
                 && acknowledged_quest_result(economy, result, context.run_id, context.quest_id))
             .then(|| key.clone())
@@ -381,9 +385,12 @@ pub fn finish_story_quest_return(
             context.run_id == run_id
                 && context.quest_id == quest_id
                 && context.generation == generation
+                && positive_safe_u64(&economy["next_run_id"])
+                    .is_some_and(|next_run| context.is_valid(next_run))
         });
     let remove_journal = acknowledged_story_viewing_run(economy, generation) == Some(run_id);
-    let remove_pending = acknowledged_pending_story_return(economy, generation) == Some(run_id);
+    let remove_pending = story_quest_return(economy, run_id, &Value::from(quest_id))
+        .is_some_and(|context| context["generation"] == generation);
     if remove_context && let Some(result) = economy["results"][&key].as_object_mut() {
         result.remove("return_context");
     }
