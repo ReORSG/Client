@@ -12,6 +12,18 @@ async function readDictionaryBytes(parts) {
   return new Uint8Array(await file.arrayBuffer());
 }
 
+// Only a verified episode inventory can authorize reading the fixed entry page.
+export async function withVerifiedStoryEntry({part, questId, verifiedQuestIds, ...options}, useEntry) {
+  const checked = await boundary(() => JSON.parse(rustCore().story_entry_parameters(
+    JSON.stringify(part), JSON.stringify(questId), JSON.stringify([...verifiedQuestIds]))));
+  if (!checked.ok) return checked;
+  const entry = checked.value;
+  if (!entry.ok) return entry;
+  const {basename, extension, sid, story_index:storyIndex} = entry.value;
+  return withVerifiedStoryAsset({...options, basename, extension}, asset =>
+    useEntry({...asset, sid, storyIndex}));
+}
+
 // The trusted caller hands off the file while the storage read lock is still held.
 export async function withVerifiedStoryAsset({basename, extension, approvedPaths, localRevision, verifyFile, signal}, useAsset) {
   const attempt = await boundary(() => navigator.locks.request("asset-storage-io", {mode:"shared", signal}, async () => {

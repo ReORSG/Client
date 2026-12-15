@@ -48,6 +48,31 @@ pub fn asset_policy(method: &str, input: &str) -> String {
 }
 
 #[wasm_bindgen]
+pub fn story_entry_parameters(part: &str, quest_id: &str, verified_quest_ids: &str) -> String {
+    use crate::assets::browser_policy::{STORY_ENTRY_FILENAME, STORY_INDEX, StoryLaunch};
+
+    let result = (|| {
+        let part = crate::serialization::json::parse(part)?;
+        let quest_id = crate::serialization::json::parse(quest_id)?;
+        let verified_quest_ids: Vec<u32> = crate::serialization::json::parse(verified_quest_ids)?;
+        let launch = StoryLaunch::for_quest(part, quest_id, |_, _, _| {
+            verified_quest_ids.contains(&quest_id)
+        })
+        .ok_or("unverified_story_episode")?;
+        let (_, extension) = STORY_ENTRY_FILENAME
+            .rsplit_once('.')
+            .ok_or("invalid_story_entry_filename")?;
+        Ok(serde_json::json!({
+            "basename":STORY_ENTRY_FILENAME,
+            "extension":extension,
+            "sid":launch.sid(),
+            "story_index":STORY_INDEX,
+        }))
+    })();
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
 pub struct StoryDictionary(crate::assets::browser_policy::StoryAssetIndex);
 
 #[wasm_bindgen]

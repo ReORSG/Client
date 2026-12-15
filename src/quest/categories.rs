@@ -1,4 +1,4 @@
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Deserialize)]
 pub enum StoryPart {
     Hortensia1,
     Hortensia2,
