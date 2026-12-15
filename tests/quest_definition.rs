@@ -88,7 +88,16 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     let mut incorrect = prepared.party_payload.clone();
     incorrect["parties"][7]["members"][0]["owned_instance_id"] = json!(99);
+    use reorsg_client::quest::party_storage::SavedPlacementCollection;
     use reorsg_client::quest::party_storage::verify_initial_party_journal;
+    let placement = SavedPlacementCollection::parse(&prepared.party_payload.to_string()).unwrap();
+    assert_eq!(placement.parties.len(), 8);
+    let mut old = prepared.party_payload.clone();
+    old["schema_version"] = json!(5);
+    assert!(SavedPlacementCollection::parse(&old.to_string()).is_err());
+    let mut obsolete = prepared.party_payload.clone();
+    obsolete["parties"][0]["members"][0]["ability_ids"] = json!([0, 0]);
+    assert!(SavedPlacementCollection::parse(&obsolete.to_string()).is_err());
     assert!(verify_initial_party_journal(&prepared.economy, &prepared.party_payload).is_ok());
     assert!(verify_initial_party_journal(&prepared.economy, &incorrect).is_err());
     let mut invalid_settings = prepared.economy.clone();

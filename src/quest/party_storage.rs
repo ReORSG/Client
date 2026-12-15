@@ -16,6 +16,68 @@ const EQUIPMENT_SLOT_COUNT: usize = 2;
 const INITIAL_UNIT_SETTINGS_REVISION: u64 = 1;
 pub(super) const UNIT_SETTINGS_REVISION: &str = "owned_unit_settings_revision";
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedPlacementCollection {
+    pub schema_version: u32,
+    pub revision: u64,
+    pub parties: Vec<SavedPlacementParty>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedPlacementParty {
+    pub party_id: u32,
+    pub party_name: String,
+    pub formation_id: u32,
+    pub members: Vec<SavedPlacementMember>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedPlacementMember {
+    pub owned_instance_id: u64,
+    pub character_id: u32,
+    pub position_no: u8,
+}
+
+impl SavedPlacementCollection {
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let value = crate::serialization::json::parse_value(text)?;
+        Self::read(&value).map_err(str::to_owned)
+    }
+
+    fn read(value: &Value) -> Result<Self, &'static str> {
+        use crate::serialization::value::MAX_SAFE_INTEGER;
+        const INVALID_PARTIES: &str = "不正なクエスト編成保存データです。";
+        if value["schema_version"] != PLACEMENT_SCHEMA_VERSION {
+            return Err(super::party::UNSUPPORTED_SCHEMA);
+        }
+        let collection =
+            <Self as serde::Deserialize>::deserialize(value).map_err(|_| INVALID_PARTIES)?;
+        if !(1..=MAX_REVISION).contains(&collection.revision)
+            || collection.parties.len() != SAVED_PARTY_COUNT as usize
+        {
+            return Err(INVALID_PARTIES);
+        }
+        for (party, expected_id) in collection.parties.iter().zip(1..=SAVED_PARTY_COUNT) {
+            let mut slots = super::placement::OccupiedSlots::default();
+            let mut instances = BTreeSet::new();
+            if party.party_id != expected_id
+                || party.members.len() > game_logic::formation::MAX_PARTY_SIZE
+                || party.members.iter().any(|member| {
+                    !(1..=MAX_SAFE_INTEGER).contains(&member.owned_instance_id)
+                        || !instances.insert(member.owned_instance_id)
+                        || !slots.insert(member.position_no)
+                })
+            {
+                return Err(INVALID_PARTIES);
+            }
+        }
+        Ok(collection)
+    }
+}
+
 pub fn owned_unit_settings_revision(economy: &Value) -> Result<u64, &'static str> {
     crate::serialization::value::positive_safe_u64(&economy[UNIT_SETTINGS_REVISION])
         .ok_or("所持個体の設定リビジョンが不正です。")
@@ -253,6 +315,7 @@ pub fn verify_initial_party_journal(economy: &Value, payload: &Value) -> Result<
     const INVALID_JOURNAL: &str = "初期クエスト編成の復旧データが破損しています。";
     let progress = ProgressStatus::from_economy(economy)?;
     owned_unit_settings(economy)?;
+    SavedPlacementCollection::read(payload)?;
     if payload.as_object().is_none_or(|root| root.len() != 3)
         || payload["schema_version"] != PLACEMENT_SCHEMA_VERSION
         || payload["revision"] != INITIAL_PARTY_REVISION
