@@ -403,7 +403,7 @@ async function saveActiveBootstrap(cache) {
     const cachedFile = source && await verifiedBootEntry(source, entry);
     const response = cachedFile ?? await restoreFixedEntry(null, active.id, entry, false);
     if (!response) return false;
-    files.set(path, response);
+    files.set(path, {entry, response});
   }
   await publishBootstrap(cache, active.manifestHash, await stored.response.arrayBuffer(), files);
   return true;
@@ -501,7 +501,9 @@ async function downloadBootstrap(cache) {
       const bytes = await readBootstrapBytes(response, entry.size_bytes);
       if (!await matchesDistributionBytes(bytes, entry))
         throw new Error("Bootstrap file integrity check failed");
-      files.set(path, new Response(bytes, {headers:{"Content-Type":response.headers.get("Content-Type") ?? "application/octet-stream"}}));
+      files.set(path, {entry, response:new Response(bytes, {
+        headers:{"Content-Type":response.headers.get("Content-Type") ?? "application/octet-stream"},
+      })});
     } catch (cause) {
       throw Object.assign(new Error("Bootstrap file could not be verified", {cause}), {path:relative});
     }
@@ -514,10 +516,12 @@ async function publishBootstrap(cache, hash, raw, files) {
   const current = marker?.headers.get("X-ReORSG-Manifest-SHA256");
   const staged = [];
   try {
-    for (const [path, response] of files) {
+    for (const [path, {entry, response}] of files) {
       const url = bootstrapCacheUrl(hash, path);
       await cache.put(url, response);
       staged.push(url);
+      if (!await verifiedCachedBootResponse(await cache.match(url), entry))
+        throw Object.assign(new Error("Bootstrap staged file could not be verified"), {path:entry.path});
     }
     // Publish the reference only after the entire recovery set has been written.
     await cache.put(manifestUrl().href, new Response(raw, {headers:{"X-ReORSG-Manifest-SHA256":hash}}));
