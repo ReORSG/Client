@@ -1,6 +1,6 @@
 use super::Outcome;
 use crate::serialization::value::number;
-use scene_logic::drawing::Rect as SceneRect;
+use scene_logic::drawing::{Rect as SceneRect, Surface};
 use scene_logic::geometry::{Affine, Viewport};
 use scene_logic::scroll::{ScrollViewport, unique_scroll_target};
 use serde::{Deserialize, Serialize};
@@ -38,6 +38,11 @@ impl View {
 struct Size {
     width: f64,
     height: f64,
+}
+#[derive(Deserialize)]
+struct FramebufferSize {
+    width: u32,
+    height: u32,
 }
 fn parse<T: serde::de::DeserializeOwned>(v: &Value) -> Result<T, &'static str> {
     T::deserialize(v).map_err(|_| "Invalid render geometry")
@@ -83,31 +88,26 @@ fn draw(
     node: &Value,
     view: &View,
     size: Size,
-    canvas: Size,
+    canvas: FramebufferSize,
 ) -> Result<Option<DrawPlan>, &'static str> {
     let Some(clip) = clip(view, node)? else {
         return Ok(None);
     };
-    let [x, y] = clip.origin;
     let [width, height] = clip.size;
     let m: [f64; 6] = parse(&node["matrix"])?;
     let viewport = view.viewport();
     if width == 0.0 || height == 0.0 || m[0] * m[3] - m[1] * m[2] == 0.0 {
         return Ok(None);
     }
-    if size.width <= 0.0 || size.height <= 0.0 {
-        return Err("Invalid canvas size");
+    // A fractional CSS extent can round down to an empty framebuffer axis.
+    if canvas.width == 0 || canvas.height == 0 {
+        return Ok(None);
     }
-    // Each framebuffer axis is independently rounded from CSS size × device pixel ratio.
-    let scale_x = canvas.width / size.width;
-    let scale_y = canvas.height / size.height;
-    let round = |v: f64| (v + 0.5).floor();
-    let left = round(x * scale_x);
-    let right = round((x + width) * scale_x);
-    let bottom = round((size.height - y - height) * scale_y);
-    let top = round((size.height - y) * scale_y);
-    // Pixel extents = rounded far edge − rounded near edge.
-    let scissor = [left, bottom, right - left, top - bottom];
+    let surface = Surface {
+        css: [size.width, size.height],
+        framebuffer: [canvas.width, canvas.height],
+    };
+    let scissor = surface.scissor(clip).ok_or("Invalid canvas size")?;
     let g = &node["geometry"];
     let width = n(&g["width"])?;
     let height = n(&g["height"])?;

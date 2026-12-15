@@ -20,6 +20,14 @@ fn renderer_emits_two_triangles_and_inverts_hit_coordinates() {
     )
     .unwrap();
     assert_eq!(fractional["scissor"], json!([1.0, 0.0, 19.0, 49.0]));
+    assert!(
+        dispatch(
+            "draw",
+            &json!([node,clip,{"width":100.4,"height":50.4},{"width":0,"height":50}]),
+        )
+        .unwrap()
+        .is_null()
+    );
     let vertices = plan["patches"][0]["vertices"].as_array().unwrap();
     assert_eq!(vertices.len(), 24);
     assert_eq!(vertices[0], json!(-0.15625));
