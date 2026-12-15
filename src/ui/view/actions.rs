@@ -1,13 +1,16 @@
-use super::{
-    View,
-    prepare::{report_readiness, visible_references},
-};
+use super::{View, prepare::report_readiness};
 use crate::serialization::value::Outcome;
 use scene_logic::document::scroll_commands;
 use scene_logic::loading::{Priority, Stage};
 use scene_logic::scroll::apply_group_commands;
+use scene_logic::visibility::Visibility;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+
+struct TogglePlan {
+    output: Value,
+    changes: Vec<(String, bool)>,
+}
 
 impl View {
     pub(super) fn validate_events(
@@ -100,8 +103,15 @@ impl View {
         );
         Ok(())
     }
-    fn proposed_toggle(&self, reference: &str) -> Result<BTreeMap<String, Value>, &'static str> {
-        let model = self.models.get(reference).ok_or("Toggle unavailable")?;
+    fn proposed_toggle(
+        &self,
+        reference: &str,
+        ready: Option<&Value>,
+    ) -> Result<TogglePlan, &'static str> {
+        let (reference, model) = self
+            .models
+            .get_key_value(reference)
+            .ok_or("Toggle unavailable")?;
         let models = self
             .models
             .iter()
@@ -115,31 +125,38 @@ impl View {
             .collect();
         crate::ui::visibility::with_graph(&models, groups, overrides, |graph, overrides| {
             let current = graph.initial_on();
-            let visibility = graph.visibility(&current, overrides);
-            let next = graph
-                .propose_toggle(reference, model["enabled"] != false, &current, &visibility)
+            let before = graph.visibility(&current, overrides);
+            let on = graph
+                .propose_toggle(reference, model["enabled"] != false, &current, &before)
                 .map_err(|_| "Toggle unavailable")?;
-            let mut proposal = self.models.clone();
-            for (name, model) in &mut proposal {
-                if model["kind"] == "toggle button" {
-                    model["on"] = json!(next.contains(name.as_str()));
-                }
-            }
-            Ok(proposal)
+            let after = graph.visibility(&on, overrides);
+            let plan = self.toggle_plan_for(&before, &after, ready)?;
+            let changes = if ready.is_some() && plan["ready"] == true {
+                current
+                    .symmetric_difference(&on)
+                    .map(|name| ((*name).to_owned(), on.contains(name)))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            Ok(TogglePlan {
+                output: plan,
+                changes,
+            })
         })
     }
 
     pub(super) fn toggle_plan(&self, reference: &str) -> Outcome {
-        self.toggle_plan_for(&self.proposed_toggle(reference)?, None)
+        self.proposed_toggle(reference, None)
+            .map(|plan| plan.output)
     }
 
     fn toggle_plan_for(
         &self,
-        proposal: &BTreeMap<String, Value>,
+        before: &Visibility<'_>,
+        after: &Visibility<'_>,
         ready: Option<&Value>,
     ) -> Outcome {
-        let before = self.visibility()?;
-        let after = self.visibility_for(proposal)?;
         let priorities = self
             .models
             .iter()
@@ -155,8 +172,8 @@ impl View {
         let (plan, ticket) = self.binding_plan(
             Stage::Toggle,
             &BTreeSet::new(),
-            &visible_references(Some(&after)),
-            &visible_references(Some(&before)),
+            &after.nodes,
+            &before.nodes,
             None,
             priorities,
         )?;
@@ -174,11 +191,13 @@ impl View {
     }
 
     pub(super) fn toggle(&mut self, reference: &str, ready: &Value) -> Outcome {
-        let proposal = self.proposed_toggle(reference)?;
-        if self.toggle_plan_for(&proposal, Some(ready))?["ready"] != true {
+        let plan = self.proposed_toggle(reference, Some(ready))?;
+        if plan.output["ready"] != true {
             return Err("Stale toggle activation");
         }
-        self.models = proposal;
+        for (name, on) in plan.changes {
+            self.models.get_mut(&name).expect("existing toggle")["on"] = json!(on);
+        }
         Ok(self.models[reference]["on"].clone())
     }
 }
