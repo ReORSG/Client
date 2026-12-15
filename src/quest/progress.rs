@@ -437,6 +437,7 @@ pub fn bind_story_viewing_run(
         return Err("ストーリー閲覧と出撃候補が一致しません。".into());
     }
     require_unresolved_story_run(economy, run_id)?;
+    checked_story_return_context(economy, target, run_id)?;
     economy[STORY_JOURNAL]["candidate_run_id"] = serde_json::json!(run_id);
     Ok(())
 }
@@ -492,20 +493,28 @@ pub fn clear_story_viewing_after_start_for_party(
         return Err("保存済みのQuest開始とストーリー閲覧が一致しません。".into());
     }
     let run_id = journal.candidate_run_id.ok_or("QuestRunIDが不正です。")?;
+    economy[QUEST_RETURN_PENDING] = checked_story_return_context(economy, &journal.target, run_id)?;
+    economy[STORY_JOURNAL] = Value::Null;
+    Ok(true)
+}
+
+fn checked_story_return_context(
+    economy: &Value,
+    target: &StoryViewingTarget,
+    run_id: u64,
+) -> Result<Value, String> {
     let return_context = serde_json::to_value(StoryQuestReturn {
         run_id,
-        quest_id: journal.target.quest_id,
-        generation,
-        selection: journal.target.selection,
+        quest_id: target.quest_id,
+        generation: target.generation,
+        selection: target.selection.clone(),
     })
     .map_err(|error| error.to_string())?;
     let existing = &economy[QUEST_RETURN_PENDING];
     if !existing.is_null() && *existing != return_context {
         return Err("保存済みの帰還記録とストーリー閲覧が一致しません。".into());
     }
-    economy[QUEST_RETURN_PENDING] = return_context;
-    economy[STORY_JOURNAL] = Value::Null;
-    Ok(true)
+    Ok(return_context)
 }
 
 /// Records a completion already authenticated by the viewing controller.
