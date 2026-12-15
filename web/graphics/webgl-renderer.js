@@ -156,8 +156,21 @@ export class WebGLRenderer {
   hit(node,clientX,clientY) {
     const origin = this.pointerOrigin();
     if (!origin) return false;
-    return renderGeometry("hit",{matrix:node.matrix,geometry:node.hitGeometry??node.geometry,clip:node.clip,visible:node.visible},
+    return renderGeometry("hit",this.hitRecord(node),
       this.view,origin,clientX,clientY);
+  }
+  hitRecord(node) {
+    const geometry = node.hitGeometry ?? node.geometry;
+    return {matrix:node.matrix, geometry:{width:geometry?.width, height:geometry?.height},
+      clip:node.clip, visible:node.visible};
+  }
+  hitButtons(clientX,clientY) {
+    const origin = this.pointerOrigin();
+    if (!origin) return [];
+    const buttons = this.nodes.filter(node => node.button || node.interactive);
+    if (buttons.length === 0) return [];
+    return renderGeometry("hits",buttons.map(node => this.hitRecord(node)),
+      this.view,origin,clientX,clientY).map(index => buttons[index]);
   }
   hitViewport(clientX, clientY) {
     const origin = this.pointerOrigin();

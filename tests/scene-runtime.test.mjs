@@ -2098,6 +2098,10 @@ test("the first tap after a canvas resize or safe-area change uses the redrawn b
     activate(reference){activations.push(reference);}});
   assert.equal(renderer.hit(node,60,50),true);
   assert.equal(renderer.hitViewport(60,50),true);
+  const disabled = {...node, ref:"ui.button.disabled", button:true, interactive:false};
+  renderer.nodes = [{...node, interactive:false}, disabled, {...node, visible:false}, node];
+  assert.deepEqual(renderer.hitButtons(60,50), [disabled, node]);
+  renderer.nodes = [node];
   const layout = renderer.layout;
   renderer.layout = () => {};
   renderer.drawNode = () => {};

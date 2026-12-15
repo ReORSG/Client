@@ -72,6 +72,7 @@ export class SceneInput {
 
   buttonHits(event) {
     const renderer = this.view.renderer;
+    if (renderer.hitButtons) return renderer.hitButtons(event.clientX, event.clientY);
     return renderer.nodes.filter(node => (node.button || node.interactive) &&
       renderer.hit(node, event.clientX, event.clientY));
   }

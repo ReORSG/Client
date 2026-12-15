@@ -185,12 +185,14 @@ fn scene_patch(patch: &Value, width: f64, height: f64) -> Result<ScenePatch, &'s
         },
     })
 }
-fn hit(node: &Value, view: &View, rect: &Value, client_x: f64, client_y: f64) -> Outcome {
+fn surface_point(origin: &Value, x: &Value, y: &Value) -> Result<[f64; 2], &'static str> {
+    Ok([n(x)? - n(&origin["left"])?, n(y)? - n(&origin["top"])?])
+}
+
+fn hit(node: &Value, view: Viewport, point: [f64; 2]) -> Result<bool, &'static str> {
     if node["visible"] == false {
-        return Ok(json!(false));
+        return Ok(false);
     }
-    let x = client_x - n(&rect["left"])?;
-    let y = client_y - n(&rect["top"])?;
     let [width, height] = [
         n(&node["geometry"]["width"])?,
         n(&node["geometry"]["height"])?,
@@ -208,7 +210,18 @@ fn hit(node: &Value, view: &View, rect: &Value, client_x: f64, client_y: f64) ->
         visible: true,
         enabled: true,
     };
-    Ok(json!(placement.hit(view.viewport(), [x, y])))
+    Ok(placement.hit(view, point))
+}
+
+fn hits(nodes: &Value, view: Viewport, point: [f64; 2]) -> Outcome {
+    let nodes = nodes.as_array().ok_or("Invalid render nodes")?;
+    let mut indices = Vec::new();
+    for (index, node) in nodes.iter().enumerate() {
+        if hit(node, view, point)? {
+            indices.push(index);
+        }
+    }
+    Ok(json!(indices))
 }
 fn wheel(a: &Value) -> Outcome {
     let view: View = parse(&a[0])?;
@@ -281,7 +294,15 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
                 height
             })
         })),
-        "hit" => hit(&a[0], &parse(&a[1])?, &a[2], n(&a[3])?, n(&a[4])?),
+        "hit" | "hits" => {
+            let view = parse::<View>(&a[1])?.viewport();
+            let point = surface_point(&a[2], &a[3], &a[4])?;
+            if method == "hit" {
+                Ok(json!(hit(&a[0], view, point)?))
+            } else {
+                hits(&a[0], view, point)
+            }
+        }
         "wheel" => wheel(a),
         "size" => {
             // Physical canvas extent = nearest integer(CSS extent * device pixel ratio).
