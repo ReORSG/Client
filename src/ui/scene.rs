@@ -13,7 +13,6 @@ use std::ops::{Deref, DerefMut};
 
 pub const SCENE_VERSION: u32 = scene_logic::migration::CURRENT_SCENE_VERSION;
 pub use scene_logic::index::MAX_SCENE_ID;
-const MAX_ASSETS: usize = 1000;
 const MAX_ASSET_DEPTH: usize = 8;
 
 pub fn valid_name(name: &str) -> bool {
@@ -244,31 +243,6 @@ impl Scene {
                 .and_then(|file| file.strip_prefix("./assets/"));
             if !path.is_some_and(crate::assets::browser_policy::safe_asset) {
                 return Err(format!("Invalid Scene BGM path: bgm.{name}"));
-            }
-        }
-        let entries = self.entries();
-        let order: BTreeSet<_> = self.asset_order.iter().collect();
-        if entries.len() > MAX_ASSETS
-            || order.len() != self.asset_order.len()
-            || order.len() != entries.len()
-            || order.iter().any(|key| !entries.contains_key(*key))
-        {
-            return Err("asset_order must contain each normal asset exactly once".into());
-        }
-        for list in [&self.critical, &self.prefetch] {
-            let mut all_entries = entries.clone();
-            for (prefix, map) in [
-                ("bgm", &self.assets.bgm),
-                ("se", &self.assets.se),
-                ("background", &self.assets.background),
-            ] {
-                for (name, value) in map {
-                    all_entries.insert(format!("{prefix}.{name}"), value);
-                }
-            }
-            let unique: BTreeSet<_> = list.iter().collect();
-            if unique.len() != list.len() || list.iter().any(|key| !all_entries.contains_key(key)) {
-                return Err("invalid critical/prefetch reference".into());
             }
         }
         self.button_transitions()?;
