@@ -10,7 +10,10 @@ fn parse_checkpoint(text: &Value) -> Result<Value, &'static str> {
         .map_err(|_| "再開データが破損しています。保存データを保持しました。")
 }
 
-fn validate_current_checkpoint(snapshot: &Value, version: Option<u64>) -> Result<(), &'static str> {
+pub(super) fn validate_current_checkpoint(
+    snapshot: &Value,
+    version: Option<u64>,
+) -> Result<(), &'static str> {
     if version != Some(u64::from(checkpoint::SCHEMA_VERSION)) {
         return Err(UNSUPPORTED_CHECKPOINT_SCHEMA);
     }

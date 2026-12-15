@@ -49,10 +49,17 @@ pub(super) fn pending_entry(state: &Value) -> Result<Option<&Value>, &'static st
         || journal["costs"] != continue_costs()
         || journal["snapshot_sha256"] == previous_hash
         || journal["snapshot_sha256"] != digest(snapshot)
-        || crate::quest::checkpoint::validate_scheduling(&decoded).is_err()
     {
         return Err(INVALID_ENTRY);
     }
+    let version = decoded["schema_version"].as_u64().ok_or(INVALID_ENTRY)?;
+    resume::validate_current_checkpoint(&decoded, Some(version)).map_err(|error| {
+        if error == resume::UNSUPPORTED_CHECKPOINT_SCHEMA {
+            error
+        } else {
+            INVALID_ENTRY
+        }
+    })?;
     Ok(Some(journal))
 }
 
