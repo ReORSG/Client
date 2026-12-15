@@ -10,13 +10,14 @@ const SETTINGS: [&str; 6] = [
     "settings/enemy_display_selections.json",
 ];
 
-const PROTECTED_CACHE_PREFIXES: [&str; 8] = [
+const PROTECTED_CACHE_PREFIXES: [&str; 9] = [
     "cache/game_assets/",
     "cache/obsolete_assets/",
     "cache/temp/asset_ops/",
     "cache/temp/asset_repair/",
     "cache/temp/asset_import/",
     "cache/temp/distribution_packages/",
+    "cache/temp/quest_party/",
     "cache/temp/user_import/",
     "cache/unknown_resource/",
 ];
