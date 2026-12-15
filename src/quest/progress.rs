@@ -130,6 +130,25 @@ struct StoryViewingJournal {
 
 const STORY_JOURNAL: &str = "story_viewing_pending";
 
+/// An existing viewing request must finish or be resolved before unrelated admission.
+pub fn check_story_quest_admission(economy: &Value, quest_id: &Value) -> Result<(), &'static str> {
+    if economy[STORY_JOURNAL].is_null() {
+        return Ok(());
+    }
+    let journal = StoryViewingJournal::deserialize(&economy[STORY_JOURNAL])
+        .map_err(|_| "ストーリー閲覧の復旧記録が破損しています。")?;
+    let target = &journal.target;
+    if !target.is_valid()
+        || !super::storage::story_read_flags(economy)?.contains_key(&target.sid.to_string())
+    {
+        return Err("ストーリー閲覧の復旧記録が破損しています。");
+    }
+    if !journal.completed || *quest_id != target.quest_id {
+        return Err("未解決のストーリー閲覧を復旧してください。");
+    }
+    Ok(())
+}
+
 /// Read after the caller has ruled out a recoverable Quest snapshot.
 pub fn story_viewing_recovery(economy: &Value, generation: u64) -> Result<Value, String> {
     if economy[STORY_JOURNAL].is_null()

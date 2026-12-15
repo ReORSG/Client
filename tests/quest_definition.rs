@@ -125,6 +125,9 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     begin_story_viewing(&mut viewing, target()).unwrap();
     assert_eq!(viewing["story_read_flags"]["11101"], true);
     assert_eq!(viewing["story_viewing_pending"]["completed"], false);
+    use reorsg_client::quest::progress::check_story_quest_admission;
+    assert!(check_story_quest_admission(&economy, &json!(11101)).is_ok());
+    assert!(check_story_quest_admission(&viewing, &json!(11101)).is_err());
     use reorsg_client::quest::progress::story_viewing_recovery;
     assert_eq!(
         story_viewing_recovery(&viewing, 0).unwrap()["completed"],
@@ -142,6 +145,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(viewing, pending);
     complete_story_viewing(&mut viewing, &target()).unwrap();
     assert_eq!(viewing["story_viewing_pending"]["completed"], true);
+    assert!(check_story_quest_admission(&viewing, &json!(11101)).is_ok());
+    assert!(check_story_quest_admission(&viewing, &json!(11103)).is_err());
     assert_eq!(
         story_viewing_recovery(&viewing, 0).unwrap()["completed"],
         true

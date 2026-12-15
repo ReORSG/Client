@@ -118,10 +118,13 @@ pub fn local_deletion(method: &str, input: &str) -> String {
 
 #[wasm_bindgen]
 pub fn quest_storage(state: &str, operation: &str, args: &str) -> String {
-    let result = crate::serialization::json::parse(state)
-        .and_then(|state| crate::serialization::json::parse(args).map(|args| (state, args)))
+    let result = crate::serialization::json::parse_value(state)
+        .and_then(|state| crate::serialization::json::parse_value(args).map(|args| (state, args)))
         .map_err(|_| "不正なQuest保存データです".to_owned())
         .and_then(|(state, args)| {
+            if operation == "questAdmissionRestriction" {
+                crate::quest::progress::check_story_quest_admission(&state, &args[0])?;
+            }
             let mut result = crate::quest::storage::apply(state, operation, &args)?;
             let economy = &result["state"];
             // The browser's reward calculators use this answer to omit fixed clear rewards.
