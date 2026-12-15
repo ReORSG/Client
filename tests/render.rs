@@ -50,6 +50,30 @@ fn renderer_emits_two_triangles_and_inverts_hit_coordinates() {
     );
 }
 #[test]
+fn renderer_keeps_flipped_texture_uvs_and_tile_coordinates() {
+    let patch = json!({"x":0,"y":0,"width":100,"height":80,"u0":0.75,"v0":0.25,"u1":0.25,"v1":1.0});
+    let mut tiled = patch.clone();
+    tiled["tiled"] = json!(true);
+    tiled["repeatX"] = json!(2.5);
+    tiled["repeatY"] = json!(1.5);
+    let node = json!({"matrix":[1,0,0,1,0,0],"geometry":{"width":100,"height":80,"patches":[patch,tiled]}});
+    let plan = dispatch(
+        "draw",
+        &json!([node,view(),{"width":1280,"height":720},{"width":1280,"height":720}]),
+    )
+    .unwrap();
+    let [flipped, tiled] = plan["patches"].as_array().unwrap().as_slice() else {
+        panic!("expected two projected patches");
+    };
+    assert_eq!(flipped["vertices"][2], 0.75);
+    assert_eq!(flipped["vertices"][10], 0.25);
+    assert_eq!(tiled["uv"], json!([0.75, 0.25, 0.25, 1.0]));
+    assert_eq!(tiled["vertices"][2], 0.0);
+    assert_eq!(tiled["vertices"][7], 1.5);
+    assert_eq!(tiled["vertices"][10], 2.5);
+}
+
+#[test]
 fn title_background_hit_excludes_the_canvas_margins() {
     let viewport = reorsg_client::presentation::scene_geometry::dispatch(
         "viewport",

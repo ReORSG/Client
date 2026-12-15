@@ -1,8 +1,9 @@
 use super::Outcome;
 use crate::serialization::value::number;
-use scene_logic::drawing::{Placement, Rect as SceneRect, Surface};
+use scene_logic::drawing::{DrawPatch as ScenePatch, Placement, Rect as SceneRect, Surface};
 use scene_logic::geometry::{Affine, Viewport};
 use scene_logic::scroll::{ScrollViewport, unique_scroll_target};
+use scene_logic::uv::UvRect;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -92,13 +93,14 @@ fn draw(
     size: Size,
     canvas: FramebufferSize,
 ) -> Result<Option<DrawPlan>, &'static str> {
-    let Some(clip) = clip(view, node)? else {
+    let scroll_clip = scene_clip(node)?;
+    let viewport = view.viewport();
+    let Some(clip) = viewport.surface_clip(scroll_clip) else {
         return Ok(None);
     };
     let [width, height] = clip.size;
-    let m: [f64; 6] = parse(&node["matrix"])?;
-    let viewport = view.viewport();
-    if width == 0.0 || height == 0.0 || m[0] * m[3] - m[1] * m[2] == 0.0 {
+    let matrix = Affine(parse(&node["matrix"])?);
+    if width == 0.0 || height == 0.0 || matrix.unproject([0.0; 2]).is_none() {
         return Ok(None);
     }
     // A fractional CSS extent can round down to an empty framebuffer axis.
@@ -109,60 +111,79 @@ fn draw(
         css: [size.width, size.height],
         framebuffer: [canvas.width, canvas.height],
     };
-    let scissor = surface.scissor(clip).ok_or("Invalid canvas size")?;
+    if surface.css.iter().any(|axis| *axis <= 0.0) {
+        return Err("Invalid canvas size");
+    }
     let g = &node["geometry"];
     let width = n(&g["width"])?;
     let height = n(&g["height"])?;
-    let mut patches = Vec::new();
-    for p in g["patches"].as_array().ok_or("Invalid render patches")? {
-        let tiled = p["tiled"] == true;
-        let u0 = if tiled { 0.0 } else { n(&p["u0"])? };
-        let v0 = if tiled { 0.0 } else { n(&p["v0"])? };
-        let u1 = n(&p[if tiled { "repeatX" } else { "u1" }])?;
-        let v1 = n(&p[if tiled { "repeatY" } else { "v1" }])?;
-        let x = n(&p["x"])?;
-        let y = n(&p["y"])?;
-        let right = x + n(&p["width"])?;
-        let bottom = y + n(&p["height"])?;
-        let corners = [
-            [x, y, u0, v0],
-            [right, y, u1, v0],
-            [x, bottom, u0, v1],
-            [right, bottom, u1, v1],
-        ];
-        let projected = corners.map(|[x, y, u, v]| {
-            let local_x = x - width / 2.0;
-            let local_y = height / 2.0 - y;
-            let [x, y] = viewport.scene_to_surface(Affine(m).project([local_x, local_y]));
-            // CSS -> clip coordinates: x'=2*x/width-1, y'=1-2*y/height; texture UV stays top-down.
-            [
-                2.0 * x / size.width - 1.0,
-                1.0 - 2.0 * y / size.height,
-                u,
-                v,
-            ]
-        });
-        let mut vertices = [0.0; 24];
-        for (vertex, index) in vertices
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip([0, 2, 1, 1, 2, 3])
-        {
-            *vertex = projected[index];
-        }
-        patches.push(DrawPatch {
-            vertices,
-            tiled,
-            uv: [
-                p["u0"].clone(),
-                p["v0"].clone(),
-                p["u1"].clone(),
-                p["v1"].clone(),
+    let source = g["patches"].as_array().ok_or("Invalid render patches")?;
+    let patches = source
+        .iter()
+        .map(|patch| scene_patch(patch, width, height))
+        .collect::<Result<Vec<_>, _>>()?;
+    let placement = Placement {
+        draw: matrix,
+        input: matrix,
+        local_bounds: SceneRect {
+            origin: [-width / 2.0, -height / 2.0],
+            size: [width, height],
+        },
+        scroll_clip,
+        visible: true,
+        enabled: true,
+    };
+    Ok(placement
+        .draw_plan(viewport, surface, &patches)
+        .map(|plan| DrawPlan {
+            scissor: plan.scissor,
+            patches: plan
+                .quads
+                .into_iter()
+                .zip(source)
+                .map(|(quad, patch)| {
+                    let mut vertices = [0.0; 24];
+                    vertices.copy_from_slice(quad.vertices.as_flattened());
+                    DrawPatch {
+                        vertices,
+                        tiled: quad.tiled,
+                        // The shader samples this rectangle in the original authored direction.
+                        uv: ["u0", "v0", "u1", "v1"].map(|key| patch[key].clone()),
+                    }
+                })
+                .collect(),
+        }))
+}
+
+fn scene_patch(patch: &Value, width: f64, height: f64) -> Result<ScenePatch, &'static str> {
+    let [u0, v0, u1, v1] = [
+        n(&patch["u0"])?,
+        n(&patch["v0"])?,
+        n(&patch["u1"])?,
+        n(&patch["v1"])?,
+    ];
+    let flip_x = u0 > u1;
+    let uv = UvRect::new([u0.min(u1), v0, u0.max(u1), v1]).ok_or("Invalid render UV")?;
+    let patch_width = n(&patch["width"])?;
+    let patch_height = n(&patch["height"])?;
+    Ok(ScenePatch {
+        texture: 0,
+        local: SceneRect {
+            // Translate top-left patch coordinates into the centered, Y-up sprite space.
+            origin: [
+                n(&patch["x"])? - width / 2.0,
+                height / 2.0 - n(&patch["y"])? - patch_height,
             ],
-        });
-    }
-    Ok(Some(DrawPlan { scissor, patches }))
+            size: [patch_width, patch_height],
+        },
+        uv,
+        flip_x: flip_x && patch["tiled"] != true,
+        repeat: if patch["tiled"] == true {
+            Some([n(&patch["repeatX"])?, n(&patch["repeatY"])?])
+        } else {
+            None
+        },
+    })
 }
 fn hit(node: &Value, view: &View, rect: &Value, client_x: f64, client_y: f64) -> Outcome {
     if node["visible"] == false {
