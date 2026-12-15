@@ -5,11 +5,15 @@ import {isActiveBuildWritable, selectedClientBuild} from "../client-build/client
 import {FILENAME, GENERATIONS_PATH} from "./dictionary-generation-files.js";
 import {manifestName} from "./dictionary-release.js";
 
-async function readDictionaryBytes(parts) {
+async function readDictionaryBytes(parts, signal) {
+  signal?.throwIfAborted();
   const file = await readOpfsFile(parts);
+  signal?.throwIfAborted();
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok || file.size > limit.value) throw new Error("ストーリー用の素材辞書がサイズ上限を超えています。");
-  return new Uint8Array(await file.arrayBuffer());
+  const bytes = await file.arrayBuffer();
+  signal?.throwIfAborted();
+  return new Uint8Array(bytes);
 }
 
 // Only a verified episode inventory can authorize reading the fixed entry page.
@@ -36,8 +40,8 @@ export async function withVerifiedStoryAsset({basename, extension, approvedPaths
     const revision = localRevision();
     const generation = BigInt(active.generation_id);
     const root = [...GENERATIONS_PATH, String(generation)];
-    const manifest = await readDictionaryBytes([...root, manifestName]);
-    const bytes = await readDictionaryBytes([...root, extension, FILENAME]);
+    const manifest = await readDictionaryBytes([...root, manifestName], signal);
+    const bytes = await readDictionaryBytes([...root, extension, FILENAME], signal);
     signal?.throwIfAborted();
     const dictionary = new StoryDictionary(bytes, extension, JSON.stringify(active), manifest, [...approvedPaths]);
     try {
@@ -48,7 +52,9 @@ export async function withVerifiedStoryAsset({basename, extension, approvedPaths
         const file = await readOpfsFileIfPresent(path.slice(2).split("/"));
         if (!file) continue;
         const hash = await assetHash(file, signal);
+        signal?.throwIfAborted();
         const verified = await verifyFile(file, path, hash);
+        signal?.throwIfAborted();
         if (!verified.ok) return verified;
         files.set(path, file);
         digests[path] = hash.match(/../g).map(byte => Number.parseInt(byte, 16));
