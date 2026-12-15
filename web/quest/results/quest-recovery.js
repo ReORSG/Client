@@ -19,16 +19,22 @@ export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRe
     const recovery = attempt.ok ? attempt.value : attempt;
     if (!stillCurrent()) return false;
     resumeCandidate = recovery.ok && ["resume_confirmation", "defeat_confirmation"].includes(recovery.value.kind) ? recovery : null;
-    showQuestRecovery(resumeCandidate ? null : recovery);
     if (!recovery.ok) {
+      showQuestRecovery(recovery);
       if (!["QUEST_CHECKPOINT_RECOVERY_REQUIRED", "STORAGE_BUSY"].includes(recovery.code) && recovery.kind !== "checkpoint_cleanup_pending" &&
           !["corrupt", "unsupported", "reward_recovery_required"].includes(recovery.kind))
         showError(recovery.error, "クエストの続きから再開できませんでした。", "QUEST_RESUME_FAILED");
       return false;
     }
-    if (recovery.value.kind !== "reward") return true;
+    if (recovery.value.kind !== "reward") {
+      showQuestRecovery(resumeCandidate ? null : recovery);
+      return true;
+    }
     const entered = await runtime.questResults.clear(recovery.value.result, stillCurrent);
-    if (!entered.ok && stillCurrent()) {
+    if (!stillCurrent()) return false;
+    if (entered.ok) {
+      showQuestRecovery(null);
+    } else {
       const receiving = entered.kind === "reward_receive_pending";
       showQuestRecovery({...entered, kind:receiving ? entered.kind : "reward_scene_pending"});
       setStatus(userError(receiving ? "QUEST_REWARD_RECEIVE_FAILED" : "QUEST_REWARD_SCENE_FAILED",
