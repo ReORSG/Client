@@ -2910,7 +2910,7 @@ fn unresolved_skill_blocks_only_its_quest() {
     assert_eq!(
         options["formations"],
         json!([
-            {"formation_id":1,"name":"Example","positions":[1]}
+            {"formation_id":1,"name":"Example","positions":[1],"position_effects":{"1":null}}
         ])
     );
     assert_eq!(options["characters"][0]["character_id"], 1009);
