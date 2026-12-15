@@ -1,6 +1,7 @@
-import {assetPolicy, boundary, digest, fetchBytes, ok, readBoundedBody} from "../../shared/io.js";
+import {assetPolicy, boundary, digest, fetchBytes, ok, readBoundedBody, readOpfsFileIfPresent} from "../../shared/io.js";
 import {corruptData, missingData} from "../distribution/distribution-errors.js";
 import {buildCandidatePrefix, staticManifestPath} from "../distribution/distribution-cache-names.js";
+import {buildStorageParts} from "./client-build-storage.js";
 
 export async function checkPublishedClientBuild(activeBuild, signal, pendingResponse) {
   const path = staticManifestPath;
@@ -44,17 +45,32 @@ export async function checkPublishedClientBuild(activeBuild, signal, pendingResp
 }
 
 export async function readFixedClientBuild(activeBuild, signal, initialScope) {
+  return verifiedFixedClientBuild(activeBuild, signal, initialScope ? "cache" : "network", (path, limit) =>
+    initialScope ? readInitialCandidateManifest(activeBuild.manifestHash, initialScope, limit, signal)
+      : fetchBytes(path, {updateManifest:true, limit, signal}));
+}
+
+export async function readRepairClientBuild(activeBuild, scope, signal) {
+  const cached = await readFixedClientBuild(activeBuild, signal, scope);
+  if (cached.ok) return cached;
+  const stored = await verifiedFixedClientBuild(activeBuild, signal, "opfs", async (_path, limit) => {
+    const file = await readOpfsFileIfPresent(buildStorageParts(activeBuild.id, staticManifestPath));
+    if (!file) return missingData("manifest", staticManifestPath, "fixed_build_manifest_missing");
+    return readBoundedBody(new Response(file), limit, undefined, signal);
+  });
+  return stored.ok ? stored : readFixedClientBuild(activeBuild, signal);
+}
+
+async function verifiedFixedClientBuild(activeBuild, signal, source, readManifest) {
   const {id, manifestHash} = activeBuild;
   if (!Number.isSafeInteger(id) || id < 1 || !/^[a-f0-9]{64}$/.test(manifestHash))
     return corruptData("manifest", staticManifestPath, "invalid_active_reference");
   const path = `builds/${id}/${staticManifestPath}`;
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
-  const received = initialScope
-    ? await readInitialCandidateManifest(manifestHash, initialScope, limit.value, signal)
-    : await fetchBytes(path, {updateManifest:true, limit:limit.value, signal});
+  const received = await readManifest(path, limit.value);
   signal?.throwIfAborted();
-  const context = {source:initialScope ? "cache" : "network", expected_sha256:manifestHash, expected_build_id:id};
+  const context = {source, expected_sha256:manifestHash, expected_build_id:id};
   if (received.diagnostic === "size_mismatch")
     return {...corruptData("manifest", path, "json_size_limit_exceeded"),
       logContext:{...context, stage:"read_fixed_manifest", actual_size:received.actualSize}};

@@ -3,7 +3,7 @@ import {distributionBaseUrl} from "../../shared/distribution-url.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../storage/offline-store.js";
 import {boundary, fail, assetPolicy, ok} from "../../shared/io.js";
 import {activateInitialDistribution} from "./distribution-worker.js";
-import {checkPublishedClientBuild, readFixedClientBuild} from "../client-build/client-build-manifests.js";
+import {checkPublishedClientBuild, readRepairClientBuild} from "../client-build/client-build-manifests.js";
 import {readDistributionManifest, readStagedDistributionMetadata} from "./distribution-metadata.js";
 import {completeStagedRevision, persistDistributionFiles, reconcileActiveJournal} from "./distribution-persistence.js";
 import {collectDistributionFiles, restoreActiveManifestFile, verifyActiveDistribution} from "./distribution-downloads.js";
@@ -18,8 +18,8 @@ import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern
 let rejectedCandidate;
 
 async function repairActiveDistribution(activeBuild, baseUrl, onProgress, signal) {
-  const fixed = await readFixedClientBuild(activeBuild, signal);
   const scope = new URL("./", baseUrl);
+  const fixed = await readRepairClientBuild(activeBuild, scope, signal);
   const options = {repairActive:true, expectedActive:activeBuild, signal};
   signal?.throwIfAborted();
   const repaired = fixed.ok ? await stageClientBuild(fixed.value, scope, onProgress, options) : fixed;
