@@ -922,6 +922,10 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         json!({"1001":10,"1002":100})
     );
     let state = finalized["state"].clone();
+    assert_eq!(
+        finalized["answer"]["episode_points_at_finalization"],
+        json!({"1001":7490,"1002":0,"1003":7500,"1004":8000})
+    );
     assert_eq!(state["quest_clear_flags"], json!({}));
     assert_eq!(
         apply(state.clone(), "finalize", &args).unwrap()["answer"],
@@ -943,8 +947,8 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     let legacy_receipt = apply(legacy, "receive", &json!([1])).unwrap();
     assert_eq!(
         legacy_receipt["answer"]["episode_summary"],
-        json!({"1001":{"previous_level":4,"points":7500,"level":5},
-            "1002":{"previous_level":0,"points":100,"level":0}})
+        json!({"1001":{"previous_points":7490,"previous_level":4,"points":7500,"level":5},
+            "1002":{"previous_points":0,"previous_level":0,"points":100,"level":0}})
     );
     let first = apply(state, "receive", &json!([1])).unwrap();
     assert_eq!(
@@ -952,6 +956,10 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         first["state"]["episode_pt_by_character_id"]
     );
     assert_eq!(first["answer"]["episode_summary"]["1003"]["points"], 7500);
+    assert_eq!(
+        first["answer"]["episode_summary"]["1003"]["previous_points"],
+        7500
+    );
     let again = apply(first["state"].clone(), "receive", &json!([1])).unwrap();
     assert_eq!(first, again);
     let mut committed_args = args.clone();

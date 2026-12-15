@@ -118,10 +118,15 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
     }
     validate_fixed_reward_eligibility(state, &a[1], &a[2], breakdown)?;
     let episode = capped_episodes(state, gross_episode)?;
+    let episode_points_at_finalization: Map<_, _> = gross_episode
+        .keys()
+        .map(|id| (id.clone(), json!(saved_episode_points(state, id))))
+        .collect();
     let mut result = json!({"quest_run_id":run,"quest_id":a[1],"result_finalized":true,"reward_applied":false,
         "reward_receipt_acknowledged":false,"fixed_rewards":a[2],"drops":a[3],
         "gold_reward":gold,"episode_pt_by_character_id":episode,
-        "episode_participants":gross_episode.keys().collect::<Vec<_>>()});
+        "episode_participants":gross_episode.keys().collect::<Vec<_>>(),
+        "episode_points_at_finalization":episode_points_at_finalization});
     if let Some(breakdown) = breakdown {
         result["gold_breakdown"] = breakdown.clone();
     }
@@ -317,7 +322,7 @@ fn receive_with_reductions(
         let before = saved_episode_points(state, id);
         episode_summary.insert(
             id.to_owned(),
-            json!({"previous_level":super::displayed_episode_level(before)}),
+            json!({"previous_points":before,"previous_level":super::displayed_episode_level(before)}),
         );
     }
     apply_finalized_amounts(state, &result, totals)?;
