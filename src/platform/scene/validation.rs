@@ -92,8 +92,8 @@ impl SceneRouteEvaluation {
         response(result.map_err(str::to_owned))
     }
 
-    pub fn submit(&mut self, value: bool) -> bool {
-        let Some(name) = self.awaiting.take() else {
+    pub fn submit(&mut self, condition: &str, value: bool) -> bool {
+        let Some(name) = self.awaiting.take_if(|name| name == condition) else {
             return false;
         };
         self.conditions.insert(name, value);

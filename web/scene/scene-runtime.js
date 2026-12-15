@@ -484,7 +484,7 @@ export class SceneRuntime {
         const evaluated = await boundary(() => evaluate(context));
         if (!evaluated.ok) return evaluated;
         if (typeof evaluated.value !== "boolean") return fail("遷移条件がbool値ではありません");
-        if (!current() || !evaluation.submit(evaluated.value)) return fail("Sceneの遷移要求が更新されました");
+        if (!current() || !evaluation.submit(condition, evaluated.value)) return fail("Sceneの遷移要求が更新されました");
       }
     } finally {
       evaluation.free();
