@@ -134,27 +134,21 @@ impl Scene {
         {
             return Err("scene version or name mismatch".into());
         }
-        scene.validate_references()?;
-        scene.remove_title_gameplay_buttons()?;
-        scene.validate_attached_text()?;
+        let layout = scene.validated_layout()?;
+        if scene.scene == "title" {
+            scene.remove_title_gameplay_buttons()?;
+            let layout = scene
+                .layout()
+                .map_err(|error| format!("Invalid Scene layout: {error:?}"))?;
+            Self::validate_attached_text(&layout)?;
+        } else {
+            Self::validate_attached_text(&layout)?;
+        }
         Ok(scene)
     }
 
-    fn validate_attached_text(&self) -> Result<(), String> {
-        let entries = self.entries();
-        if !entries
-            .into_values()
-            .chain(self.assets.background.values())
-            .chain(self.assets.bgm.values())
-            .chain(self.assets.se.values())
-            .any(has_attached_text)
-        {
-            return Ok(());
-        }
-        let layout = self
-            .layout()
-            .map_err(|error| format!("Invalid Scene layout: {error:?}"))?;
-        attached_text(&layout)
+    fn validate_attached_text(layout: &SceneLayout<'_, Value>) -> Result<(), String> {
+        attached_text(layout)
             .map(|_| ())
             .map_err(|error| format!("Invalid Scene attached text: {error:?}"))
     }
@@ -248,7 +242,7 @@ impl Scene {
         }
         Ok(())
     }
-    fn validate_references(&self) -> Result<(), String> {
+    fn validated_layout(&self) -> Result<SceneLayout<'_, Value>, String> {
         let layout = self
             .layout()
             .map_err(|error| format!("Invalid Scene layout: {error:?}"))?;
@@ -260,7 +254,7 @@ impl Scene {
             )
         })?;
         Self::transitions_in_layout(&layout)?;
-        Ok(())
+        Ok(layout)
     }
 
     pub(crate) fn button_transitions(&self) -> Result<Vec<(String, ParsedTransition<'_>)>, String> {
@@ -296,16 +290,6 @@ impl Scene {
             })
             .collect())
     }
-}
-
-fn has_attached_text(entry: &Value) -> bool {
-    entry.get("texts").is_some()
-        || entry["events"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|event| event["type"] == "show")
-            .any(|event| has_attached_text(&event["asset"]["data"]))
 }
 
 fn reject_button_appearance(entry: &Value) -> Result<(), &'static str> {
