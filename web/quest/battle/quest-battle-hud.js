@@ -7,7 +7,7 @@ const portraitPixels = 96;
 
 function renderWait(label, actor) {
   const defeated = actor.hp <= 0;
-  label.textContent = defeated ? "戦闘不能" : actor.normal_reserved ? "予約済み" : String(actor.wait_number ?? "");
+  label.textContent = defeated ? "戦闘不能" : actor.normal_reserved ? "予約済み" : "";
   label.hidden = label.textContent === "";
 }
 
@@ -88,7 +88,6 @@ export class QuestBattleHud {
     this.wave = panel.querySelector("#quest-battle-wave");
     this.combo = panel.querySelector("#quest-battle-combo");
     this.drops = panel.querySelector("#quest-battle-drops");
-    this.revival = panel.querySelector("#quest-battle-revival");
     this.panels = panel.querySelector("#quest-battle-panels");
     this.skillQueue = panel.querySelector("#quest-battle-skill-queue");
     this.auto = panel.querySelector("#quest-battle-auto");
@@ -108,7 +107,6 @@ export class QuestBattleHud {
     this.panel.hidden = serialized === null;
     if (serialized === null) {
       this.#deferredHp.clear();
-      this.revival.hidden = true;
       this.#speed = 1;
       this.#waveIndex = null;
       this.#runId = null;
@@ -119,7 +117,6 @@ export class QuestBattleHud {
     const battle = JSON.parse(serialized);
     if (this.#runId !== battle.quest_run_id || this.#waveIndex !== battle.wave_index) {
       this.cancelGestures();
-      this.revival.hidden = true;
       this.#deferredHp.clear();
     }
     this.#runId = battle.quest_run_id;
@@ -146,11 +143,6 @@ export class QuestBattleHud {
       if (controls) controls.hp.value = hpUpdate.hp;
       this.#previous = undefined;
     }
-    const recoveries = batch.flatMap(({events}) =>
-      events.filter(event => event.kind === "recoveryNumber").map(event => `HP ＋${event.value}`));
-    if (!recoveries.length) return;
-    this.revival.textContent = recoveries.join(" ／ ");
-    this.revival.hidden = false;
   }
 
   deferRevivalHp({instance_id, previous_hp}) {

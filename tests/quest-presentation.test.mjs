@@ -543,7 +543,7 @@ test("Quest HUD draws prepared ally portraits and tracks one enemy row per insta
   assert.equal(controls.get("#quest-battle-drops").textContent, "ドロップ 2");
   const [row] = list.children;
   assert.equal(row.children[2].textContent,"毒");
-  assert.equal(row.children[3].textContent,"1");
+  assert.equal(row.children[3].hidden,true);
   render(1,[{...first,hp:2,statuses:[],remaining_wait_seconds:0,wait_number:null},second]);
   assert.equal(list.children[0],row);
   assert.equal(row.children[1].value,2);
@@ -556,12 +556,10 @@ test("Quest HUD draws prepared ally portraits and tracks one enemy row per insta
     {kind:"hpUpdate",hp:3},{kind:"recoveryNumber",value:3},
   ]}]);
   assert.equal(row.children[1].value,3);
-  assert.equal(controls.get("#quest-battle-revival").textContent,"HP ＋3");
   hud.deferRevivalHp({instance_id:2,previous_hp:0});
   quest_run_id++;
   render(1,[first,second]);
   assert.equal(row.children[1].value,first.hp);
-  assert.equal(controls.get("#quest-battle-revival").hidden,true);
   render(2,[{...second,instance_id:4}]);
   const skillless = controls.get("#quest-battle-allies").children[0].children;
   assert.ok(skillless.every(control => !control.onpointerdown));
