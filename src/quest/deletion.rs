@@ -1,4 +1,5 @@
 //! Explicit local deletion plans. Browser adapters perform only the confirmed file operations.
+use crate::serialization::value::positive_safe_u64;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -103,8 +104,7 @@ pub fn history_checkpoint_identity(text: &str) -> Result<Value, &'static str> {
     {
         return Err(INVALID_HISTORY_CHECKPOINT);
     }
-    let run = crate::serialization::value::positive_safe_u64(&snapshot["quest_run_id"])
-        .ok_or(INVALID_HISTORY_CHECKPOINT)?;
+    let run = positive_safe_u64(&snapshot["quest_run_id"]).ok_or(INVALID_HISTORY_CHECKPOINT)?;
     Ok(json!({"quest_run_id":run, "sha256":format!("{:x}", Sha256::digest(text.as_bytes()))}))
 }
 
@@ -121,8 +121,9 @@ fn require_defeat_history_ready(state: &Value, selection: &Value) -> Result<(), 
     if observed.is_null() {
         return Ok(());
     }
-    let run = crate::serialization::value::positive_safe_u64(&observed["quest_run_id"])
-        .filter(|_| crate::assets::browser_policy::hash(&observed["sha256"]))
+    let next_run = positive_safe_u64(&state["next_run_id"]).ok_or(INVALID_HISTORY_CHECKPOINT)?;
+    let run = positive_safe_u64(&observed["quest_run_id"])
+        .filter(|&run| run < next_run && crate::assets::browser_policy::hash(&observed["sha256"]))
         .ok_or(INVALID_HISTORY_CHECKPOINT)?;
     if results
         .get(&run.to_string())
