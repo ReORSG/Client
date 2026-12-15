@@ -48,9 +48,7 @@ impl StoryLaunch {
         index: &'a StoryAssetIndex,
         local_digest: impl FnMut(&str) -> Result<Option<[u8; 32]>, &'static str>,
     ) -> Result<&'a str, &'static str> {
-        index
-            .resolve(STORY_ENTRY_FILENAME)?
-            .select_verified_path(local_digest)
+        index.resolve_verified_path(STORY_ENTRY_FILENAME, local_digest)
     }
 }
 
@@ -66,26 +64,33 @@ impl StoryAssetGroup {
     /// dictionary generation, storage revision and the local content record.
     pub fn select_verified_path(
         &self,
-        mut local_digest: impl FnMut(&str) -> Result<Option<[u8; 32]>, &'static str>,
+        local_digest: impl FnMut(&str) -> Result<Option<[u8; 32]>, &'static str>,
     ) -> Result<&str, &'static str> {
-        let mut selected: Option<(&str, [u8; 32])> = None;
-        for path in &self.paths {
-            let Some(digest) = local_digest(path)? else {
-                continue;
-            };
-            if let Some((previous_path, previous_digest)) = selected {
-                if digest != previous_digest {
-                    return Err("ambiguous_story_asset");
-                }
-                selected = Some((previous_path.min(path.as_str()), digest));
-            } else {
-                selected = Some((path, digest));
-            }
-        }
-        selected
-            .map(|(path, _)| path)
-            .ok_or("unavailable_story_asset")
+        select_verified_path(self.paths.iter().map(String::as_str), local_digest)
     }
+}
+
+fn select_verified_path<'a>(
+    paths: impl Iterator<Item = &'a str>,
+    mut local_digest: impl FnMut(&str) -> Result<Option<[u8; 32]>, &'static str>,
+) -> Result<&'a str, &'static str> {
+    let mut selected: Option<(&str, [u8; 32])> = None;
+    for path in paths {
+        let Some(digest) = local_digest(path)? else {
+            continue;
+        };
+        if let Some((previous_path, previous_digest)) = selected {
+            if digest != previous_digest {
+                return Err("ambiguous_story_asset");
+            }
+            selected = Some((previous_path.min(path), digest));
+        } else {
+            selected = Some((path, digest));
+        }
+    }
+    selected
+        .map(|(path, _)| path)
+        .ok_or("unavailable_story_asset")
 }
 
 /// A name index for one extension in the Active dictionary generation.
@@ -169,5 +174,26 @@ impl StoryAssetIndex {
             Some(_) => Err("ambiguous_story_asset"),
             None => Err("unavailable_story_asset"),
         }
+    }
+
+    /// The saved bytes decide whether candidates can share a reference.
+    pub fn resolve_verified_path(
+        &self,
+        basename: &str,
+        local_digest: impl FnMut(&str) -> Result<Option<[u8; 32]>, &'static str>,
+    ) -> Result<&str, &'static str> {
+        if !valid_asset_basename(basename) {
+            return Err("invalid_story_asset_name");
+        }
+        let groups = self
+            .entries
+            .get(dictionary_name_key(basename).as_ref())
+            .ok_or("unavailable_story_asset")?;
+        select_verified_path(
+            groups
+                .iter()
+                .flat_map(|group| group.paths.iter().map(String::as_str)),
+            local_digest,
+        )
     }
 }
