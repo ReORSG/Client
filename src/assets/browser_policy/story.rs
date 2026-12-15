@@ -1,10 +1,46 @@
 use super::dictionary::{dictionary_name_key, distribution_dictionary};
 use super::{runtime_dictionary_extension, valid_asset_basename};
+use crate::quest::categories::StoryPart;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
 pub const STORY_ENTRY_FILENAME: &str = "AdvRedirectPage.html";
 pub const STORY_INDEX: u8 = 0;
+
+/// Validated launch parameters stay separate from the HTML dictionary key.
+pub struct StoryLaunch {
+    sid: u32,
+}
+
+impl StoryLaunch {
+    pub fn for_episode(
+        part: StoryPart,
+        incremental_id: u16,
+        episode: u8,
+        episode_exists: impl FnOnce(StoryPart, u16, u8) -> bool,
+    ) -> Option<Self> {
+        part.quest_id(incremental_id, episode, episode_exists)
+            .map(|sid| Self { sid })
+    }
+
+    pub fn sid(&self) -> u32 {
+        self.sid
+    }
+
+    pub fn logical_reference(&self) -> String {
+        format!(
+            "{STORY_ENTRY_FILENAME}?sid={}&storyIndex={STORY_INDEX}",
+            self.sid
+        )
+    }
+
+    pub fn resolve_entry<'a>(
+        &self,
+        index: &'a StoryAssetIndex,
+    ) -> Result<&'a StoryAssetGroup, &'static str> {
+        index.resolve(STORY_ENTRY_FILENAME)
+    }
+}
 
 /// Candidates from one verified dictionary content group. Actual file contents
 /// must still be checked before handing them to a viewer.

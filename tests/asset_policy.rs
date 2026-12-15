@@ -691,6 +691,21 @@ fn quest_routes_are_scoped_to_owned_manifest_entries_and_fail_per_feature() {
         assert_eq!(part.quest_id(incremental, episode, |_, _, _| true), sid);
     }
     assert_eq!(StoryPart::Zero.quest_id(0, 1, |_, _, _| false), None);
+    use reorsg_client::assets::browser_policy::{StoryAssetIndex, StoryLaunch};
+    let dictionary = r#"{"AdvRedirectPage.html":{"path":"adventure/entry.html","paths":{}}}"#;
+    let approved = "./assets/adventure/entry.html";
+    let entries =
+        StoryAssetIndex::from_dictionary(dictionary, "html", |path| path == approved).unwrap();
+    let launch = StoryLaunch::for_episode(StoryPart::Zero, 0, 1, |_, _, _| true).unwrap();
+    assert_eq!(launch.sid(), 110001);
+    assert_eq!(
+        launch.logical_reference(),
+        "AdvRedirectPage.html?sid=110001&storyIndex=0"
+    );
+    assert_eq!(launch.resolve_entry(&entries).unwrap().paths, [approved]);
+    let unapproved = StoryAssetIndex::from_dictionary(dictionary, "html", |_| false).unwrap();
+    assert!(launch.resolve_entry(&unapproved).is_err());
+    assert!(StoryLaunch::for_episode(StoryPart::Zero, 0, 1, |_, _, _| false).is_none());
     for (floor, cost) in [
         (0, None),
         (1, Some(1)),
