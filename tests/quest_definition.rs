@@ -99,6 +99,19 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     expected["story_unlock_all"] = json!(true);
     expected["first_reward_eligibility_lost"] = json!(true);
     assert_eq!(unlocked, expected);
+    use reorsg_client::quest::categories::MainStoryProgression;
+    let story = MainStoryProgression::from_verified_parts(
+        [&[11101, 11103], &[12301], &[13501]],
+        &[110001],
+        &[111601],
+    )
+    .unwrap();
+    assert_eq!(story.is_viewing_unlocked(11103, &economy), Ok(Some(false)));
+    assert_eq!(story.is_viewing_unlocked(11103, &unlocked), Ok(Some(true)));
+    assert_eq!(story.is_unlocked(11103, &unlocked), Ok(Some(false)));
+    assert_eq!(story.is_viewing_unlocked(11102, &unlocked), Ok(None));
+    unlocked["story_unlock_all"] = json!(false);
+    assert_eq!(story.is_viewing_unlocked(11103, &unlocked), Ok(Some(false)));
     let mut invalid_progress = economy.clone();
     invalid_progress["leader"]["owned_instance_id"] = json!(2);
     assert!(ProgressStatus::from_economy(&invalid_progress).is_err());

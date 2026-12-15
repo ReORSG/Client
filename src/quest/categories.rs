@@ -117,6 +117,21 @@ impl MainStoryProgression {
         let has_cleared = |id| flags.contains_key(&format!("{id}.json"));
         Ok(Some(has_cleared(quest) || previous.is_none_or(has_cleared)))
     }
+
+    /// Checks progression for viewing. Asset readiness and isolation are checked separately.
+    pub fn is_viewing_unlocked(
+        &self,
+        quest: u32,
+        economy: &serde_json::Value,
+    ) -> Result<Option<bool>, &'static str> {
+        let Some(unlocked) = self.is_unlocked(quest, economy)? else {
+            return Ok(None);
+        };
+        let progress = super::progress::ProgressStatus::from_economy(economy)?;
+        Ok(Some(
+            progress.ownership_mode.is_some() && (unlocked || progress.story_unlock_all),
+        ))
+    }
 }
 
 pub fn grand_key_cost(floor: u8) -> Option<u8> {
