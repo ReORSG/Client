@@ -27,6 +27,15 @@ impl StoryLaunch {
         self.sid
     }
 
+    pub fn for_quest(
+        part: StoryPart,
+        quest_id: u32,
+        episode_exists: impl FnOnce(StoryPart, u16, u8) -> bool,
+    ) -> Option<Self> {
+        part.episode_from_quest_id(quest_id, episode_exists)?;
+        Some(Self { sid: quest_id })
+    }
+
     pub fn logical_reference(&self) -> String {
         format!(
             "{STORY_ENTRY_FILENAME}?sid={}&storyIndex={STORY_INDEX}",

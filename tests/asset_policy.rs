@@ -695,7 +695,13 @@ fn quest_routes_are_scoped_to_owned_manifest_entries_and_fail_per_feature() {
     let approved = "./assets/adventure/entry.html";
     let entries =
         StoryAssetIndex::from_dictionary(dictionary, "html", |path| path == approved).unwrap();
-    let launch = StoryLaunch::for_episode(StoryPart::Zero, 0, 1, |_, _, _| true).unwrap();
+    let launch = StoryLaunch::for_quest(StoryPart::Zero, 110001, |_, chapter, episode| {
+        (chapter, episode) == (0, 1)
+    })
+    .unwrap();
+    assert!(StoryLaunch::for_quest(StoryPart::Reloaded, 110001, |_, _, _| true).is_none());
+    assert!(StoryLaunch::for_quest(StoryPart::Hortensia3, 15101, |_, _, _| true).is_none());
+    assert!(StoryLaunch::for_quest(StoryPart::Zero, 110002, |_, _, _| false).is_none());
     assert_eq!(launch.sid(), 110001);
     assert_eq!(
         launch.logical_reference(),

@@ -11,6 +11,17 @@ pub enum StoryPart {
 }
 
 impl StoryPart {
+    const EPISODE_FACTOR: u32 = 100;
+    const ZERO_RELOADED_PREFIX: u32 = 110_000;
+
+    fn sid_prefix(self) -> u32 {
+        if matches!(self, Self::Zero | Self::Reloaded) {
+            Self::ZERO_RELOADED_PREFIX
+        } else {
+            0
+        }
+    }
+
     /// The caller must verify the episode against the published story inventory.
     pub fn quest_id(
         self,
@@ -28,16 +39,32 @@ impl StoryPart {
             Self::Zero => matches!(incremental_id, 0..=15),
             Self::Reloaded => matches!(incremental_id, 16..=26),
         };
-        if !valid_id || episode > 99 || !episode_exists(self, incremental_id, episode) {
+        if !valid_id
+            || u32::from(episode) >= Self::EPISODE_FACTOR
+            || !episode_exists(self, incremental_id, episode)
+        {
             return None;
         }
-        let prefix = if matches!(self, Self::Zero | Self::Reloaded) {
-            110_000
-        } else {
-            0
-        };
         // SID = prefix + incremental ID × 100 + the two-digit episode number.
-        Some(prefix + u32::from(incremental_id) * 100 + u32::from(episode))
+        Some(
+            self.sid_prefix()
+                + u32::from(incremental_id) * Self::EPISODE_FACTOR
+                + u32::from(episode),
+        )
+    }
+
+    /// Decode a Quest selected from the confirmed inventory for this story part.
+    pub fn episode_from_quest_id(
+        self,
+        quest_id: u32,
+        episode_exists: impl FnOnce(Self, u16, u8) -> bool,
+    ) -> Option<(u16, u8)> {
+        let number = quest_id.checked_sub(self.sid_prefix())?;
+        // Incremental ID = (SID - prefix) / 100; episode = (SID - prefix) % 100.
+        let incremental = u16::try_from(number / Self::EPISODE_FACTOR).ok()?;
+        let episode = u8::try_from(number % Self::EPISODE_FACTOR).ok()?;
+        self.quest_id(incremental, episode, episode_exists)?;
+        Some((incremental, episode))
     }
 }
 
