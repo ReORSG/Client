@@ -1,11 +1,13 @@
 import {boundary, digest, fail, ok, opfsDirectory, writeFile} from "../../shared/io.js";
 
 import {rustCore} from "../../shared/rust-core.js";
+import {assetHash, assetMatches} from "../../data/storage/asset-blob.js";
 
 import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, deletionPolicy, generation, guardedWrite,
   offlineTransaction, withLocks} from "../../data/storage/offline-store.js";
 
 const FILE = "quest_party.json";
+const BACKUP_FILE = "previous.json";
 
 // The caller holds the economy and party locks until it clears the initialization journal.
 export async function synchronizeInitialQuestParties(payload) {
@@ -276,7 +278,13 @@ export class QuestPartyStorage {
   async #commit(candidate, previous, currentEdit, validate = this.#validate) {
     const text = JSON.stringify(candidate);
     const temp = await opfsDirectory(["cache", "temp", "quest_party"], true);
-    if (previous !== null) await writeFile(temp, "previous.json", previous);
+    if (previous !== null) {
+      const previousHash = await assetHash(previous);
+      await writeFile(temp, BACKUP_FILE, previous);
+      const backup = await (await temp.getFileHandle(BACKUP_FILE)).getFile();
+      if (!await assetMatches(backup, previous.size, previousHash))
+        return fail("更新前の編成の退避内容を確認できません。元の編成は保持されています。");
+    }
     await writeFile(temp, "pending.json", text);
     const staged = await (await (await temp.getFileHandle("pending.json")).getFile()).text();
     if (!currentEdit()) return conflict();
