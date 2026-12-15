@@ -1,6 +1,7 @@
 import {assetPolicy, boundary, digest, fail, ok, opfsDirectory, writeFile} from "../../shared/io.js";
 import {deletionPolicy, offlineTransaction} from "../../data/storage/offline-store.js";
 import {rustCore} from "../../shared/rust-core.js";
+import {reportError} from "../../shared/error-log.js";
 
 export const checkpointDecoder = new TextDecoder("utf-8", {fatal:true});
 export const checkpointName = "quest.json";
@@ -110,7 +111,11 @@ async function finishCheckpointWrite(directory, hasBackup, partyId, committedTex
     try {
       await directory.removeEntry(checkpointBackup);
     } catch (error) {
-      if (error.name !== "NotFoundError") throw error;
+      if (error.name !== "NotFoundError")
+        reportError("QUEST_CHECKPOINT_BACKUP_CLEANUP_FAILED", {
+          component:"quest", operation:"remove_checkpoint_backup", exception:error,
+          detail:{path:"./.cache/" + checkpointBackup},
+        });
     }
   }
 }
