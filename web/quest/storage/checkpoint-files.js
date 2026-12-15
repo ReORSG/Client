@@ -65,6 +65,11 @@ async function readBoundedCheckpointBytes(file) {
 
 async function checkpointBytesMatch(directory, name, expected) {
   const bytes = await readCheckpointBytes(directory, name);
+  return sameCheckpointBytes(bytes, expected);
+}
+
+function sameCheckpointBytes(bytes, expected) {
+  if (bytes === null || expected === null) return bytes === expected;
   return bytes.length === expected.length && bytes.every((byte, index) => byte === expected[index]);
 }
 
@@ -141,6 +146,17 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
   if (current && !current()) return fail(expiredCheckpointWrite);
   const expected = new TextEncoder().encode(text);
   requireCheckpointSize(expected.byteLength);
+  const existingJournal = await boundary(() => optionalCheckpointBytes(directory, checkpointWriteJournal));
+  if (!existingJournal.ok)
+    return checkpointRecoveryFailure(existingJournal, "check_checkpoint_journal", checkpointWriteJournal);
+  if (existingJournal.value !== null)
+    return checkpointRecoveryFailure(fail("未完了の再開データの書込みを先に復旧してください。"),
+      "check_checkpoint_journal", checkpointWriteJournal);
+  const previous = await boundary(() => optionalCheckpointBytes(directory, checkpointName));
+  if (!previous.ok) return checkpointRecoveryFailure(previous, "check_previous_checkpoint");
+  if (!sameCheckpointBytes(previous.value, previousBytes))
+    return fail("再開データが変更されました。保存状態を確認し直してください。");
+  if (current && !current()) return fail(expiredCheckpointWrite);
   await writeFile(directory, "quest.pending.json", text);
   if (!await checkpointBytesMatch(directory, "quest.pending.json", expected))
     return fail("再開データの保存検証に失敗しました");
