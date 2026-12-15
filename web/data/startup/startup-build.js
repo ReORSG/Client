@@ -4,6 +4,7 @@ import {resolveStartupBuild, syncActiveBuildDictionary} from "../client-build/cl
 import {selectClientBuild} from "../client-build/client-build-storage.js";
 import {recoverBuildDictionary} from "../client-build/client-build-dictionary-journal.js";
 import {validateStaticSources} from "../distribution/static-source-validation.js";
+import {ACTIVE_DICTIONARY_PATH} from "../dictionary/dictionary-pointer.js";
 
 let validateDistributionSources;
 
@@ -34,15 +35,22 @@ export async function prepareStartupBuild(initializeLocalSettings, signal) {
     validateStaticSources(wasm, files, unavailable, scenePaths);
   setRustCore(wasm);
   initializeLocalSettings();
-  await recoverBuildDictionary();
+  const dictionaryRecovery = await boundary(() => recoverBuildDictionary());
   signal?.throwIfAborted();
+  if (!dictionaryRecovery.ok) return {...dictionaryRecovery,
+    exception:dictionaryRecovery.exception,
+    startupCode:dictionaryRecovery.code ?? "DICTIONARY_RECOVERY_FAILED",
+    startupMessage:"中断した素材辞書の切り替えを復旧できませんでした。",
+    logContext:{stage:"recover_build_dictionary",
+      path:dictionaryRecovery.exception?.assetPath ?? ACTIVE_DICTIONARY_PATH},
+  };
   const dictionaryPointer = await boundary(() => syncActiveBuildDictionary(versioned));
   signal?.throwIfAborted();
   if (!dictionaryPointer.ok) return {...dictionaryPointer,
     exception:dictionaryPointer.exception,
     startupCode:dictionaryPointer.code ?? "DICTIONARY_POINTER_SYNC_FAILED",
     startupMessage:"使用中の素材辞書の参照情報を確認できませんでした。",
-    logContext:{stage:"sync_active_dictionary_pointer", path:"./assets/dict/active.json"},
+    logContext:{stage:"sync_active_dictionary_pointer", path:ACTIVE_DICTIONARY_PATH},
   };
   return ok({wasm, pageId, versioned, interrupted:startupBuild.value.interrupted, validateDistributionSources});
 }
