@@ -7,7 +7,8 @@ import {decodeCriticalSceneBindings} from "../../scene/scene-schema.js";
 import {isActiveBuildWritable} from "../client-build/client-build-storage.js";
 import {CHARACTER_FALLBACK} from "./asset-source.js";
 
-export async function checkInitialSceneResourceFiles(sceneIndex, files, readScene, assets, signal, onProgress) {
+export async function checkInitialSceneResourceFiles(sceneIndex, files, readScene, assets, signal, onProgress,
+  registerSceneCheck) {
   const names = assetPolicy("initialSceneNames", JSON.stringify(sceneIndex), files.map(entry => entry.path));
   if (!names.ok) return {...names, path:"./assets/scene/scene_index.json"};
   const decoder = new TextDecoder("utf-8", {fatal:true});
@@ -64,6 +65,11 @@ export async function checkInitialSceneResourceFiles(sceneIndex, files, readScen
     signal?.throwIfAborted();
     if (!check.ok) return {...check, scene, path:scenePath};
     if (!check.value.ok) return check.value;
+    registerSceneCheck?.(async () => {
+      signal?.throwIfAborted();
+      const loaded = await readScene(scene, signal);
+      return loaded.ok ? ok(null) : {...loaded, scene, path:loaded.path ?? scenePath};
+    });
     onProgress?.(++completed, names.value.length);
   }
   return ok(null);
@@ -111,7 +117,8 @@ export async function prepareStartupGameData({
         return starters.ok ? ok(null) : starters;
       });
       const attempt = await boundary(() => checkInitialSceneResourceFiles(sceneIndex, files, readScene, recoveryAssets, signal,
-        (complete, total) => onProgress?.("初回起動に必要な素材を確認しています…", complete, total)));
+        (complete, total) => onProgress?.("初回起動に必要な素材を確認しています…", complete, total),
+        initialResources.registerAssetCheck));
       const resources = attempt.ok ? attempt.value : attempt;
       if (!resources.ok) {
         initialResources.close();
