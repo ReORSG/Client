@@ -1,4 +1,4 @@
-use super::{MAX_SAFE, applied, count, integer, resume};
+use super::{MAX_SAFE, count, integer, resume, rewards};
 use crate::quest::categories::{NormalQuestKind, NormalQuestNumber};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -33,6 +33,7 @@ pub(super) fn pending_entry(state: &Value) -> Result<Option<&Value>, &'static st
         .filter(|hash| crate::serialization::valid_sha256(hash))
         .ok_or(INVALID_ENTRY)?;
     let defeated = &state["results"][old.to_string()];
+    let applied = rewards::validated_applied_runs(state)?;
     if old >= new
         || count(&state["next_run_id"]) != new.checked_add(1)
         || decoded["quest_run_id"] != journal["new_run_id"]
@@ -40,11 +41,11 @@ pub(super) fn pending_entry(state: &Value) -> Result<Option<&Value>, &'static st
         || defeated["quest_run_id"].as_u64() != Some(old)
         || defeated["result_finalized"] != true
         || defeated["outcome"] != "defeat"
+        || rewards::is_unacknowledged(defeated)
         || defeated["quest_id"] != journal["quest_id"]
         || defeated["wave_index"] != decoded["resume_wave_index"]
         || super::results(state)?.contains_key(&new.to_string())
-        || applied(state, old)?
-        || applied(state, new)?
+        || applied.contains(&new)
         || journal["costs"] != continue_costs()
         || journal["snapshot_sha256"] == previous_hash
         || journal["snapshot_sha256"] != digest(snapshot)
