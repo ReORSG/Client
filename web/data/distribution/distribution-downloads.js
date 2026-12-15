@@ -27,12 +27,16 @@ export async function verifyActiveDistribution(build, entries, cache, baseUrl, s
   let verified = 0;
   for (const entry of entries) {
     signal?.throwIfAborted();
-    const file = await readOpfsFileIfPresent(buildStorageParts(build.id, entry.path));
-    if (!file) return missingData("static", entry.path, "missing_saved_file");
-    const stored = await verifiedBytes(file, entry, "static");
-    if (!stored.ok) return stored;
-    const cached = await verifyCachedStaticFile(cache, new URL("./" + entry.path, baseUrl), entry, "static");
+    const opfsRead = await boundary(() => readVerifiedFixedDistributionFile(build, entry, "static"));
     signal?.throwIfAborted();
+    const stored = opfsRead.ok ? opfsRead.value
+      : {...opfsRead, exception:opfsRead.exception, path:entry.path, diagnostic:"saved_file_unreadable"};
+    if (!stored.ok) return stored;
+    const cacheRead = await boundary(() =>
+      verifyCachedStaticFile(cache, new URL("./" + entry.path, baseUrl), entry, "static"));
+    signal?.throwIfAborted();
+    const cached = cacheRead.ok ? cacheRead.value
+      : {...cacheRead, exception:cacheRead.exception, path:entry.path, diagnostic:"cached_file_unreadable"};
     if (!cached.ok) return cached;
     onProgress?.(task, ++verified, entries.length);
   }
