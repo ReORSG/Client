@@ -2,6 +2,7 @@ import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {QUEST_RUN_LOCK, QUEST_PARTY_LOCK, ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, requireBuildWritesAllowed, withLocks} from "../data/storage/offline-store.js";
 import {hasSavedQuestParties, synchronizeInitialQuestParties} from "../quest/party/quest-party-storage.js";
+import {hasQuestCheckpointEvidence} from "../quest/storage/checkpoint-files.js";
 
 const INVENTORY_PATH = ["settings", "gacha"];
 const INVENTORY_FILE = "owned_characters.json";
@@ -142,15 +143,30 @@ export function recordStoryRead(sid, generation, isCurrentStory) {
 
 // The selection request already owns both leases. Keep them active until IDB commits.
 export function saveStoryViewing(runLease, economyLease, target, completed, isCurrentStory) {
+  return writeStoryViewing(runLease, economyLease, target, isCurrentStory, async () =>
+    (state, request) => rustCore().update_offline_story_viewing(state, request, completed));
+}
+
+// The caller has stopped the outstanding preparation before attempting cancellation.
+export function cancelStoryViewing(runLease, economyLease, target, isCurrentStory) {
+  return writeStoryViewing(runLease, economyLease, target, isCurrentStory, async () => {
+    const hasCheckpoint = await hasQuestCheckpointEvidence();
+    return (state, request) => rustCore().cancel_offline_story_viewing(state, request, hasCheckpoint);
+  });
+}
+
+function writeStoryViewing(runLease, economyLease, target, isCurrentStory, prepare) {
   return runLease.perform(() => economyLease.perform(() => boundary(() =>
-    withLocks(ASSET_STORAGE_WRITE_LOCKS, () => offlineTransaction((state, control) => {
-      deletionPolicy("guard", control, target.generation);
-      if (!isCurrentStory(target)) throw new Error("ストーリーの閲覧操作が更新されました。");
-      const result = JSON.parse(rustCore().update_offline_story_viewing(
-        JSON.stringify(state ?? null), JSON.stringify(target), completed));
-      if (!result.ok) throw new Error(result.error);
-      return {state:result.value, answer:true};
-    }, true)))));
+    withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
+      const reduce = await prepare();
+      return offlineTransaction((state, control) => {
+        deletionPolicy("guard", control, target.generation);
+        if (!isCurrentStory(target)) throw new Error("ストーリーの閲覧操作が更新されました。");
+        const result = JSON.parse(reduce(JSON.stringify(state ?? null), JSON.stringify(target)));
+        if (!result.ok) throw new Error(result.error);
+        return {state:result.value, answer:true};
+      }, true);
+    }))));
 }
 
 export async function readStoryViewingRecovery(questRecovery) {

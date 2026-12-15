@@ -1,4 +1,4 @@
-import {assetPolicy, boundary, digest, fail, ok, writeFile} from "../../shared/io.js";
+import {assetPolicy, boundary, digest, fail, ok, opfsDirectory, writeFile} from "../../shared/io.js";
 import {offlineTransaction} from "../../data/storage/offline-store.js";
 
 export const checkpointDecoder = new TextDecoder("utf-8", {fatal:true});
@@ -7,6 +7,25 @@ const checkpointBackup = "quest.previous.json";
 export const checkpointWriteJournal = "quest.write.json";
 const expiredCheckpointWrite = "クエストの開始操作が更新されました。";
 export const QUEST_CHECKPOINT_WRITE_PATH = ".cache/" + checkpointWriteJournal;
+
+export async function hasQuestCheckpointEvidence() {
+  let directory;
+  try {
+    directory = await opfsDirectory([".cache"]);
+  } catch (error) {
+    if (error.name === "NotFoundError") return false;
+    throw error;
+  }
+  for (const name of [checkpointName, checkpointWriteJournal, checkpointBackup]) {
+    try {
+      await directory.getFileHandle(name);
+      return true;
+    } catch (error) {
+      if (error.name !== "NotFoundError") throw error;
+    }
+  }
+  return false;
+}
 
 export function checkpointRecoveryFailure(failure, stage, name = checkpointName) {
   return Object.assign(failure, {code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED", path:"./.cache/" + name,
