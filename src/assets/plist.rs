@@ -39,21 +39,6 @@ pub fn base64(text: &str) -> Result<Vec<u8>, &'static str> {
     }
     Ok(output)
 }
-pub fn decimal(text: &str) -> Result<f64, &'static str> {
-    let text = text.trim();
-    let value = if text.is_empty() {
-        0.0
-    } else if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
-        u64::from_str_radix(hex, 16).map_err(|_| "Invalid plist number")? as f64
-    } else {
-        text.parse::<f64>().map_err(|_| "Invalid plist number")?
-    };
-    if value.is_finite() {
-        Ok(value)
-    } else {
-        Err("Invalid plist number")
-    }
-}
 pub fn xml_tree(node: &Value) -> Result<Value, &'static str> {
     let value = scene_logic::plist::xml_tree(node)?;
     let mut remaining = usize::MAX;

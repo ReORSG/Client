@@ -1,9 +1,6 @@
 use scene_logic::{
     asset::{AssetPath, PathUse, TextureStorage},
-    atlas::{
-        AtlasTexture, ExternalTextures, FrameError, Rotation, TextureError, plist_frame_geometry,
-        plist_texture,
-    },
+    atlas::{AtlasTexture, ExternalTextures, TextureError, plist_texture},
     plist::{Value as Plist, binary, xml_tree},
 };
 use serde_json::{Value, json};
@@ -123,12 +120,7 @@ fn read_atlas(
         return Err("Plist is not a sprite atlas");
     };
     let frames = fields.get("frames").ok_or("Plist is not a sprite atlas")?;
-    let geometry = plist_frame_geometry(&plist).map_err(|error| match error {
-        FrameError::MissingFrames => "Empty atlas",
-        FrameError::DuplicateFrame(_) => "Duplicate or unnamed atlas frame",
-        FrameError::InvalidFrame(_) => "Invalid atlas frame bounds",
-        FrameError::Limit => "Atlas frame limit exceeded",
-    })?;
+    let (extent, frame_plan) = crate::presentation::atlas::frame_plan(frames)?;
     let (texture, bytes) = match texture {
         AtlasTexture::Embedded(bytes) => (
             json!({"embedded":null}),
@@ -141,28 +133,8 @@ fn read_atlas(
             (external_texture(candidates, file, &pages)?, None)
         }
     };
-    let mut extent = [0; 2];
-    let frames: Vec<_> = geometry
-        .into_iter()
-        .map(|(name, frame)| {
-            let [x, y] = frame.packed_origin();
-            let [sw, sh] = frame.packed_size();
-            let [width, height] = frame.original().extent();
-            let [ox, oy] = frame.trim_origin();
-            let rotated = frame.rotation() == Rotation::Clockwise;
-            let [tw, th] = if rotated { [sh, sw] } else { [sw, sh] };
-            let [right, bottom] = frame.packed_extent();
-            extent[0] = extent[0].max(right);
-            extent[1] = extent[1].max(bottom);
-            (
-                name,
-                json!({"x":x,"y":y,"sw":sw,"sh":sh,"tw":tw,"th":th,
-            "width":width,"height":height,"ox":ox,"oy":oy,"rotated":rotated}),
-            )
-        })
-        .collect();
     Ok((
-        json!({"frames":frames,"texture":texture,"extent":extent}),
+        json!({"frames":frame_plan,"texture":texture,"extent":extent}),
         bytes,
     ))
 }

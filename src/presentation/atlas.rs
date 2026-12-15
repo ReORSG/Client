@@ -1,9 +1,10 @@
 use super::Outcome;
 use crate::serialization::value::number;
-use scene_logic::atlas::{Frame, Rotation, Trim};
+use scene_logic::atlas::{Frame, FrameError, Rotation, Trim, frame_geometry};
+use scene_logic::plist::Value as Plist;
 use scene_logic::uv::{PixelRect, TextureSize, UvRect};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::rc::Rc;
 
 pub fn restore(frame: &Value, width: &Value, height: &Value) -> Outcome {
     let integer = |value: &Value| {
@@ -81,68 +82,6 @@ pub fn source_plan(plist: &Value, source: &Value) -> Outcome {
 fn n(v: &Value) -> Result<f64, &'static str> {
     number(v).ok_or("Invalid plist geometry")
 }
-fn first<'a>(v: &'a Value, keys: &[&str]) -> Option<&'a Value> {
-    keys.iter().find_map(|k| v.get(k).filter(|v| !v.is_null()))
-}
-fn numbers(v: &Value, count: usize) -> Result<Vec<f64>, &'static str> {
-    fn flatten(v: &Value, values: &mut Vec<f64>) -> Result<(), &'static str> {
-        if let Some(array) = v.as_array() {
-            for item in array {
-                flatten(item, values)?;
-            }
-        } else {
-            values.push(n(v)?);
-        }
-        Ok(())
-    }
-    let mut result = Vec::new();
-    if let Some(text) = v.as_str() {
-        let stripped: String = text
-            .chars()
-            .filter(|c| !c.is_whitespace() && !['{', '}', '\u{feff}'].contains(c))
-            .collect();
-        for part in stripped.split(',') {
-            result.push(crate::assets::plist::decimal(part)?);
-        }
-    } else if v.is_array() {
-        flatten(v, &mut result)?;
-    } else if v.is_object() {
-        if count == 4 && !v["origin"].is_null() && !v["size"].is_null() {
-            result = numbers(&v["origin"], 2)?;
-            result.extend(numbers(&v["size"], 2)?);
-        } else {
-            let keys: &[&[&str]] = if count == 4 {
-                &[&["x"], &["y"], &["w", "width"], &["h", "height"]]
-            } else {
-                &[&["x", "w", "width"], &["y", "h", "height"]]
-            };
-            for names in keys {
-                result.push(n(first(v, names).ok_or("Invalid plist geometry")?)?);
-            }
-        }
-    }
-    if result.len() != count {
-        return Err("Invalid plist geometry");
-    }
-    Ok(result)
-}
-fn rect(frame: &Value) -> Result<Option<(Vec<f64>, &'static str)>, &'static str> {
-    for key in ["textureRect", "frame", "rect", "frameRect"] {
-        if let Some(v) = frame.get(key) {
-            return Ok(Some((numbers(v, 4)?, key)));
-        }
-    }
-    if frame.get("x").is_some() {
-        return Ok(Some((numbers(frame, 4)?, "direct")));
-    }
-    if !frame["position"].is_null() && !frame["size"].is_null() {
-        let mut v = numbers(&frame["position"], 2)?;
-        v.extend(numbers(&frame["size"], 2)?);
-        return Ok(Some((v, "position")));
-    }
-    Ok(None)
-}
-
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn page_group_names(frames: &Value) -> impl Iterator<Item = &str> {
     frames
@@ -151,133 +90,73 @@ pub(crate) fn page_group_names(frames: &Value) -> impl Iterator<Item = &str> {
         .flatten()
         .filter_map(|(name, group)| {
             let extension = name.rsplit_once('.')?.1.to_ascii_lowercase();
+            let has_rect = ["textureRect", "frame", "rect", "frameRect", "x"]
+                .iter()
+                .any(|key| group.get(key).is_some())
+                || (!group["position"].is_null() && !group["size"].is_null());
             (["png", "webp", "jpg", "jpeg"].contains(&extension.as_str())
                 && group.is_object()
-                && matches!(rect(group), Ok(None)))
-            .then_some(name.as_str())
+                && !has_rect)
+                .then_some(name.as_str())
         })
 }
-fn geometry(frame: &Value, rect: Vec<f64>, key: &str) -> Outcome {
-    let rotated = first(frame, &["textureRotated", "rotated"])
-        .map(|v| v.as_bool().ok_or("Invalid atlas rotation"))
-        .transpose()?
-        .unwrap_or(false);
-    let (x, y, rw, rh) = (rect[0], rect[1], rect[2], rect[3]);
-    let trim = if let Some(v) = frame.get("spriteSize") {
-        numbers(v, 2)?
-    } else if rotated && key == "frameRect" {
-        vec![rh, rw]
-    } else {
-        vec![rw, rh]
-    };
-    let (tw, th) = (trim[0], trim[1]);
-    let (sw, sh) = if rotated { (th, tw) } else { (tw, th) };
-    let original = if let Some(v) = first(frame, &["spriteSourceSize", "sourceSize"]) {
-        numbers(v, 2)?
-    } else if frame.get("originalWidth").is_some() {
-        vec![
-            n(&frame["originalWidth"])?.abs(),
-            n(&frame["originalHeight"])?.abs(),
-        ]
-    } else {
-        vec![tw, th]
-    };
-    let (width, height) = (original[0], original[1]);
-    let (ox, oy) =
-        if let Some(v) = first(frame, &["spriteColorRect", "sourceColorRect", "sourceRect"]) {
-            let b = numbers(v, 4)?;
-            if b[2] != tw || b[3] != th {
-                return Err("Inconsistent atlas trim rectangle");
-            }
-            (b[0], b[1])
-        } else if let Some(v) = frame.get("cornerOffset") {
-            let b = numbers(v, 2)?;
-            (b[0], b[1])
-        } else {
-            let offset = if let Some(v) = first(frame, &["spriteOffset", "offset"]) {
-                numbers(v, 2)?
-            } else {
-                vec![
-                    first(frame, &["offsetX"])
-                        .map(n)
-                        .transpose()?
-                        .unwrap_or(0.0),
-                    first(frame, &["offsetY"])
-                        .map(n)
-                        .transpose()?
-                        .unwrap_or(0.0),
-                ]
-            };
-            // Trim is centered in the original image; positive scene Y subtracts from image Y.
-            (
-                (width - tw) / 2.0 + offset[0],
-                (height - th) / 2.0 - offset[1],
-            )
-        };
-    if [x, y, rw, rh, tw, th, width, height, ox, oy]
-        .iter()
-        .any(|v| v.fract() != 0.0)
-        || [rw, rh, tw, th, width, height].iter().any(|v| *v <= 0.0)
-        || x < 0.0
-        || y < 0.0
-        || ox < 0.0
-        || oy < 0.0
-        || ox + tw > width
-        || oy + th > height
-    {
-        return Err("Invalid atlas frame bounds");
+
+fn plist_value(value: &Value) -> Plist {
+    match value {
+        Value::Null => Plist::Null,
+        Value::Bool(value) => Plist::Boolean(*value),
+        Value::Number(value) => Plist::Real(value.as_f64().unwrap_or(f64::NAN)),
+        Value::String(value) => Plist::String(value.clone()),
+        Value::Array(values) => Plist::Array(
+            values
+                .iter()
+                .map(|value| Rc::new(plist_value(value)))
+                .collect(),
+        ),
+        Value::Object(values) => Plist::Object(
+            values
+                .iter()
+                .map(|(key, value)| (key.clone(), Rc::new(plist_value(value))))
+                .collect(),
+        ),
     }
-    Ok(
-        json!({"x":x,"y":y,"sw":sw,"sh":sh,"tw":tw,"th":th,"width":width,"height":height,"ox":ox,"oy":oy,"rotated":rotated}),
-    )
 }
-fn visit(
-    value: &Value,
-    path: &str,
-    found: &mut BTreeMap<String, Value>,
-) -> Result<(), &'static str> {
-    if !value.is_object() && !value.is_array() {
-        return Err("Invalid atlas frame entry");
-    }
-    if let Some((rect, key)) = rect(value)? {
-        let name = first(value, &["name"])
-            .map(|v| v.as_str().ok_or("Duplicate or unnamed atlas frame"))
-            .transpose()?
-            .unwrap_or(path);
-        if name.is_empty() || found.contains_key(name) {
-            return Err("Duplicate or unnamed atlas frame");
-        }
-        found.insert(name.to_owned(), geometry(value, rect, key)?);
-        return Ok(());
-    }
-    let entries: Vec<(String, &Value)> = if let Some(map) = value.as_object() {
-        map.iter().map(|(k, v)| (k.clone(), v)).collect()
-    } else {
-        value
-            .as_array()
-            .ok_or("Invalid atlas frame entry")?
-            .iter()
-            .enumerate()
-            .map(|(i, v)| (i.to_string(), v))
-            .collect()
-    };
-    for (key, child) in entries {
-        let next = if ["frames", "sprites"].contains(&key.as_str()) {
-            path.to_owned()
-        } else if path.is_empty() {
-            key
-        } else {
-            format!("{path}/{key}")
-        };
-        visit(child, &next, found)?;
-    }
-    Ok(())
-}
+
 pub fn frames(value: &Value) -> Outcome {
-    let mut found = BTreeMap::new();
-    visit(value, "", &mut found)?;
-    if found.is_empty() {
-        return Err("Empty atlas");
-    }
-    Ok(json!(found.into_iter().collect::<Vec<_>>()))
+    let (_, frames) = frame_plan(&plist_value(value))?;
+    Ok(json!(frames))
+}
+
+type FramePlan = ([u32; 2], Vec<(String, Value)>);
+
+pub(crate) fn frame_plan(frames: &Plist) -> Result<FramePlan, &'static str> {
+    let geometry = frame_geometry(frames).map_err(|error| match error {
+        FrameError::MissingFrames => "Empty atlas",
+        FrameError::DuplicateFrame(_) => "Duplicate or unnamed atlas frame",
+        FrameError::InvalidFrame(_) => "Invalid atlas frame bounds",
+        FrameError::Limit => "Atlas frame limit exceeded",
+    })?;
+    let mut extent = [0; 2];
+    let entries = geometry
+        .into_iter()
+        .map(|(name, frame)| {
+            let [x, y] = frame.packed_origin();
+            let [sw, sh] = frame.packed_size();
+            let [width, height] = frame.original().extent();
+            let [ox, oy] = frame.trim_origin();
+            let rotated = frame.rotation() == Rotation::Clockwise;
+            let [tw, th] = if rotated { [sh, sw] } else { [sw, sh] };
+            let [right, bottom] = frame.packed_extent();
+            extent[0] = extent[0].max(right);
+            extent[1] = extent[1].max(bottom);
+            (
+                name,
+                json!({"x":f64::from(x),"y":f64::from(y),
+                    "sw":f64::from(sw),"sh":f64::from(sh),"tw":f64::from(tw),"th":f64::from(th),
+                    "width":width,"height":height,"ox":f64::from(ox),"oy":f64::from(oy),
+                    "rotated":rotated}),
+            )
+        })
+        .collect();
+    Ok((extent, entries))
 }
