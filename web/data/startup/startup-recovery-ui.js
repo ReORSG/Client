@@ -75,11 +75,15 @@ export function showStartupRecovery(outcome, {
   const diagnostic = outcome.diagnostic ?? outcome.reason ?? outcome.logContext?.diagnostic;
   const cause = typeof diagnostic === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(diagnostic)
     ? `\n原因コード：${diagnostic}` : "";
-  startupErrorContext.hidden = cancelled || (typeof path !== "string" && !oldData && !cause);
+  const scene = typeof outcome.scene === "string" ? `Scene：${outcome.scene}` : "";
+  const reference = typeof outcome.reference === "string" ? `参照：${outcome.reference}` : "";
+  startupErrorContext.hidden = cancelled || (typeof path !== "string" && !scene && !reference && !oldData && !cause);
   if (!startupErrorContext.hidden) {
     const phase = outcome.logContext?.stage ?? startupPhase;
+    const target = typeof path === "string" && path !== outcome.reference ? `対象：${path}` : "";
     startupErrorContext.querySelector("p").textContent =
-      [`処理：${phase}`, typeof path === "string" ? `対象：${path}` : "", oldData].filter(Boolean).join("\n") + cause;
+      [`処理：${phase}`, scene, reference, target, oldData].filter(Boolean).join("\n") + cause;
+    if (scene && outcome.startupCode === "INITIAL_SCENE_RESOURCE_UNAVAILABLE") startupErrorContext.open = true;
   }
   redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
   if (outcome.kind === "invalid_published_data") redownload.textContent = "修正版を確認";

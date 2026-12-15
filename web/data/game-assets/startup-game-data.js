@@ -7,6 +7,11 @@ import {decodeCriticalSceneBindings} from "../../scene/scene-schema.js";
 import {isActiveBuildWritable} from "../client-build/client-build-storage.js";
 import {CHARACTER_FALLBACK} from "./asset-source.js";
 
+function initialSceneReferenceFailure(failure, scene, reference) {
+  const exception = failure.exception;
+  return {...failure, exception, scene, reference, path:exception?.assetPath ?? reference};
+}
+
 export async function checkInitialSceneResourceFiles(sceneIndex, files, readScene, assets, signal, onProgress,
   registerSceneCheck) {
   const names = assetPolicy("initialSceneNames", JSON.stringify(sceneIndex), files.map(entry => entry.path));
@@ -38,7 +43,7 @@ export async function checkInitialSceneResourceFiles(sceneIndex, files, readScen
           verifiedFiles.add(canonical);
         });
         signal?.throwIfAborted();
-        if (!resolved.ok) return {...resolved, scene, path:reference};
+        if (!resolved.ok) return initialSceneReferenceFailure(resolved, scene, reference);
       }
       for (const source of references.value.atlases) {
         signal?.throwIfAborted();
@@ -46,7 +51,7 @@ export async function checkInitialSceneResourceFiles(sceneIndex, files, readScen
         if (verifiedAtlases.has(key)) continue;
         const checked = await boundary(() => confirmPlistSpriteFiles(source, assets, signal));
         signal?.throwIfAborted();
-        if (!checked.ok) return {...checked, scene, path:checked.exception?.assetPath ?? source.plist};
+        if (!checked.ok) return initialSceneReferenceFailure(checked, scene, source.plist);
         verifiedAtlases.add(key);
       }
       for (const source of references.value.animations) {
@@ -57,7 +62,7 @@ export async function checkInitialSceneResourceFiles(sceneIndex, files, readScen
         if (verifiedAnimations.has(key)) continue;
         const checked = await boundary(() => confirmAnimationFiles(source, assets, signal));
         signal?.throwIfAborted();
-        if (!checked.ok) return {...checked, scene, path:checked.exception?.assetPath ?? source.file};
+        if (!checked.ok) return initialSceneReferenceFailure(checked, scene, source.file);
         verifiedAnimations.add(key);
       }
       return ok(null);
