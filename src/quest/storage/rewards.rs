@@ -361,10 +361,7 @@ fn receive_with_reductions(
                 let mut valid = true;
                 let mut listed = BTreeSet::new();
                 for entry in saved {
-                    match entry
-                        .as_str()
-                        .filter(|id| crate::serialization::json::canonical_u32(id).is_ok())
-                    {
+                    match entry.as_str().filter(|id| valid_episode_character_id(id)) {
                         Some(id) => {
                             valid &= listed.insert(id);
                         }
@@ -567,7 +564,7 @@ fn applied_reward_display(mut result: Value) -> Value {
         let Some(points) = integer(&row["points"]) else {
             return false;
         };
-        if crate::serialization::json::canonical_u32(id).is_err() {
+        if !valid_episode_character_id(id) {
             return false;
         }
         row["level"] = json!(super::displayed_episode_level(points));
@@ -589,6 +586,10 @@ fn applied_reward_display(mut result: Value) -> Value {
         result["episode_display_issue"] = json!("invalid_participants");
     }
     result
+}
+
+fn valid_episode_character_id(id: &str) -> bool {
+    crate::serialization::json::canonical_u32(id).is_ok_and(|id| id != u32::MAX)
 }
 
 pub(super) fn is_unacknowledged(result: &Value) -> bool {
