@@ -197,6 +197,10 @@ fn unique(values: &[Value]) -> Result<(), &'static str> {
     Ok(())
 }
 pub fn parse(bytes: &[u8]) -> Outcome {
+    parse_with_dependencies(bytes, None)
+}
+
+pub fn parse_with_dependencies(bytes: &[u8], file: Option<&str>) -> Outcome {
     let document = ExportDocument::parse(bytes, bytes.len()).map_err(|error| match error {
         ExportDocumentError::Encoding => "Invalid ExportJson encoding",
         ExportDocumentError::Structure(ExportError::AmbiguousKind) => {
@@ -205,6 +209,19 @@ pub fn parse(bytes: &[u8]) -> Outcome {
         ExportDocumentError::Structure(_) => "Unsupported ExportJson structure",
         _ => "Invalid ExportJson",
     })?;
+    let mut model = parse_document(&document)?;
+    if let Some(file) = file {
+        // The loader reports dependency failures after its dictionary and particle checks.
+        model["dependencies"] =
+            match super::animation_assets::dependency_references(&document, file) {
+                Ok(value) => json!({"ok":true,"value":value}),
+                Err(error) => json!({"ok":false,"error":error}),
+            };
+    }
+    Ok(model)
+}
+
+fn parse_document(document: &ExportDocument) -> Outcome {
     let root = document.raw();
     if document.kind() == Kind::Widget {
         if !root["widgetTree"].is_object() {

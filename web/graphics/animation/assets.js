@@ -47,9 +47,9 @@ async function loadArmatureImages(model,deps) {
     }
   }
 }
-async function loadDependencies(model,file,deps,particles) {
+async function loadDependencies(model,deps,particles) {
   await deps.initialize();
-  const dependencies=plan("dependencies",model.kind,model.raw,file);
+  const dependencies=planValue(model.dependencies);
   const resolved = deps.resolveBatch([...dependencies.atlases, ...dependencies.images]);
   // Consume results in authored order so earlier file errors keep their precedence.
   for (const [index, outcome] of resolved.entries()) {
@@ -65,7 +65,7 @@ async function loadDependencies(model,file,deps,particles) {
 }
 async function prepareAnimationModel(data, model, deps, signal) {
   const particles = await verifyParticleTextures(data, deps.assets, signal);
-  await loadDependencies(model, data.file, deps, particles);
+  await loadDependencies(model, deps, particles);
   if (model.kind === "armature") {
     await loadArmatureImages(model, deps);
     return null;
@@ -117,7 +117,7 @@ function readAnimation(data, loaded) {
     error.name = "StaleDisplayModelError";
     throw error;
   }
-  const model=parseExportJson(loaded.bytes);
+  const model=parseExportJson(loaded.bytes, data.file);
   let selected;
   if (model.kind === "armature" || data.armatureName !== undefined) {
     try {
@@ -195,11 +195,11 @@ export async function prepareDisplayModel(file, assets, {signal} = {}) {
 }
 
 async function prepareDisplayModelFromBytes(file, assets, signal, {bytes, hash}) {
-  const model = parseExportJson(bytes);
+  const model = parseExportJson(bytes, file);
   if (model.kind !== "armature") throw new Error("Display model must contain armatures");
   const deps = new AnimationDependencies(file, assets, false, signal);
   try {
-    await loadDependencies(model,file,deps);
+    await loadDependencies(model,deps);
     await loadArmatureImages(model,deps);
     signal?.throwIfAborted();
     const structureSha256 = await structureFingerprint(file,model,bytes,deps);

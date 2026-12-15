@@ -252,8 +252,10 @@ impl AnimationPoseCore {
 }
 
 #[wasm_bindgen]
-pub fn parse_export_json(bytes: &[u8]) -> String {
-    crate::serialization::value::response(crate::presentation::animation_source::parse(bytes))
+pub fn parse_export_json(bytes: &[u8], file: Option<String>) -> String {
+    crate::serialization::value::response(
+        crate::presentation::animation_source::parse_with_dependencies(bytes, file.as_deref()),
+    )
 }
 
 #[wasm_bindgen]

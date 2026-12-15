@@ -41,8 +41,6 @@ fn references(value: &Value) -> Result<Vec<String>, &'static str> {
 }
 
 fn dependencies(kind: &Value, raw: &Value, file: &Value) -> Outcome {
-    let file = file.as_str().ok_or("Invalid animation file")?;
-    let base = AssetPath::new(file, PathUse::Runtime).map_err(|_| "Invalid animation file")?;
     let source = raw.to_string();
     let document = ExportDocument::parse(source.as_bytes(), source.len())
         .map_err(|_| "Invalid animation dependency")?;
@@ -52,6 +50,11 @@ fn dependencies(kind: &Value, raw: &Value, file: &Value) -> Outcome {
     ) {
         return Err("Invalid animation dependency");
     }
+    dependency_references(&document, file.as_str().ok_or("Invalid animation file")?)
+}
+
+pub(super) fn dependency_references(document: &ExportDocument, file: &str) -> Outcome {
+    let base = AssetPath::new(file, PathUse::Runtime).map_err(|_| "Invalid animation file")?;
     // The host resolves the returned references against its actual dictionary.
     let catalog = Catalog::new(base, []).map_err(|_| "Invalid animation file")?;
     let dependencies = document

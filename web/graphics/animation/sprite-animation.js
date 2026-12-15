@@ -1,7 +1,7 @@
 import {rustCore} from "../../shared/rust-core.js";
 
-export function parseExportJson(bytes) {
-  const parsed = JSON.parse(rustCore().parse_export_json(new Uint8Array(bytes)));
+export function parseExportJson(bytes, file) {
+  const parsed = JSON.parse(rustCore().parse_export_json(new Uint8Array(bytes), file));
   if (!parsed.ok) throw new Error(parsed.error);
   const result = parsed.value;
   if (result.kind === "widget") return result;
