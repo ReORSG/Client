@@ -147,7 +147,7 @@ pub(crate) fn validate_window(data: &Value) -> Result<(), &'static str> {
         .map_err(|_| INVALID_SLICE)
 }
 
-fn pixel_dimension(value: &Value) -> Result<u32, &'static str> {
+pub(super) fn pixel_dimension(value: &Value) -> Result<u32, &'static str> {
     let value = num(value)?;
     if !(0.0..=f64::from(u32::MAX)).contains(&value) || value.fract() != 0.0 {
         return Err(INVALID_SLICE);
