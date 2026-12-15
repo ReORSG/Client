@@ -552,6 +552,7 @@ fn verified_applied_reward<'a>(
 }
 
 fn applied_reward_display(mut result: Value) -> Value {
+    let awards = result.get("episode_pt_by_character_id").cloned();
     let Some(summary) = result["episode_summary"].as_object_mut() else {
         if let Some(fields) = result.as_object_mut() {
             fields.remove("episode_summary");
@@ -569,8 +570,15 @@ fn applied_reward_display(mut result: Value) -> Value {
             return false;
         }
         row["level"] = json!(super::displayed_episode_level(points));
-        if let Some(previous) = integer(&row["previous_points"]).filter(|&before| before <= points)
-        {
+        let previous = integer(&row["previous_points"]).filter(|&before| {
+            // The receipt stores the post-deduction balance before adding this Run's award.
+            points.checked_sub(before).is_some_and(|increase| {
+                awards
+                    .as_ref()
+                    .is_none_or(|awards| increase == integer(&awards[id]).unwrap_or(0))
+            })
+        });
+        if let Some(previous) = previous {
             row["previous_level"] = json!(super::displayed_episode_level(previous));
         } else if let Some(fields) = row.as_object_mut() {
             invalid_previous |= fields.remove("previous_points").is_some();
