@@ -25,6 +25,19 @@ impl Catalog {
             .ok_or("Verified Quest inputs are unavailable")
     }
 
+    pub fn require_quest_route(&self, quest_id: u32) -> Result<(), &'static str> {
+        let routes = self
+            .candidate
+            .as_ref()
+            .and_then(|candidate| candidate.quest_routes.as_ref())
+            .ok_or("Quest遷移辞書を確認できません。")?;
+        if routes.values().any(|&id| id == quest_id) {
+            Ok(())
+        } else {
+            Err("復旧対象のQuestが現在の遷移辞書に登録されていません。")
+        }
+    }
+
     pub fn quest_ready(&self, id: &Value) -> Value {
         let Some(candidate) = &self.candidate else {
             return self.status();

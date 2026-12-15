@@ -120,6 +120,8 @@ async function verifyStoryRecoveryTarget(active, target, parties, economy) {
     catalog.set_status(JSON.stringify(status));
     const quest = JSON.parse(catalog.quest_ready(JSON.stringify(target.quest_id)));
     if (!quest.ok) return quest;
+    const route = JSON.parse(catalog.require_quest_route(target.quest_id));
+    if (!route.ok) return route;
     const party = parties === null ? ok({partyNeedsReview:true, hasPartyAlternatives:false})
       : await verifyStoryRecoveryParty(catalog, active, target, parties, economy);
     if (!party.ok || target.completed) return party;

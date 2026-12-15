@@ -237,6 +237,15 @@ impl GameAssetsCore {
     pub fn ids(&self, quest: bool) -> String {
         self.0.ids(quest).to_string()
     }
+    pub fn require_quest_route(&self, quest_id: u32) -> String {
+        crate::platform::response(
+            self.0
+                .require_quest_route(quest_id)
+                .map(|()| serde_json::Value::Null)
+                .map_err(str::to_owned),
+        )
+    }
+
     pub fn quest_ready(&self, id: &str) -> String {
         self.0
             .quest_ready(&serde_json::from_str(id).unwrap_or(serde_json::Value::Null))
