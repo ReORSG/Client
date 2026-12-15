@@ -116,12 +116,7 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
     if super::pending(state)? {
         return Err("A prior Quest reward must be confirmed");
     }
-    if quest_cleared(state, &a[1])?
-        && (!a[2].as_array().is_some_and(Vec::is_empty)
-            || breakdown.is_some_and(|gold| gold["fixed"] != 0))
-    {
-        return Err("Fixed clear rewards already granted for this Quest");
-    }
+    validate_fixed_reward_eligibility(state, &a[1], &a[2], breakdown)?;
     let episode = capped_episodes(state, gross_episode)?;
     let mut result = json!({"quest_run_id":run,"quest_id":a[1],"result_finalized":true,"reward_applied":false,
         "reward_receipt_acknowledged":false,"fixed_rewards":a[2],"drops":a[3],
@@ -132,6 +127,21 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
     }
     state["results"][&key] = result.clone();
     Ok(result)
+}
+
+fn validate_fixed_reward_eligibility(
+    state: &Value,
+    quest: &Value,
+    fixed: &Value,
+    breakdown: Option<&Value>,
+) -> Result<(), &'static str> {
+    if quest_cleared(state, quest)?
+        && (!fixed.as_array().is_some_and(Vec::is_empty)
+            || breakdown.is_some_and(|gold| gold["fixed"] != 0))
+    {
+        return Err("Fixed clear rewards already granted for this Quest");
+    }
+    Ok(())
 }
 
 fn capped_episodes(state: &Value, gross: &Map<String, Value>) -> Result<Value, &'static str> {
@@ -261,6 +271,12 @@ fn receive_with_reductions(
     if applied(state, run)? {
         return Err("Quest Run reward was already applied");
     }
+    validate_fixed_reward_eligibility(
+        state,
+        &result["quest_id"],
+        &result["fixed_rewards"],
+        result.get("gold_breakdown"),
+    )?;
     let flag = quest_clear_key(&result["quest_id"])?;
     let mut result = result.clone();
     let (totals, reductions) = match recovery {

@@ -993,6 +993,13 @@ fn empty_first_clear_sets_the_flag_only_at_receipt_and_rejects_damaged_flags() {
     assert!(apply(state.clone(), "recordStoryRead", &json!(["011101"])).is_err());
     let pending = apply(state.clone(), "finalize", &json!([1, 101, [], []])).unwrap();
     assert_eq!(pending["state"]["quest_clear_flags"], json!({}));
+    let mut duplicate_fixed = pending["state"].clone();
+    duplicate_fixed["quest_clear_flags"] = json!({"101.json":true});
+    duplicate_fixed["results"]["1"]["fixed_rewards"] = json!([{"item_id":1,"count":1}]);
+    assert_eq!(
+        apply(duplicate_fixed, "receive", &json!([1])).unwrap_err(),
+        "Fixed clear rewards already granted for this Quest"
+    );
     let received = apply(pending["state"].clone(), "receive", &json!([1])).unwrap();
     assert_eq!(
         received["state"]["quest_clear_flags"],
