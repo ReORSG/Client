@@ -1,4 +1,4 @@
-use super::reward_capacity::{amount_shortage, offline_balance};
+use super::reward_capacity::{amount_shortage, offline_balance, validate_saved_balances};
 use super::{
     MAX_SAFE, count, episode_points, episode_reward_increment, integer, quest_clear_key,
     quest_cleared, results,
@@ -333,6 +333,7 @@ fn receive_with_reductions(
     if validated_applied_runs(state)?.contains(&run) {
         return Err("Quest Run reward was already applied");
     }
+    validate_saved_balances(state)?;
     validate_fixed_reward_eligibility(
         state,
         &result["quest_id"],
@@ -426,6 +427,7 @@ fn build_recovery_plan(state: &Value, run: &Value) -> Result<Option<RecoveryPlan
         return Err("受取待ちのQuest結果がありません");
     }
     validate_history_reward(result)?;
+    validate_saved_balances(state)?;
     validate_fixed_reward_eligibility(
         state,
         &result["quest_id"],

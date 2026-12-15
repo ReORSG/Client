@@ -14,6 +14,18 @@ pub(super) fn offline_balance(state: &Value, id: u64, key: &str) -> Result<u64, 
     }
 }
 
+pub(super) fn validate_saved_balances(state: &Value) -> Result<(), &'static str> {
+    let invalid = "Offline balance is invalid";
+    let balances = state["balances"].as_object().ok_or(invalid)?;
+    if balances.iter().any(|(key, value)| {
+        !crate::serialization::json::canonical_u32(key).is_ok_and(|id| id > 0)
+            || integer(value).is_none()
+    }) {
+        return Err(invalid);
+    }
+    Ok(())
+}
+
 pub(super) fn reward_capacity_failure(
     state: &Value,
     bounds: &Value,
