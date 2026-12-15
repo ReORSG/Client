@@ -89,14 +89,18 @@ fn available(state: &Value) -> Result<(), &'static str> {
     let results = state["results"]
         .as_object()
         .ok_or("Invalid reward history")?;
-    if results.values().any(|result| {
+    for (key, result) in results {
         if result["outcome"] == "defeat" {
-            result["result_finalized"] != true
-        } else {
-            result["reward_receipt_acknowledged"] != true
+            let run = crate::serialization::value::positive_safe_u64(&result["quest_run_id"])
+                .filter(|run| run.to_string() == *key)
+                .ok_or("Invalid saved Quest defeat")?;
+            let next_run = crate::serialization::value::positive_safe_u64(&state["next_run_id"]);
+            if result["result_finalized"] != true || next_run.is_none_or(|next| run >= next) {
+                return Err("Invalid saved Quest defeat");
+            }
+        } else if result["reward_receipt_acknowledged"] != true {
+            return Err("Confirm pending Quest rewards before deletion");
         }
-    }) {
-        return Err("Confirm pending Quest rewards before deletion");
     }
     Ok(())
 }
