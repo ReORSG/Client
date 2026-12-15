@@ -103,9 +103,12 @@ export async function prepareStartupGameData({
       const dictionary = await recoveryAssets.assetImportDictionaryGeneration();
       initialResources = recoveryAssets.trackAdmissionAssets(signal);
       initialResources.registerAssetCheck(async () => {
-        if (dictionary !== null && dictionary === await recoveryAssets.assetImportDictionaryGeneration() &&
-            await isActiveBuildWritable(activeBuild)) return ok(null);
-        return fail("初回確認中に配布データまたは素材辞書が変更されました。");
+        if (dictionary === null || dictionary !== await recoveryAssets.assetImportDictionaryGeneration() ||
+            !await isActiveBuildWritable(activeBuild))
+          return fail("初回確認中に配布データまたは素材辞書が変更されました。");
+        // Every mode requires the same starter characters, formation and leader rank.
+        const starters = await gameAssets.prepareInitialOwnership("standard", {storageLocked:true});
+        return starters.ok ? ok(null) : starters;
       });
       const attempt = await boundary(() => checkInitialSceneResourceFiles(sceneIndex, readScene, recoveryAssets, signal,
         (complete, total) => onProgress?.("初回起動に必要な素材を確認しています…", complete, total)));
