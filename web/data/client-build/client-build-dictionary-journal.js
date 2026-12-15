@@ -13,8 +13,14 @@ async function clearJournal(id) {
 export async function recoverBuildDictionary({locked = false} = {}) {
   if (typeof indexedDB === "undefined") return;
   const restore = async () => {
-    const {pending, dictionaryJournal:journal} = await reorsgClientBuildState();
+    const {active, pending, dictionaryJournal:journal} = await reorsgClientBuildState();
     if (pending || !journal) return;
+    const previous = journal.plan?.previous;
+    const dictionary = active?.dictionary;
+    if (!dictionary || !previous || dictionary.generation_id !== previous.generation_id ||
+        dictionary.dictionary_version !== previous.dictionary_version ||
+        dictionary.manifest_sha256 !== previous.manifest_sha256)
+      throw new Error("中断した辞書更新の復旧記録と使用中の素材辞書が一致しません。");
     await verifyAssetWriterStopped();
     const paths = await dictionaryObsoletePaths(journal.plan, journal.id);
     await trackDestinationWrites(await allocateLocalId("operation_id"), paths,
