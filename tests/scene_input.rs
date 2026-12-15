@@ -9,6 +9,10 @@ fn only_matching_pointer_in_same_scene_can_activate() {
         true
     );
     assert_eq!(input.call("available", &json!([false, 0])).unwrap(), false);
+    assert_eq!(
+        input.call("press", &json!([2, ["button.b"]])).unwrap(),
+        false
+    );
     assert!(
         input
             .call("release", &json!([2, false, true, true]))
@@ -29,6 +33,12 @@ fn only_matching_pointer_in_same_scene_can_activate() {
             .call("release", &json!([1, false, true, true]))
             .unwrap()["valid"],
         true
+    );
+    assert!(
+        input
+            .call("release", &json!([1, false, true, true]))
+            .unwrap()
+            .is_null()
     );
 }
 

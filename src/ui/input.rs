@@ -1,68 +1,101 @@
+use scene_logic::input::{Context, Hit, HitSelection, Input as SharedInput, Press, Target};
 use serde_json::{Value, json};
 
-struct PressedPointer {
-    id: Value,
-    reference: Value,
-}
-
-impl PressedPointer {
-    fn snapshot(&self) -> Value {
-        json!({"id": self.id, "ref": self.reference})
-    }
-}
+// The browser retains the Scene and layout identity and reports whether both are current.
+const CURRENT_CONTEXT: Context = Context {
+    scene_instance: 0,
+    layout_revision: 0,
+};
+const EXPIRED_CONTEXT: Context = Context {
+    scene_instance: 1,
+    layout_revision: 0,
+};
 
 #[derive(Default)]
 pub struct Input {
-    pointer: Option<PressedPointer>,
+    state: SharedInput<()>,
+    last_pointer: i32,
+    reference: String,
 }
-impl Input {
-    fn owner(&self, id: &Value) -> Option<&PressedPointer> {
-        self.pointer.as_ref().filter(|pointer| &pointer.id == id)
-    }
 
+impl Input {
     pub fn call(&mut self, method: &str, a: &Value) -> Result<Value, &'static str> {
+        let pointer = a[0].as_i64().and_then(|id| i32::try_from(id).ok());
         match method {
             "pointer" => Ok(self
-                .pointer
-                .as_ref()
-                .map_or(Value::Null, PressedPointer::snapshot)),
-            "available" => Ok(json!(self.pointer.is_none() && a[0] == false && a[1] == 0)),
-            "press" => {
-                let hits = a[1].as_array().ok_or("Invalid pointer hits")?;
-                let target = match hits.as_slice() {
-                    [reference] => Some(reference.clone()),
-                    [] if a[2] == true => Some(json!("start_game")),
-                    _ => None,
-                };
-                if let (None, Some(reference)) = (&self.pointer, target) {
-                    self.pointer = Some(PressedPointer {
-                        id: a[0].clone(),
-                        reference,
-                    });
-                    Ok(json!(true))
-                } else {
-                    Ok(json!(false))
-                }
-            }
-            "matches" => Ok(json!(self.owner(&a[0]).is_some())),
-            "referenceFor" => Ok(self
-                .owner(&a[0])
-                .map_or(Value::Null, |pointer| pointer.reference.clone())),
+                .state
+                .owner(self.last_pointer)
+                .map_or(Value::Null, |press| self.snapshot(press))),
+            "available" => Ok(json!(
+                self.state
+                    .available(a[0] != false, if a[1] == 0 { 0 } else { -1 })
+            )),
+            "press" => self.press(pointer.ok_or("Invalid pointer ID")?, &a[1], a[2] == true),
+            "matches" => Ok(json!(pointer.and_then(|id| self.state.owner(id)).is_some())),
+            "referenceFor" => Ok(pointer
+                .and_then(|id| self.state.owner(id))
+                .map_or(Value::Null, |_| json!(self.reference))),
             "release" => {
-                if self.owner(&a[0]).is_none() {
-                    return Ok(Value::Null);
-                }
-                let pointer = self.take_pointer();
-                Ok(json!({"pointer":pointer,"valid":a[1] == false && a[2] == true && a[3] == true}))
+                let context = if a[2] == true {
+                    CURRENT_CONTEXT
+                } else {
+                    EXPIRED_CONTEXT
+                };
+                Ok(pointer.and_then(|id| self.state.release(id, context, a[1] != false, a[3] == true))
+                    .map_or(Value::Null, |release| {
+                        json!({"pointer":self.snapshot(release.press),"valid":release.activate})
+                    }))
             }
-            "cancel" => Ok(self.take_pointer()),
+            "cancel" => Ok(self
+                .state
+                .cancel()
+                .map_or(Value::Null, |press| self.snapshot(press))),
             _ => Err("Unknown pointer operation"),
         }
     }
 
-    fn take_pointer(&mut self) -> Value {
-        self.pointer
-            .take()
-            .map_or(Value::Null, |pointer| pointer.snapshot())
+    fn press(
+        &mut self,
+        pointer: i32,
+        hits: &Value,
+        background: bool,
+    ) -> Result<Value, &'static str> {
+        let hits = hits.as_array().ok_or("Invalid pointer hits")?;
+        let targets = hits
+            .iter()
+            .map(|hit| {
+                let reference = hit.as_str().ok_or("Invalid pointer reference")?;
+                let target = if reference.starts_with("ui.toggle button.") {
+                    Target::Toggle(())
+                } else {
+                    Target::Button(())
+                };
+                Ok(Hit {
+                    target,
+                    enabled: true,
+                })
+            })
+            .collect::<Result<Vec<_>, &str>>()?;
+        let press = self.state.press(
+            CURRENT_CONTEXT,
+            pointer,
+            &targets,
+            background.then_some(()),
+            HitSelection::Unique,
+        );
+        let Some(press) = press else {
+            return Ok(json!(false));
+        };
+        let reference = match press.target {
+            Target::Background(()) => "start_game",
+            _ => hits[0].as_str().ok_or("Invalid pointer reference")?,
+        };
+        self.last_pointer = pointer;
+        self.reference = reference.to_owned();
+        Ok(json!(true))
+    }
+
+    fn snapshot(&self, press: Press<()>) -> Value {
+        json!({"id":press.pointer,"ref":self.reference})
     }
 }
