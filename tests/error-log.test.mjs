@@ -1388,10 +1388,12 @@ test("startup update discovery expires and aborts its requests without waiting f
   });
   const signals = [];
   let onPageShow;
+  let onOnline;
   let readUpdatePreference = async () => new Blob(["auto_update: true\n"]);
   const mocks = {
     window:{isSecureContext:true,addEventListener(type,callback) {
       if (type === "pageshow") onPageShow = callback;
+      if (type === "online") onOnline = callback;
     }, removeEventListener(type) { if (type === "pageshow") onPageShow = undefined; }},
     document:{querySelectorAll:() => [],querySelector:() => null,addEventListener(){}},
     navigator:{
@@ -1490,6 +1492,22 @@ test("startup update discovery expires and aborts its requests without waiting f
   rejectOldLock(new Error("superseded lock"));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(lockRequests,2,"the new Active retains its startup results while the old check stops");
+
+  let reads = 0;
+  globalThis.fetch = async () => {
+    reads++;
+    return new Response(null, {status:503});
+  };
+  let acquireLock;
+  const locking = new Promise(resolve => { acquireLock = resolve; });
+  mocks.navigator.locks.request = async (_name, _options, run) => {
+    acquireLock(() => run({}));
+  };
+  onOnline();
+  const grantLock = await locking;
+  readUpdatePreference = async () => new Blob(["auto_update: false\n"]);
+  await grantLock();
+  assert.equal(reads, 0, "automatic checks must confirm settings after acquiring the update lock");
 });
 
 test("a failed peer Runtime stop cannot acknowledge a subsequent Client update freeze", t => {

@@ -99,6 +99,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   }
 
   async function inspect(manual, expected, startupChecks, acceptDictionary, signal) {
+    if (!manual && !await automaticUpdatesEnabled() || activeBuild !== expected || signal.aborted) return;
     const checked = startupChecks ?? await Promise.all(updateManifestChecks(expected, manual, signal));
     if (!manual && !await automaticUpdatesEnabled() || activeBuild !== expected || signal.aborted) return;
     const [revision, policy, dictionary] = checked;
@@ -206,7 +207,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       checking = false;
       if (automaticRequest === controller) automaticRequest = undefined;
       for (const button of buttons) button.disabled = false;
-      if (release && activeBuild === expected && !controller.signal.aborted && await automaticUpdatesEnabled())
+      if (release && await automaticUpdatesEnabled() && activeBuild === expected && !controller.signal.aborted)
         onDictionaryRelease?.(release);
       const deferred = deferredStartupCheck;
       deferredStartupCheck = null;
