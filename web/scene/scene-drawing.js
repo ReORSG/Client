@@ -2,13 +2,16 @@ export function buildSceneNodes(view, state, visible, pressedReference, pendingE
   const nodes = [];
   let running = false;
   const sprites = [];
+  let animationNow;
   const background = state.models.get("background.main");
   for (const model of [background, ...state.order].filter(Boolean)) {
     if (!visible.get(model.ref)) continue;
     if (!model.pending) view.load(state, model);
     if (model.animation) {
       appendSpriteNodes(view, state, sprites, pressedReference, nodes);
-      const time = view.logic(state, "animationTime", model.ref, performance.now());
+      // All animations drawn together sample the shared clock at the same instant.
+      animationNow ??= performance.now();
+      const time = view.logic(state, "animationTime", model.ref, animationNow);
       if (time.effect) {
         if (pendingEffects) pendingEffects.push(time.effect);
         else view.playAudio(state, time.effect, "se");

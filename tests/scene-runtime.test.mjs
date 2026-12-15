@@ -17,6 +17,7 @@ import {resolveBindings} from "../web/scene/scene-bindings.js";
 import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
 import {invalidateSceneAudio, playSceneAudio, prepareSceneAudio, switchSceneBgm} from "../web/scene/scene-audio.js";
 import {loadSceneModel} from "../web/scene/scene-resources.js";
+import {buildSceneNodes} from "../web/scene/scene-drawing.js";
 import {SceneInput} from "../web/scene/scene-input.js";
 import {installUnitCardHold} from "../web/economy/unit-card-hold.js";
 import {installQuestForeground} from "../web/quest/battle/quest-foreground.js";
@@ -451,6 +452,30 @@ test("title preflight checks only critical source files without a renderer", asy
       controller.abort();
     },
   }, controller.signal), {name:"AbortError"});
+});
+
+test("one Scene draw samples every ready animation at the same instant", () => {
+  const clock = new core.SceneViewCore();
+  const samples = [];
+  const order = ["animation.first", "animation.second"].map(ref => ({
+    ref, pending:true, animation:{evaluate(seconds) {
+      assert.equal(seconds, 0);
+      return {finished:true, nodes:[]};
+    }},
+  }));
+  const visible = new Map(order.map(model => [model.ref, true]));
+  const view = {logic(_state, method, ref, now) {
+    samples.push(now);
+    return JSON.parse(clock.call(method, JSON.stringify([ref, now]))).value;
+  }};
+  try {
+    const result = buildSceneNodes(view, {models:new Map(), order}, visible);
+    assert.equal(result.running, false);
+    assert.equal(samples.length, 2);
+    assert.equal(samples[0], samples[1]);
+  } finally {
+    clock.free();
+  }
 });
 
 test("lazy Scene redraw reports the failed asset without rejecting its load task", async () => {
