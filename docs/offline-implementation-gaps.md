@@ -1,6 +1,6 @@
 # オフライン版の未確定事項
 
-確認した仕様は `6838eb0`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
+確認した仕様は `a397932`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
 
 ## 仕様から判断できない事項
 
@@ -22,7 +22,7 @@
 
 ## 本番データまたは受入資料で確認する事項
 
-GameAssets `99be945` は `unit_hub` とガチャの必須ボタンの検証を通過します。統合配布検証では `gacha.json` の `ui.toggle button.tab_free.events[0]` にある `show_existing` が Scene v2 のトグルイベント契約にないため停止します。このイベントを採用するか、Sceneを現行のイベント契約に合わせるかの判断が必要です。 [Scene JSON仕様](../../Specifications/design/client/scene_json_schema.md)
+Scene v2 の `show_existing`、左右・上下の3スライス、ウィンドウのUV切り出しを実装しました。GameAssets `99be945` の統合配布検証は、ガチャSceneが参照する `./assets/image/page/gacha/gacha_reuse/02gacha_btnber01.png` を配布辞書で解決できず停止します。実素材を使ったブラウザー描画と実機タップの照合が残っています。 [Scene JSON](../../Specifications/design/client/scene_json_schema.md)
 
 前回出撃枠は開始Snapshotの確定と連動して保存し、利用できない枠は初期選択にしません。初期化済みの8枠は編成画面で切替・命名・編集でき、所持個体IDを保持して保存します。編成中のRankとMaster値の合計を表示し、Formation・Abilityの候補を同じSceneのスクロール可能な選択画面から適用します。初回8枠の自動作成、実素材を使用した候補カード・Formation補正の画像表示、出撃選択の実Scene結線は残っています。
 
