@@ -151,6 +151,20 @@ impl StoryViewingJournal {
 const STORY_JOURNAL: &str = "story_viewing_pending";
 const QUEST_RETURN_PENDING: &str = "quest_return_pending";
 
+fn require_unresolved_story_run(economy: &Value, run_id: u64) -> Result<(), &'static str> {
+    let results = economy["results"]
+        .as_object()
+        .ok_or("クエスト結果の保存形式が不正です。")?;
+    let applied = economy["applied_runs"]
+        .as_array()
+        .filter(|ids| ids.iter().all(|id| positive_safe_u64(id).is_some()))
+        .ok_or("クエスト報酬の台帳が不正です。")?;
+    if results.contains_key(&run_id.to_string()) || applied.iter().any(|id| *id == run_id) {
+        return Err("出撃候補に対応するクエストの結果または報酬が保存されています。クエストの保存を先に復旧してください。");
+    }
+    Ok(())
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct StoryQuestReturn {
@@ -295,6 +309,9 @@ pub fn check_story_quest_admission(economy: &Value, quest_id: &Value) -> Result<
     if !super::storage::story_read_flags(economy)?.contains_key(&target.sid.to_string()) {
         return Err("ストーリー閲覧の復旧記録が破損しています。");
     }
+    if let Some(run_id) = journal.candidate_run_id {
+        require_unresolved_story_run(economy, run_id)?;
+    }
     if !journal.completed || *quest_id != target.quest_id {
         return Err("未解決のストーリー閲覧を復旧してください。");
     }
@@ -318,6 +335,9 @@ pub fn story_viewing_recovery(economy: &Value, generation: u64) -> Result<Value,
         || !flags.contains_key(&target.sid.to_string())
     {
         return Err("現在の保存とストーリー閲覧の復旧記録が一致しません。".into());
+    }
+    if let Some(run_id) = journal.candidate_run_id {
+        require_unresolved_story_run(economy, run_id)?;
     }
     serde_json::to_value(journal).map_err(|error| error.to_string())
 }
@@ -401,6 +421,7 @@ pub fn bind_story_viewing_run(
     {
         return Err("ストーリー閲覧と出撃候補が一致しません。".into());
     }
+    require_unresolved_story_run(economy, run_id)?;
     economy[STORY_JOURNAL]["candidate_run_id"] = serde_json::json!(run_id);
     Ok(())
 }
