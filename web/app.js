@@ -66,6 +66,7 @@ let activeView = null;
 let activeAudio = null;
 let activeRuntime = null;
 let initializedSceneRuntime = null;
+let initialOwnershipEvidence = null;
 let pendingDispose = null;
 let recoveryAssets = null;
 const initialAcquisition = location.hash === "#initial-preparation";
@@ -157,6 +158,8 @@ async function initialize(networkOnly = false, titleRetry = false) {
 }
 
 function stopActiveRuntime() {
+  initialOwnershipEvidence?.close();
+  initialOwnershipEvidence = null;
   activeRuntime?.server?.destroy();
   const dispose = pendingDispose ?? activeRuntime?.disposeLocalControllers;
   dispose?.();
@@ -254,15 +257,12 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   if (!preparedGameData.ok) return preparedGameData;
   const initiallyPrepared = preparedGameData.value;
   const initialResources = preparedGameData.initialResources;
-  try {
-    if (request) await request.ready;
-    if (initialResources) {
-      const attempt = await boundary(() => initialResources.verify());
-      const verified = attempt.ok ? attempt.value : attempt;
-      if (!verified.ok) return initialResourceFailure(verified);
-    }
-  } finally {
-    initialResources?.close();
+  initialOwnershipEvidence = initialResources;
+  if (request) await request.ready;
+  if (initialResources) {
+    const attempt = await boundary(() => initialResources.verify());
+    const verified = attempt.ok ? attempt.value : attempt;
+    if (!verified.ok) return initialResourceFailure(verified);
   }
   signal.throwIfAborted();
   title.start();
@@ -557,6 +557,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     startupCode: entered.code ?? "TITLE_DISPLAY_FAILED",
     startupMessage: "タイトル画面を表示できませんでした。画面に必要な画像や音声がそろっているか確認してください。"};
   signal.throwIfAborted();
+  if (initialResources) gameAssets.permitInitialOwnershipAfterTitle(initialResources);
   runtime.server = new ServerRuntime(wasm, config);
   activeRuntime = runtime;
   localControllers.start();

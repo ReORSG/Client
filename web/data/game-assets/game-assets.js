@@ -35,6 +35,7 @@ export class GameAssets {
   #playerId;
   #metadata;
   #clientBuild;
+  #initialResourceEvidence = null;
   #fixedPreparation = Promise.resolve();
   #unreadableFixedFeatures = new Map();
   static #rejectedRevision = null;
@@ -173,12 +174,22 @@ export class GameAssets {
     });
     return prepared.ok ? prepared.value : prepared;
   }
-  commitInitialOwnership(mode, expectedGeneration, isPreparationCurrent) {
+  permitInitialOwnershipAfterTitle(evidence) {
+    this.#initialResourceEvidence = evidence;
+  }
+  async commitInitialOwnership(mode, expectedGeneration, isPreparationCurrent) {
     const core = this.#core;
     const published = this.#published;
-    return persistInitialOwnership(mode, expectedGeneration,
-      () => core === this.#core && published === this.#published && isPreparationCurrent(),
-      selected => this.prepareInitialOwnership(selected, {storageLocked:true}));
+    const evidence = this.#initialResourceEvidence;
+    const result = await persistInitialOwnership(mode, expectedGeneration,
+      () => core === this.#core && published === this.#published && evidence?.active() === true && isPreparationCurrent(),
+      selected => this.prepareInitialOwnership(selected, {storageLocked:true}),
+      () => evidence.verifyLocked());
+    if (result.ok) {
+      evidence?.close();
+      if (this.#initialResourceEvidence === evidence) this.#initialResourceEvidence = null;
+    }
+    return result;
   }
   itemBalances(state) { return JSON.parse(this.#core.item_balances(JSON.stringify(state))); }
   async homeProgress() {

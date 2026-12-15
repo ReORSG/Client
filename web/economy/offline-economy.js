@@ -226,7 +226,7 @@ export async function prepareOfflineEconomy(initialState) {
   });
 }
 
-export function persistInitialOwnership(mode, expectedGeneration, isPreparationCurrent, prepare) {
+export function persistInitialOwnership(mode, expectedGeneration, isPreparationCurrent, prepare, verifyResources) {
   const recovery = {initialOwnershipRecovery:true};
   const validatedJournal = state => {
     const validation = JSON.parse(rustCore().validate_initial_party_journal(JSON.stringify(state)));
@@ -251,6 +251,8 @@ export function persistInitialOwnership(mode, expectedGeneration, isPreparationC
         const result = await prepare(mode);
         if (!result.ok) throw new Error(result.error);
         prepared = result.value;
+        const resources = await verifyResources();
+        if (!resources.ok) throw new Error(resources.error);
       }
     }
     const journal = await offlineTransaction((state, control, initialized) => {
