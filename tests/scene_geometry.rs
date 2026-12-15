@@ -118,6 +118,15 @@ fn scaled_window_reflows_patches_and_uses_the_same_extent_for_hit_testing() {
     let geometry = dispatch("windowGeometry", &json!([{"width":100,"height":80},data])).unwrap();
     let matrix = dispatch("windowTransform", &json!([data])).unwrap();
     assert_eq!(matrix, json!([1.0, 0.0, -0.0, 1.0, 0.0, 0.0]));
+    let mut reflected = data.clone();
+    reflected["flip_x"] = json!(true);
+    reflected["px"] = json!(7);
+    assert_eq!(
+        dispatch("windowTransform", &json!([reflected])).unwrap(),
+        json!([-1.0, -0.0, -0.0, 1.0, 7.0, 0.0])
+    );
+    reflected["flip_x"] = json!(1);
+    assert!(dispatch("windowTransform", &json!([reflected])).is_err());
     assert_eq!(geometry["width"], 400.0);
     assert_eq!(geometry["height"], 80.0);
     assert_eq!(geometry["patches"][0]["width"], 10.0);

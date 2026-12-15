@@ -288,9 +288,9 @@ impl View {
         } else if kind == "window" {
             scene_geometry::validate_window(data)?;
             // Window geometry consumes axis scale before rotation and reflection.
-            scene_geometry::dispatch("windowTransform", &json!([data]))?
+            scene_geometry::transform(data, true)?
         } else {
-            scene_geometry::dispatch("transform", &json!([data]))?
+            scene_geometry::transform(data, false)?
         };
         self.models.insert(reference.to_owned(), model);
         Ok(())

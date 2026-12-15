@@ -1,5 +1,6 @@
 use super::Outcome;
 use crate::serialization::value::number;
+use scene_logic::document::{VisualError, placement};
 use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
 use scene_logic::uv::{TextureSize, UvRect};
 use scene_logic::window::{Fill, OutputLimits, SliceMode, Window};
@@ -53,28 +54,23 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
     }
 }
 
-fn transform(data: &Value, scale_in_geometry: bool) -> Outcome {
-    let flip = |key: &str| match data.get(key) {
-        None => Ok(false),
-        Some(Value::Bool(v)) => Ok(*v),
-        _ => Err("scene_definition_error: invalid transform"),
-    };
-    let scale = |key| {
-        let value = num(&data[key])?;
-        if scale_in_geometry && !(0.02..=32.0).contains(&value) {
-            return Err("scene_definition_error: invalid scale");
-        }
-        Ok(if scale_in_geometry { 1.0 } else { value })
-    };
-    let x = scale("sx")?;
-    let flip_x = flip("flip_x")?;
-    let y = scale("sy")?;
-    let flip_y = flip("flip_y")?;
-    let angle = num(&data["rotate"])?;
-    let origin = [num(&data["px"])?, num(&data["py"])?];
-    Ok(json!(
-        Affine::placement(origin, [x, y], angle, [flip_x, flip_y]).0
-    ))
+pub(crate) fn transform(data: &Value, scale_in_geometry: bool) -> Outcome {
+    let placement = placement(data).map_err(|error| match error {
+        VisualError::Field("flip_x" | "flip_y") => "scene_definition_error: invalid transform",
+        _ => "scene_definition_error: invalid geometry",
+    })?;
+    if scale_in_geometry
+        && placement
+            .scale
+            .iter()
+            .any(|scale| !(0.02..=32.0).contains(scale))
+    {
+        return Err("scene_definition_error: invalid scale");
+    }
+    let matrix = placement
+        .matrix(scale_in_geometry)
+        .ok_or("scene_definition_error: invalid transform")?;
+    Ok(json!(matrix.0))
 }
 
 fn viewport(width: f64, height: f64, inset: &Value) -> Outcome {
