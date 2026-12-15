@@ -62,21 +62,6 @@ fn crop_end(frame: &Value, origin: &str, extent: &str) -> Result<f64, &'static s
     Ok(bound_number(&frame[origin])? + bound_number(&frame[extent])?)
 }
 
-#[cfg(target_arch = "wasm32")]
-pub(crate) fn atlas_extent(frames: &Value) -> Result<Value, &'static str> {
-    let mut right = 0.0_f64;
-    let mut bottom = 0.0_f64;
-    for entry in frames.as_array().ok_or("Invalid atlas bounds")? {
-        right = right.max(crop_end(&entry[1], "x", "sw")?);
-        bottom = bottom.max(crop_end(&entry[1], "y", "sh")?);
-    }
-    Ok(if right.is_finite() && bottom.is_finite() {
-        json!([right, bottom])
-    } else {
-        Value::Null
-    })
-}
-
 pub(crate) fn atlas_texture(plist: &Value, source: &Value) -> Result<Value, &'static str> {
     let embedded = [&plist["metadata"], plist].into_iter().find_map(|v| {
         ["textureImageData", "textureData", "imageData"]

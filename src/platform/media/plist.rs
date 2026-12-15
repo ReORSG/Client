@@ -1,6 +1,9 @@
 use scene_logic::{
     asset::{AssetPath, PathUse, TextureStorage},
-    atlas::{AtlasTexture, ExternalTextures, TextureError, plist_texture},
+    atlas::{
+        AtlasTexture, ExternalTextures, FrameError, Rotation, TextureError, plist_frame_geometry,
+        plist_texture,
+    },
     plist::{Value as Plist, binary, xml_tree},
 };
 use serde_json::{Value, json};
@@ -120,17 +123,44 @@ fn read_atlas(
         return Err("Plist is not a sprite atlas");
     };
     let frames = fields.get("frames").ok_or("Plist is not a sprite atlas")?;
-    let mut remaining = input_size.saturating_add(crate::serialization::json::MAX_JSON_BYTES);
-    let frames = crate::assets::plist::json_value(frames, &mut remaining, 0, integer)?;
+    let geometry = plist_frame_geometry(&plist).map_err(|error| match error {
+        FrameError::MissingFrames => "Empty atlas",
+        FrameError::DuplicateFrame(_) => "Duplicate or unnamed atlas frame",
+        FrameError::InvalidFrame(_) => "Invalid atlas frame bounds",
+        FrameError::Limit => "Atlas frame limit exceeded",
+    })?;
     let (texture, bytes) = match texture {
         AtlasTexture::Embedded(bytes) => (
             json!({"embedded":null}),
             Some(js_sys::Uint8Array::from(bytes.as_ref())),
         ),
-        AtlasTexture::External(candidates) => (external_texture(candidates, file, &frames)?, None),
+        AtlasTexture::External(candidates) => {
+            let mut remaining =
+                input_size.saturating_add(crate::serialization::json::MAX_JSON_BYTES);
+            let pages = crate::assets::plist::json_value(frames, &mut remaining, 0, integer)?;
+            (external_texture(candidates, file, &pages)?, None)
+        }
     };
-    let frames = crate::presentation::atlas::frames(&frames)?;
-    let extent = crate::assets::image_source::atlas_extent(&frames)?;
+    let mut extent = [0; 2];
+    let frames: Vec<_> = geometry
+        .into_iter()
+        .map(|(name, frame)| {
+            let [x, y] = frame.packed_origin();
+            let [sw, sh] = frame.packed_size();
+            let [width, height] = frame.original().extent();
+            let [ox, oy] = frame.trim_origin();
+            let rotated = frame.rotation() == Rotation::Clockwise;
+            let [tw, th] = if rotated { [sh, sw] } else { [sw, sh] };
+            let [right, bottom] = frame.packed_extent();
+            extent[0] = extent[0].max(right);
+            extent[1] = extent[1].max(bottom);
+            (
+                name,
+                json!({"x":x,"y":y,"sw":sw,"sh":sh,"tw":tw,"th":th,
+            "width":width,"height":height,"ox":ox,"oy":oy,"rotated":rotated}),
+            )
+        })
+        .collect();
     Ok((
         json!({"frames":frames,"texture":texture,"extent":extent}),
         bytes,
