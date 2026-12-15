@@ -178,7 +178,8 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
   if (cancelled) return cancelCheckpointClose(directory, previousBytes);
   if (!written.ok) return checkpointRecoveryFailure(written, "write_checkpoint");
   const readback = await boundary(() => checkpointBytesMatch(directory, "quest.json", expected));
-  if (!readback.ok || !readback.value) {
+  if (!readback.ok) return checkpointRecoveryFailure(readback, "read_checkpoint");
+  if (!readback.value) {
     const rollback = await boundary(async () => {
       if (previousBytes === null) {
         await removeUncommittedCheckpoint(directory);
