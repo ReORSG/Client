@@ -158,11 +158,21 @@ fn require_unresolved_story_run(economy: &Value, run_id: u64) -> Result<(), &'st
     let results = economy["results"]
         .as_object()
         .ok_or("クエスト結果の保存形式が不正です。")?;
-    let applied = economy["applied_runs"]
+    let next_run =
+        positive_safe_u64(&economy["next_run_id"]).ok_or("Questの採番情報が不正です。")?;
+    let ledger = economy["applied_runs"]
         .as_array()
-        .filter(|ids| ids.iter().all(|id| positive_safe_u64(id).is_some()))
         .ok_or("クエスト報酬の台帳が不正です。")?;
-    if results.contains_key(&run_id.to_string()) || applied.iter().any(|id| *id == run_id) {
+    let mut applied = std::collections::BTreeSet::new();
+    for entry in ledger {
+        let id = positive_safe_u64(entry)
+            .filter(|&id| id < next_run)
+            .ok_or("クエスト報酬の台帳が不正です。")?;
+        if !applied.insert(id) {
+            return Err("クエスト報酬の台帳に重複したRun IDがあります。");
+        }
+    }
+    if results.contains_key(&run_id.to_string()) || applied.contains(&run_id) {
         return Err(
             "出撃候補に対応するクエストの結果または報酬が保存されています。クエストの保存を先に復旧してください。",
         );
