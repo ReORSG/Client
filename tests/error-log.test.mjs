@@ -1542,6 +1542,7 @@ test("a failed peer Runtime stop cannot acknowledge a subsequent Client update f
 
 test("automatic dictionary application stops before contacting the operator when disabled locally", async t => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  let automatic = false;
   t.after(() => {
     if (previous) Object.defineProperty(globalThis, "navigator", previous);
     else delete globalThis.navigator;
@@ -1550,9 +1551,10 @@ test("automatic dictionary application stops before contacting the operator when
   Object.defineProperty(globalThis, "navigator", {configurable:true, value:{
     storage:{getDirectory:async () => ({
       getDirectoryHandle:async () => ({
-        getFileHandle:async () => ({
-          getFile:async () => new Blob(["update_asset_dictionary: false\n"]),
-        }),
+        async getFileHandle(name) {
+          if (name !== "config_cfg_override.yaml") throw new DOMException("Missing", "NotFoundError");
+          return {getFile:async () => new Blob([`auto_update: true\nupdate_asset_dictionary: ${automatic}\n`])};
+        },
       }),
     })},
   }});
@@ -1564,6 +1566,15 @@ test("automatic dictionary application stops before contacting the operator when
   });
   assert.deepEqual(result.value, {changed:false});
   assert.equal(network.mock.callCount(), 0);
+  automatic = true;
+  network.mock.mockImplementation(async path => {
+    assert.equal(path, "./config.cfg");
+    automatic = false;
+    return new Response(null, {status:503});
+  });
+  const canceled = await applyPublishedDictionary({stopRuntime:() => assert.fail("unexpected stop")});
+  assert.deepEqual(canceled.value, {changed:false});
+  assert.equal(network.mock.callCount(), 1);
 });
 
 test("OPFS log preserves committed bytes, serializes appends and exports a stable snapshot", async t => {

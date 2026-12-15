@@ -27,14 +27,17 @@ async function currentPolicy(locked) {
 export async function applyPublishedDictionary({
   canApply, stopRuntime, onProgress, manual = false, release,
 }) {
+  const allowedLocally = async () =>
+    manual || await automaticUpdatesEnabled() && await readDictionaryUpdatePreference();
   const build = selectedClientBuild();
   if (!build?.dictionary?.dictionary_version)
     return deferred("使用中の辞書の配布世代を確認できません。", "active_dictionary_missing");
-  if (!manual && (!await automaticUpdatesEnabled() || !await readDictionaryUpdatePreference()))
-    return ok({changed:false});
+  if (!await allowedLocally()) return ok({changed:false});
   const policy = await currentPolicy(false);
+  if (!await allowedLocally()) return ok({changed:false});
   if (!policy.ok) return policy;
   const published = release ? ok(release) : await checkDictionaryRelease();
+  if (!await allowedLocally()) return ok({changed:false});
   if (!published.ok) return published;
   const next = published.value.manifest.dictionary_version;
   const current = build.dictionary.dictionary_version;
@@ -52,8 +55,7 @@ export async function applyPublishedDictionary({
     if (!canApply() || selectedClientBuild() !== build || await questBlocksDataSwitch())
       return deferred("進行中の操作が終わってから更新してください。", "game_operation_active");
     await requireSettledAssetOperations();
-    if (!manual && (!await automaticUpdatesEnabled() || !await readDictionaryUpdatePreference()))
-      return ok({changed:false});
+    if (!await allowedLocally()) return ok({changed:false});
     const ownership = await requestBuildWorker("dictionary-update-owner");
     if (!ownership?.ok)
       return deferred("ほかのClientを閉じてから素材辞書を更新してください。", ownership?.reason);
@@ -78,6 +80,7 @@ export async function applyPublishedDictionary({
       });
       if (!compatible.ok) return compatible;
       const allowed = await currentPolicy(true);
+      if (!await allowedLocally()) return ok({changed:false});
       if (!allowed.ok) return allowed;
       if (!canApply()) return deferred("画面の状態が変わりました。", "game_operation_active");
       stopRuntime();
