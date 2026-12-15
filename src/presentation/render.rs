@@ -1,5 +1,6 @@
 use super::Outcome;
 use crate::serialization::value::number;
+use scene_logic::drawing::Rect as SceneRect;
 use scene_logic::geometry::{Affine, Viewport};
 use scene_logic::scroll::{ScrollViewport, unique_scroll_target};
 use serde::{Deserialize, Serialize};
@@ -44,28 +45,17 @@ fn parse<T: serde::de::DeserializeOwned>(v: &Value) -> Result<T, &'static str> {
 fn n(v: &Value) -> Result<f64, &'static str> {
     number(v).ok_or("Invalid render geometry")
 }
-fn clip(view: &View, node: &Value) -> Result<Rect, &'static str> {
-    let mut r = Rect {
-        x: view.left,
-        y: view.top,
-        width: view.width,
-        height: view.height,
-    };
-    if !node["clip"].is_null() {
+fn clip(view: &View, node: &Value) -> Result<Option<SceneRect>, &'static str> {
+    let scene_clip = if node["clip"].is_null() {
+        None
+    } else {
         let c: Rect = parse(&node["clip"])?;
-        // Scene Y points up; CSS Y points down, so the top edge uses -(y + height).
-        let x = r.x.max(view.cx + c.x * view.scale);
-        let y = r.y.max(view.cy - (c.y + c.height) * view.scale);
-        let right = (r.x + r.width).min(view.cx + (c.x + c.width) * view.scale);
-        let bottom = (r.y + r.height).min(view.cy - c.y * view.scale);
-        r = Rect {
-            x,
-            y,
-            width: (right - x).max(0.0),
-            height: (bottom - y).max(0.0),
-        };
-    }
-    Ok(r)
+        Some(SceneRect {
+            origin: [c.x, c.y],
+            size: [c.width, c.height],
+        })
+    };
+    Ok(view.viewport().surface_clip(scene_clip))
 }
 #[derive(Serialize)]
 pub(crate) struct DrawPatch {
@@ -95,10 +85,14 @@ fn draw(
     size: Size,
     canvas: Size,
 ) -> Result<Option<DrawPlan>, &'static str> {
-    let clip = clip(view, node)?;
+    let Some(clip) = clip(view, node)? else {
+        return Ok(None);
+    };
+    let [x, y] = clip.origin;
+    let [width, height] = clip.size;
     let m: [f64; 6] = parse(&node["matrix"])?;
     let viewport = view.viewport();
-    if clip.width == 0.0 || clip.height == 0.0 || m[0] * m[3] - m[1] * m[2] == 0.0 {
+    if width == 0.0 || height == 0.0 || m[0] * m[3] - m[1] * m[2] == 0.0 {
         return Ok(None);
     }
     if size.width <= 0.0 || size.height <= 0.0 {
@@ -108,10 +102,10 @@ fn draw(
     let scale_x = canvas.width / size.width;
     let scale_y = canvas.height / size.height;
     let round = |v: f64| (v + 0.5).floor();
-    let left = round(clip.x * scale_x);
-    let right = round((clip.x + clip.width) * scale_x);
-    let bottom = round((size.height - clip.y - clip.height) * scale_y);
-    let top = round((size.height - clip.y) * scale_y);
+    let left = round(x * scale_x);
+    let right = round((x + width) * scale_x);
+    let bottom = round((size.height - y - height) * scale_y);
+    let top = round((size.height - y) * scale_y);
     // Pixel extents = rounded far edge − rounded near edge.
     let scissor = [left, bottom, right - left, top - bottom];
     let g = &node["geometry"];
@@ -168,22 +162,13 @@ fn draw(
     }
     Ok(Some(DrawPlan { scissor, patches }))
 }
-fn contains(rect: Rect, x: f64, y: f64) -> bool {
-    rect.width > 0.0
-        && rect.height > 0.0
-        && x >= rect.x
-        && x <= rect.x + rect.width
-        && y >= rect.y
-        && y <= rect.y + rect.height
-}
 fn hit(node: &Value, view: &View, rect: &Value, client_x: f64, client_y: f64) -> Outcome {
     if node["visible"] == false {
         return Ok(json!(false));
     }
     let x = client_x - n(&rect["left"])?;
     let y = client_y - n(&rect["top"])?;
-    let c = clip(view, node)?;
-    if !contains(c, x, y) {
+    if !clip(view, node)?.is_some_and(|rect| rect.contains([x, y])) {
         return Ok(json!(false));
     }
     let matrix = Affine(parse(&node["matrix"])?);
@@ -253,10 +238,23 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
             let view: View = parse(&a[0])?;
             let x = n(&a[2])? - n(&a[1]["left"])?;
             let y = n(&a[3])? - n(&a[1]["top"])?;
-            Ok(json!(contains(clip(&view, &Value::Null)?, x, y)))
+            Ok(json!(
+                view.viewport()
+                    .surface_clip(None)
+                    .is_some_and(|rect| rect.contains([x, y]))
+            ))
         }
         "draw" => Ok(json!(draw_plan(a)?)),
-        "clip" => Ok(json!(clip(&parse(&a[1])?, &a[0])?)),
+        "clip" => Ok(clip(&parse(&a[1])?, &a[0])?.map_or(Value::Null, |rect| {
+            let [x, y] = rect.origin;
+            let [width, height] = rect.size;
+            json!(Rect {
+                x,
+                y,
+                width,
+                height
+            })
+        })),
         "hit" => hit(&a[0], &parse(&a[1])?, &a[2], n(&a[3])?, n(&a[4])?),
         "wheel" => wheel(a),
         "size" => {
