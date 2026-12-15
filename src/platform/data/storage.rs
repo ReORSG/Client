@@ -129,7 +129,7 @@ pub fn read_offline_story_recovery(state: &str, generation: &str) -> String {
     let result = (|| {
         let economy = crate::serialization::json::parse_value(state)?;
         let generation = crate::serialization::json::parse(generation)?;
-        crate::quest::progress::story_viewing_recovery(&economy, generation)
+        crate::quest::progress::inspect_story_viewing_recovery(&economy, generation)
     })();
     crate::platform::response(result)
 }

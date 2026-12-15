@@ -334,6 +334,23 @@ pub fn story_viewing_recovery(economy: &Value, generation: u64) -> Result<Value,
         .map_err(|error| error.to_string())
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn inspect_story_viewing_recovery(
+    economy: &Value,
+    generation: u64,
+) -> Result<Value, String> {
+    if economy.is_null() {
+        return Ok(serde_json::json!({"kind":"none"}));
+    }
+    if !economy["quest_entry_pending"].is_null() || super::storage::pending(economy)? {
+        return Ok(serde_json::json!({"kind":"quest"}));
+    }
+    Ok(match recoverable_story_viewing(economy, generation)? {
+        Some(journal) => serde_json::json!({"kind":"story", "completed":journal.completed}),
+        None => serde_json::json!({"kind":"none"}),
+    })
+}
+
 fn recoverable_story_viewing(
     economy: &Value,
     generation: u64,
