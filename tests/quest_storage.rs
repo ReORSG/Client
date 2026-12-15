@@ -957,6 +957,9 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     let cleanup = apply(again["state"].clone(), "recovery", &current).unwrap();
     assert_eq!(cleanup["answer"]["kind"], "completed");
     assert_eq!(cleanup["answer"]["result"]["reward_applied"], true);
+    let mut missing_clear_flag = again["state"].clone();
+    missing_clear_flag["quest_clear_flags"] = json!({});
+    assert!(apply(missing_clear_flag, "recovery", &current).is_err());
     let mut wrong_run_result = again["state"].clone();
     wrong_run_result["results"]["1"]["quest_run_id"] = json!(2);
     assert!(apply(wrong_run_result, "recovery", &current).is_err());

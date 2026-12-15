@@ -1,4 +1,4 @@
-use super::{allocatable_run_id, applied, count, integer, pending};
+use super::{allocatable_run_id, applied, count, integer, pending, rewards};
 use crate::quest::{checkpoint, party};
 use serde_json::{Value, json};
 
@@ -129,7 +129,17 @@ pub(super) fn recovery(state: &Value, a: &Value) -> Result<Value, String> {
                 "formation_id":snapshot["party_snapshot"]["formation_id"],"members":snapshot["party_snapshot"]["members"]
             }})
         } else {
-            json!({"kind":"completed","result":result})
+            if result["reward_applied"] == true {
+                let verified =
+                    rewards::read_applied_reward(state, &snapshot["quest_run_id"], false)?;
+                json!({"kind":"completed","result":verified})
+            } else {
+                rewards::validate_history_reward(result)?;
+                if applied(state, run)? {
+                    return Err("Quest result does not match the applied Run ledger".into());
+                }
+                json!({"kind":"completed","result":result})
+            }
         }
     } else {
         let version = snapshot["schema_version"]
