@@ -2,8 +2,10 @@ import {base64} from "./plist.js";
 import {rustCore} from "../../shared/rust-core.js";
 
 export async function embeddedImage(value) {
-  let bytes=typeof value==="string"?base64(value):value instanceof Uint8Array?value:Uint8Array.from(value??[]);
-  if(bytes[0]===31&&bytes[1]===139){if(!globalThis.DecompressionStream)throw new Error("gzip decoding unavailable");bytes=new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());}
+  const raw=typeof value==="string"?base64(value):value instanceof Uint8Array?value:Uint8Array.from(value??[]);
+  let bytes;
+  try { bytes=rustCore().inflate_embedded_texture(raw)??raw; }
+  catch (error) { throw new Error(String(error)); }
   return createImageBitmap(new Blob([bytes]),{premultiplyAlpha:"none",imageOrientation:"none"});
 }
 

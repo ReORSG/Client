@@ -64,13 +64,12 @@ pub fn verify_xml_particle_texture(input: &str, file: &str) -> Result<(), JsValu
 fn verify_particle_texture(plist: &Plist, file: &str) -> Result<(), &'static str> {
     use scene_logic::atlas::{ParticleTextureError, particle_texture};
     AssetPath::new(file, PathUse::Runtime).map_err(|_| "Invalid particle plist path")?;
-    particle_texture(plist)
-        .map(|_| ())
-        .map_err(|error| match error {
-            ParticleTextureError::InvalidParticle => "Invalid particle plist",
-            ParticleTextureError::MissingImage => "Missing textureImageData in particle plist",
-            ParticleTextureError::InvalidImage => "Invalid textureImageData in particle plist",
-        })
+    let bytes = particle_texture(plist).map_err(|error| match error {
+        ParticleTextureError::InvalidParticle => "Invalid particle plist",
+        ParticleTextureError::MissingImage => "Missing textureImageData in particle plist",
+        ParticleTextureError::InvalidImage => "Invalid textureImageData in particle plist",
+    })?;
+    super::embedded_texture::verify(&bytes)
 }
 
 fn atlas_plan(

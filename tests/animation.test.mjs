@@ -1,6 +1,7 @@
 import core from "./wasm-core.mjs";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
+import {gzipSync} from "node:zlib";
 import test from "node:test";
 import {parseExportJson, pose, prepareArmaturePose, easing, hitTiming, multiply, multiplyBatch} from "../web/graphics/animation/sprite-animation.js";
 import {parseWidgets, prepareWidgetPose, widgetPose} from "../web/graphics/animation/widget-animation.js";
@@ -299,6 +300,19 @@ test("embedded plist textures cross WASM as raw bytes", () => {
   assert.deepEqual(plan.texture,{embedded:null});
   const [mismatch] = core.read_xml_plist_atlas(JSON.stringify(tree), JSON.stringify({...source,texture:"external"}));
   assert.equal(JSON.parse(mismatch).error,"Atlas storage disagrees with explicit external source");
+  const gzip = gzipSync(bytes);
+  assert.deepEqual(core.inflate_embedded_texture(gzip), bytes);
+  assert.equal(core.inflate_embedded_texture(bytes), undefined);
+  const particle = payload => JSON.stringify(dict({
+    emitterType:element("integer","0"), maxParticles:element("integer","1"),
+    particleLifespan:element("real","1"), textureImageData:element("data", payload.toString("base64")),
+  }));
+  core.verify_xml_particle_texture(particle(gzip), "./assets/particle.plist");
+  const damaged = Buffer.from(gzip);
+  damaged[damaged.length - 8] ^= 1;
+  assert.throws(() => core.inflate_embedded_texture(damaged), /Invalid gzip embedded texture/);
+  assert.throws(() => core.verify_xml_particle_texture(particle(damaged), "./assets/particle.plist"),
+    /Invalid gzip embedded texture/);
 });
 
 test("shared atlas restoration drives canvas copies and rejects sprites outside the texture", async () => {
