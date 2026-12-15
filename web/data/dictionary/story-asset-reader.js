@@ -56,26 +56,28 @@ export async function withVerifiedStoryAsset({basename, extension, approvedPaths
         signal?.throwIfAborted();
         const hash = recordedHash ?? await assetHash(file, signal);
         signal?.throwIfAborted();
-        const verified = await verifyFile(file, path, hash);
-        signal?.throwIfAborted();
-        if (!verified.ok) return verified;
-        files.set(path, file);
+        files.set(path, {file, hash});
         digests[path] = hash.match(/../g).map(byte => Number.parseInt(byte, 16));
       }
       const verifiedDigests = JSON.stringify(digests);
       const reference = dictionary.resolve_verified_asset(basename, generation, BigInt(revision), verifiedDigests);
+      async function currentPath() {
+        signal?.throwIfAborted();
+        if (!await isActiveBuildWritable(build)) throw new Error("使用中の素材辞書が変更されました。");
+        signal?.throwIfAborted();
+        return reference.path_if_current(generation, BigInt(localRevision()), verifiedDigests);
+      }
       try {
+        const path = await currentPath();
+        const {file, hash} = files.get(path);
+        const verified = await verifyFile(file, path, hash);
         signal?.throwIfAborted();
-        if (!await isActiveBuildWritable(build)) return fail("使用中の素材辞書が変更されました。");
-        signal?.throwIfAborted();
-        const path = reference.path_if_current(generation, BigInt(localRevision()), verifiedDigests);
+        if (!verified.ok) return verified;
+        await currentPath();
         const prepared = await useAsset({
-          path, file:files.get(path), dictionaryGeneration:active.generation_id, localChangeRevision:revision,
+          path, file, dictionaryGeneration:active.generation_id, localChangeRevision:revision,
         });
-        signal?.throwIfAborted();
-        if (!await isActiveBuildWritable(build)) return fail("使用中の素材辞書が変更されました。");
-        signal?.throwIfAborted();
-        reference.path_if_current(generation, BigInt(localRevision()), verifiedDigests);
+        await currentPath();
         return ok(prepared);
       } finally {
         reference.free();
