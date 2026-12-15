@@ -215,10 +215,7 @@ pub fn parse(bytes: &[u8]) -> Outcome {
     object(&root)?;
     let raw_armatures = root["armature_data"].as_array();
     let widget_tree = &root["widgetTree"];
-    match classify(
-        raw_armatures.is_some(),
-        widget_tree.is_object() || widget_tree.is_array(),
-    ) {
+    match classify(raw_armatures.is_some(), widget_tree.is_object()) {
         Ok(Kind::Widget) => return Ok(json!({"kind":"widget","raw":root})),
         Ok(Kind::Armature) => (),
         Err(ExportError::AmbiguousKind) => return Err("Ambiguous ExportJson structure"),

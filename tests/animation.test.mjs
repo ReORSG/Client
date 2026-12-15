@@ -319,6 +319,7 @@ test("asset adapters expose validated paths and resolve texture dependencies", a
 test("ExportJson kind, default atlas and motion scope use shared rules", () => {
   const invoke = (method, ...args) => JSON.parse(core.animation_assets(method, JSON.stringify(args)));
   assert.throws(() => parse({...fixture(), widgetTree:{}}), /Ambiguous ExportJson structure/);
+  assert.throws(() => parse({widgetTree:[]}), /Unsupported ExportJson structure/);
   assert.deepEqual(invoke("dependencies", "armature", {}, "./assets/unit/model.EXPORTJSON").value,
     {atlases:["model0.plist"],images:[]});
   assert.deepEqual(invoke("dependencies", "armature", {config_file_path:[]}, "./assets/unit/model.EXPORTJSON").value,
