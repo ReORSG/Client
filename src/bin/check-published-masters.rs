@@ -2,11 +2,15 @@ use reorsg_client::assets::{
     browser_policy, gacha_source, game_assets, master_diagnostics, release_source,
 };
 use reorsg_client::serialization;
+use scene_logic::{
+    index::{SceneIndex, SceneIndexDocument},
+    transition::SceneName,
+};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    env, fs,
+    env, fs, io,
     path::Path,
     process::ExitCode,
 };
@@ -84,8 +88,32 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
     Ok(false)
 }
 
+fn write_scene_index() -> Result<(), Box<dyn std::error::Error>> {
+    let names: Vec<String> = serde_json::from_reader(io::stdin().lock())?;
+    let names = names
+        .iter()
+        .map(|name| SceneName::new(name).ok_or_else(|| format!("Invalid Scene name: {name:?}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let index = SceneIndex::build(names, |bytes| Sha256::digest(bytes).into())
+        .map_err(|error| format!("Invalid Scene index: {error:?}"))?;
+    serde_json::to_writer(io::stdout().lock(), &SceneIndexDocument::from_index(&index))?;
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1).peekable();
+    if args.next_if_eq("--scene-index").is_some() {
+        if args.next().is_some() {
+            return ExitCode::FAILURE;
+        }
+        return match write_scene_index() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("[BUILD_SCENE_INDEX_INVALID] {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args.next_if_eq("--package-manifest").is_some() {
         let Some(kind) = args.next() else {
             return ExitCode::FAILURE;

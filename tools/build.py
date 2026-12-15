@@ -46,16 +46,16 @@ def read_json(path):
 
 
 def scenes(source, *, destination=DIST):
-    entries = []
+    paths = [path for path in sorted(source.glob("*.json")) if path.name != "scene_index.json"]
+    index = subprocess.run(
+        ["cargo", "run", "--offline", "--locked", "--bin", "check-published-masters", "--", "--scene-index"],
+        cwd=ROOT, check=True, input=json.dumps([path.stem for path in paths]).encode("ascii"),
+        stdout=subprocess.PIPE,
+    )
+    entries = json.loads(index.stdout)["scenes"]
     target = destination / "assets" / "scene"
     target.mkdir(parents=True, exist_ok=True)
-    for path in sorted(source.glob("*.json")):
-        if path.name == "scene_index.json":
-            continue
-        name = path.stem
-        # SceneID = big-endian integer of SHA-256(UTF-8(name))[0:6].
-        scene_id = int.from_bytes(hashlib.sha256(name.encode("utf-8")).digest()[:6], "big")
-        entries.append({"scene_id": scene_id, "scene_name": name})
+    for path in paths:
         shutil.copyfile(path, target / path.name)
     return entries
 
