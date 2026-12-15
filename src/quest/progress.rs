@@ -151,7 +151,11 @@ impl StoryViewingJournal {
 const STORY_JOURNAL: &str = "story_viewing_pending";
 const QUEST_RETURN_PENDING: &str = "quest_return_pending";
 
-fn require_unresolved_story_run(economy: &Value, run_id: u64) -> Result<(), &'static str> {
+fn require_unresolved_story_run(
+    economy: &Value,
+    target: &StoryViewingTarget,
+    run_id: u64,
+) -> Result<(), &'static str> {
     let results = economy["results"]
         .as_object()
         .ok_or("クエスト結果の保存形式が不正です。")?;
@@ -160,7 +164,14 @@ fn require_unresolved_story_run(economy: &Value, run_id: u64) -> Result<(), &'st
         .filter(|ids| ids.iter().all(|id| positive_safe_u64(id).is_some()))
         .ok_or("クエスト報酬の台帳が不正です。")?;
     if results.contains_key(&run_id.to_string()) || applied.iter().any(|id| *id == run_id) {
-        return Err("出撃候補に対応するクエストの結果または報酬が保存されています。クエストの保存を先に復旧してください。");
+        return Err(
+            "出撃候補に対応するクエストの結果または報酬が保存されています。クエストの保存を先に復旧してください。",
+        );
+    }
+    if story_quest_return(economy, run_id, &serde_json::json!(target.quest_id))
+        .is_some_and(|context| context["generation"] == target.generation)
+    {
+        return Err("出撃と閲覧の復旧記録が重複しています。クエストの保存を先に確認してください。");
     }
     Ok(())
 }
@@ -320,7 +331,7 @@ pub fn check_story_quest_admission(economy: &Value, quest_id: &Value) -> Result<
         return Err("ストーリー閲覧の復旧記録が破損しています。");
     }
     if let Some(run_id) = journal.candidate_run_id {
-        require_unresolved_story_run(economy, run_id)?;
+        require_unresolved_story_run(economy, target, run_id)?;
     }
     if !journal.completed || *quest_id != target.quest_id {
         return Err("未解決のストーリー閲覧を復旧してください。");
@@ -372,14 +383,7 @@ fn recoverable_story_viewing(
         return Err("現在の保存とストーリー閲覧の復旧記録が一致しません。");
     }
     if let Some(run_id) = journal.candidate_run_id {
-        require_unresolved_story_run(economy, run_id)?;
-        if story_quest_return(economy, run_id, &serde_json::json!(target.quest_id))
-            .is_some_and(|context| context["generation"] == generation)
-        {
-            return Err(
-                "出撃と閲覧の復旧記録が重複しています。クエストの保存を先に確認してください。",
-            );
-        }
+        require_unresolved_story_run(economy, target, run_id)?;
     }
     Ok(Some(journal))
 }
@@ -461,7 +465,7 @@ pub fn bind_story_viewing_run(
     {
         return Err("ストーリー閲覧と出撃候補が一致しません。".into());
     }
-    require_unresolved_story_run(economy, run_id)?;
+    require_unresolved_story_run(economy, target, run_id)?;
     checked_story_return_context(economy, target, run_id)?;
     economy[STORY_JOURNAL]["candidate_run_id"] = serde_json::json!(run_id);
     Ok(())
