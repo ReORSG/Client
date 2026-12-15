@@ -89,7 +89,8 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
             "background":{"main":{"file":"./assets/ui/title.png"}},
             "ui":{"image":{"brand":{"source":{"plist":"./assets/ui/brand.plist","sprite":"unused.png"}}},
                 "button":{}, "toggle button":{"toggle":{"default":"off","events":[{
-                    "type":"show","asset":{"data":{"file":"./assets/ui/nested.png"}}
+                    "type":"show","asset":{"group":"image","name":"nested","layer":3,
+                        "critical":false,"prefetch":false,"data":{"file":"./assets/ui/nested.png"}}
                 }]}}, "window":{}},
             "animation":{"spark":{"file":"./assets/effects/spark.ExportJson","key":"idle",
                 "embedded_textures":[{"plist":"./assets/effects/spark.plist"}]}}

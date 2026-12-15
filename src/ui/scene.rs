@@ -1,6 +1,9 @@
 use scene_logic::transition::{Route as SharedRoute, RouteError, Transition as SharedTransition};
 use scene_logic::{
-    document::{SceneDocument, TransitionBinding, TransitionBindingError, attached_text},
+    document::{
+        SceneDocument, TransitionBinding, TransitionBindingError, attached_text, button_transitions,
+    },
+    edit::Kind,
     transition::SceneName,
 };
 use serde::{Deserialize, Serialize};
@@ -252,15 +255,6 @@ impl Scene {
         {
             return Err("asset_order must contain each normal asset exactly once".into());
         }
-        for (reference, entry) in &entries {
-            if !reference.starts_with("ui.button.") {
-                reject_button_appearance(entry).map_err(|error| format!("{reference}: {error}"))?;
-            }
-        }
-        for (name, entry) in &self.assets.background {
-            reject_button_appearance(entry)
-                .map_err(|error| format!("background.{name}: {error}"))?;
-        }
         for list in [&self.critical, &self.prefetch] {
             let mut all_entries = entries.clone();
             for (prefix, map) in [
@@ -282,14 +276,31 @@ impl Scene {
     }
 
     pub(crate) fn button_transitions(&self) -> Result<Vec<(String, ParsedTransition<'_>)>, String> {
-        let mut transitions = Vec::new();
-        for (name, button) in &self.assets.ui.button {
-            collect_button_transition(name, button, &mut transitions)?;
+        let layout = self
+            .layout()
+            .map_err(|error| format!("Invalid Scene layout: {error:?}"))?;
+        for (reference, node) in &layout.nodes {
+            match reference.parts().0 {
+                Kind::Button => validate_button_appearance(node.data),
+                Kind::Bgm | Kind::Se => Ok(()),
+                _ => reject_button_appearance(node.data),
+            }
+            .map_err(|error| format!("{}: {error}", reference.as_str()))?;
         }
-        for toggle in self.assets.ui.toggle.values() {
-            collect_shown_transitions(toggle, 0, &mut transitions)?;
-        }
-        Ok(transitions)
+        let transitions = button_transitions(&layout).map_err(|(reference, error)| {
+            let value = &layout.nodes[&reference].data["transition"];
+            format!("{}: {}", reference.as_str(), transition_error(value, error))
+        })?;
+        Ok(transitions
+            .into_iter()
+            .map(|(reference, binding)| {
+                let value = &layout.nodes[&reference].data["transition"];
+                (
+                    reference.as_str().to_owned(),
+                    ParsedTransition { value, binding },
+                )
+            })
+            .collect())
     }
 }
 
@@ -450,23 +461,6 @@ fn remove_title_gameplay_hide_events(toggle: &mut Value, removed: &BTreeSet<Stri
     });
 }
 
-fn collect_button_transition<'a>(
-    name: &str,
-    button: &'a Value,
-    transitions: &mut Vec<(String, ParsedTransition<'a>)>,
-) -> Result<(), String> {
-    validate_button_appearance(button).map_err(|error| format!("ui.button.{name}: {error}"))?;
-    if button.get("action").is_some() {
-        return Err(format!("ui.button.{name}: Scene v52 has no action key"));
-    }
-    if let Some(value) = button.get("transition") {
-        let transition =
-            ParsedTransition::parse(value).map_err(|error| format!("ui.button.{name}: {error}"))?;
-        transitions.push((format!("ui.button.{name}"), transition));
-    }
-    Ok(())
-}
-
 fn validate_button_appearance(button: &Value) -> Result<(), &'static str> {
     use scene_logic::{
         asset::PathUse,
@@ -502,30 +496,6 @@ fn shown_assets(entry: &Value) -> impl Iterator<Item = &Value> {
         .flatten()
         .filter(|event| event["type"] == "show")
         .map(|event| &event["asset"])
-}
-
-fn collect_shown_transitions<'a>(
-    toggle: &'a Value,
-    depth: usize,
-    transitions: &mut Vec<(String, ParsedTransition<'a>)>,
-) -> Result<(), String> {
-    for asset in shown_assets(toggle) {
-        if depth == MAX_ASSET_DEPTH {
-            return Err("Invalid nested asset reference".into());
-        }
-        match asset["group"].as_str() {
-            Some("button") => {
-                let name = asset["name"].as_str().ok_or("Invalid nested asset name")?;
-                collect_button_transition(name, &asset["data"], transitions)?;
-            }
-            Some("toggle button") => {
-                reject_button_appearance(&asset["data"])?;
-                collect_shown_transitions(&asset["data"], depth + 1, transitions)?
-            }
-            _ => reject_button_appearance(&asset["data"])?,
-        }
-    }
-    Ok(())
 }
 
 fn insert_dictionary_asset_path<'a>(entry: &'a Value, paths: &mut BTreeSet<&'a str>) {
@@ -642,18 +612,24 @@ impl Transition {
     }
 }
 
+fn transition_error(value: &Value, error: TransitionBindingError<'_>) -> &'static str {
+    match error {
+        TransitionBindingError::Routes(RouteError::InvalidCount) => "invalid routes",
+        TransitionBindingError::Scene if value["mode"] == "normal" => "invalid scene destination",
+        TransitionBindingError::Scene
+        | TransitionBindingError::Condition
+        | TransitionBindingError::Routes(_) => "invalid conditional route",
+        TransitionBindingError::InlineAction => "Scene v52 has no action key",
+        TransitionBindingError::InvalidOwner => "transition is only valid on a normal button",
+        TransitionBindingError::Shape => "invalid transition shape",
+    }
+}
+
 impl<'a> ParsedTransition<'a> {
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn parse(value: &'a Value) -> Result<Self, &'static str> {
-        let binding = TransitionBinding::parse(value).map_err(|error| match error {
-            TransitionBindingError::Routes(RouteError::InvalidCount) => "invalid routes",
-            TransitionBindingError::Scene if value["mode"] == "normal" => {
-                "invalid scene destination"
-            }
-            TransitionBindingError::Scene
-            | TransitionBindingError::Condition
-            | TransitionBindingError::Routes(_) => "invalid conditional route",
-            _ => "invalid transition shape",
-        })?;
+        let binding =
+            TransitionBinding::parse(value).map_err(|error| transition_error(value, error))?;
         Ok(Self { value, binding })
     }
 

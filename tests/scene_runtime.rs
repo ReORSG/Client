@@ -207,10 +207,10 @@ fn title_removes_gameplay_buttons_and_their_scene_references() {
 #[test]
 fn title_removes_event_created_gameplay_buttons_before_route_validation() {
     let submenu = json!({"events":[
-        {"type":"show","asset":{"group":"button","name":"draw","layer":3,"data":{
+        {"type":"show","asset":{"group":"button","name":"draw","layer":3,"critical":false,"prefetch":false,"data":{
             "transition":{"mode":"conditional","routes":[{"condition":"allowed","scene":"gacha"}]}
         }}},
-        {"type":"show","asset":{"group":"button","name":"login","layer":4,"data":{
+        {"type":"show","asset":{"group":"button","name":"login","layer":4,"critical":false,"prefetch":false,"data":{
             "transition":{"mode":"normal","scene":"login"}
         }}}
     ]});
@@ -221,7 +221,7 @@ fn title_removes_event_created_gameplay_buttons_before_route_validation() {
         }},"toggle button":{"menu":{"events":[
             {"type":"hide","target":"ui.button.shortcut"},
             {"type":"hide","target":"ui.button.draw"},
-            {"type":"show","asset":{"group":"toggle button","name":"submenu","layer":2,"data":submenu}}
+            {"type":"show","asset":{"group":"toggle button","name":"submenu","layer":2,"critical":false,"prefetch":false,"data":submenu}}
         ]}}}
     },"asset_order":["ui.button.shortcut","ui.toggle button.menu"],"critical":[],"prefetch":[],
         "scroll_groups":{"menu":{"members":["ui.button.draw","ui.button.login"]}}});
@@ -463,7 +463,7 @@ fn hidden_event_buttons_require_valid_scene_routes_before_they_are_shown() {
         "bgm":{},"se":{},"background":{},"animation":{},
         "ui":{"image":{},"button":{},"window":{},"toggle button":{"parent":{
             "default":"off","events":[{"type":"show","asset":{"group":"button","name":"revealed",
-                "layer":1,"data":{"transition":{"mode":"conditional","routes":[
+                "layer":1,"critical":false,"prefetch":false,"data":{"transition":{"mode":"conditional","routes":[
                     {"condition":"ready","scene":"title"}
                 ]}}
             }}]
