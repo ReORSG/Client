@@ -19,36 +19,39 @@ pub fn structure_model_digest_input(
     labels: &js_sys::Array,
     bytes: &js_sys::Array,
 ) -> Result<js_sys::Uint8Array, JsValue> {
-    use crate::presentation::model_fingerprint::{FramePart, frame, framed_size};
+    use crate::presentation::model_fingerprint::fingerprint_error;
+    use scene_logic::fingerprint::{StructurePart, structure_size, write_structure_parts};
 
     let inputs = structure_inputs(labels, bytes)?;
-    let size = framed_size(
+    let size = structure_size(
         adapter,
         inputs
             .iter()
             .map(|(label, bytes)| (label.len(), bytes.length() as usize)),
     )
-    .map_err(JsValue::from_str)?;
+    .map_err(|error| JsValue::from_str(fingerprint_error(error)))?;
+    let size = u32::try_from(size)
+        .map_err(|_| JsValue::from_str("Structure fingerprint input is too large"))?;
     let framed = js_sys::Uint8Array::new_with_length(size);
     let mut offset = 0;
-    frame(
+    write_structure_parts(
         adapter,
         inputs
             .iter()
             .map(|(label, bytes)| (label.as_str(), bytes.length() as usize, bytes)),
         |part| match part {
-            FramePart::Header(header) => {
+            StructurePart::Header(header) => {
                 let end = offset + header.len() as u32;
                 framed.subarray(offset, end).copy_from(header);
                 offset = end;
             }
-            FramePart::Payload(bytes) => {
+            StructurePart::Payload(bytes) => {
                 framed.set(bytes, offset);
                 offset += bytes.length();
             }
         },
     )
-    .map_err(JsValue::from_str)?;
+    .map_err(|error| JsValue::from_str(fingerprint_error(error)))?;
     Ok(framed)
 }
 
