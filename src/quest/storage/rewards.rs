@@ -515,7 +515,7 @@ pub(super) fn read_applied_reward(
         || result["result_finalized"] != true
         || result["outcome"] == "defeat"
         || result["reward_applied"] != true
-        || !applied(state, id)?
+        || !validated_applied_runs(state)?.contains(&id)
         || !quest_cleared(state, &result["quest_id"])?
         || (require_acknowledgment && result["reward_receipt_acknowledged"] != true)
     {
@@ -533,8 +533,7 @@ pub(super) fn is_unacknowledged(result: &Value) -> bool {
     result["reward_receipt_acknowledged"] != true || result["reward_applied"] != true
 }
 
-pub(super) fn pending_reward(state: &Value) -> Result<Value, &'static str> {
-    let results = results(state)?;
+fn validated_applied_runs(state: &Value) -> Result<BTreeSet<u64>, &'static str> {
     let ledger = state["applied_runs"]
         .as_array()
         .ok_or("Invalid applied Run ledger")?;
@@ -545,6 +544,14 @@ pub(super) fn pending_reward(state: &Value) -> Result<Value, &'static str> {
         if !applied_runs.insert(id) {
             return Err("Duplicate Run ID in applied reward ledger");
         }
+    }
+    Ok(applied_runs)
+}
+
+pub(super) fn pending_reward(state: &Value) -> Result<Value, &'static str> {
+    let results = results(state)?;
+    let applied_runs = validated_applied_runs(state)?;
+    for id in &applied_runs {
         if results
             .get(&id.to_string())
             .is_some_and(|result| result["outcome"] == "defeat")
