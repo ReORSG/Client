@@ -616,7 +616,8 @@ function needsAssetChoice(entry) {
 
 function renderAssetImportResults(entries, choices = null) {
   const labels = {matched:"保存予定", new_saved:"保存済み", overwritten:"差し替え済み", identical:"同じ内容",
-    conflict:"競合のため保全", unmatched:"辞書に未登録", selection_required:"SHA-256 不一致",
+    conflict:"競合のため保全", unmatched:"辞書に未登録", hash_mismatch:"SHA-256 不一致",
+    selection_required:"SHA-256 不一致",
     replacement:"既存素材の差し替え", kept:"差し替えず保持", unsupported_extension:"対象外の形式", invalid:"無効なファイル",
     failed:"検証または保存に失敗"};
   const groups = new Map();

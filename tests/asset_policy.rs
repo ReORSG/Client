@@ -549,7 +549,7 @@ fn dictionary_transition_preserves_names_and_group_topology_across_hash_changes(
 }
 
 #[test]
-fn import_resolves_all_paths_of_the_matching_or_explicitly_selected_group() {
+fn import_resolves_all_paths_of_the_matching_hash_group() {
     use reorsg_client::assets::browser_policy::dispatch;
     let source_hash = "a".repeat(64);
     let custom_hash = "b".repeat(64);
@@ -572,21 +572,20 @@ fn import_resolves_all_paths_of_the_matching_or_explicitly_selected_group() {
     );
     assert_eq!(
         plan("SAMPLE.PNG", 1, &custom_hash, None).unwrap()["status"],
-        "selection_required"
+        "hash_mismatch"
     );
     assert_eq!(
         plan("sample.png", 1, &custom_hash, None).unwrap()["status"],
-        "selection_required"
+        "hash_mismatch"
     );
     assert_eq!(
         plan("sample.png", 1, &source_hash, None).unwrap()["paths"],
         paths
     );
     assert_eq!(
-        plan("sample.png", 1, &custom_hash, Some(&source_hash)).unwrap()["paths"],
-        paths
+        plan("sample.png", 1, &custom_hash, Some(&source_hash)).unwrap(),
+        json!({"status":"hash_mismatch"})
     );
-    assert!(plan("sample.png", 1, &custom_hash, Some(&custom_hash)).is_err());
     assert_eq!(
         plan("single.png", 1, &custom_hash, None).unwrap()["paths"],
         json!(["single.png"])

@@ -264,7 +264,7 @@ impl DictionaryImportIndex {
         name: &Value,
         size: &Value,
         digest: &Value,
-        group: &Value,
+        _group: &Value,
     ) -> Result<Value, &'static str> {
         let candidate = self.find_candidate(name, size)?;
         if matches!(candidate, ImportMatch::Invalid(_)) {
@@ -277,16 +277,9 @@ impl DictionaryImportIndex {
         let ImportMatch::Grouped(groups) = candidate else {
             return Ok(candidate.preflight());
         };
-        let selection = if groups.get(content_hash).is_some() {
-            content_hash
-        } else if group.is_null() {
-            return Ok(json!({"status": "selection_required", "groups": groups}));
-        } else {
-            group
-                .as_str()
-                .filter(|key| groups.get(key).is_some())
-                .ok_or("Invalid AssetDictionary candidate selection")?
+        let Some(paths) = groups.get(content_hash) else {
+            return Ok(json!({"status": "hash_mismatch"}));
         };
-        Ok(json!({"status": "matched", "paths": groups[selection], "group": selection}))
+        Ok(json!({"status": "matched", "paths": paths, "group": content_hash}))
     }
 }
