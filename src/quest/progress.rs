@@ -320,11 +320,19 @@ pub fn check_story_quest_admission(economy: &Value, quest_id: &Value) -> Result<
 
 /// Read after the caller has ruled out a recoverable Quest snapshot.
 pub fn story_viewing_recovery(economy: &Value, generation: u64) -> Result<Value, String> {
+    serde_json::to_value(recoverable_story_viewing(economy, generation)?)
+        .map_err(|error| error.to_string())
+}
+
+fn recoverable_story_viewing(
+    economy: &Value,
+    generation: u64,
+) -> Result<Option<StoryViewingJournal>, &'static str> {
     if economy[STORY_JOURNAL].is_null()
         || super::storage::pending(economy)?
         || !economy["quest_entry_pending"].is_null()
     {
-        return Ok(Value::Null);
+        return Ok(None);
     }
     let progress = ProgressStatus::from_economy(economy)?;
     let journal = StoryViewingJournal::read(economy)?;
@@ -334,12 +342,12 @@ pub fn story_viewing_recovery(economy: &Value, generation: u64) -> Result<Value,
         || target.generation != generation
         || !flags.contains_key(&target.sid.to_string())
     {
-        return Err("現在の保存とストーリー閲覧の復旧記録が一致しません。".into());
+        return Err("現在の保存とストーリー閲覧の復旧記録が一致しません。");
     }
     if let Some(run_id) = journal.candidate_run_id {
         require_unresolved_story_run(economy, run_id)?;
     }
-    serde_json::to_value(journal).map_err(|error| error.to_string())
+    Ok(Some(journal))
 }
 
 /// Replace the expired request after the caller has revalidated admission and storage.
@@ -348,9 +356,8 @@ pub fn renew_story_viewing_request(
     previous_request: &str,
     target: StoryViewingTarget,
 ) -> Result<bool, String> {
-    let journal = story_viewing_recovery(economy, target.generation)?;
-    let mut journal: StoryViewingJournal = serde_json::from_value(journal)
-        .map_err(|_| "再開できるストーリー閲覧の復旧記録がありません。")?;
+    let mut journal = recoverable_story_viewing(economy, target.generation)?
+        .ok_or("再開できるストーリー閲覧の復旧記録がありません。")?;
     if !target.is_valid()
         || journal.target.request_id != previous_request
         || target.request_id == previous_request
@@ -406,9 +413,8 @@ pub fn bind_story_viewing_run(
     target: &StoryViewingTarget,
     run_id: u64,
 ) -> Result<(), String> {
-    let journal = story_viewing_recovery(economy, target.generation)?;
-    let journal: StoryViewingJournal = serde_json::from_value(journal)
-        .map_err(|_| "出撃に対応するストーリー閲覧記録がありません。")?;
+    let journal = recoverable_story_viewing(economy, target.generation)?
+        .ok_or("出撃に対応するストーリー閲覧記録がありません。")?;
     let next_run =
         positive_safe_u64(&economy["next_run_id"]).ok_or("Questの採番情報が不正です。")?;
     if !journal.completed
@@ -483,10 +489,9 @@ pub fn complete_story_viewing(
     economy: &mut Value,
     target: &StoryViewingTarget,
 ) -> Result<(), String> {
-    let journal = StoryViewingJournal::read(economy)?;
-    let read = super::storage::story_read_flags(economy)?;
-    if journal.completed || journal.target != *target || !read.contains_key(&target.sid.to_string())
-    {
+    let journal = recoverable_story_viewing(economy, target.generation)?
+        .ok_or("完了できるストーリー閲覧の復旧記録がありません。")?;
+    if journal.completed || journal.target != *target {
         return Err("現在のストーリー閲覧と完了通知が一致しません。".into());
     }
     economy[STORY_JOURNAL]["completed"] = Value::Bool(true);
@@ -502,9 +507,8 @@ pub fn cancel_completed_story_viewing(
     if has_durable_snapshot {
         return Err("確定済みのQuest開始を復旧してください。".into());
     }
-    let journal = story_viewing_recovery(economy, target.generation)?;
-    let journal: StoryViewingJournal = serde_json::from_value(journal)
-        .map_err(|_| "取消可能なストーリー閲覧の復旧記録がありません。")?;
+    let journal = recoverable_story_viewing(economy, target.generation)?
+        .ok_or("取消可能なストーリー閲覧の復旧記録がありません。")?;
     if !journal.completed || journal.target != *target {
         return Err("現在のストーリー閲覧と取消要求が一致しません。".into());
     }
