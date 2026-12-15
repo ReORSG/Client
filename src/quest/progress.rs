@@ -130,6 +130,23 @@ struct StoryViewingJournal {
     candidate_run_id: Option<u64>,
 }
 
+impl StoryViewingJournal {
+    fn read(saved: &Value) -> Result<Self, &'static str> {
+        use crate::serialization::value::MAX_SAFE_INTEGER;
+
+        const CORRUPT: &str = "ストーリー閲覧の復旧記録が破損しています。";
+        let journal = Self::deserialize(saved).map_err(|_| CORRUPT)?;
+        if !journal.target.is_valid()
+            || journal.candidate_run_id.is_some_and(|run_id| {
+                !journal.completed || !(1..=MAX_SAFE_INTEGER).contains(&run_id)
+            })
+        {
+            return Err(CORRUPT);
+        }
+        Ok(journal)
+    }
+}
+
 const STORY_JOURNAL: &str = "story_viewing_pending";
 const QUEST_RETURN_PENDING: &str = "quest_return_pending";
 
@@ -205,12 +222,9 @@ pub fn check_story_quest_admission(economy: &Value, quest_id: &Value) -> Result<
     if economy[STORY_JOURNAL].is_null() {
         return Ok(());
     }
-    let journal = StoryViewingJournal::deserialize(&economy[STORY_JOURNAL])
-        .map_err(|_| "ストーリー閲覧の復旧記録が破損しています。")?;
+    let journal = StoryViewingJournal::read(&economy[STORY_JOURNAL])?;
     let target = &journal.target;
-    if !target.is_valid()
-        || !super::storage::story_read_flags(economy)?.contains_key(&target.sid.to_string())
-    {
+    if !super::storage::story_read_flags(economy)?.contains_key(&target.sid.to_string()) {
         return Err("ストーリー閲覧の復旧記録が破損しています。");
     }
     if !journal.completed || *quest_id != target.quest_id {
@@ -228,13 +242,11 @@ pub fn story_viewing_recovery(economy: &Value, generation: u64) -> Result<Value,
         return Ok(Value::Null);
     }
     let progress = ProgressStatus::from_economy(economy)?;
-    let journal = StoryViewingJournal::deserialize(&economy[STORY_JOURNAL])
-        .map_err(|error| error.to_string())?;
+    let journal = StoryViewingJournal::read(&economy[STORY_JOURNAL])?;
     let target = &journal.target;
     let flags = super::storage::story_read_flags(economy)?;
     if progress.ownership_mode.is_none()
         || target.generation != generation
-        || !target.is_valid()
         || !flags.contains_key(&target.sid.to_string())
     {
         return Err("現在の保存とストーリー閲覧の復旧記録が一致しません。".into());
@@ -270,7 +282,7 @@ impl StoryViewingTarget {
         use crate::serialization::value::MAX_SAFE_INTEGER;
         self.sid != 0
             && self.sid == self.quest_id
-            && (1..=MAX_SAFE_INTEGER).contains(&self.party_id)
+            && (1..=u64::from(super::party_storage::SAVED_PARTY_COUNT)).contains(&self.party_id)
             && self.generation <= MAX_SAFE_INTEGER
             && !self.request_id.is_empty()
     }
@@ -331,8 +343,7 @@ pub fn bind_story_viewing_checkpoint(
     if economy[STORY_JOURNAL].is_null() {
         return Ok(false);
     }
-    let journal = StoryViewingJournal::deserialize(&economy[STORY_JOURNAL])
-        .map_err(|error| error.to_string())?;
+    let journal = StoryViewingJournal::read(&economy[STORY_JOURNAL])?;
     let target = &journal.target;
     if target.generation != generation
         || target.party_id != party_id
@@ -354,8 +365,7 @@ pub fn clear_story_viewing_after_start(
     if economy[STORY_JOURNAL].is_null() {
         return Ok(false);
     }
-    let journal = StoryViewingJournal::deserialize(&economy[STORY_JOURNAL])
-        .map_err(|error| error.to_string())?;
+    let journal = StoryViewingJournal::read(&economy[STORY_JOURNAL])?;
     if !journal.completed
         || journal.target.generation != generation
         || snapshot["quest_id"] != journal.target.quest_id
@@ -381,8 +391,7 @@ pub fn complete_story_viewing(
     economy: &mut Value,
     target: &StoryViewingTarget,
 ) -> Result<(), String> {
-    let journal = StoryViewingJournal::deserialize(&economy[STORY_JOURNAL])
-        .map_err(|error| error.to_string())?;
+    let journal = StoryViewingJournal::read(&economy[STORY_JOURNAL])?;
     let read = super::storage::story_read_flags(economy)?;
     if journal.completed || journal.target != *target || !read.contains_key(&target.sid.to_string())
     {
