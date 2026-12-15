@@ -68,8 +68,9 @@ async function verifiedFixedClientBuild(activeBuild, signal, source, readManifes
   const path = `builds/${id}/${staticManifestPath}`;
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
-  const received = await readManifest(path, limit.value);
+  const read = await boundary(() => readManifest(path, limit.value));
   signal?.throwIfAborted();
+  const received = read.ok ? read.value : read;
   const context = {source, expected_sha256:manifestHash, expected_build_id:id};
   if (received.diagnostic === "size_mismatch")
     return {...corruptData("manifest", path, "json_size_limit_exceeded"),
@@ -97,7 +98,5 @@ async function readInitialCandidateManifest(hash, scope, limit, signal) {
   const response = await cache.match(new URL(staticManifestPath, scope));
   if (!response) return missingData("manifest", staticManifestPath, "initial_candidate_manifest_missing");
   signal?.throwIfAborted();
-  const read = await boundary(() => readBoundedBody(response, limit, undefined, signal));
-  signal?.throwIfAborted();
-  return read.ok ? read.value : read;
+  return readBoundedBody(response, limit, undefined, signal);
 }
