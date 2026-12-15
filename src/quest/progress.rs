@@ -292,7 +292,10 @@ impl StoryViewingTarget {
 pub fn begin_story_viewing(economy: &mut Value, target: StoryViewingTarget) -> Result<(), String> {
     let progress = ProgressStatus::from_economy(economy)?;
     super::storage::story_read_flags(economy)?;
-    if progress.ownership_mode.is_none() || super::storage::pending(economy)? {
+    if progress.ownership_mode.is_none()
+        || super::storage::pending(economy)?
+        || !economy["quest_entry_pending"].is_null()
+    {
         return Err("ストーリー閲覧を開始できません。".into());
     }
     if !target.is_valid() || !economy[STORY_JOURNAL].is_null() {

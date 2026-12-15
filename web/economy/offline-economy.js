@@ -152,8 +152,10 @@ export function recordStoryRead(sid, generation, isCurrentStory) {
 
 // The selection request already owns both leases. Keep them active until IDB commits.
 export function saveStoryViewing(runLease, economyLease, target, completed, isCurrentStory) {
-  return writeStoryViewing(runLease, economyLease, target, isCurrentStory, async () =>
-    (state, request) => rustCore().update_offline_story_viewing(state, request, completed));
+  return writeStoryViewing(runLease, economyLease, target, isCurrentStory, async () => {
+    if (await hasActiveQuestCheckpoint()) throw new Error("クエストの保存を先に復旧してください。");
+    return (state, request) => rustCore().update_offline_story_viewing(state, request, completed);
+  });
 }
 
 // The caller has stopped the outstanding preparation before attempting cancellation.
