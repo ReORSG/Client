@@ -146,9 +146,10 @@ async function readFixedStorage(id, path, limit) {
     let directory = await self.navigator.storage.getDirectory();
     for (const part of parts) directory = await directory.getDirectoryHandle(part);
     const file = await (await directory.getFileHandle(name)).getFile();
-    return file.size <= limit ? file.arrayBuffer() : null;
+    return file.size <= limit ? await file.arrayBuffer() : null;
   } catch (error) {
-    if (["NotFoundError", "TypeMismatchError", "NotAllowedError", "SecurityError"].includes(error.name)) return null;
+    if (["NotFoundError", "NotReadableError", "TypeMismatchError", "NotAllowedError", "SecurityError"]
+      .includes(error.name)) return null;
     throw error;
   }
 }
