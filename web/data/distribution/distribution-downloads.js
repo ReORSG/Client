@@ -109,8 +109,9 @@ export async function readVerifiedFixedDistributionFile(build, entry, kind) {
 
 async function reconcileActiveFile(build, entry, cache, url, contentType, requireCache, signal) {
   const parts = buildStorageParts(build.id, entry.path);
-  const stored = await readVerifiedFixedDistributionFile(build, entry, "static");
+  const read = await boundary(() => readVerifiedFixedDistributionFile(build, entry, "static"));
   signal?.throwIfAborted();
+  const stored = read.ok ? read.value : read;
   if (!cache) return stored;
   const checked = await boundary(() => verifyCachedStaticFile(cache, url, entry, "static"));
   signal?.throwIfAborted();
