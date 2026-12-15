@@ -1,7 +1,7 @@
 import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {QUEST_RUN_LOCK, QUEST_PARTY_LOCK, ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, requireBuildWritesAllowed, withLocks} from "../data/storage/offline-store.js";
-import {synchronizeInitialQuestParties} from "../quest/party/quest-party-storage.js";
+import {hasSavedQuestParties, synchronizeInitialQuestParties} from "../quest/party/quest-party-storage.js";
 
 const INVENTORY_PATH = ["settings", "gacha"];
 const INVENTORY_FILE = "owned_characters.json";
@@ -168,6 +168,7 @@ export function persistInitialOwnership(prepared, expectedGeneration, isPreparat
   return boundary(() => withLocks([QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_LOCK,
     ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const copy = await inventoryCopy();
+    const existingParties = prepared !== null && await hasSavedQuestParties();
     const journal = await offlineTransaction((state, control, initialized) => {
       deletionPolicy("guard", control, expectedGeneration);
       if (state !== undefined) {
@@ -179,7 +180,7 @@ export function persistInitialOwnership(prepared, expectedGeneration, isPreparat
         if (state.initial_party_pending === undefined) return {answer:null};
         return {answer:validatedJournal(state)};
       }
-      requireUninitializedEconomy(initialized, copy);
+      requireUninitializedEconomy(initialized, copy || existingParties);
       if (prepared === null) return {answer:null};
       if (!isPreparationCurrent()) throw new Error("初回配布の準備が失効しました。");
       const stateToCommit = {...prepared.economy, initial_party_pending:prepared.party_payload};

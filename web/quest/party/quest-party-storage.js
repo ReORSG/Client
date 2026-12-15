@@ -37,6 +37,12 @@ async function readText() {
   return file.ok && file.value !== null ? ok(await file.value.text()) : file;
 }
 
+export async function hasSavedQuestParties() {
+  const saved = await readFile();
+  if (!saved.ok) throw new Error(saved.error);
+  return saved.value !== null;
+}
+
 // Validators use the currently verified GameAssets; missing masters are never empty equipment.
 export class QuestPartyStorage {
   #validate;
