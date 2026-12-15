@@ -62,14 +62,16 @@ pub(crate) fn page_group_names(frames: &Plist) -> impl Iterator<Item = &str> {
             return None;
         };
         let extension = name.rsplit_once('.')?.1.to_ascii_lowercase();
-        let has_rect = ["textureRect", "frame", "rect", "frameRect", "x"]
-            .iter()
-            .any(|key| fields.contains_key(*key))
-            || ["position", "size"].iter().all(|key| {
-                fields
-                    .get(*key)
-                    .is_some_and(|value| !matches!(value.as_ref(), Plist::Null))
-            });
+        let has = |key: &str| {
+            fields
+                .get(key)
+                .is_some_and(|value| !matches!(value.as_ref(), Plist::Null))
+        };
+        let has_rect = ["textureRect", "frame", "rect", "frameRect"]
+            .into_iter()
+            .any(has)
+            || (has("x") && has("y") && (has("w") || has("width")) && (has("h") || has("height")))
+            || (has("position") && has("size"));
         (["png", "webp", "jpg", "jpeg"].contains(&extension.as_str()) && !has_rect)
             .then_some(name.as_str())
     })
