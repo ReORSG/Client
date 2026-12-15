@@ -106,35 +106,38 @@ export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
 
 async function inspectOfflineRecovery(control, active) {
   if (control.pending) return ok({kind:"checkpoint_reset_pending", operationId:control.pending.id});
-  const quest = await inspectQuestRecovery(control);
+  const expectedGeneration = deletionPolicy("guard", control, null);
+  const quest = await inspectQuestRecovery(expectedGeneration);
   if (!quest.ok || quest.value.kind !== "home") return quest;
   // Quest recovery may have just removed the checkpoint for an acknowledged reward.
   const cleaned = await clearAcknowledgedStoryRecovery();
   if (!cleaned.ok) return {...cleaned, diagnostic:"story_viewing_recovery_unverified"};
-  const story = await readStoryViewingRecovery(quest, async (target, parties, economy) => {
+  const story = await readStoryViewingRecovery(quest, expectedGeneration, async (target, parties, economy) => {
     const attempt = await boundary(() => verifyStoryRecoveryTarget(active, target, parties, economy));
     const verified = attempt.ok ? attempt.value : attempt;
     return verified.ok ? verified : {...verified, storyQuestUnverified:true,
       diagnostic:verified.diagnostic ?? verified.code ?? "story_recovery_quest_unverified"};
   });
   if (!story.ok) return {...story, diagnostic:story.diagnostic ?? "story_viewing_recovery_unverified"};
-  if (story.value.kind === "quest") return inspectQuestRecovery(control);
+  if (story.value.kind === "quest") return inspectQuestRecovery(expectedGeneration);
   if (story.value.kind === "none") return quest;
   return ok({kind:"story_viewing_pending", completed:story.value.completed,
     partyNeedsReview:story.value.partyNeedsReview, hasPartyAlternatives:story.value.hasPartyAlternatives,
     entryUnverified:story.value.entryUnverified});
 }
 
-async function inspectQuestRecovery(control) {
+async function inspectQuestRecovery(expectedGeneration) {
   const quest = await readQuestRecovery();
-  if (!quest.ok) {
-    if (quest.kind === "corrupt" && quest.checkpointDigest)
-      return {...quest, saveGeneration:deletionPolicy("guard", control, null)};
-    return quest;
-  }
+  const resettable = !quest.ok && quest.kind === "corrupt" && Boolean(quest.checkpointDigest);
+  if (!quest.ok && !resettable) return quest;
+  const current = await boundary(generation);
+  if (!current.ok) return {...current, code:"QUEST_RECOVERY_SAVE_CHANGED"};
+  if (current.value !== expectedGeneration)
+    return {...fail(CHECKPOINT_REVIEW_REQUIRED), code:"QUEST_RECOVERY_SAVE_CHANGED"};
+  if (resettable) return {...quest, saveGeneration:expectedGeneration};
   if (!["reward", "resume_confirmation", "defeat_confirmation"].includes(quest.value.kind))
     return quest;
-  return {...quest, value:{...quest.value, saveGeneration:deletionPolicy("guard", control, null)}};
+  return {...quest, value:{...quest.value, saveGeneration:expectedGeneration}};
 }
 
 async function verifyStoryRecoveryTarget(active, target, parties, economy) {

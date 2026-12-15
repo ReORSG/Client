@@ -702,6 +702,8 @@ async function showQuestRecovery(recovery, autoReceive = true) {
     if (cleanupPending) {
       retryNotice = ["クエスト報酬の受取確認は保存済みです。再開データの後処理を再試行できます。",
         "再開データの後処理を再試行"];
+    } else if (inspected.code === "QUEST_RECOVERY_SAVE_CHANGED") {
+      retryNotice = ["クエストの保存状態が更新されました。", "保存状態の確認を再試行"];
     } else if (inspected.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED") {
       retryNotice = ["中断したクエスト保存を確認できませんでした。保存データを保持しています。",
         "クエスト保存の復旧を再試行"];
