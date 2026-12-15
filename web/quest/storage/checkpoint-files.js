@@ -149,9 +149,12 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
     previousBytes === null ? null : await digest(previousBytes), await digest(expected), partyId);
   if (!record.ok) return record;
   const journal = new TextEncoder().encode(record.value);
-  await writeFile(directory, checkpointWriteJournal, journal);
-  if (!await checkpointBytesMatch(directory, checkpointWriteJournal, journal))
-    return fail("再開データの中断記録を検証できませんでした");
+  const journalWrite = await boundary(async () => {
+    await writeFile(directory, checkpointWriteJournal, journal);
+    if (!await checkpointBytesMatch(directory, checkpointWriteJournal, journal))
+      throw new Error("再開データの中断記録を検証できませんでした");
+  });
+  if (!journalWrite.ok) return checkpointRecoveryFailure(journalWrite, "write_checkpoint_journal", checkpointWriteJournal);
   if (current && !current()) {
     const finished = await boundary(() => finishCheckpointWrite(directory, previousBytes !== null));
     return finished.ok ? fail(expiredCheckpointWrite)
