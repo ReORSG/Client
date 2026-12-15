@@ -278,12 +278,14 @@ export class QuestPartyStorage {
   async #commit(candidate, previous, currentEdit, validate = this.#validate) {
     const text = JSON.stringify(candidate);
     const temp = await opfsDirectory(["cache", "temp", "quest_party"], true);
+    let rollback = null;
     if (previous !== null) {
       const previousHash = await assetHash(previous);
       await writeFile(temp, BACKUP_FILE, previous);
-      const backup = await (await temp.getFileHandle(BACKUP_FILE)).getFile();
-      if (!await assetMatches(backup, previous.size, previousHash))
+      const handle = await temp.getFileHandle(BACKUP_FILE);
+      if (!await assetMatches(await handle.getFile(), previous.size, previousHash))
         return fail("更新前の編成の退避内容を確認できません。元の編成は保持されています。");
+      rollback = {handle, size:previous.size, hash:previousHash};
     }
     await writeFile(temp, "pending.json", text);
     const staged = await (await (await temp.getFileHandle("pending.json")).getFile()).text();
@@ -314,7 +316,7 @@ export class QuestPartyStorage {
     const readback = await boundary(readText);
     const saved = readback.ok ? readback.value : readback;
     if (!saved.ok || saved.value !== staged || !currentEdit()) {
-      const restored = await boundary(() => this.#restorePrevious(settings, previous));
+      const restored = await boundary(() => this.#restorePrevious(settings, rollback));
       if (!restored.ok) return {...fail("編成の読戻し確認が必要です。"), kind:"recovery_required",
         exception:restored.exception};
       return currentEdit() ? fail("編成の読戻しに失敗したため、前回の保存内容に戻しました。") : conflict();
@@ -323,16 +325,19 @@ export class QuestPartyStorage {
     return verified.ok ? ok(structuredClone(verified.value)) : verified;
   }
 
-  async #restorePrevious(settings, previous) {
-    if (previous === null) {
+  async #restorePrevious(settings, rollback) {
+    if (rollback === null) {
       await settings.removeEntry(FILE);
       const restored = await readFile();
       if (restored.ok && restored.value === null) return;
     } else {
-      await writeFile(settings, FILE, previous);
+      const backup = await rollback.handle.getFile();
+      if (!await assetMatches(backup, rollback.size, rollback.hash))
+        throw new Error("更新前の編成の退避内容が変更されています。");
+      await writeFile(settings, FILE, backup);
       const restored = await readFile();
       if (restored.ok && restored.value &&
-          await digest(await restored.value.arrayBuffer()) === await digest(await previous.arrayBuffer())) return;
+          await assetMatches(restored.value, rollback.size, rollback.hash)) return;
     }
     throw new Error("前回の編成が復元されたことを確認できませんでした。");
   }
