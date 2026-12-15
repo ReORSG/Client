@@ -2,6 +2,7 @@ use super::View;
 use crate::presentation::animation::read_matrix;
 use crate::serialization::value::{Outcome, number};
 use scene_logic::animation::{AnimationClock, HiddenPlayback};
+use scene_logic::edit::{AssetRef, Kind};
 use scene_logic::{button::pressed_transform, geometry::Affine};
 use serde_json::{Value, json};
 
@@ -59,7 +60,17 @@ impl View {
             .sample(reference, now)
             .map_err(|_| "Invalid animation clock")?
             .ok_or("Animation has no playback time")?;
-        Ok(json!({"first":time.first,"seconds":time.seconds}))
+        let mut sample = json!({"first":time.first,"seconds":time.seconds});
+        if time.first
+            && let Some(effect) = self
+                .models
+                .get(reference)
+                .and_then(|model| model["data"]["se"].as_str())
+                .and_then(|name| AssetRef::new(Kind::Se, name))
+        {
+            sample["effect"] = json!(effect.as_str());
+        }
+        Ok(sample)
     }
 
     pub(super) fn animation_foreground(&mut self, foreground: &Value, now: &Value) -> Outcome {

@@ -9,10 +9,9 @@ export function buildSceneNodes(view, state, visible, pressedReference, pendingE
     if (model.animation) {
       appendSpriteNodes(view, state, sprites, pressedReference, nodes);
       const time = view.logic(state, "animationTime", model.ref, performance.now());
-      if (time.first && model.data.se) {
-        const reference = "se." + model.data.se;
-        if (pendingEffects) pendingEffects.push(reference);
-        else view.playAudio(state, reference, "se");
+      if (time.effect) {
+        if (pendingEffects) pendingEffects.push(time.effect);
+        else view.playAudio(state, time.effect, "se");
       }
       const evaluated = model.animation.evaluate(time.seconds);
       running ||= !evaluated.finished;

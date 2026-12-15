@@ -3062,7 +3062,7 @@ test("Scene audio uses explicit BGM selection and invalidates old effects after 
     return visible;
   };
   view.logic = (state, method, ...args) => method === "animationTime" && args[0] === animation.ref
-    ? {first:true,seconds:0} : logic(state, method, ...args);
+    ? {first:true,seconds:0,effect:"se.entry"} : logic(state, method, ...args);
   view.playAudio = (_state, reference) => effects.push([reference, calls.at(-1)]);
   const expired = await view.prepare(scene, {});
   expired.value.order.push(animation);
