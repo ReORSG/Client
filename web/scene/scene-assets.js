@@ -6,7 +6,7 @@ import {assetPathKeys, assetPolicy, digest} from "../shared/io.js";
 import {requireSettledAssetOperations} from "../data/storage/asset-operation-guard.js";
 import {assetHash} from "../data/storage/asset-blob.js";
 import {verifyStoredAsset} from "../data/storage/asset-verification.js";
-import {dictionaryText, FILENAME, GENERATIONS_PATH} from "../data/dictionary/dictionary-generation-files.js";
+import {readGenerationDictionaryText} from "../data/dictionary/dictionary-generation-files.js";
 import {readRuntimeDictionaryPointer} from "../data/dictionary/dictionary-pointer.js";
 import {policy as dictionaryPolicy} from "../data/dictionary/dictionary-policy.js";
 import {readRuntimeDictionary, readRuntimeDictionarySnapshot, releaseRuntimeDictionary,
@@ -131,11 +131,8 @@ export class SceneAssets {
       if (error.name === "NotFoundError") return null;
       throw error;
     }
-    const key = extension.toLowerCase();
-    const file = await this.readFile([
-      ...GENERATIONS_PATH, String(active.generation_id), key, FILENAME,
-    ]);
-    return {generationId: active.generation_id, text: await dictionaryText(file, active.files[key])};
+    const text = await readGenerationDictionaryText(active, extension, parts => this.readFile(parts));
+    return {generationId:active.generation_id, text};
   }
   async assetImportDictionaryGeneration() {
     try {

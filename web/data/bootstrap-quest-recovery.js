@@ -10,7 +10,7 @@ import {reportError} from "../shared/error-log.js";
 import {collectSavedEntries, parseGameAssetsManifest, readVerifiedCatalogManifest} from "./game-assets/game-assets-files.js";
 import {validateCatalog} from "./game-assets/game-assets-catalog-validation.js";
 import {readCharacterRarities} from "./game-assets/character-name-collections.js";
-import {dictionaryText, FILENAME, GENERATIONS_PATH} from "./dictionary/dictionary-generation-files.js";
+import {readGenerationDictionaryText} from "./dictionary/dictionary-generation-files.js";
 import {verifyStoredStoryEntry} from "./dictionary/story-asset-reader.js";
 
 export async function openBootstrapQuestRecovery({id, hash}) {
@@ -131,14 +131,12 @@ async function verifyStoryRecoveryParty(catalog, active, target, parties, econom
   if (ids.value.length) {
     const dictionary = assetPolicy("dictionaryGeneration", JSON.stringify(active.dictionary));
     if (!dictionary.ok) return dictionary;
-    const {generation_id:generation, files} = dictionary.value;
+    const {generation_id:generation} = dictionary.value;
     const reader = {
       assetImportDictionaryGeneration:() => generation,
       async importDictionary(extension) {
-        const expected = files[extension];
-        if (!expected) return null;
-        const file = await readOpfsFile([...GENERATIONS_PATH, String(generation), extension, FILENAME]);
-        return {generationId:generation, text:await dictionaryText(file, expected)};
+        return {generationId:generation,
+          text:await readGenerationDictionaryText(dictionary.value, extension, readOpfsFile)};
       },
       readFile:readOpfsFile,
     };

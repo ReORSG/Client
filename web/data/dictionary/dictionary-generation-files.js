@@ -2,6 +2,7 @@ import {assetPolicy, digest, writeFile} from "../../shared/io.js";
 
 export const EXTENSIONS = ["png", "jpg", "hca", "usm", "plist", "ExportJson"];
 export const FILENAME = "assets_dict.json";
+const GENERATION_MANIFEST = "asset_dictionary_manifest.json";
 export const GENERATIONS_PATH = ["assets", "dict", "generations"];
 
 export async function dictionaryText(file, expected) {
@@ -11,6 +12,20 @@ export async function dictionaryText(file, expected) {
   const bytes = await file.arrayBuffer();
   if (expected && await digest(bytes) !== expected.sha256) throw new Error("AssetDictionary SHA-256 mismatch");
   return new TextDecoder("utf-8", {fatal: true}).decode(bytes);
+}
+
+export async function readGenerationDictionaryText(active, extension, readFile) {
+  const root = [...GENERATIONS_PATH, String(active.generation_id)];
+  let expected = active.files[extension];
+  if (!expected) {
+    const manifest = await dictionaryText(await readFile([...root, GENERATION_MANIFEST]),
+      {sha256:active.manifest_sha256});
+    const auxiliary = assetPolicy("storedDictionaryManifest", manifest, active);
+    if (!auxiliary.ok) throw new Error(auxiliary.error);
+    expected = auxiliary.value.find(file => file.path === `${extension}/${FILENAME}`);
+    if (!expected) throw new Error("unavailable_dictionary_extension");
+  }
+  return dictionaryText(await readFile([...root, extension, FILENAME]), expected);
 }
 
 export async function readVerifiedDictionary(directory, extension, metadata) {
