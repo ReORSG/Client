@@ -130,6 +130,14 @@ test("Rust animation assets select unique frames and apply pivot and UV correcti
     bytes: async file => file === particle ? {bytes:plist} : modelAssets.bytes(file),
   });
   await confirmAnimationFiles(annotated, withParticle(embedded));
+  const withConfigReference = withParticle(embedded);
+  const paths = withConfigReference.paths;
+  const referenced = new TextEncoder().encode(JSON.stringify({...source, config_file_path:["particle.plist"]}));
+  withConfigReference.paths = async extension => extension === "plist" ? ["models/particle.plist"] : paths(extension);
+  withConfigReference.bytes = async file => file === particle
+    ? {bytes:embedded, path:"models/particle.plist"}
+    : {bytes:referenced};
+  await confirmAnimationFiles(annotated, withConfigReference);
   for (const load of [confirmAnimationFiles, decodeAnimation]) {
     await assert.rejects(load(annotated, withParticle(missing)), {assetPath:particle, message:/Missing textureImageData/});
   }
