@@ -1239,7 +1239,14 @@ async function fetchDistributionFile(request, event) {
   const verifiedManifest = cached ?? (fixed
     ? await readFixedManifest({id:Number(fixed[1]), manifestHash:revision}) : null);
   const manifest = verifiedManifest?.manifest;
+  const openClient = fixed && request.mode === "navigate" && !requested.search &&
+    (fixed[2] === "" || fixed[2] === "index.html");
   if (fixed) {
+    if (openClient && (!cache || !manifest)) {
+      const {active} = await self.reorsgClientBuildState();
+      if (active?.id === Number(fixed[1]) && active.cacheName === name)
+        return Response.redirect(new URL("./?repair=build", scope).href, 302);
+    }
     if (!isFixedManifest(manifest) || manifest.client_build_id !== Number(fixed[1])) return Response.error();
     if (fixed[2] === "manifest.webmanifest") return Response.redirect(new URL(fixed[2], scope).href, 302);
     const logical = new URL(fixed[2] || "index.html", scope);
@@ -1252,7 +1259,8 @@ async function fetchDistributionFile(request, event) {
     const expected = new URL(entry.path, manifestLocation);
     return expected.origin === url.origin && expected.pathname === url.pathname;
   });
-  if (fixed && !managed) return Response.error();
+  if (fixed && !managed)
+    return openClient ? Response.redirect(new URL("./?repair=build", scope).href, 302) : Response.error();
   const saved = cache && await cache.match(url.href).catch(error => {
     if (!fixed || !managed || url.search) throw error;
     return null;
@@ -1266,6 +1274,7 @@ async function fetchDistributionFile(request, event) {
   if (fixed && managed && !url.search) {
     const restored = await restoreFixedEntry(cache, manifest.client_build_id, managed, false);
     if (restored) return restored;
+    if (openClient) return Response.redirect(new URL("./?repair=build", scope).href, 302);
   }
   // An absent Active file must not come from a newer deployment.
   return fixed || managed || name.startsWith(UPDATE_PREFIX) ? Response.error() : fetch(request);
