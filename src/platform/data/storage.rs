@@ -272,8 +272,7 @@ pub fn quest_storage(state: &str, operation: &str, args: &str) -> String {
             }
             Ok(result)
         });
-    if operation == "recovery"
-        && let Err(error) = &result
+    if let Err(error) = &result
         && error == crate::quest::storage::UNSUPPORTED_CHECKPOINT_SCHEMA
     {
         return serde_json::json!({"ok": false, "kind": "unsupported", "error": error}).to_string();
