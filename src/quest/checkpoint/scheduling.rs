@@ -106,7 +106,15 @@ pub fn restore_timing(
 /// Validate the scheduling wire contract without inventing defaults for older Schema 4 data.
 /// Full state/master adapters must also check HP against resolved maximum HP and effect references.
 pub fn validate_scheduling(snapshot: &serde_json::Value) -> Result<(), &'static str> {
-    validated_wave_schedule(snapshot).map(|_| ())
+    let (_, wave) = validated_wave_schedule(snapshot)?;
+    let history =
+        super::DropHistory::deserialize(snapshot).map_err(|_| "invalid checkpoint drop history")?;
+    super::validate_drop_history_bounds(
+        wave,
+        history.drop_slot_count,
+        &history.drop_evaluated_enemies,
+        &history.drop_results,
+    )
 }
 
 pub(super) fn validated_wave_schedule(

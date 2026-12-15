@@ -854,6 +854,18 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         ("/panel_slots/1/index", json!(0)),
         ("/panel_slots/1/effect", json!("unknown")),
         ("/current_turn", json!(1)),
+        ("/drop_slot_count", json!(1)),
+        (
+            "/drop_evaluated_enemies",
+            json!([{"wave_index":2,"enemy_position":1}]),
+        ),
+        (
+            "/drop_evaluated_enemies",
+            json!([
+                {"wave_index":1,"enemy_position":1},
+                {"wave_index":1,"enemy_position":1}
+            ]),
+        ),
         ("/last_ally_attacker_character_id", json!(1002)),
         ("/ally_states/0/character_id", json!(1002)),
         ("/enemy_states/0/state/individual_turn_count", json!(1)),

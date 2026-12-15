@@ -506,33 +506,45 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
         Ok(())
     }
     fn validate_drops(&self) -> Result<(), String> {
-        if self.drop_results.len() > MAX_DROP_SLOTS
-            || self.drop_results.len() != usize::from(self.drop_slot_count)
-        {
-            return Err("invalid checkpoint drop state".into());
-        }
-        let mut evaluated = std::collections::BTreeSet::new();
-        for enemy in &self.drop_evaluated_enemies {
-            if enemy.wave_index == 0
-                || enemy.wave_index > self.resume_wave_index
-                || !(1..=crate::quest::runtime::placement::BOARD_SIZE)
-                    .contains(&enemy.enemy_position)
-                || !evaluated.insert(enemy)
-            {
-                return Err("invalid evaluated enemy".into());
-            }
-        }
-        for drop in &self.drop_results {
-            if drop.item_id == 0
-                || !(1..=super::data::MAX_OFFLINE_AMOUNT).contains(&drop.count)
-                || !evaluated.contains(&EvaluatedEnemy {
-                    wave_index: drop.wave_index,
-                    enemy_position: drop.enemy_position,
-                })
-            {
-                return Err("drop has no evaluated enemy".into());
-            }
-        }
-        Ok(())
+        validate_drop_history_bounds(
+            self.resume_wave_index,
+            usize::from(self.drop_slot_count),
+            &self.drop_evaluated_enemies,
+            &self.drop_results,
+        )
+        .map_err(str::to_owned)
     }
+}
+
+fn validate_drop_history_bounds(
+    wave: u32,
+    slot_count: usize,
+    evaluated_enemies: &[EvaluatedEnemy],
+    drops: &[DropResult],
+) -> Result<(), &'static str> {
+    if drops.len() > MAX_DROP_SLOTS || drops.len() != slot_count {
+        return Err("invalid checkpoint drop state");
+    }
+    let mut evaluated = std::collections::BTreeSet::new();
+    for enemy in evaluated_enemies {
+        if enemy.wave_index == 0
+            || enemy.wave_index > wave
+            || !(1..=crate::quest::runtime::placement::BOARD_SIZE).contains(&enemy.enemy_position)
+            || !evaluated.insert(enemy)
+        {
+            return Err("invalid evaluated enemy");
+        }
+    }
+    for drop in drops {
+        if drop.item_id == 0
+            || !(1..=super::data::MAX_OFFLINE_AMOUNT).contains(&drop.count)
+            || !evaluated.contains(&EvaluatedEnemy {
+                wave_index: drop.wave_index,
+                enemy_position: drop.enemy_position,
+            })
+        {
+            return Err("drop has no evaluated enemy");
+        }
+    }
+    Ok(())
 }
