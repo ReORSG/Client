@@ -41,6 +41,7 @@ export class SceneAssets {
   #readBuildAsset;
   #admissionAssets = new WeakMap();
   #assetReads = new WeakMap();
+  #physicalReads = new Map();
   #localChangeRevision = 0;
   #validation = new Map();
   #contentHashes = new Map();
@@ -267,7 +268,7 @@ export class SceneAssets {
         reads?.completed.add(canonical);
         return {...asset, path};
       }
-      const blob = await readPhysicalSceneAsset(this, file, path);
+      const blob = await this.#readPhysicalAsset(canonical, path);
       signal?.throwIfAborted();
       let hash = this.localAssetSource ? null : await verifyStoredAsset("./assets/" + path, blob, signal);
       const tracked = this.#admissionAssets.get(signal);
@@ -279,6 +280,7 @@ export class SceneAssets {
         }
         tracked.files.set(path, hash);
       }
+      signal?.throwIfAborted();
       reads?.completed.add(canonical);
       return {blob, hash, path};
     } catch (error) {
@@ -287,6 +289,19 @@ export class SceneAssets {
       if (!signal?.aborted) this.onUnavailableAsset?.(pathKey(path));
       throw error;
     }
+  }
+  #readPhysicalAsset(canonical, path) {
+    const epoch = this.#dictionaryEpoch;
+    const revision = this.#localChangeRevision;
+    const active = this.#physicalReads.get(canonical);
+    if (active?.epoch === epoch && active.revision === revision) return active.promise;
+    // Only the physical read is shared. Each caller retains its own storage
+    // lock, cancellation, integrity verification and readiness report.
+    const entry = {epoch, revision, promise:readPhysicalSceneAsset(this, canonical, path).finally(() => {
+      if (this.#physicalReads.get(canonical) === entry) this.#physicalReads.delete(canonical);
+    })};
+    this.#physicalReads.set(canonical, entry);
+    return entry.promise;
   }
   async canonicalAssetPath(requested, extension, optional = false, key = pathKey(requested)) {
     const index = await this.#canonicalPathIndex(extension, optional);

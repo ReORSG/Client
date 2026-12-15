@@ -1597,6 +1597,45 @@ test("Scene dictionaries use the published lowercase directory and allow empty o
   failedRead.finish();
 });
 
+test("shared Scene file reads track completion and cancellation per binding", async () => {
+  const assets = new SceneAssets({localAssetSource:true});
+  assets.readFile = async () => new Blob(['{"sample.png":{"path":"images/Sample.PNG","paths":{}}}']);
+  await assets.paths("png");
+  let finishRead, count = 0;
+  assets.readFile = () => {
+    count++;
+    return new Promise(resolve => { finishRead = resolve; });
+  };
+  const cancelled = assets.trackAssetReads();
+  const live = assets.trackAssetReads();
+  const canonical = "./assets/images/Sample.PNG";
+  const first = assets.file(canonical, {signal:cancelled.signal});
+  const rejected = assert.rejects(first, {name:"AbortError"});
+  const second = assets.file("./assets/images/sample.png", {signal:live.signal});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(count, 1);
+  assert.deepEqual([...cancelled.paths], [canonical]);
+  assert.deepEqual([...live.paths], [canonical]);
+  cancelled.cancel();
+  finishRead(new Blob(["fixture"]));
+  await rejected;
+  assert.equal(await (await second).text(), "fixture");
+  assert.equal(cancelled.completed.size, 0);
+  assert.deepEqual([...live.completed], [canonical]);
+  live.finish();
+  const older = assets.file(canonical);
+  await new Promise(resolve => setImmediate(resolve));
+  const finishOlder = finishRead;
+  assets.invalidateRuntimeAssets("synthetic revision");
+  const current = assets.file(canonical);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(count, 3);
+  finishOlder(new Blob(["previous revision"]));
+  finishRead(new Blob(["current revision"]));
+  await older;
+  assert.equal(await (await current).text(), "current revision");
+});
+
 test("Voice lookup uses the same validated dictionary as permitted asset paths", async () => {
   const assets = new SceneAssets({localAssetSource:true});
   let reads = 0;
