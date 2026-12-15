@@ -424,6 +424,7 @@ pub(super) fn read_applied_reward(
         || result["outcome"] == "defeat"
         || result["reward_applied"] != true
         || !applied(state, id)?
+        || !quest_cleared(state, &result["quest_id"])?
         || (require_acknowledgment && result["reward_receipt_acknowledged"] != true)
     {
         return Err(error);
@@ -448,8 +449,12 @@ pub(super) fn pending_reward(state: &Value) -> Result<Value, &'static str> {
             })
             .ok_or("Invalid pending Quest Run identity")?;
         validate_history_reward(result)?;
-        if applied(state, id)? != (result["reward_applied"] == true) {
+        let received = result["reward_applied"] == true;
+        if applied(state, id)? != received {
             return Err("Quest result does not match the applied Run ledger");
+        }
+        if received && !quest_cleared(state, &result["quest_id"])? {
+            return Err("Applied Quest reward is missing its clear flag");
         }
         return Ok(json!({"kind":"reward","result":result}));
     }

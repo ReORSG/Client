@@ -998,6 +998,15 @@ fn empty_first_clear_sets_the_flag_only_at_receipt_and_rejects_damaged_flags() {
         received["state"]["quest_clear_flags"],
         json!({"101.json":true})
     );
+    let mut missing_received_flag = received["state"].clone();
+    missing_received_flag["quest_clear_flags"] = json!({});
+    for (operation, arguments) in [
+        ("pendingReward", json!([])),
+        ("readAppliedReward", json!([1, false])),
+        ("receive", json!([1])),
+    ] {
+        assert!(apply(missing_received_flag.clone(), operation, &arguments).is_err());
+    }
     for flags in [
         Value::Null,
         json!({"0101.json":true}),
