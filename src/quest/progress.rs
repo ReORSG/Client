@@ -571,6 +571,7 @@ pub fn clear_story_viewing_after_start_for_party(
     let journal = StoryViewingJournal::read(economy)?;
     if !journal.completed
         || journal.target.generation != generation
+        || !super::storage::story_read_flags(economy)?.contains_key(&journal.target.sid.to_string())
         || party_id.is_some_and(|id| id != journal.target.party_id)
         || snapshot["quest_id"] != journal.target.quest_id
         || positive_safe_u64(&snapshot["quest_run_id"]) != journal.candidate_run_id
