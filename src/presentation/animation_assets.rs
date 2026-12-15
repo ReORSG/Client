@@ -44,11 +44,8 @@ fn dependencies(kind: &Value, raw: &Value, file: &Value) -> Outcome {
     let file = file.as_str().ok_or("Invalid animation file")?;
     let base = AssetPath::new(file, PathUse::Runtime).map_err(|_| "Invalid animation file")?;
     let source = raw.to_string();
-    let document = ExportDocument::parse(
-        source.as_bytes(),
-        crate::serialization::json::MAX_JSON_BYTES,
-    )
-    .map_err(|_| "Invalid animation dependency")?;
+    let document = ExportDocument::parse(source.as_bytes(), source.len())
+        .map_err(|_| "Invalid animation dependency")?;
     if !matches!(
         (kind.as_str(), document.kind()),
         (Some("armature"), Kind::Armature) | (Some("widget"), Kind::Widget)
