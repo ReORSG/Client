@@ -17,6 +17,12 @@ fn validate_current_checkpoint(snapshot: &Value, version: Option<u64>) -> Result
     checkpoint::validate_scheduling(snapshot)
 }
 
+fn issued_checkpoint_run(state: &Value, snapshot: &Value) -> Result<u64, &'static str> {
+    count(&snapshot["quest_run_id"])
+        .filter(|run| *run < integer(&state["next_run_id"]).unwrap_or(0))
+        .ok_or("未採番のQuestRunIDです")
+}
+
 pub(super) fn retry_snapshot(
     state: &Value,
     text: &Value,
@@ -95,13 +101,15 @@ fn check_checkpoint_successor(
 
 pub(super) fn recovery(state: &Value, a: &Value) -> Result<Value, String> {
     let snapshot = parse_checkpoint(&a[0])?;
-    let run = count(&snapshot["quest_run_id"])
-        .ok_or("再開データが破損しています。保存データを保持しました。")?;
+    let run = issued_checkpoint_run(state, &snapshot)?;
     let result = &state["results"][run.to_string()];
     if result.is_null() && applied(state, run)? {
         return Err("Deleted completed Quest cannot resume".into());
     }
     let answer = if result["result_finalized"] == true {
+        if result["quest_run_id"].as_u64() != Some(run) {
+            return Err("確定した結果と再開データのQuestRunIDが一致しません。".into());
+        }
         if snapshot["quest_id"]
             .as_u64()
             .and_then(|id| u32::try_from(id).ok())
@@ -136,9 +144,7 @@ pub(super) fn recovery(state: &Value, a: &Value) -> Result<Value, String> {
 pub(super) fn can_save(state: &Value, a: &Value) -> Result<Value, String> {
     let snapshot = parse_checkpoint(&a[0])?;
     validate_current_checkpoint(&snapshot, snapshot["schema_version"].as_u64())?;
-    let run = count(&snapshot["quest_run_id"])
-        .filter(|r| *r < integer(&state["next_run_id"]).unwrap_or(0))
-        .ok_or("未採番のQuestRunIDです")?;
+    let run = issued_checkpoint_run(state, &snapshot)?;
     if pending(state)?
         || applied(state, run)?
         || state["results"][run.to_string()]["result_finalized"] == true

@@ -767,6 +767,10 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     let duplicate = json!([duplicate]);
     assert!(apply(state.clone(), "canSave", &duplicate).is_err());
     assert!(apply(state.clone(), "recovery", &duplicate).is_err());
+    let mut unissued = snapshot.clone();
+    unissued["quest_run_id"] = state["next_run_id"].clone();
+    let unissued = json!([unissued.to_string()]);
+    assert!(apply(state.clone(), "recovery", &unissued).is_err());
     let timing =
         reorsg_client::quest::checkpoint::restore_timing(&snapshot["ally_states"][0]["state"])
             .unwrap();
@@ -903,6 +907,9 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     let cleanup = apply(again["state"].clone(), "recovery", &current).unwrap();
     assert_eq!(cleanup["answer"]["kind"], "completed");
     assert_eq!(cleanup["answer"]["result"]["reward_applied"], true);
+    let mut wrong_run_result = again["state"].clone();
+    wrong_run_result["results"]["1"]["quest_run_id"] = json!(2);
+    assert!(apply(wrong_run_result, "recovery", &current).is_err());
     assert_eq!(
         cleanup["answer"]["result"]["reward_receipt_acknowledged"],
         false
