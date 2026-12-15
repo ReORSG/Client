@@ -6,7 +6,7 @@ import {activateInitialDistribution} from "./distribution-worker.js";
 import {checkPublishedClientBuild, readFixedClientBuild} from "../client-build/client-build-manifests.js";
 import {readDistributionManifest, readStagedDistributionMetadata} from "./distribution-metadata.js";
 import {completeStagedRevision, persistDistributionFiles, reconcileActiveJournal} from "./distribution-persistence.js";
-import {collectDistributionFiles, restoreActiveManifestFile} from "./distribution-downloads.js";
+import {collectDistributionFiles, restoreActiveManifestFile, verifyActiveDistribution} from "./distribution-downloads.js";
 import {cacheDistributionManifest, readActiveCacheName, writeStaticJournalStage} from "./distribution-files.js";
 import {createDistributionScenes} from "./distribution-scenes.js";
 import {stageClientBuild} from "../client-build/client-build-candidate.js";
@@ -125,6 +125,9 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       // Stored files = manifest entries − unavailable entries.
       distribution.publication = {stored:manifest.files.length - unavailable.size, total:manifest.files.length};
       distribution.publicationFailures = [...unavailable.values()];
+      const manifestEntry = {path:manifestPath, size_bytes:manifestBytes.byteLength, sha256:manifestHash};
+      distribution.verifyPublication = checkSignal =>
+        verifyActiveDistribution(activeBuild, [manifestEntry, ...manifest.files], cache, baseUrl, checkSignal);
     }
     if (reuseActive) {
       if (activeBuild) {

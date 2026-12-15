@@ -104,7 +104,7 @@ function incompleteInitialDistribution(publication, failures = []) {
 export async function prepareStartupGameData({
   gameAssets, files, readScene, sceneIndex, activeBuild, wasm, recoveryAssets, hasSource, networkOnly,
   pendingDeletion, firstConnection, signal, startupDownloadCancel, onProgress,
-  onVerifiedInitial, distributionPublication, distributionFailures,
+  onVerifiedInitial, distributionPublication, distributionFailures, verifyDistributionPublication,
 }) {
   let initiallyPrepared = null;
   let initialResources = null;
@@ -141,6 +141,10 @@ export async function prepareStartupGameData({
         if (dictionary === null || dictionary !== await recoveryAssets.assetImportDictionaryGeneration() ||
             !await isActiveBuildWritable(activeBuild))
           return fail("初回確認中に配布データまたは素材辞書が変更されました。");
+        if (verifyDistributionPublication) {
+          const verified = await verifyDistributionPublication(signal);
+          if (!verified.ok) return verified;
+        }
         // Every mode requires the same starter characters, formation and leader rank.
         const starters = await gameAssets.prepareInitialOwnership("standard", {storageLocked:true});
         return starters.ok ? ok(null) : starters;

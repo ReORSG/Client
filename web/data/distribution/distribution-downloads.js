@@ -1,6 +1,6 @@
 import {fetchBytes, ok, readOpfsFileIfPresent} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
-import {corruptData} from "./distribution-errors.js";
+import {corruptData, missingData} from "./distribution-errors.js";
 import {isCatalogFeatureKind} from "../game-assets/game-assets-files.js";
 import {CHARACTER_FALLBACK} from "../game-assets/asset-source.js";
 import {buildStorageParts} from "../client-build/client-build-storage.js";
@@ -13,6 +13,20 @@ export async function restoreActiveManifestFile(build, path, bytes, signal) {
   const file = await readOpfsFileIfPresent(parts);
   if (file && (await verifiedBytes(file, entry, "manifest")).ok) return ok(null);
   return storeStaticFile(parts, bytes, entry, "manifest", signal);
+}
+
+export async function verifyActiveDistribution(build, entries, cache, baseUrl, signal) {
+  for (const entry of entries) {
+    signal?.throwIfAborted();
+    const file = await readOpfsFileIfPresent(buildStorageParts(build.id, entry.path));
+    if (!file) return missingData("static", entry.path, "missing_saved_file");
+    const stored = await verifiedBytes(file, entry, "static");
+    if (!stored.ok) return stored;
+    const cached = await verifyCachedStaticFile(cache, new URL("./" + entry.path, baseUrl), entry, "static");
+    if (!cached.ok) return cached;
+  }
+  signal?.throwIfAborted();
+  return ok(null);
 }
 
 export async function collectDistributionFiles({
