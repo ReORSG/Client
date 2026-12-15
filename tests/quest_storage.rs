@@ -255,6 +255,37 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         .is_err()
     );
     let mut catalog = reorsg_client::assets::catalog::Catalog::default();
+    assert_eq!(
+        catalog
+            .owned_detail(&locked["state"], &json!(1), 1003, &Value::Null)
+            .unwrap()["sale_locked"],
+        true
+    );
+    for malformed in [None, Some(json!({"1":false})), Some(json!({"3":true}))] {
+        let mut state = locked["state"].clone();
+        state.as_object_mut().unwrap().remove("owned_sale_locks");
+        if let Some(value) = malformed {
+            state["owned_sale_locks"] = value;
+        }
+        assert!(
+            catalog
+                .owned_detail(&state, &json!(1), 1003, &Value::Null)
+                .is_err()
+        );
+        assert!(
+            catalog
+                .owned_list(&state, &json!({"include_sale_locks":true}))
+                .is_err()
+        );
+        assert!(
+            apply(
+                state,
+                "setOwnedSaleLocks",
+                &json!([[{"owned_instance_id":1,"character_id":1003,"locked":true}], false, 1])
+            )
+            .is_err()
+        );
+    }
     let path = "./assets/data/offline_items.csv";
     let csv = "ID,Name,Description\n1,聖王石,\n2,ゴールド,\n3,騎士ポイント,\n4,騎士メダル,\n10, ,\n11,検証用アイテム,\n";
     catalog

@@ -1,6 +1,6 @@
 use super::{count, economy_inventory, pending};
-use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use serde_json::{Map, Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 
 const RANKS: [&str; 5] = [
     "NORMAL",
@@ -43,6 +43,30 @@ pub(in crate::quest) fn auto_sale_lock_threshold(
     }))
 }
 
+pub(crate) fn owned_sale_locks<'a>(
+    state: &'a Value,
+    inventory: &Value,
+) -> Result<&'a Map<String, Value>, &'static str> {
+    let invalid = "売却ロックの保存データが不正です。";
+    let locks = state["owned_sale_locks"].as_object().ok_or(invalid)?;
+    if locks.is_empty() {
+        return Ok(locks);
+    }
+    let ids: BTreeSet<_> = inventory
+        .as_array()
+        .ok_or(invalid)?
+        .iter()
+        .filter_map(|slot| count(&slot["owned_instance_id"]))
+        .collect();
+    for (key, locked) in locks {
+        let id = crate::serialization::json::canonical_positive_safe_u64(key).ok_or(invalid)?;
+        if *locked != true || !ids.contains(&id) {
+            return Err(invalid);
+        }
+    }
+    Ok(locks)
+}
+
 pub(super) fn set_owned_sale_locks(
     state: &mut Value,
     selections: &Value,
@@ -56,22 +80,14 @@ pub(super) fn set_owned_sale_locks(
     let revision = crate::serialization::value::incrementable_safe_u64(expected_revision)
         .ok_or("所持データの世代が上限に達しています。")?;
     let target = target.as_bool().ok_or(invalid)?;
-    let inventory = economy_inventory(state)?
+    let owned = economy_inventory(state)?;
+    let mut locks = owned_sale_locks(state, owned)?.clone();
+    let inventory = owned
         .as_array()
         .ok_or(invalid)?
         .iter()
         .filter_map(|slot| count(&slot["owned_instance_id"]).map(|id| (id, &slot["character_id"])))
         .collect::<BTreeMap<_, _>>();
-    let mut locks = state["owned_sale_locks"]
-        .as_object()
-        .ok_or(invalid)?
-        .clone();
-    for (key, locked) in &locks {
-        let id = crate::serialization::json::canonical_positive_safe_u64(key).ok_or(invalid)?;
-        if *locked != true || !inventory.contains_key(&id) {
-            return Err(invalid);
-        }
-    }
     let mut ids = std::collections::BTreeSet::new();
     let selections = selections
         .as_array()

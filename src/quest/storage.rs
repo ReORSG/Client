@@ -9,6 +9,7 @@ mod resume;
 mod reward_capacity;
 mod rewards;
 pub(super) mod sale_locks;
+pub(crate) use sale_locks::owned_sale_locks;
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) use resume::UNSUPPORTED_CHECKPOINT_SCHEMA;

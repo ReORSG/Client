@@ -7,9 +7,11 @@ impl Catalog {
     pub fn owned_list(&self, state: &Value, options: &Value) -> Result<Value, String> {
         let mut rows = self.sort_owned(state, options, false)?;
         if options["include_sale_locks"] == true {
+            let inventory = crate::quest::storage::economy_inventory(state)?;
+            let locks = crate::quest::storage::owned_sale_locks(state, inventory)?;
             for owned in rows.as_array_mut().unwrap() {
                 let id = owned["owned_instance_id"].to_string();
-                owned["sale_locked"] = json!(state["owned_sale_locks"][id] == true);
+                owned["sale_locked"] = json!(locks.contains_key(&id));
                 owned["inventory_revision"] = state["inventory_revision"].clone();
             }
         }
@@ -225,6 +227,7 @@ impl Catalog {
         let instance = crate::serialization::value::positive_safe_u64(instance)
             .ok_or("Invalid owned instance ID")?;
         let inventory = crate::quest::storage::economy_inventory(state)?;
+        let locks = crate::quest::storage::owned_sale_locks(state, inventory)?;
         let record = inventory
             .as_array()
             .unwrap()
@@ -242,7 +245,7 @@ impl Catalog {
             .as_u64()
             .unwrap_or(0);
         Ok(json!({"owned":record,"master":master,"episode_pt":points,
-            "sale_locked":state["owned_sale_locks"][instance.to_string()] == true,
+            "sale_locked":locks.contains_key(&instance.to_string()),
             "inventory_revision":state["inventory_revision"],
             "episode_level":crate::quest::storage::displayed_episode_level(points),
             "name":crate::assets::character_source::collection_name(character, collections)}))
