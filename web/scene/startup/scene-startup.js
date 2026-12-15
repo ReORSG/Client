@@ -69,13 +69,18 @@ export async function prepareSceneRuntime(wasm, distribution, {
   onAudio(audio);
   const audioDecoder = trial ? verifyTrialAudio : (data, assets) => audio.prepare(data, assets);
   const sceneAssets = createAssets({audioDecoder});
+  const distributionIdentity = name => ({version:distribution.version,
+    generation:sceneAssets.dictionaryGenerationId ?? (name === "title" ? 0 : null)});
   const view = new SceneView(renderer, sceneAssets, {
     audio,
     titleFade:trial ? null : document.querySelector("#title-fade"),
     setLoading: value => { document.querySelector("#loading").hidden = !value; },
     onError: showSceneError,
-    isCurrent: ticket => ticket.version === distribution.version &&
-      ticket.generation === (sceneAssets.dictionaryGenerationId ?? (ticket.name === "title" ? 0 : null)),
+    distributionIdentity,
+    isCurrent: ticket => {
+      const identity = distributionIdentity(ticket.name);
+      return ticket.version === identity.version && ticket.generation === identity.generation;
+    },
   });
   onView(view);
   const questSceneTransition = Symbol();

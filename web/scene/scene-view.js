@@ -21,6 +21,7 @@ export class SceneView {
     onError = () => {},
     checkEntry = () => ok(null),
     isCurrent = () => true,
+    distributionIdentity,
     audio = null,
     onCommit = () => {},
     titleFade = null,
@@ -33,6 +34,7 @@ export class SceneView {
     this.checkEntry = checkEntry;
     this.isDistributionCurrent = ticket => !this.#destroyed && isCurrent(ticket);
     this.isCurrent = this.isDistributionCurrent;
+    this.distributionIdentity = distributionIdentity;
     this.current = null;
     this.loading = false;
     this.sequence = 0;

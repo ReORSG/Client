@@ -104,7 +104,14 @@ fn exclusive_toggle_plan_does_not_commit_the_visibility_change() {
         json!(["ui.image.second"])
     );
     assert_eq!(view.snapshot(), before);
-    assert_eq!(view.call("toggle", &target).unwrap(), true);
+    assert_eq!(
+        view.call(
+            "toggle",
+            &json!(["ui.toggle button.b", ["ui.image.second"]])
+        )
+        .unwrap(),
+        true
+    );
     assert_eq!(
         view.call("visibility", &json!([])).unwrap()["visible"],
         json!([
@@ -332,6 +339,43 @@ fn transition_tickets_and_activation_gates_reject_repetition() {
         .call("beginTransition", &json!(["title", "version", 0]))
         .unwrap();
     assert!(state.call("finishTransition", &json!([ticket])).is_err());
+    assert_eq!(state.call("isPending", &json!([current])).unwrap(), true);
+    let identity = json!({"version":"version","generation":0});
+    let critical = json!(["background.main"]);
+    for (prepared, ready, expected) in [
+        ("title", json!([]), false),
+        ("other", critical.clone(), false),
+        ("title", critical.clone(), true),
+    ] {
+        assert_eq!(
+            state
+                .call(
+                    "verifyPrepared",
+                    &json!([current, prepared, identity, critical, ready])
+                )
+                .unwrap(),
+            expected
+        );
+    }
+    for updated in [
+        json!({"version":"other","generation":0}),
+        json!({"version":"version","generation":1}),
+    ] {
+        assert_eq!(
+            state.call(
+                "verifyPrepared",
+                &json!([current, "title", updated, critical, critical])
+            ),
+            Err("stale Scene completion")
+        );
+    }
+    assert_eq!(
+        state.call(
+            "verifyPrepared",
+            &json!([ticket, "title", identity, critical, critical])
+        ),
+        Err("stale Scene completion")
+    );
     assert_eq!(state.call("isPending", &json!([current])).unwrap(), true);
 }
 

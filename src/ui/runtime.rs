@@ -2,13 +2,29 @@ use super::scene::Scene;
 use scene_logic::{
     edit::{AssetRef, Kind},
     index::SceneIndex,
-    transition::SceneName,
+    transition::{Controller, Identity, LoadError, SceneName},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_SAFE: u64 = 9_007_199_254_740_991;
+
+fn transition_identity(value: &Value) -> Result<Identity<'_>, &'static str> {
+    let build = value["version"]
+        .as_str()
+        .filter(|build| !build.is_empty())
+        .ok_or("invalid Scene build")?;
+    let dictionary_generation = value["generation"]
+        .as_u64()
+        .filter(|v| *v <= MAX_SAFE)
+        .ok_or("invalid Scene generation")?;
+    Ok(Identity {
+        build,
+        dictionary_generation,
+    })
+}
+
 #[derive(Default)]
 pub struct Runtime {
     index: BTreeMap<String, u64>,
@@ -63,6 +79,7 @@ impl Runtime {
             }
             "beginTransition" => self.begin_transition(a),
             "isPending" => Ok(json!(self.pending.as_ref() == Some(&a[0]))),
+            "verifyPrepared" => self.verify_prepared(a),
             "finishTransition" => {
                 if self.pending.as_ref() != Some(&a[0]) {
                     return Err("stale Scene completion");
@@ -140,6 +157,45 @@ impl Runtime {
                 Ok(json!({"kind":kind,"name":name}))
             }
             _ => Err("Unknown Scene runtime operation"),
+        }
+    }
+    fn verify_prepared(&self, a: &Value) -> Result<Value, &'static str> {
+        if self.pending.as_ref() != Some(&a[0]) {
+            return Err("stale Scene completion");
+        }
+        let name = a[0]["name"]
+            .as_str()
+            .and_then(SceneName::new)
+            .ok_or("invalid Scene destination")?;
+        let prepared = a[1]
+            .as_str()
+            .and_then(SceneName::new)
+            .ok_or("invalid prepared Scene")?;
+        let ready: BTreeSet<_> = a[4]
+            .as_array()
+            .ok_or("invalid Scene readiness")?
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        let critical = a[3].as_array().ok_or("invalid critical Scene references")?;
+        let critical_ready = critical
+            .iter()
+            .all(|reference| reference.as_str().is_some_and(|name| ready.contains(name)));
+        // The installed SceneLogic borrows its ticket strings, so the runtime
+        // retains the asynchronous request and uses the shared commit check here.
+        let mut controller = Controller::default();
+        let request = controller
+            .begin(name, transition_identity(&a[0])?)
+            .map_err(|_| "invalid Scene request")?;
+        match controller.commit(
+            request,
+            transition_identity(&a[2])?,
+            prepared,
+            critical_ready,
+        ) {
+            Ok(()) => Ok(json!(true)),
+            Err(LoadError::NotReady) => Ok(json!(false)),
+            Err(_) => Err("stale Scene completion"),
         }
     }
     pub fn transition_issue(

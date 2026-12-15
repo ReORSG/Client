@@ -315,9 +315,13 @@ export class SceneRuntime {
     let canCommit;
     let commitWithin;
     let committed = false;
+    const verifyPrepared = () => this.#call("verifyPrepared", ticket, prepared.value.scene?.scene ?? scene.scene,
+      this.#adapters.distributionIdentity?.(ticket.name) ?? ticket, scene.critical, [...prepared.value.ready]);
     try {
       if (!current()) return fail("Scene準備中に配布データが変更されました");
-      if (!scene.critical.every(reference => prepared.value.ready.has(reference)))
+      const verified = verifyPrepared();
+      if (!verified.ok) return verified;
+      if (!verified.value)
         return {...fail("Sceneの必須素材が準備できていません"), code: "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
       if (stage) {
         const result = await stage(prepared.value, current);
@@ -332,6 +336,10 @@ export class SceneRuntime {
         (!stage?.beforeDrawDeadline || stage.beforeDrawDeadline());
       const commit = () => {
         if (!drawCurrent()) return fail("Scene準備要求が失効しました");
+        const verified = verifyPrepared();
+        if (!verified.ok) return verified;
+        if (!verified.value)
+          return {...fail("Sceneの必須素材が準備できていません"), code: "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
         const result = this.#adapters.commit(prepared.value, this.#active, drawCurrent);
         if (typeof result?.ok !== "boolean") return fail("invalid Scene commit adapter");
         if (!result.ok) return result;
