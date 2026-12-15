@@ -35,6 +35,43 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     use reorsg_client::quest::checkpoint::{
         NormalHitModifiers, validate_saved_party, validate_saved_stats,
     };
+    use reorsg_client::quest::{party_storage::initial_quest_parties, storage::initial_state};
+    let initial_sources = Sources {
+        items: reorsg_client::assets::offline_item_source::parse(
+            "ID,Name,Description\n1,聖王石,\n2,ゴールド,\n3,騎士ポイント,\n4,騎士メダル,\n",
+        ).unwrap(),
+        characters: character_source::parse(concat!(
+            "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n",
+            "1009,0,0,100,1,1,1,0,0,0,0,0,0,0\n",
+            "1001,0,0,100,1,1,1,0,0,0,0,0,0,0\n",
+            "1003,0,0,100,1,1,1,0,0,0,0,0,0,0\n"
+        )).unwrap(),
+        formations: [(1, Formation {
+            name: String::new(), description: String::new(),
+            positions: [(7, None), (2, None), (9, None), (4, None)].into(),
+        })].into(),
+        ..Default::default()
+    };
+    let economy = initial_state(&initial_sources).unwrap();
+    let initial = initial_quest_parties(&initial_sources, &economy, 1).unwrap();
+    assert_eq!(initial["schema_version"], 6);
+    assert_eq!(initial["revision"], 1);
+    let parties = initial["parties"].as_array().unwrap();
+    assert_eq!(parties.len(), 8);
+    for (index, party) in parties.iter().enumerate() {
+        assert_eq!(
+            party,
+            &json!({"party_id":index + 1,"party_name":"","formation_id":1,"members":[
+                {"owned_instance_id":1,"character_id":1001,"position_no":2},
+                {"owned_instance_id":2,"character_id":1003,"position_no":4},
+                {"owned_instance_id":3,"character_id":1009,"position_no":7}
+            ]})
+        );
+    }
+    let mut missing_owned = economy.clone();
+    missing_owned["owned_characters"][1] =
+        json!({"owned_instance_id":0,"character_id":0,"level":0,"limit_break":0});
+    assert!(initial_quest_parties(&initial_sources, &missing_owned, 1).is_err());
     let ability = |effect: &str| AbilitySource {
         effect: effect.into(),
         allowed_attributes: vec![0],

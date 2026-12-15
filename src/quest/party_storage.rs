@@ -1,7 +1,86 @@
 use super::party::MAX_REVISION;
+use crate::assets::{character_source::base_character_id, game_assets::Sources};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const REVISION_CONFLICT: &str = "編成の保存状態が変更されています。";
+
+const INITIAL_FORMATION_ID: u32 = 1;
+const INITIAL_MEMBER_COUNT: usize = 3;
+const SAVED_PARTY_COUNT: u32 = 8;
+const PLACEMENT_SCHEMA_VERSION: u32 = 6;
+
+pub fn initial_quest_parties(
+    sources: &Sources,
+    economy: &Value,
+    revision: u64,
+) -> Result<Value, String> {
+    if !(1..=MAX_REVISION).contains(&revision) {
+        return Err("Invalid Quest party collection revision".into());
+    }
+    let formation = sources
+        .formations
+        .get(&INITIAL_FORMATION_ID)
+        .ok_or("Missing default Quest Formation")?;
+    let positions: Vec<_> = formation
+        .positions
+        .keys()
+        .copied()
+        .take(INITIAL_MEMBER_COUNT)
+        .collect();
+    if positions.len() != INITIAL_MEMBER_COUNT {
+        return Err("Default Quest Formation has too few available positions".into());
+    }
+    let characters: BTreeSet<_> = sources
+        .characters
+        .iter()
+        .filter(|(_, master)| master.bp == 0)
+        .map(|(&id, _)| id)
+        .collect();
+    if characters.len() != INITIAL_MEMBER_COUNT
+        || characters
+            .iter()
+            .copied()
+            .map(base_character_id)
+            .collect::<BTreeSet<_>>()
+            .len()
+            != INITIAL_MEMBER_COUNT
+    {
+        return Err("Invalid default Quest Character set".into());
+    }
+    let inventory = super::storage::owned_inventory(economy)?
+        .as_array()
+        .ok_or("Invalid Quest inventory")?;
+    let mut instances = BTreeMap::new();
+    for slot in inventory {
+        let Some(id) = slot["character_id"]
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .filter(|id| characters.contains(id))
+        else {
+            continue;
+        };
+        let instance = slot["owned_instance_id"]
+            .as_u64()
+            .ok_or("Invalid owned instance")?;
+        if instances.insert(id, instance).is_some() {
+            return Err("Duplicate default Quest Character instance".into());
+        }
+    }
+    if instances.len() != INITIAL_MEMBER_COUNT {
+        return Err("Missing owned default Quest Character".into());
+    }
+    let members: Vec<_> = instances.into_iter().zip(positions).map(
+        |((character_id, owned_instance_id), position_no)| {
+            json!({"owned_instance_id":owned_instance_id,"character_id":character_id,"position_no":position_no})
+        },
+    ).collect();
+    let parties: Vec<_> = (1..=SAVED_PARTY_COUNT).map(|party_id|
+        json!({"party_id":party_id,"party_name":"","formation_id":INITIAL_FORMATION_ID,"members":members})
+    ).collect();
+    Ok(json!({"schema_version":PLACEMENT_SCHEMA_VERSION,"revision":revision,"parties":parties}))
+}
+
 pub fn edit_members(input: &str) -> Result<Value, String> {
     let (mut party, action, positions): (Draft, Edit, Vec<u8>) =
         serde_json::from_str(input).map_err(|error| error.to_string())?;
