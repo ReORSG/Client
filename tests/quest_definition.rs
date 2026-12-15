@@ -203,6 +203,21 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         Ok(false)
     );
     assert_eq!(started["story_read_flags"]["11101"], true);
+    use reorsg_client::quest::progress::carry_story_quest_return_on_continue;
+    let mut continued = started.clone();
+    continued["quest_entry_pending"] = json!({"old_run_id":1,"new_run_id":3,"quest_id":11101});
+    carry_story_quest_return_on_continue(&mut continued);
+    assert_eq!(
+        continued["quest_return_pending"],
+        started["quest_return_pending"]
+    );
+    continued["quest_entry_pending"]["old_run_id"] = json!(2);
+    carry_story_quest_return_on_continue(&mut continued);
+    assert_eq!(continued["quest_return_pending"]["run_id"], 3);
+    assert_eq!(
+        continued["quest_return_pending"]["selection"],
+        started["quest_return_pending"]["selection"]
+    );
     let unrelated = reorsg_client::quest::storage::apply(
         started.clone(),
         "finalize",

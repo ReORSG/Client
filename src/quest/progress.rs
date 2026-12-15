@@ -142,6 +142,23 @@ struct StoryQuestReturn {
     selection: serde_json::Map<String, Value>,
 }
 
+/// Apply only to the state produced by a successful Continue commit.
+pub fn carry_story_quest_return_on_continue(economy: &mut Value) {
+    let Ok(context) = StoryQuestReturn::deserialize(&economy[QUEST_RETURN_PENDING]) else {
+        return;
+    };
+    let entry = &economy["quest_entry_pending"];
+    let Some(new_run_id) = positive_safe_u64(&entry["new_run_id"]) else {
+        return;
+    };
+    if entry["old_run_id"] == context.run_id
+        && entry["quest_id"] == context.quest_id
+        && new_run_id > context.run_id
+    {
+        economy[QUEST_RETURN_PENDING]["run_id"] = serde_json::json!(new_run_id);
+    }
+}
+
 pub(crate) fn take_story_quest_return(
     economy: &mut Value,
     run_id: u64,
