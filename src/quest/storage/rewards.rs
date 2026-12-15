@@ -285,6 +285,11 @@ fn saved_episode_points(state: &Value, id: &str) -> u64 {
         .unwrap_or(0)
 }
 
+fn allocated_reward_run(state: &Value, run: &Value) -> Option<u64> {
+    let next = count(&state["next_run_id"])?;
+    count(run).filter(|&id| id < next)
+}
+
 pub(super) fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static str> {
     receive_with_reductions(state, run, None)
 }
@@ -295,7 +300,7 @@ fn receive_with_reductions(
     recovery: Option<RecoveryPlan>,
 ) -> Result<Value, &'static str> {
     let requested_run = run;
-    let run = count(run).ok_or("確定したQuest結果がありません")?;
+    let run = allocated_reward_run(state, run).ok_or("確定したQuest結果がありません")?;
     let key = run.to_string();
     let result = &state["results"][&key];
     if result["quest_run_id"] != *requested_run
@@ -307,6 +312,7 @@ fn receive_with_reductions(
     if result["reward_applied"] == true {
         return read_applied_reward(state, requested_run, false);
     }
+    validate_history_reward(result)?;
     if applied(state, run)? {
         return Err("Quest Run reward was already applied");
     }
@@ -375,16 +381,19 @@ pub(super) fn recovery_plan(state: &Value, run: &Value) -> Result<Value, &'stati
 }
 
 fn build_recovery_plan(state: &Value, run: &Value) -> Result<Option<RecoveryPlan>, &'static str> {
-    let id = count(run).ok_or("Invalid reward Run")?;
+    let id = allocated_reward_run(state, run).ok_or("Invalid reward Run")?;
     let result = &state["results"][id.to_string()];
     let revision =
         incrementable_safe_u64(&state["offline_balance_revision"]).ok_or("保存世代の上限です")?;
-    if result["result_finalized"] != true
+    if result["quest_run_id"] != *run
+        || result["outcome"] == "defeat"
+        || result["result_finalized"] != true
         || result["reward_applied"] != false
         || applied(state, id)?
     {
         return Err("受取待ちのQuest結果がありません");
     }
+    validate_history_reward(result)?;
     validate_fixed_reward_eligibility(
         state,
         &result["quest_id"],
@@ -478,7 +487,7 @@ pub(super) fn read_applied_reward(
     require_acknowledgment: bool,
 ) -> Result<Value, &'static str> {
     let error = "このQuest報酬は既に更新されました。";
-    let id = count(run).ok_or(error)?;
+    let id = allocated_reward_run(state, run).ok_or(error)?;
     let result = results(state)?.get(&id.to_string()).ok_or(error)?;
     if result["quest_run_id"] != *run
         || result["result_finalized"] != true
@@ -504,10 +513,8 @@ pub(super) fn pending_reward(state: &Value) -> Result<Value, &'static str> {
         .filter(|(_, result)| result["result_finalized"] == true && is_unacknowledged(result))
         .min_by_key(|(_, result)| integer(&result["quest_run_id"]).unwrap_or(MAX_SAFE));
     if let Some((key, result)) = pending {
-        let id = count(&result["quest_run_id"])
-            .filter(|id| {
-                id.to_string() == *key && *id < integer(&state["next_run_id"]).unwrap_or(0)
-            })
+        let id = allocated_reward_run(state, &result["quest_run_id"])
+            .filter(|id| id.to_string() == *key)
             .ok_or("Invalid pending Quest Run identity")?;
         validate_history_reward(result)?;
         let received = result["reward_applied"] == true;
