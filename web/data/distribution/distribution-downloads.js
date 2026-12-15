@@ -15,7 +15,11 @@ export async function restoreActiveManifestFile(build, path, bytes, signal) {
   return storeStaticFile(parts, bytes, entry, "manifest", signal);
 }
 
-export async function verifyActiveDistribution(build, entries, cache, baseUrl, signal) {
+export async function verifyActiveDistribution(build, entries, cache, baseUrl, signal, onProgress) {
+  signal?.throwIfAborted();
+  const task = "保存済みの配布ファイルを再検証中";
+  onProgress?.(task, 0, entries.length);
+  let verified = 0;
   for (const entry of entries) {
     signal?.throwIfAborted();
     const file = await readOpfsFileIfPresent(buildStorageParts(build.id, entry.path));
@@ -23,7 +27,9 @@ export async function verifyActiveDistribution(build, entries, cache, baseUrl, s
     const stored = await verifiedBytes(file, entry, "static");
     if (!stored.ok) return stored;
     const cached = await verifyCachedStaticFile(cache, new URL("./" + entry.path, baseUrl), entry, "static");
+    signal?.throwIfAborted();
     if (!cached.ok) return cached;
+    onProgress?.(task, ++verified, entries.length);
   }
   signal?.throwIfAborted();
   return ok(null);

@@ -137,12 +137,15 @@ export async function prepareStartupGameData({
         return incompleteInitialDistribution(publication, initiallyPrepared.failures);
       const dictionary = await recoveryAssets.assetImportDictionaryGeneration();
       initialResources = trackInitialResources(recoveryAssets, signal);
+      let startupProgress = onProgress;
       initialResources.registerAssetCheck(async () => {
         if (dictionary === null || dictionary !== await recoveryAssets.assetImportDictionaryGeneration() ||
             !await isActiveBuildWritable(activeBuild))
           return fail("初回確認中に配布データまたは素材辞書が変更されました。");
         if (verifyDistributionPublication) {
-          const verified = await verifyDistributionPublication(signal);
+          const progress = startupProgress;
+          startupProgress = undefined;
+          const verified = await verifyDistributionPublication(signal, progress);
           if (!verified.ok) return verified;
         }
         // Every mode requires the same starter characters, formation and leader rank.

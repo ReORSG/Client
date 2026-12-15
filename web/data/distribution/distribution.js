@@ -126,8 +126,9 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       distribution.publication = {stored:manifest.files.length - unavailable.size, total:manifest.files.length};
       distribution.publicationFailures = [...unavailable.values()];
       const manifestEntry = {path:manifestPath, size_bytes:manifestBytes.byteLength, sha256:manifestHash};
-      distribution.verifyPublication = checkSignal =>
-        verifyActiveDistribution(activeBuild, [manifestEntry, ...manifest.files], cache, baseUrl, checkSignal);
+      distribution.verifyPublication = (checkSignal, onVerificationProgress) =>
+        verifyActiveDistribution(activeBuild, [manifestEntry, ...manifest.files], cache, baseUrl, checkSignal,
+          onVerificationProgress);
     }
     if (reuseActive) {
       if (activeBuild) {
