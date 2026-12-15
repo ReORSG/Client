@@ -16,6 +16,7 @@ export class SceneView {
   #animationLifecycle = new AbortController();
   #pagePresent = true;
   #pendingInvalidations;
+  #preparations = new Set();
 
   constructor(renderer, assets, {
     setLoading = () => {},
@@ -50,6 +51,17 @@ export class SceneView {
     this.onAssetInvalidated = event => {
       const {detail} = event;
       this.audio?.invalidateAsset?.(detail);
+      for (const preparation of this.#preparations) {
+        for (const reference of preparation.plannedReferences) {
+          const reads = preparation.models.get(reference)?.assetReads ?? preparation.audioReads?.get(reference);
+          if (!reads?.completed?.has(detail.path)) continue;
+          preparation.assetFailure ??= {
+            ...fail(reference + ": 準備中に素材が変更されました。"), scene:preparation.scene.scene,
+            reference, path:detail.path, code:"SCENE_REQUIRED_ASSET_UNAVAILABLE",
+          };
+          break;
+        }
+      }
       const state = this.current;
       if (!state || state.disposed) return;
       if (this.#pendingInvalidations?.state === state) {
@@ -158,7 +170,7 @@ export class SceneView {
     return ok(null);
   }
   async prepare(scene,ticket,{assets=this.assets,criticalOnly=false,bgm,signal,bindPreparation}={}) {
-    const state={scene,ticket,assets,signal,core:new (rustCore().SceneViewCore)(),models:new Map(),ready:new Set(),images:new Set(),animations:new Set(),audio:new Map(),disposed:false,groups:new Map(),overrides:new Map()};
+    const state={scene,ticket,assets,signal,core:new (rustCore().SceneViewCore)(),models:new Map(),ready:new Set(),images:new Set(),animations:new Set(),audio:new Map(),disposed:false,groups:new Map(),overrides:new Map(),plannedReferences:new Set()};
     try {
       const selected = this.selectBgm(scene, bgm);
       if (!selected.ok) {
@@ -170,6 +182,8 @@ export class SceneView {
       const planArguments = [{critical:scene.critical, prefetch:scene.prefetch},
         selected.value, criticalOnly, this.requireVisibleAssets];
       const plan = this.logic(state, "loadPlan", ...planArguments);
+      state.plannedReferences = new Set([...plan.models, ...plan.audio]);
+      if (assets.assetEvents === this.assets.assetEvents) this.#preparations.add(state);
       if (plan.groupVisibility) state.groupVisibility = new Map(plan.groupVisibility);
       for (const reference of plan.models) this.load(state, state.models.get(reference));
       for (const reference of plan.audio) prepareSceneAudio(state, reference);
@@ -199,6 +213,10 @@ export class SceneView {
           await this.dispose(state);
           return prepared;
         }
+      }
+      if (state.assetFailure) {
+        await this.dispose(state);
+        return state.assetFailure;
       }
       return ok(state);
     }catch(error){await this.dispose(state);return fail(error.message);}
@@ -239,6 +257,7 @@ export class SceneView {
         !nodes.some(node => node.ref === pressedReference && node.interactive)) this.cancelPointer();
   }
   commit(state, _previous, drawCurrent) {
+    if (state.assetFailure) return state.assetFailure;
     if(state.disposed||this.renderer.lost)return fail("Scene is no longer drawable");
     const old=this.current,oldDynamic=this.dynamic,oldField=this.questField;
     const pendingEffects = [];
@@ -259,6 +278,7 @@ export class SceneView {
       }
       return fail(error.message);
     }
+    this.#preparations.delete(state);
     if (state.scene.scene === "loading") state.firstDrawAt = performance.now();
     for(const video of [...this.videos])video.stop();this.videos.clear();this.dynamic.clear();
     old?.bgmRequest?.abort();
@@ -277,6 +297,7 @@ export class SceneView {
     return ok(null);
   }
   async dispose(state) {
+    this.#preparations.delete(state);
     if(state.disposed)return;
     state.disposed=true;state.core.free();
     state.preparedBgm?.dispose();
@@ -366,6 +387,7 @@ export class SceneView {
     this.dynamic.clear();
     this.questField = null;
     this.input.destroy();
+    for (const state of this.#preparations) this.dispose(state);
     if (this.current) this.dispose(this.current);
     this.current = null;
     this.renderer.destroy();
