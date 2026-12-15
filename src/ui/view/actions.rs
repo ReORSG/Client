@@ -1,12 +1,35 @@
 use super::View;
 use crate::serialization::value::Outcome;
+use scene_logic::scroll::{GroupCommand, apply_group_commands};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+fn scroll_commands(events: &Value) -> Result<Vec<(&str, GroupCommand)>, &'static str> {
+    events
+        .as_array()
+        .ok_or("Invalid scroll events")?
+        .iter()
+        .map(|event| {
+            let group = event["group"].as_str().ok_or("Invalid scroll event")?;
+            let command = match event["type"].as_str() {
+                Some("show_scroll_group") => GroupCommand::Show,
+                Some("hide_scroll_group") => GroupCommand::Hide,
+                Some("toggle_scroll_group") => GroupCommand::Toggle,
+                _ => return Err("Unsupported button event"),
+            };
+            Ok((group, command))
+        })
+        .collect()
+}
+
 impl View {
     pub(super) fn validate_events(&self, scene: &Value) -> Result<(), &'static str> {
+        let groups = self
+            .groups
+            .keys()
+            .map(|name| (name.as_str(), false))
+            .collect();
         for (reference, model) in &self.models {
-            let mut seen = BTreeSet::new();
             let mut shown = BTreeSet::new();
             if let Some(se) = model["data"]["se"].as_str().filter(|s| !s.is_empty())
                 && scene["assets"]["se"].get(se).is_none()
@@ -14,24 +37,22 @@ impl View {
                 return Err("Unknown Scene SE");
             }
             if let Some(events) = model["data"]["events"].as_array() {
+                if model["kind"] == "button" {
+                    let commands = scroll_commands(&model["data"]["events"])
+                        .map_err(|_| "Invalid button scroll event")?;
+                    apply_group_commands(
+                        &groups,
+                        &mut BTreeMap::new(),
+                        model["group"].as_str(),
+                        &commands,
+                    )
+                    .map_err(|_| "Invalid button scroll event")?;
+                    continue;
+                }
                 for event in events {
                     let kind = event["type"].as_str().unwrap_or_default();
                     let group = event["group"].as_str().unwrap_or_default();
                     match model["kind"].as_str() {
-                        Some("button") => {
-                            if ![
-                                "show_scroll_group",
-                                "hide_scroll_group",
-                                "toggle_scroll_group",
-                            ]
-                            .contains(&kind)
-                                || !self.groups.contains_key(group)
-                                || !seen.insert(group)
-                                || (model["group"] == group && kind != "hide_scroll_group")
-                            {
-                                return Err("Invalid button scroll event");
-                            }
-                        }
                         Some("toggle button") => match kind {
                             "hide" | "show_existing" => {
                                 let invalid = if kind == "hide" {
@@ -73,27 +94,18 @@ impl View {
         let pairs: Vec<(String, bool)> =
             serde_json::from_value(visibility["groupVisibility"].clone())
                 .map_err(|_| "Invalid group visibility")?;
-        let groups: std::collections::BTreeMap<String, bool> = pairs.into_iter().collect();
-        let mut pending = self.overrides.clone();
-        let mut seen = BTreeSet::new();
-        for event in events.as_array().ok_or("Invalid scroll events")? {
-            let group = event["group"].as_str().ok_or("Invalid scroll event")?;
-            if !self.groups.contains_key(group) || !seen.insert(group) {
-                return Err("Invalid scroll event");
-            }
-            let value = match event["type"].as_str() {
-                Some("show_scroll_group") => true,
-                Some("hide_scroll_group") => false,
-                Some("toggle_scroll_group") => !pending
-                    .get(group)
-                    .or_else(|| groups.get(group))
-                    .copied()
-                    .unwrap_or(false),
-                _ => return Err("Unsupported button event"),
-            };
-            pending.insert(group.to_owned(), value);
-        }
-        self.overrides = pending;
+        let groups = pairs
+            .iter()
+            .map(|(name, visible)| (name.as_str(), *visible))
+            .collect();
+        let mut pending = BTreeMap::new();
+        apply_group_commands(&groups, &mut pending, None, &scroll_commands(events)?)
+            .map_err(|_| "Invalid scroll event")?;
+        self.overrides.extend(
+            pending
+                .into_iter()
+                .map(|(group, value)| (group.to_owned(), value)),
+        );
         Ok(())
     }
     fn proposed_toggle(

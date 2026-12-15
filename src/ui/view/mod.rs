@@ -3,8 +3,17 @@ mod drawing;
 mod prepare;
 
 use crate::serialization::value::{Outcome, number};
+use scene_logic::scroll::ScrollViewport;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+
+fn group_viewport(group: &Value) -> Option<ScrollViewport> {
+    ScrollViewport::new(
+        [number(&group["px"])?, number(&group["py"])?],
+        [number(&group["width"])?, number(&group["height"])?],
+        [group["scroll_x"].as_bool()?, group["scroll_y"].as_bool()?],
+    )
+}
 
 #[derive(Default)]
 pub struct View {
@@ -110,11 +119,15 @@ impl View {
                     .groups
                     .get_mut(reference)
                     .ok_or("Invalid scroll request")?;
-                // Explicit offsets preserve authored coordinates; no inferred drag bounds.
-                if g["scroll_x"] == true {
+                let view = group_viewport(g).ok_or("Invalid scroll group")?;
+                let [x, y] = view
+                    .position([x, y])
+                    .ok_or("Invalid scroll request")?
+                    .offset();
+                if view.axes[0] {
                     g["x"] = json!(x);
                 }
-                if g["scroll_y"] == true {
+                if view.axes[1] {
                     g["y"] = json!(y);
                 }
                 Ok(Value::Null)

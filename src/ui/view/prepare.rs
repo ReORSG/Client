@@ -1,4 +1,4 @@
-use super::{View, drawing::image_states};
+use super::{View, drawing::image_states, group_viewport};
 use crate::presentation::scene_geometry;
 use crate::serialization::value::{Outcome, number};
 use serde_json::{Value, json};
@@ -156,14 +156,7 @@ impl View {
     fn groups(&mut self, scene: &Value) -> Result<(), &'static str> {
         if let Some(groups) = scene["scroll_groups"].as_object() {
             for (name, data) in groups {
-                if ["px", "py", "width", "height"]
-                    .iter()
-                    .any(|k| number(&data[k]).is_none())
-                    || !number(&data["width"]).is_some_and(|v| (1.0..=7680.0).contains(&v))
-                    || !number(&data["height"]).is_some_and(|v| (1.0..=4320.0).contains(&v))
-                    || !data["scroll_x"].is_boolean()
-                    || !data["scroll_y"].is_boolean()
-                {
+                if group_viewport(data).is_none() {
                     return Err("Invalid scroll group");
                 }
                 for reference in data["members"]

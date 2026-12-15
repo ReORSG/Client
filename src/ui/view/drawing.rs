@@ -1,4 +1,4 @@
-use super::View;
+use super::{View, group_viewport};
 use crate::serialization::value::{Outcome, number};
 use scene_logic::{button::pressed_transform, geometry::Affine};
 use serde_json::{Value, json};
@@ -107,18 +107,22 @@ impl View {
         let mut node = node.clone();
         if let Some(group) = model["group"].as_str() {
             let g = self.groups.get(group).ok_or("Invalid scroll group")?;
-            // Positive scroll X subtracts from scene X; positive scroll Y adds to scene Y.
-            node["matrix"][4] = json!(
-                number(&node["matrix"][4]).ok_or("Invalid matrix")?
-                    - number(&g["x"]).ok_or("Invalid scroll offset")?
-            );
-            node["matrix"][5] = json!(
-                number(&node["matrix"][5]).ok_or("Invalid matrix")?
-                    + number(&g["y"]).ok_or("Invalid scroll offset")?
-            );
-            let width = number(&g["width"]).ok_or("Invalid scroll bounds")?;
-            let height = number(&g["height"]).ok_or("Invalid scroll bounds")?;
-            node["clip"] = json!({"x":number(&g["px"]).ok_or("Invalid scroll bounds")?-width/2.0,"y":number(&g["py"]).ok_or("Invalid scroll bounds")?-height/2.0,"width":width,"height":height});
+            let view = group_viewport(g).ok_or("Invalid scroll bounds")?;
+            let offset = view
+                .position([
+                    number(&g["x"]).ok_or("Invalid scroll offset")?,
+                    number(&g["y"]).ok_or("Invalid scroll offset")?,
+                ])
+                .ok_or("Invalid scroll offset")?;
+            let mut translation = Affine::IDENTITY;
+            translation.0[4] = number(&node["matrix"][4]).ok_or("Invalid matrix")?;
+            translation.0[5] = number(&node["matrix"][5]).ok_or("Invalid matrix")?;
+            let [_, _, _, _, x, y] = offset.move_content(translation).0;
+            node["matrix"][4] = json!(x);
+            node["matrix"][5] = json!(y);
+            let [x, y] = view.rect.origin;
+            let [width, height] = view.rect.size;
+            node["clip"] = json!({"x":x,"y":y,"width":width,"height":height});
         }
         Ok(node)
     }

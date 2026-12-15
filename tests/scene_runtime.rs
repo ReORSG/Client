@@ -1,8 +1,54 @@
 use reorsg_client::ui::runtime::Runtime;
 use reorsg_client::ui::scene::{Scene, Transition};
+use reorsg_client::ui::view::View;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+
+#[test]
+fn scroll_commands_are_atomic_and_disabled_axes_do_not_move_content() {
+    let scene = json!({
+        "assets": {"bgm": {}, "se": {}, "animation": {}, "background": {}, "ui": {
+            "button": {}, "toggle button": {}, "window": {},
+            "image": {"item": {"px":0,"py":0,"sx":1,"sy":1,"rotate":0}}
+        }},
+        "asset_order": ["ui.image.item"], "critical": [], "prefetch": [],
+        "scroll_groups": {"items": {"px":7,"py":9,"width":100,"height":80,
+            "scroll_x":true,"scroll_y":false,"members":["ui.image.item"]}}
+    });
+    let mut view = View::default();
+    view.call("initialize", &json!([scene])).unwrap();
+    let before = view.snapshot();
+    assert!(
+        view.call(
+            "events",
+            &json!([[
+                {"type":"hide_scroll_group","group":"items"},
+                {"type":"show_scroll_group","group":"items"}
+            ]])
+        )
+        .is_err()
+    );
+    assert_eq!(view.snapshot(), before);
+    let toggle = json!([[{"type":"toggle_scroll_group","group":"items"}]]);
+    view.call("events", &toggle).unwrap();
+    assert_eq!(view.snapshot()["overrides"]["items"], false);
+    view.call("events", &toggle).unwrap();
+    assert_eq!(view.snapshot()["overrides"]["items"], true);
+
+    view.call("scroll", &json!(["items", 300, 80])).unwrap();
+    let node = view
+        .call(
+            "scrollNode",
+            &json!(["ui.image.item", {"matrix":[1,0,0,1,20,30]}]),
+        )
+        .unwrap();
+    assert_eq!(node["matrix"], json!([1, 0, 0, 1, -280.0, 30.0]));
+    assert_eq!(
+        node["clip"],
+        json!({"x":-43.0,"y":-31.0,"width":100.0,"height":80.0})
+    );
+}
 
 #[test]
 fn title_removes_gameplay_buttons_and_their_scene_references() {
