@@ -811,16 +811,21 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
   const hash = createHash("sha256").update(raw).digest("hex");
   const cacheName = "reorsg-build-candidate-" + hash;
   let cachedManifestBytes = raw;
+  let unreadableApp = false;
   const context = createContext({
     URL, Response, TextDecoder, crypto:globalThis.crypto, indexedDB:{},
     self:{location:new URL("sw.js", scope), addEventListener(){},
-      reorsgClientBuildState:async () => ({active:{cacheName}})},
+      registration:{scope}, reorsgClientBuildState:async () => ({active:{cacheName}})},
     caches:{has:async () => false, open:async name => ({
       match:async url => {
         assert.equal(name, cacheName);
         if (url === scope + "static_manifest.json")
           return cachedManifestBytes === null ? undefined : new Response(cachedManifestBytes);
-        if (url === scope + "app.js") return new Response(app);
+        if (url === scope + "app.js") return unreadableApp
+          ? new Response(new ReadableStream({start(controller) {
+            controller.error(new Error("Cached body could not be read"));
+          }}))
+          : new Response(app);
         if (url === scope + "unlisted.js") return new Response("unlisted cached program");
       },
       put:async () => assert.fail("Serving a fixed Build must not rewrite the cache"),
@@ -847,10 +852,15 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
   assert.equal((await fetchFixed("builds/43/app.js")).type, "error");
   assert.equal((await fetchFixed("builds/42/missing.js")).type, "error");
   const directory = {getDirectoryHandle:async () => directory, getFileHandle:async name => {
+    if (name === "app.js") return {getFile:async () => new Blob([app])};
     assert.equal(name, "static_manifest.json");
     return {getFile:async () => new Blob([raw])};
   }};
   context.self.navigator = {storage:{getDirectory:async () => directory}};
+  unreadableApp = true;
+  const restoredApp = await fetchFixed("builds/42/app.js");
+  assert.equal(restoredApp.headers.get("Content-Type"), "text/javascript");
+  assert.equal(await restoredApp.text(), app);
   cachedManifestBytes = null;
   assert.equal(await (await fetchFixed("builds/42/app.js")).text(), app);
   assert.equal(cachedManifestBytes, null);

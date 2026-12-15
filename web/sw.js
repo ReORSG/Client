@@ -111,9 +111,15 @@ async function verifiedBootEntry(cache, entry) {
 }
 async function verifiedCachedBootResponse(response, entry) {
   if (!response?.ok) return null;
-  const body = await response.clone().blob();
-  if (body.size !== entry.size_bytes) return null;
-  if (await sha256(await body.arrayBuffer()) !== entry.sha256) return null;
+  let bytes;
+  try {
+    const body = await response.clone().blob();
+    if (body.size !== entry.size_bytes) return null;
+    bytes = await body.arrayBuffer();
+  } catch {
+    return null;
+  }
+  if (await sha256(bytes) !== entry.sha256) return null;
   const contentType = FIXED_BUILD_EXECUTABLE_TYPES.get(entry.kind);
   if (!contentType || response.headers.get("Content-Type") === contentType) return response;
   const verified = new Response(response.body, {
