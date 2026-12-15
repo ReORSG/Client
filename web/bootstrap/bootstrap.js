@@ -724,16 +724,16 @@ async function showQuestRecovery(recovery, autoReceive = true) {
     action = () => recovery.discard(inspected.checkpointDigest, kind);
   } else if (kind === "reward") {
     const received = result.reward_applied === true;
-    summary = received ? "確定済みの報酬は受け取り済みです。" : "受け取り待ちの確定報酬があります。";
-    questAction.textContent = received ? "受取済みの報酬を確認する" : "報酬の受取を再試行";
-    renderQuestRewards(result);
-    action = current => recoverQuestReward(recovery, result.quest_run_id, received, current);
     if (!received && autoReceive) {
       const completed = await recovery.reward(result.quest_run_id, false, null,
         () => questAction.hidden && questAction.onclick === null);
       if (completed.ok) return showQuestRecovery(recovery, false);
       receiveFailure = completed;
     }
+    summary = received ? "確定済みの報酬は受け取り済みです。" : "受け取り待ちの確定報酬があります。";
+    questAction.textContent = received ? "受取済みの報酬を確認する" : "報酬の受取を再試行";
+    renderQuestRewards(result);
+    action = current => recoverQuestReward(recovery, result.quest_run_id, received, current);
   } else {
     const cleared = "再開・再挑戦・報酬受け取りを待っているクエストはありません。";
     status.textContent = replacement ? `${cleared} 候補Buildの適用条件を再確認できます。` : cleared;
