@@ -4,9 +4,22 @@ import {applyDictionaryObsoleteFiles} from "../dictionary/dictionary-relocation-
 import {dictionaryObsoletePaths} from "../dictionary/dictionary-relocation-recovery.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "../storage/asset-writer-state.js";
 
-async function clearJournal(id) {
+function matchesDictionary(dictionary, expected) {
+  return dictionary && expected && dictionary.generation_id === expected.generation_id &&
+    dictionary.dictionary_version === expected.dictionary_version &&
+    dictionary.manifest_sha256 === expected.manifest_sha256;
+}
+
+async function clearRestoredJournal(journal, active) {
   await reorsgClientBuildState(state => {
-    if (state.dictionaryJournal?.id === id) return {...state, dictionaryJournal:null};
+    const current = state.active;
+    const currentJournal = state.dictionaryJournal;
+    if (state.pending || !currentJournal || currentJournal.id !== journal.id ||
+        currentJournal.owner !== journal.owner || !current || current.id !== active.id ||
+        current.manifestHash !== active.manifestHash || current.cacheName !== active.cacheName ||
+        current.active_revision !== active.active_revision || !matchesDictionary(current.dictionary, active.dictionary))
+      throw new Error("復旧中に使用中のBuildまたは素材辞書の更新記録が変更されました。");
+    return {...state, dictionaryJournal:null};
   });
 }
 
@@ -15,17 +28,13 @@ export async function recoverBuildDictionary({locked = false} = {}) {
   const restore = async () => {
     const {active, pending, dictionaryJournal:journal} = await reorsgClientBuildState();
     if (pending || !journal) return;
-    const previous = journal.plan?.previous;
-    const dictionary = active?.dictionary;
-    if (!dictionary || !previous || dictionary.generation_id !== previous.generation_id ||
-        dictionary.dictionary_version !== previous.dictionary_version ||
-        dictionary.manifest_sha256 !== previous.manifest_sha256)
+    if (!matchesDictionary(active?.dictionary, journal.plan?.previous))
       throw new Error("中断した辞書更新の復旧記録と使用中の素材辞書が一致しません。");
     await verifyAssetWriterStopped();
     const paths = await dictionaryObsoletePaths(journal.plan, journal.id);
     await trackDestinationWrites(await allocateLocalId("operation_id"), paths,
       () => applyDictionaryObsoleteFiles(journal.plan, journal.id, "restore"));
-    await clearJournal(journal.id);
+    await clearRestoredJournal(journal, active);
   };
   if (locked) await restore();
   else if ((await reorsgClientBuildState()).dictionaryJournal)
