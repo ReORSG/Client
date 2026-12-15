@@ -30,6 +30,7 @@ pub(super) fn reward_capacity_failure(
     state: &Value,
     bounds: &Value,
 ) -> Result<Option<Value>, String> {
+    validate_saved_balances(state)?;
     let revision = integer(&state["offline_balance_revision"]).ok_or("Invalid balance revision")?;
     if revision >= MAX_SAFE {
         return Ok(Some(json!({"reason":"revision_limit"})));
