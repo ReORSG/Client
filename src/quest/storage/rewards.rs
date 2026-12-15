@@ -232,10 +232,14 @@ pub(super) fn validate_history_reward(result: &Value) -> Result<(), &'static str
             return Err(invalid);
         }
         for (field, key) in [("items", "item_id"), ("episode", "character_id")] {
+            let mut reduced_ids = BTreeSet::new();
             for entry in reductions[field].as_array().ok_or(invalid)? {
-                count(&entry[key])
+                let id = count(&entry[key])
                     .and_then(|id| u32::try_from(id).ok())
                     .ok_or(invalid)?;
+                if !reduced_ids.insert(id) {
+                    return Err(invalid);
+                }
                 let before = integer(&entry["before"]).ok_or(invalid)?;
                 count(&entry["reduction"])
                     .filter(|reduction| *reduction <= before)
