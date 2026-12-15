@@ -38,6 +38,13 @@ fn xml_dictionary_and_base64_preserve_binary_data() {
         json!({"image":[0,1,2,255]})
     );
     assert!(plist::xml_tree(&json!({"tag":"dict","children":[key,value,key,value]})).is_err());
+    let number = json!({"tag":"integer","text":"0x10","children":[]});
+    let flag = json!({"tag":"true","children":[]});
+    assert_eq!(
+        plist::xml_tree(&json!({"tag":"array","children":[number,flag]})).unwrap(),
+        json!([16.0, true])
+    );
+    assert!(plist::xml_tree(&json!({"tag":"string","text":"value","children":[flag]})).is_err());
     for invalid in ["A", "AA=", "====", "AA!A"] {
         assert!(plist::base64(invalid).is_err());
     }

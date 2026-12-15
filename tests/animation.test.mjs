@@ -216,12 +216,18 @@ test("Rust widgets preserve node identity, interpolation and parent opacity", ()
   assert.throws(() => parseWidgets(root), /ambiguous/);
 });
 
-test("Rust plist adapters decode binary values and atlas geometry", () => {
+test("Rust plist adapters decode binary and XML values and atlas geometry", () => {
   const bytes = new Uint8Array(43), view = new DataView(bytes.buffer);
   bytes.set(new TextEncoder().encode("bplist00")); bytes.set([0x51,97,8],8);
   bytes[17] = 1; bytes[18] = 1; view.setBigUint64(19,1n); view.setBigUint64(35,10n);
   assert.equal(parsePlist(bytes.buffer), "a");
   assert.deepEqual(base64("AAEC/w=="), Uint8Array.of(0,1,2,255));
+  const xml = {tag:"dict",children:[
+    {tag:"key",text:"image",children:[]},
+    {tag:"data",text:"AAEC/w==",children:[]},
+  ]};
+  assert.deepEqual(JSON.parse(core.parse_xml_plist_tree(JSON.stringify(xml))).value,
+    {image:[0,1,2,255]});
   const parsed = JSON.parse(core.animation("atlasFrames", JSON.stringify([{hero:{frame:"{0,0,4,8}",sourceSize:"{10,12}"}}])));
   assert.equal(parsed.ok, true);
   assert.equal(parsed.value[0][1].ox, 3);

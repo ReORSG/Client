@@ -57,46 +57,26 @@ pub fn decimal(text: &str) -> Result<f64, &'static str> {
     }
 }
 pub fn xml_tree(node: &Value) -> Result<Value, &'static str> {
-    let tag = node["tag"].as_str().ok_or("Invalid plist element")?;
-    let text = node["text"].as_str().unwrap_or_default();
-    let children = node["children"]
-        .as_array()
-        .ok_or("Invalid plist children")?;
-    match tag {
-        "dict" => {
-            if !children.len().is_multiple_of(2) {
-                return Err("Invalid plist dictionary");
-            }
-            let mut value = Map::new();
-            for [key, item] in children.as_chunks::<2>().0 {
-                let name = key["text"].as_str().ok_or("Invalid plist key")?;
-                if key["tag"] != "key" || value.contains_key(name) {
-                    return Err("Invalid plist key");
-                }
-                value.insert(name.to_owned(), xml_tree(item)?);
-            }
-            Ok(Value::Object(value))
-        }
-        "array" => children
-            .iter()
-            .map(xml_tree)
-            .collect::<Result<Vec<_>, _>>()
-            .map(|v| json!(v)),
-        "string" => Ok(json!(text)),
-        "integer" | "real" => {
-            if text.trim().is_empty() {
-                return Err("Invalid plist number");
-            }
-            let n = decimal(text)?;
-            if tag == "integer" && (n.fract() != 0.0 || n.abs() > MAX_SAFE_INTEGER as f64) {
-                return Err("Invalid plist number");
-            }
-            Ok(json!(n))
-        }
-        "true" => Ok(json!(true)),
-        "false" => Ok(json!(false)),
-        "data" => Ok(json!(base64(text)?)),
-        _ => Err("Unsupported plist element"),
+    scene_logic::plist::xml_tree(node).map(|value| xml_value(&value))
+}
+
+// The existing browser atlas adapter consumes JSON and expects plist data as byte arrays.
+fn xml_value(value: &scene_logic::plist::Value) -> Value {
+    use scene_logic::plist::Value as Plist;
+    match value {
+        Plist::Null => Value::Null,
+        Plist::Boolean(value) => json!(value),
+        Plist::Integer(value) => json!(*value as f64),
+        Plist::Real(value) => json!(value),
+        Plist::Data(bytes) => json!(bytes),
+        Plist::String(value) => json!(value),
+        Plist::Array(values) => Value::Array(values.iter().map(|value| xml_value(value)).collect()),
+        Plist::Object(entries) => Value::Object(
+            entries
+                .iter()
+                .map(|(key, value)| (key.clone(), xml_value(value)))
+                .collect(),
+        ),
     }
 }
 

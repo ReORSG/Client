@@ -6,8 +6,8 @@ function decoded(text) {
   return result.value;
 }
 function tree(node) {
-  return {tag:node.tagName,text:node.textContent,
-    children:[...node.children].map(tree)};
+  const children = [...node.children].map(tree);
+  return {tag:node.tagName, text:children.length === 0 ? node.textContent : "", children};
 }
 export function base64(text) {
   try { return rustCore().decode_plist_base64(text); }
