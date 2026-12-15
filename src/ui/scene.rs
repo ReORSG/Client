@@ -1,3 +1,4 @@
+use scene_logic::transition::{Route as SharedRoute, RouteError, Transition as SharedTransition};
 use scene_logic::{document::SceneDocument, transition::SceneName};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -5,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Deref, DerefMut};
 
 pub const SCENE_VERSION: u32 = scene_logic::migration::CURRENT_SCENE_VERSION;
-pub const MAX_SCENE_ID: u64 = (1_u64 << 48) - 1;
+pub use scene_logic::index::MAX_SCENE_ID;
 const MAX_ASSETS: usize = 1000;
 const MAX_ASSET_DEPTH: usize = 8;
 
@@ -580,49 +581,49 @@ pub fn select_bgm(registry: &Value, requested: Option<&str>) -> Result<Value, &'
 
 impl Transition {
     pub fn validate(&self) -> Result<(), String> {
+        self.with_shared(|_| Ok(()))
+    }
+
+    fn with_shared<T>(
+        &self,
+        operation: impl FnOnce(SharedTransition<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
         match self {
-            Self::Normal { scene } if valid_name(scene) => Ok(()),
-            Self::Conditional { routes } => {
-                const MAX_ROUTES: usize = 64;
-                const MAX_CONDITION_BYTES: usize = 128;
-                let mut names = BTreeSet::new();
-                if routes.is_empty() || routes.len() > MAX_ROUTES {
-                    return Err("invalid routes".into());
-                }
-                for route in routes {
-                    if !valid_name(&route.scene)
-                        || route.condition.is_empty()
-                        || route.condition.len() > MAX_CONDITION_BYTES
-                        || !route
-                            .condition
-                            .bytes()
-                            .all(|c| c.is_ascii_alphabetic() || c == b'_')
-                        || !names.insert(&route.condition)
-                    {
-                        return Err("invalid conditional route".into());
-                    }
-                }
-                Ok(())
+            Self::Normal { scene } => {
+                let scene = SceneName::new(scene).ok_or("invalid scene destination")?;
+                operation(SharedTransition::normal(scene))
             }
-            _ => Err("invalid scene destination".into()),
+            Self::Conditional { routes } => {
+                let routes = routes
+                    .iter()
+                    .map(|route| {
+                        Ok(SharedRoute {
+                            scene: SceneName::new(&route.scene)
+                                .ok_or("invalid conditional route")?,
+                            condition: &route.condition,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, &str>>()?;
+                let transition =
+                    SharedTransition::conditional(&routes).map_err(|error| match error {
+                        RouteError::InvalidCount => "invalid routes",
+                        _ => "invalid conditional route",
+                    })?;
+                operation(transition)
+            }
         }
     }
+
     pub fn resolve(&self, conditions: &BTreeMap<String, bool>) -> Result<Option<String>, String> {
-        self.validate()?;
-        match self {
-            Self::Normal { scene } => Ok(Some(scene.clone())),
-            Self::Conditional { routes } => {
-                for route in routes {
-                    let active = *conditions
-                        .get(&route.condition)
-                        .ok_or_else(|| format!("unbound condition: {}", route.condition))?;
-                    if active {
-                        return Ok(Some(route.scene.clone()));
-                    }
-                }
-                Ok(None)
-            }
-        }
+        self.with_shared(|transition| {
+            transition
+                .resolve(|condition| conditions.get(condition).copied())
+                .map(|scene| scene.map(|name| name.as_str().to_owned()))
+                .map_err(|error| match error {
+                    RouteError::UnboundCondition(name) => format!("unbound condition: {name}"),
+                    _ => "invalid conditional route".into(),
+                })
+        })
     }
 }
 
