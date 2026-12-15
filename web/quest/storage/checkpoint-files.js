@@ -119,6 +119,18 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
     return fail("再開データの保存検証に失敗しました");
   const checked = await validate(text);
   if (!checked.ok) return {...fail("再開データの保存検証に失敗しました"), ...checked};
+  if (partyId != null) {
+    const bound = await boundary(() => offlineTransaction((state, control) => {
+      if (current && !current()) throw new Error(expiredCheckpointWrite);
+      if (state?.story_viewing_pending == null) return {};
+      const generation = deletionPolicy("guard", control, null);
+      const result = JSON.parse(rustCore().bind_story_checkpoint_candidate(
+        JSON.stringify(state), JSON.stringify(generation), JSON.stringify(partyId), text));
+      if (!result.ok) throw new Error(result.error);
+      return result.value === null ? {} : {state:result.value};
+    }, true));
+    if (!bound.ok) return bound;
+  }
   if (previousBytes !== null) {
     await writeFile(directory, checkpointBackup, previousBytes);
     if (!await checkpointBytesMatch(directory, checkpointBackup, previousBytes))

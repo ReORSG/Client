@@ -158,10 +158,21 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let mut in_progress = pending;
     assert!(cancel_completed_story_viewing(&mut in_progress, &target(), false).is_err());
     let completed = viewing.clone();
-    use reorsg_client::quest::progress::{bind_story_viewing_run, clear_story_viewing_after_start};
+    use reorsg_client::quest::progress::{
+        bind_story_viewing_checkpoint, bind_story_viewing_run, clear_story_viewing_after_start,
+    };
     let mut started = completed.clone();
     started["next_run_id"] = json!(3);
-    bind_story_viewing_run(&mut started, &target(), 2).unwrap();
+    let durable = json!({"quest_id":11101,"quest_run_id":2});
+    assert!(bind_story_viewing_checkpoint(&mut started, 0, 2, &durable).is_err());
+    assert_eq!(
+        bind_story_viewing_checkpoint(&mut started, 0, 1, &durable),
+        Ok(true)
+    );
+    assert_eq!(
+        bind_story_viewing_checkpoint(&mut started, 0, 1, &durable),
+        Ok(false)
+    );
     assert!(bind_story_viewing_run(&mut started, &target(), 1).is_err());
     assert!(
         clear_story_viewing_after_start(
@@ -171,7 +182,6 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         )
         .is_err()
     );
-    let durable = json!({"quest_id":11101,"quest_run_id":2});
     assert!(!started["story_viewing_pending"].is_null());
     assert_eq!(
         clear_story_viewing_after_start(&mut started, 0, &durable),

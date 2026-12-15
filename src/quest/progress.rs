@@ -231,6 +231,29 @@ pub fn bind_story_viewing_run(
     Ok(())
 }
 
+pub fn bind_story_viewing_checkpoint(
+    economy: &mut Value,
+    generation: u64,
+    party_id: u64,
+    snapshot: &Value,
+) -> Result<bool, String> {
+    if economy[STORY_JOURNAL].is_null() {
+        return Ok(false);
+    }
+    let journal = StoryViewingJournal::deserialize(&economy[STORY_JOURNAL])
+        .map_err(|error| error.to_string())?;
+    let target = &journal.target;
+    if target.generation != generation
+        || target.party_id != party_id
+        || snapshot["quest_id"] != target.quest_id
+    {
+        return Err("出撃候補とストーリー閲覧の復旧記録が一致しません。".into());
+    }
+    let run_id = positive_safe_u64(&snapshot["quest_run_id"]).ok_or("QuestRunIDが不正です。")?;
+    bind_story_viewing_run(economy, target, run_id)?;
+    Ok(journal.candidate_run_id != Some(run_id))
+}
+
 /// Consume the journal only after reading back the durable start for this Run.
 pub fn clear_story_viewing_after_start(
     economy: &mut Value,

@@ -1,6 +1,33 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn bind_story_checkpoint_candidate(
+    state: &str,
+    generation: &str,
+    party_id: &str,
+    snapshot: &str,
+) -> String {
+    let result = (|| {
+        let mut economy = crate::serialization::json::parse_value(state)?;
+        let generation = crate::serialization::json::parse(generation)?;
+        let party_id = crate::serialization::json::parse(party_id)?;
+        let snapshot = crate::serialization::json::parse_value(snapshot)?;
+        let changed = crate::quest::progress::bind_story_viewing_checkpoint(
+            &mut economy,
+            generation,
+            party_id,
+            &snapshot,
+        )?;
+        Ok(if changed {
+            economy
+        } else {
+            serde_json::Value::Null
+        })
+    })();
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
 pub fn clear_committed_story_viewing(state: &str, generation: &str, snapshot: &str) -> String {
     let result = (|| {
         let mut economy = crate::serialization::json::parse_value(state)?;
