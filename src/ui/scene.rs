@@ -4,7 +4,7 @@ use scene_logic::{
         AudioBindings, SceneDocument, TransitionBinding, TransitionBindingError, attached_text,
         button_transitions,
     },
-    edit::Kind,
+    edit::{AssetRef, Kind},
     layout::SceneLayout,
     transition::SceneName,
 };
@@ -70,14 +70,7 @@ pub(crate) struct ParsedTransition<'a> {
 }
 
 impl Scene {
-    fn remove_title_gameplay_buttons(&mut self) -> Result<(), String> {
-        if self.scene != "title" {
-            return Ok(());
-        }
-        let original_order = self
-            .layout()
-            .map_err(|error| format!("Invalid Scene layout: {error:?}"))?
-            .layers;
+    fn remove_title_gameplay_buttons(&mut self, original_order: Vec<AssetRef>) {
         let mut removed = BTreeSet::new();
         self.assets.ui.button.retain(|name, button| {
             let targets_gameplay = title_gameplay_button(button);
@@ -116,7 +109,6 @@ impl Scene {
                 update_title_event_layers(toggle, &layers);
             }
         }
-        Ok(())
     }
 
     pub fn parse(text: &str, expected_name: &str) -> Result<Self, String> {
@@ -136,7 +128,7 @@ impl Scene {
         }
         let layout = scene.validated_layout()?;
         if scene.scene == "title" {
-            scene.remove_title_gameplay_buttons()?;
+            scene.remove_title_gameplay_buttons(layout.layers);
             let layout = scene
                 .layout()
                 .map_err(|error| format!("Invalid Scene layout: {error:?}"))?;
