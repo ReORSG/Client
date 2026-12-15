@@ -1,9 +1,8 @@
 use super::Outcome;
 use crate::serialization::value::number;
+use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
+use scene_logic::uv::UvRect;
 use serde_json::{Value, json};
-
-const SCENE_WIDTH: f64 = 1280.0;
-const SCENE_HEIGHT: f64 = 720.0;
 
 fn num(value: &Value) -> Result<f64, &'static str> {
     number(value).ok_or("scene_definition_error: invalid geometry")
@@ -22,21 +21,14 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
                 .iter()
                 .map(num)
                 .collect::<Result<_, _>>()?;
-            let mut x = num(&args[1])?;
-            let mut y = num(&args[2])?;
-            if method == "point" {
-                // Affine projection: X = ax + cy + e; Y = bx + dy + f.
-                Ok(json!({"x":m[0]*x+m[2]*y+m[4],"y":m[1]*x+m[3]*y+m[5]}))
+            let matrix = Affine(m.try_into().map_err(|_| "invalid affine matrix")?);
+            let point = [num(&args[1])?, num(&args[2])?];
+            let projected = if method == "point" {
+                Some(matrix.project(point))
             } else {
-                let determinant = m[0] * m[3] - m[1] * m[2];
-                if determinant == 0.0 {
-                    return Ok(Value::Null);
-                }
-                x -= m[4];
-                y -= m[5];
-                // Inverse affine projection uses adjugate(M) / determinant(M).
-                Ok(json!({"x":(m[3]*x-m[2]*y)/determinant,"y":(-m[1]*x+m[0]*y)/determinant}))
-            }
+                matrix.unproject(point)
+            };
+            Ok(projected.map_or(Value::Null, |[x, y]| json!({"x":x,"y":y})))
         }
         "viewport" => viewport(num(a)?, num(&args[1])?, &args[2]),
         "contains" => {
@@ -62,8 +54,8 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
 
 fn transform(data: &Value, scale_in_geometry: bool) -> Outcome {
     let flip = |key: &str| match data.get(key) {
-        None => Ok(1.0),
-        Some(Value::Bool(v)) => Ok(if *v { -1.0 } else { 1.0 }),
+        None => Ok(false),
+        Some(Value::Bool(v)) => Ok(*v),
         _ => Err("scene_definition_error: invalid transform"),
     };
     let scale = |key| {
@@ -73,19 +65,15 @@ fn transform(data: &Value, scale_in_geometry: bool) -> Outcome {
         }
         Ok(if scale_in_geometry { 1.0 } else { value })
     };
-    let x = scale("sx")? * flip("flip_x")?;
-    let y = scale("sy")? * flip("flip_y")?;
+    let x = scale("sx")?;
+    let flip_x = flip("flip_x")?;
+    let y = scale("sy")?;
+    let flip_y = flip("flip_y")?;
     let angle = num(&data["rotate"])?;
-    let (s, c) = angle.sin_cos();
-    // M = translation * rotation * scale * reflection.
-    Ok(json!([
-        c * x,
-        s * x,
-        -s * y,
-        c * y,
-        num(&data["px"])?,
-        num(&data["py"])?
-    ]))
+    let origin = [num(&data["px"])?, num(&data["py"])?];
+    Ok(json!(
+        Affine::placement(origin, [x, y], angle, [flip_x, flip_y]).0
+    ))
 }
 
 fn viewport(width: f64, height: f64, inset: &Value) -> Outcome {
@@ -96,35 +84,28 @@ fn viewport(width: f64, height: f64, inset: &Value) -> Outcome {
             num(&inset[name])
         }
     };
-    let left = edge("left")?;
-    let top = edge("top")?;
-    let w = width - left - edge("right")?;
-    let h = height - top - edge("bottom")?;
-    if w <= 0.0 || h <= 0.0 {
+    let insets = [edge("left")?, edge("top")?, edge("right")?, edge("bottom")?];
+    let Some(viewport) = Viewport::show_all([width, height], insets) else {
         return Ok(Value::Null);
-    }
-    // SHOW_ALL: q = min(safe width / 1280, safe height / 720).
-    let q = (w / SCENE_WIDTH).min(h / SCENE_HEIGHT);
-    let game_width = SCENE_WIDTH * q;
-    let game_height = SCENE_HEIGHT * q;
-    // Each margin = (safe extent - scaled game extent) / 2.
-    Ok(json!({"scale":q,"cx":left+w/2.0,"cy":top+h/2.0,
-        "left":left+(w-game_width)/2.0,"top":top+(h-game_height)/2.0,
-        "width":game_width,"height":game_height}))
+    };
+    let [cx, cy] = viewport.center;
+    let [left, top] = viewport.origin;
+    let [width, height] = viewport.size;
+    Ok(json!({"scale":viewport.scale,"cx":cx,"cy":cy,
+        "left":left,"top":top,"width":width,"height":height}))
 }
 
 fn uv_rect(uv: Option<&Value>) -> Result<[f64; 4], &'static str> {
     let Some(uv) = uv else {
-        return Ok([0.0, 0.0, 1.0, 1.0]);
+        return Ok(UvRect::FULL.edges());
     };
     let u0 = num(&uv["u0"])?;
     let u1 = num(&uv["u1"])?;
     let v0 = num(&uv["v0"])?;
     let v1 = num(&uv["v1"])?;
-    if u0 < 0.0 || v0 < 0.0 || u1 > 1.0 || v1 > 1.0 || u1 <= u0 || v1 <= v0 {
-        return Err("scene_definition_error: invalid UV");
-    }
-    Ok([u0, v0, u1, v1])
+    UvRect::new([u0, v0, u1, v1])
+        .map(UvRect::edges)
+        .ok_or("scene_definition_error: invalid UV")
 }
 
 fn image(image: &Value, data: &Value) -> Outcome {
