@@ -1,6 +1,22 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn update_offline_story_viewing(state: &str, target: &str, completed: bool) -> String {
+    use crate::quest::progress::{begin_story_viewing, complete_story_viewing};
+    let result = (|| {
+        let mut economy = crate::serialization::json::parse_value(state)?;
+        let target = crate::serialization::json::parse(target)?;
+        if completed {
+            complete_story_viewing(&mut economy, &target)?;
+        } else {
+            begin_story_viewing(&mut economy, target)?;
+        }
+        Ok(economy)
+    })();
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
 pub fn validate_offline_progress(state: &str) -> String {
     let result = crate::serialization::json::parse_value(state).and_then(|economy| {
         crate::quest::progress::ProgressStatus::from_economy(&economy)?;

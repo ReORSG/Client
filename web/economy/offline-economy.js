@@ -140,6 +140,19 @@ export function recordStoryRead(sid, generation, isCurrentStory) {
     }, true));
 }
 
+// The selection request already owns both leases. Keep them active until IDB commits.
+export function saveStoryViewing(runLease, economyLease, target, completed, isCurrentStory) {
+  return runLease.perform(() => economyLease.perform(() => boundary(() =>
+    withLocks(ASSET_STORAGE_WRITE_LOCKS, () => offlineTransaction((state, control) => {
+      deletionPolicy("guard", control, target.generation);
+      if (!isCurrentStory(target)) throw new Error("ストーリーの閲覧操作が更新されました。");
+      const result = JSON.parse(rustCore().update_offline_story_viewing(
+        JSON.stringify(state ?? null), JSON.stringify(target), completed));
+      if (!result.ok) throw new Error(result.error);
+      return {state:result.value, answer:true};
+    }, true)))));
+}
+
 export async function prepareOfflineEconomy(initialState) {
   return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const copy = await inventoryCopy();
