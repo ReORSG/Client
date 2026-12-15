@@ -158,8 +158,20 @@ fn require_unresolved_story_run(economy: &Value, run_id: u64) -> Result<(), &'st
     let results = economy["results"]
         .as_object()
         .ok_or("クエスト結果の保存形式が不正です。")?;
+    if results.contains_key(&run_id.to_string()) || applied_story_run(economy, run_id)? {
+        return Err(
+            "出撃候補に対応するクエストの結果または報酬が保存されています。クエストの保存を先に復旧してください。",
+        );
+    }
+    Ok(())
+}
+
+fn applied_story_run(economy: &Value, run_id: u64) -> Result<bool, &'static str> {
     let next_run =
         positive_safe_u64(&economy["next_run_id"]).ok_or("Questの採番情報が不正です。")?;
+    if run_id == 0 || run_id >= next_run {
+        return Err("未採番のQuestRunIDです。");
+    }
     let ledger = economy["applied_runs"]
         .as_array()
         .ok_or("クエスト報酬の台帳が不正です。")?;
@@ -172,12 +184,7 @@ fn require_unresolved_story_run(economy: &Value, run_id: u64) -> Result<(), &'st
             return Err("クエスト報酬の台帳に重複したRun IDがあります。");
         }
     }
-    if results.contains_key(&run_id.to_string()) || applied.contains(&run_id) {
-        return Err(
-            "出撃候補に対応するクエストの結果または報酬が保存されています。クエストの保存を先に復旧してください。",
-        );
-    }
-    Ok(())
+    Ok(applied.contains(&run_id))
 }
 
 fn require_no_pending_story_return(economy: &Value) -> Result<(), &'static str> {
@@ -299,6 +306,12 @@ pub fn finish_story_quest_return(
         return false;
     }
     if result["outcome"] == "defeat" {
+        if result["reward_applied"] == true
+            || result["reward_receipt_acknowledged"] == true
+            || applied_story_run(economy, run_id) != Ok(false)
+        {
+            return false;
+        }
         let context = story_quest_return(economy, run_id, &serde_json::json!(quest_id));
         if context.is_none_or(|context| context["generation"] != generation) {
             return false;
