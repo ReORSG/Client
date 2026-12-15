@@ -328,9 +328,9 @@ async function readBootstrapState() {
     return null;
   });
   if (!cache) return {ok:false, reason:"storage_unavailable"};
-  const cached = await cachedManifest(cache, active.manifestHash);
+  let cached = await readCachedManifest(cache, active.manifestHash);
   const stored = await readFixedManifest(active);
-  const manifest = cached ?? stored?.manifest;
+  const manifest = cached?.manifest ?? stored?.manifest;
   const legacy = manifest?.schema_version === 2 && manifest.client_build_id === active.id;
   let failure;
   if (!manifest) failure = {reason:"download_required", path:MANIFEST};
@@ -338,9 +338,11 @@ async function readBootstrapState() {
     failure = {reason:legacy ? "legacy_build_requires_recovery" : "active_manifest_unverified", path:MANIFEST};
   else if (!stored) failure = {reason:"opfs_manifest_unverified", path:MANIFEST};
   else {
-    if (!cached) {
-      if (!await writeStartupCache(cache, manifestUrl().href, stored.response) ||
-          !await cachedManifest(cache, active.manifestHash))
+    const hashHeader = "X-ReORSG-Manifest-SHA256";
+    if (cached?.response.headers.get(hashHeader) !== active.manifestHash) {
+      cached = await writeStartupCache(cache, manifestUrl().href, stored.response)
+        ? await readCachedManifest(cache, active.manifestHash) : null;
+      if (cached?.response.headers.get(hashHeader) !== active.manifestHash)
         failure = {reason:"manifest_cache_write_unverified", path:MANIFEST};
     }
     if (!failure) failure = await fixedBuildShellFailure(cache, manifest);
