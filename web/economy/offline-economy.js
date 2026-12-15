@@ -188,6 +188,16 @@ export function persistInitialOwnership(prepared, expectedGeneration, isPreparat
   }));
 }
 
+export async function recoverInitialOwnership() {
+  const pending = await boundary(() => offlineTransaction((state, control) => ({
+    answer:state?.initial_party_pending === undefined ? null : {
+      generation:deletionPolicy("guard", control, null),
+    },
+  }), false, {initialOwnershipRecovery:true}));
+  if (!pending.ok || pending.value === null) return pending;
+  return persistInitialOwnership(null, pending.value.generation);
+}
+
 export async function checkOfflineDrawStorage(currency = null, draws = null) {
   return withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const {inventory, quote} = await offlineTransaction((state, control) => {

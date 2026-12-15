@@ -3,6 +3,7 @@ import {boundary, ok} from "../../shared/io.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
 import {beginAssetWriterRecovery} from "../storage/asset-writer-state.js";
 import {pendingRecoveryImports, recoverInterruptedImports} from "../storage/recovery-import-journal.js";
+import {recoverInitialOwnership} from "../../economy/offline-economy.js";
 
 export async function prepareStartupLocalAssets() {
   const checked = await boundary(async () => {
@@ -16,5 +17,9 @@ export async function prepareStartupLocalAssets() {
   if (!checked.ok) return {...checked,
     startupCode:"LOCAL_ASSET_RECOVERY_FAILED",
     startupMessage:"ブラウザーの保存領域を開けませんでした。ページを再読み込みしてください。"};
+  const economy = await recoverInitialOwnership();
+  if (!economy.ok) return {...economy,
+    startupCode:"INITIAL_OWNERSHIP_RECOVERY_FAILED",
+    startupMessage:"初回配布の保存を復旧できませんでした。ページを再読み込みしてください。"};
   return ok(new SceneAssets());
 }
