@@ -14,6 +14,49 @@ const PLACEMENT_SCHEMA_VERSION: u32 = 6;
 const INITIAL_PARTY_REVISION: u64 = 1;
 const EQUIPMENT_SLOT_COUNT: usize = 2;
 
+#[derive(Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwnedUnitSettings {
+    pub quest_arena_ability_ids: [u32; EQUIPMENT_SLOT_COUNT],
+    pub guild_battle_ability_ids: [u32; EQUIPMENT_SLOT_COUNT],
+    pub follower_owned_instance_ids: [u64; EQUIPMENT_SLOT_COUNT],
+}
+
+pub fn owned_unit_settings(
+    economy: &Value,
+) -> Result<BTreeMap<u64, OwnedUnitSettings>, &'static str> {
+    use crate::serialization::value::{MAX_SAFE_INTEGER, positive_safe_u64};
+    const INVALID_SETTINGS: &str = "所持個体の設定データが不正です。";
+    let inventory = super::storage::owned_inventory(economy)?
+        .as_array()
+        .ok_or(INVALID_SETTINGS)?;
+    let owned: BTreeSet<_> = inventory
+        .iter()
+        .filter_map(|slot| positive_safe_u64(&slot["owned_instance_id"]))
+        .collect();
+    let raw = economy["owned_unit_settings"]
+        .as_object()
+        .ok_or(INVALID_SETTINGS)?;
+    if raw.len() != owned.len() {
+        return Err(INVALID_SETTINGS);
+    }
+    let mut settings = BTreeMap::new();
+    for instance in &owned {
+        let value = raw.get(&instance.to_string()).ok_or(INVALID_SETTINGS)?;
+        let entry = <OwnedUnitSettings as serde::Deserialize>::deserialize(value)
+            .map_err(|_| INVALID_SETTINGS)?;
+        if entry
+            .follower_owned_instance_ids
+            .iter()
+            .any(|id| *id > MAX_SAFE_INTEGER || (*id != 0 && !owned.contains(id)))
+        {
+            return Err(INVALID_SETTINGS);
+        }
+        settings.insert(*instance, entry);
+    }
+    Ok(settings)
+}
+
 /// Both values must be journaled together before the party payload is copied to OPFS.
 #[derive(serde::Serialize)]
 pub struct InitialQuestEconomy {
@@ -66,12 +109,7 @@ pub fn prepare_initial_quest_economy(
     let inventory = super::storage::owned_inventory(&economy)?
         .as_array()
         .ok_or("Invalid Quest inventory")?;
-    let empty_slots = [0; EQUIPMENT_SLOT_COUNT];
-    let unequipped = json!({
-        "quest_arena_ability_ids": empty_slots,
-        "guild_battle_ability_ids": empty_slots,
-        "follower_owned_instance_ids": empty_slots,
-    });
+    let unequipped = json!(OwnedUnitSettings::default());
     let settings = inventory
         .iter()
         .filter_map(|slot| slot["owned_instance_id"].as_u64().filter(|&id| id > 0))
@@ -205,6 +243,7 @@ pub fn initial_quest_parties(
 pub fn verify_initial_party_journal(economy: &Value, payload: &Value) -> Result<(), &'static str> {
     const INVALID_JOURNAL: &str = "初期クエスト編成の復旧データが破損しています。";
     let progress = ProgressStatus::from_economy(economy)?;
+    owned_unit_settings(economy)?;
     if payload.as_object().is_none_or(|root| root.len() != 3)
         || payload["schema_version"] != PLACEMENT_SCHEMA_VERSION
         || payload["revision"] != INITIAL_PARTY_REVISION

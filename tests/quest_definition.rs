@@ -91,6 +91,11 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     use reorsg_client::quest::party_storage::verify_initial_party_journal;
     assert!(verify_initial_party_journal(&prepared.economy, &prepared.party_payload).is_ok());
     assert!(verify_initial_party_journal(&prepared.economy, &incorrect).is_err());
+    let mut invalid_settings = prepared.economy.clone();
+    invalid_settings["owned_unit_settings"]["1"]["follower_owned_instance_ids"] = json!([0, 99]);
+    assert!(verify_initial_party_journal(&invalid_settings, &prepared.party_payload).is_err());
+    invalid_settings["owned_unit_settings"]["1"] = Value::Null;
+    assert!(verify_initial_party_journal(&invalid_settings, &prepared.party_payload).is_err());
     assert!(
         prepared
             .verify_party_readback(&incorrect.to_string())
