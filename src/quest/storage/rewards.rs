@@ -562,12 +562,18 @@ pub(super) fn validated_applied_runs(state: &Value) -> Result<BTreeSet<u64>, &'s
             return Err("確定した敗北結果が報酬適用台帳と一致しません。保存データを保持しました。");
         }
     }
-    for (key, result) in results {
-        if result["reward_applied"] == true
-            && !allocated_reward_run(state, &result["quest_run_id"])
-                .is_some_and(|id| id.to_string() == *key && applied_runs.contains(&id))
+    let clear_flags = super::quest_clear_flags(state)?;
+    for (key, result) in results
+        .iter()
+        .filter(|(_, result)| result["reward_applied"] == true)
+    {
+        if !allocated_reward_run(state, &result["quest_run_id"])
+            .is_some_and(|id| id.to_string() == *key && applied_runs.contains(&id))
         {
             return Err("Quest result does not match the applied Run ledger");
+        }
+        if !clear_flags.contains_key(&quest_clear_key(&result["quest_id"])?) {
+            return Err("Applied Quest reward is missing its clear flag");
         }
     }
     Ok(applied_runs)
