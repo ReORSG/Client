@@ -335,11 +335,27 @@ fn receive_with_reductions(
         .filter_map(|(id, amount)| (integer(amount).unwrap_or(0) > 0).then_some(id.as_str()))
         .collect();
     // A display-only participant list must not stop receipt of the finalized awards.
-    if let Some(saved) = result["episode_participants"].as_array() {
-        participants.extend(saved.iter().filter_map(Value::as_str).filter(|id| {
-            crate::serialization::json::canonical_u32(id).is_ok()
-        }));
-    }
+    let display_issue = match result.get("episode_participants") {
+        None => Some("missing_participants"),
+        Some(saved) => match saved.as_array() {
+            None => Some("invalid_participants"),
+            Some(saved) => {
+                let mut valid = true;
+                for entry in saved {
+                    match entry
+                        .as_str()
+                        .filter(|id| crate::serialization::json::canonical_u32(id).is_ok())
+                    {
+                        Some(id) => {
+                            participants.insert(id);
+                        }
+                        None => valid = false,
+                    }
+                }
+                (!valid).then_some("invalid_participants")
+            }
+        },
+    };
     let mut episode_summary = Map::new();
     for id in participants {
         let before = saved_episode_points(state, id);
@@ -355,6 +371,9 @@ fn receive_with_reductions(
         entry["level"] = json!(super::displayed_episode_level(points));
     }
     result["episode_summary"] = json!(episode_summary);
+    if let Some(issue) = display_issue {
+        result["episode_display_issue"] = json!(issue);
+    }
     // Next balance revision = stored revision + 1.
     let revision =
         incrementable_safe_u64(&state["offline_balance_revision"]).ok_or("保存世代の上限です")? + 1;
