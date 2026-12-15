@@ -115,6 +115,15 @@ export async function readDistributionManifest({
   if (!planned.ok) return corrupt(planned.error, "plan_manifest_paths", measured);
   if (planned.value.invalid_path) return corrupt("unmanaged_asset_path", "plan_manifest_paths", measured, planned.value.invalid_path);
   signal?.throwIfAborted();
-  if (cacheToRestore) await cacheDistributionManifest(cacheToRestore, manifestUrl, downloaded.value, manifestHash);
+  if (cacheToRestore) {
+    await cacheDistributionManifest(cacheToRestore, manifestUrl, downloaded.value, manifestHash);
+    const restored = await cacheToRestore.match(manifestUrl);
+    const readback = restored && await readBoundedBody(restored, limit);
+    signal?.throwIfAborted();
+    if (!readback?.ok || readback.value.byteLength !== downloaded.value.byteLength ||
+        restored.headers.get(manifestHashHeader) !== manifestHash ||
+        await digest(readback.value) !== manifestHash)
+      return corrupt("manifest_cache_readback_failed", "verify_restored_manifest", {expected_sha256:manifestHash});
+  }
   return ok({bytes: downloaded.value, manifestHash, identity: identity.value, manifest, planned: planned.value, files, versioned});
 }
