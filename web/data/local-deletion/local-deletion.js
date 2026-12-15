@@ -6,6 +6,7 @@ import {assetPolicy} from "../../shared/io.js";
 import {INVENTORY, file, inspectDeletionFiles, inspectDeletionPath, removeConfirmedFile, syncClearedInventory} from "./local-deletion-files.js";
 
 const LOCKS=[QUEST_RUN_LOCK,"offline-economy-write","reorsg-quest-party",...ASSET_STORAGE_WRITE_LOCKS];
+const DELETION_ASSET_GUARD = Object.freeze({rejectPreparingBuild:true});
 export const RETIRED_DELETION_CATEGORIES = Object.freeze(["assets", "queued_imports"]);
 function requireSupportedCategories(categories) {
   if (categories.some(category => RETIRED_DELETION_CATEGORIES.includes(category)))
@@ -50,13 +51,13 @@ export class LocalDeletion {
     return {files, selection:{...selection, historyCheckpoint}};
   }
   async preview(selection){return withLocks(LOCKS,async()=>{
-    await requireSettledAssetOperations();
+    await requireSettledAssetOperations(null, DELETION_ASSET_GUARD);
     const inspected = await this.#inspectSelection(selection);
     const {state,control}=await snapshot();
     return deletionPolicy("prepare",state,control,this.#selection(inspected.selection,state),inspected.files,[]);
   });}
   async execute(confirmed){const result=await withLocks(LOCKS,async()=>{
-    await requireSettledAssetOperations();
+    await requireSettledAssetOperations(null, DELETION_ASSET_GUARD);
     const inspected = await this.#inspectSelection(confirmed.selection);
     await offlineTransaction((state,control)=>{
       const current=deletionPolicy("prepare",state??null,control,this.#selection(inspected.selection,state),inspected.files,[]);
@@ -73,7 +74,7 @@ export class LocalDeletion {
     const {state,control}=await snapshot();
     if(!control.pending)return {complete:true,results:[]};
     await requireBuildWritesAllowed();
-    await requireSettledAssetOperations();
+    await requireSettledAssetOperations(null, DELETION_ASSET_GUARD);
     requireSupportedCategories(control.pending.categories);
     const journal=deletionPolicy("resume",control,[]);
     const results=[];

@@ -37,9 +37,11 @@ export async function requireSettledDictionaryReplacement(path) {
 }
 
 // The caller holds the shared or exclusive data writer lock.
-export async function requireSettledAssetOperations(path = null) {
+export async function requireSettledAssetOperations(path = null, {rejectPreparingBuild = false} = {}) {
   if (path === null && typeof indexedDB !== "undefined" && globalThis.navigator?.serviceWorker?.controller) {
     const build = await reorsgClientBuildState();
+    if (rejectPreparingBuild && build.preparing)
+      throw recoveryRequired(new Error("Clientの更新準備中は保存データを削除できません。"));
     if (build.pending || build.dictionaryJournal)
       throw recoveryRequired(new Error("Client更新の復旧が必要です。"));
   }
