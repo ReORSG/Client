@@ -1,6 +1,26 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn clear_committed_story_viewing(state: &str, generation: &str, snapshot: &str) -> String {
+    let result = (|| {
+        let mut economy = crate::serialization::json::parse_value(state)?;
+        let generation = crate::serialization::json::parse(generation)?;
+        let snapshot = crate::serialization::json::parse_value(snapshot)?;
+        let cleared = crate::quest::progress::clear_story_viewing_after_start(
+            &mut economy,
+            generation,
+            &snapshot,
+        )?;
+        Ok(if cleared {
+            economy
+        } else {
+            serde_json::Value::Null
+        })
+    })();
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
 pub fn cancel_offline_story_viewing(
     state: &str,
     target: &str,

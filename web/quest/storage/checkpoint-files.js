@@ -1,5 +1,6 @@
 import {assetPolicy, boundary, digest, fail, ok, opfsDirectory, writeFile} from "../../shared/io.js";
-import {offlineTransaction} from "../../data/storage/offline-store.js";
+import {deletionPolicy, offlineTransaction} from "../../data/storage/offline-store.js";
+import {rustCore} from "../../shared/rust-core.js";
 
 export const checkpointDecoder = new TextDecoder("utf-8", {fatal:true});
 export const checkpointName = "quest.json";
@@ -57,11 +58,19 @@ export async function optionalCheckpointBytes(directory, name) {
   return new Uint8Array(await (await handle.getFile()).arrayBuffer());
 }
 
-async function finishCheckpointWrite(directory, hasBackup, partyId) {
+async function finishCheckpointWrite(directory, hasBackup, partyId, committedText) {
   if (partyId !== undefined && partyId !== null) {
-    await offlineTransaction(state => {
+    await offlineTransaction((state, control) => {
       if (state?.initialized !== true) throw new Error("クエスト編成の最終使用枠を保存できません。");
-      return {state:{...state, last_quest_party_id:partyId}};
+      let committed = state;
+      if (state.story_viewing_pending?.candidate_run_id != null) {
+        const generation = deletionPolicy("guard", control, null);
+        const result = JSON.parse(rustCore().clear_committed_story_viewing(
+          JSON.stringify(state), JSON.stringify(generation), committedText));
+        if (!result.ok) throw new Error(result.error);
+        committed = result.value ?? state;
+      }
+      return {state:{...committed, last_quest_party_id:partyId}};
     }, true);
   }
   // Removing the journal first leaves an inert backup if cleanup is interrupted.
@@ -94,7 +103,9 @@ export async function recoverCheckpointWrite(directory) {
         throw new Error("復元した再開データの読戻しに失敗しました。");
     }
     if (action === "discard_empty") await directory.removeEntry(checkpointName);
-    await finishCheckpointWrite(directory, previous !== null, recovery.value.party_id);
+    const partyId = recovery.value.party_id;
+    await finishCheckpointWrite(directory, previous !== null, partyId,
+      partyId == null ? undefined : checkpointDecoder.decode(current));
     return ok(null);
   });
   return diagnosed.ok ? diagnosed.value : checkpointRecoveryFailure(diagnosed, "recover_checkpoint", checkpointWriteJournal);
@@ -155,7 +166,7 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
     if (!finished.ok) return checkpointRecoveryFailure(finished, "clean_checkpoint_journal", checkpointWriteJournal);
     return fail("再開データの読戻し検証に失敗しました");
   }
-  const finished = await boundary(() => finishCheckpointWrite(directory, previousBytes !== null, partyId));
+  const finished = await boundary(() => finishCheckpointWrite(directory, previousBytes !== null, partyId, text));
   if (!finished.ok) return checkpointRecoveryFailure(finished, "clean_checkpoint_journal", checkpointWriteJournal);
   // Byte equality binds the committed checkpoint to the snapshot validated before replacement.
   confirm?.(text);
