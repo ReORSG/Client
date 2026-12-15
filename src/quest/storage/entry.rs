@@ -36,6 +36,8 @@ pub(super) fn pending_entry(state: &Value) -> Result<Option<&Value>, &'static st
     let applied = rewards::validated_applied_runs(state)?;
     if old >= new
         || count(&state["next_run_id"]) != new.checked_add(1)
+        || count(&state["offline_balance_revision"]).is_none_or(|revision| revision >= MAX_SAFE)
+        || integer(&state["balances"][CONTINUE_ITEM_ID.to_string()]).is_none()
         || decoded["quest_run_id"] != journal["new_run_id"]
         || decoded["quest_id"] != quest_id
         || defeated["quest_run_id"].as_u64() != Some(old)
