@@ -1,7 +1,46 @@
-import {boundary, ok} from "../../shared/io.js";
+import {assetPolicy, boundary, ok} from "../../shared/io.js";
+import {rustCore} from "../../shared/rust-core.js";
 import {confirmCriticalSceneBindings} from "../../scene/startup/critical-assets.js";
 import {decodeCriticalSceneBindings} from "../../scene/scene-schema.js";
 import {CHARACTER_FALLBACK} from "./asset-source.js";
+
+export async function checkInitialSceneDirectFiles(sceneIndex, readScene, assets, signal, onProgress) {
+  const names = assetPolicy("initialSceneNames", JSON.stringify(sceneIndex));
+  if (!names.ok) return {...names, path:"./assets/scene/scene_index.json"};
+  const decoder = new TextDecoder("utf-8", {fatal:true});
+  const verifiedFiles = new Set();
+  let completed = 0;
+  onProgress?.(completed, names.value.length);
+  for (const scene of names.value) {
+    signal?.throwIfAborted();
+    const scenePath = `./assets/scene/${scene}.json`;
+    const check = await boundary(async () => {
+      const loaded = await readScene(scene, signal);
+      if (!loaded.ok) return {...loaded, scene, path:loaded.path ?? scenePath};
+      const references = assetPolicy("sceneDictionaryPaths", decoder.decode(loaded.value), scene);
+      if (!references.ok) return {...references, scene, path:scenePath};
+      for (const reference of references.value) {
+        signal?.throwIfAborted();
+        const resolved = await boundary(async () => {
+          const [requested, key, extension] = rustCore().scene_asset_reference(reference);
+          const canonical = await assets.canonicalAssetPath(requested, extension, false, key);
+          if (!canonical) throw new Error("素材辞書に参照先がありません。");
+          if (verifiedFiles.has(canonical)) return;
+          await assets.file(reference, {signal});
+          verifiedFiles.add(canonical);
+        });
+        signal?.throwIfAborted();
+        if (!resolved.ok) return {...resolved, scene, path:reference};
+      }
+      return ok(null);
+    });
+    signal?.throwIfAborted();
+    if (!check.ok) return {...check, scene, path:scenePath};
+    if (!check.value.ok) return check.value;
+    onProgress?.(++completed, names.value.length);
+  }
+  return ok(null);
+}
 
 export async function prepareStartupGameData({
   gameAssets, files, readScene, wasm, recoveryAssets, hasSource, networkOnly,
