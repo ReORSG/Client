@@ -104,6 +104,10 @@ export class SceneInput {
     const renderer = this.view.renderer;
     if (this.pressedLayout !== renderer.pointerLayoutRevision ||
         renderer.pointerLayoutCurrent?.() === false) return false;
+    if (reference !== "start_game" && renderer.hitPath) {
+      const node = renderer.nodes.find(node => node.ref === reference);
+      return Boolean(node?.interactive && renderer.hitPath(node, [event, ...(event.getCoalescedEvents?.() ?? [])]));
+    }
     if (!this.isInside(event, reference)) return false;
     return (event.getCoalescedEvents?.() ?? []).every(sample => this.isInside(sample, reference));
   }

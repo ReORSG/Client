@@ -168,6 +168,11 @@ export class WebGLRenderer {
     return {matrix:node.matrix, geometry:{width:geometry?.width, height:geometry?.height},
       clip:node.clip, visible:node.visible};
   }
+  hitPath(node, events) {
+    const origin = this.pointerOrigin();
+    return origin !== null && renderGeometry("hitPath", this.hitRecord(node), this.view, origin,
+      events.map(event => [event.clientX, event.clientY]));
+  }
   hitButtons(clientX,clientY) {
     const origin = this.pointerOrigin();
     if (!origin) return [];

@@ -202,15 +202,19 @@ fn surface_point(origin: &Value, x: &Value, y: &Value) -> Result<[f64; 2], &'sta
 }
 
 fn hit(node: &Value, view: Viewport, point: [f64; 2]) -> Result<bool, &'static str> {
+    Ok(hit_placement(node)?.is_some_and(|placement| placement.hit(view, point)))
+}
+
+fn hit_placement(node: &Value) -> Result<Option<Placement>, &'static str> {
     if node["visible"] == false {
-        return Ok(false);
+        return Ok(None);
     }
     let [width, height] = [
         n(&node["geometry"]["width"])?,
         n(&node["geometry"]["height"])?,
     ];
     let matrix = Affine(parse(&node["matrix"])?);
-    let placement = Placement {
+    Ok(Some(Placement {
         draw: matrix,
         input: matrix,
         local_bounds: SceneRect {
@@ -221,8 +225,23 @@ fn hit(node: &Value, view: Viewport, point: [f64; 2]) -> Result<bool, &'static s
         scroll_clip: scene_clip(node)?,
         visible: true,
         enabled: true,
+    }))
+}
+
+fn hit_path(a: &Value) -> Outcome {
+    let view = parse::<View>(&a[1])?.viewport();
+    let [left, top] = [n(&a[2]["left"])?, n(&a[2]["top"])?];
+    let points: Vec<[f64; 2]> = parse(&a[3])?;
+    let Some(placement) = hit_placement(&a[0])? else {
+        return Ok(json!(false));
     };
-    Ok(placement.hit(view, point))
+    Ok(json!(
+        !points.is_empty()
+            && points.into_iter().all(|[x, y]| {
+                // Convert browser client coordinates to the canvas surface before hit testing.
+                placement.hit(view, [x - left, y - top])
+            })
+    ))
 }
 
 fn hits(nodes: &Value, view: Viewport, point: [f64; 2]) -> Outcome {
@@ -315,6 +334,7 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
                 hits(&a[0], view, point)
             }
         }
+        "hitPath" => hit_path(a),
         "wheel" => wheel(a),
         "size" => {
             // Physical canvas extent = nearest integer(CSS extent * device pixel ratio).
