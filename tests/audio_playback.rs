@@ -45,7 +45,7 @@ fn transition_invalidates_effects_but_keeps_background_music() {
 #[test]
 fn stopped_effect_releases_capacity_and_pending_music_can_resume() {
     let mut mixer = Mixer::default();
-    mixer
+    let previous = mixer
         .call("begin", &json!(["bgm", "music-playing", true]))
         .unwrap();
     mixer
@@ -61,16 +61,28 @@ fn stopped_effect_releases_capacity_and_pending_music_can_resume() {
     );
     mixer.call("stop", &json!([first["id"]])).unwrap();
     assert!(mixer.call("begin", &json!(["se", "effect", true])).unwrap()["id"].is_u64());
-    assert_eq!(
-        mixer
-            .call("begin", &json!(["bgm", "music", false]))
-            .unwrap()["pending"],
-        true
-    );
+    let waiting = mixer
+        .call("begin", &json!(["bgm", "music", false]))
+        .unwrap();
+    assert_eq!(waiting["pending"], true);
+    assert_eq!(waiting["stop"], previous["id"]);
     assert_eq!(
         mixer
             .call("begin", &json!(["bgm", "music", false]))
             .unwrap()["duplicate"],
+        true
+    );
+    // Re-selecting the old recording during a suspended switch must start it again.
+    assert!(
+        mixer
+            .call("begin", &json!(["bgm", "music-playing", true]))
+            .unwrap()["id"]
+            .is_u64()
+    );
+    assert_eq!(
+        mixer
+            .call("begin", &json!(["bgm", "music", false]))
+            .unwrap()["pending"],
         true
     );
     mixer.call("clearPending", &json!([])).unwrap();

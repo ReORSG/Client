@@ -1,4 +1,6 @@
-use scene_logic::audio::{AudioError, EffectCommand, OwnedAudio, Token, Track, Volume};
+use scene_logic::audio::{
+    AudioError, BgmCommand, EffectCommand, OwnedAudio, OwnedTrack, Token, Volume,
+};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -11,17 +13,13 @@ fn next_generation(current: u64, error: &'static str) -> Result<u64, &'static st
         .ok_or(error)
 }
 
-fn same_bgm(current: &Value, candidate: &Value) -> bool {
+fn music_track(hash: &Value) -> OwnedTrack {
     // Scene BGM loops and both recordings use the current mixer volume.
     // Compare at unity gain so a settings change never restarts the recording.
-    let track = |content_id| Track {
-        content_id,
+    OwnedTrack {
+        content_id: hash.to_string(),
         looped: true,
         volume: Volume::percent(100).expect("valid volume"),
-    };
-    match (current.as_str(), candidate.as_str()) {
-        (Some(current), Some(candidate)) => track(current) == track(candidate),
-        _ => current == candidate,
     }
 }
 
@@ -37,6 +35,7 @@ pub struct Mixer {
     epoch: u64,
     bgm: Option<u64>,
     pending: Option<Value>,
+    music: OwnedAudio,
     effects: OwnedAudio,
 }
 impl Default for Mixer {
@@ -51,6 +50,7 @@ impl Default for Mixer {
             epoch: 0,
             bgm: None,
             pending: None,
+            music: OwnedAudio::default(),
             effects: OwnedAudio::default(),
         }
     }
@@ -62,6 +62,14 @@ impl Mixer {
         }
         if self.bgm == Some(id) {
             self.bgm = None;
+            self.music.silence();
+        }
+    }
+
+    fn clear_pending_music(&mut self) {
+        self.pending = None;
+        if self.bgm.is_none() {
+            self.music.silence();
         }
     }
 
@@ -69,22 +77,31 @@ impl Mixer {
         let volume = *self.volumes.get(kind).ok_or("Invalid audio category")?;
         let mut stop = None;
         if kind == "bgm" {
-            if self
-                .bgm
-                .and_then(|id| self.active.get(&id))
-                .is_some_and(|p| same_bgm(&p.hash, hash))
-                || self
-                    .pending
-                    .as_ref()
-                    .is_some_and(|pending| same_bgm(pending, hash))
-            {
+            if self.pending.as_ref() == Some(hash) {
                 return Ok(json!({"duplicate":true}));
             }
-            stop = self.bgm;
+            if self.bgm.is_none() {
+                // The host has no current player to retain after a suspended switch.
+                self.music.silence();
+            }
+            let token = self
+                .music
+                .prepare_bgm(music_track(hash))
+                .map_err(|_| "Invalid BGM reservation")?;
+            match self
+                .music
+                .finish_bgm(token, running)
+                .map_err(|_| "Invalid BGM reservation")?
+            {
+                BgmCommand::Keep => return Ok(json!({"duplicate":true})),
+                BgmCommand::Start(_) | BgmCommand::AwaitPermission => {}
+                BgmCommand::Stop => return Err("Invalid BGM reservation"),
+            }
+            stop = self.bgm.take();
             if let Some(id) = stop {
                 self.stop(id);
             }
-            self.pending = Some(hash.clone());
+            self.pending = (!running).then(|| hash.clone());
         }
         if !running {
             return Ok(json!({"permission_pending":true,"pending":kind=="bgm","stop":stop}));
@@ -115,9 +132,6 @@ impl Mixer {
         } else {
             None
         };
-        if kind == "bgm" {
-            self.pending = None;
-        }
         self.active.insert(
             id,
             Playback {
@@ -136,11 +150,10 @@ impl Mixer {
         self.effects
             .begin_scene()
             .map_err(|_| "Audio effect generation exhausted")?;
-        let changes_bgm = |hash: Option<&Value>| {
-            silence || (!next_bgm.is_null() && !hash.is_some_and(|hash| same_bgm(hash, next_bgm)))
-        };
+        let changes_bgm =
+            |hash: Option<&Value>| silence || (!next_bgm.is_null() && hash != Some(next_bgm));
         if next_bgm.is_null() || changes_bgm(self.pending.as_ref()) {
-            self.pending = None;
+            self.clear_pending_music();
         }
         Ok(self
             .active
@@ -192,7 +205,7 @@ impl Mixer {
                 Ok(Value::Null)
             }
             "clearPending" => {
-                self.pending = None;
+                self.clear_pending_music();
                 Ok(Value::Null)
             }
             _ => Err("Unknown audio playback operation"),
