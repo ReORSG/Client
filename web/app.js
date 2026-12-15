@@ -24,7 +24,7 @@ import {prepareStartupDictionaries, requireStartupDictionarySnapshot} from "./da
 import {installDictionaryMaintenance} from "./data/dictionary/dictionary-maintenance-ui.js";
 import {installDictionarySettingsUI} from "./data/dictionary/dictionary-settings-ui.js";
 import {prepareStartupLocalAssets} from "./data/startup/startup-local-assets.js";
-import {offlineTransaction} from "./data/storage/offline-store.js";
+import {generation, offlineTransaction} from "./data/storage/offline-store.js";
 import {installOfflineEconomyUI} from "./economy/offline-economy-ui.js";
 import {setOwnedSaleLocks} from "./economy/offline-economy.js";
 import {QuestPartyStorage} from "./quest/party/quest-party-storage.js";
@@ -67,6 +67,7 @@ let activeAudio = null;
 let activeRuntime = null;
 let initializedSceneRuntime = null;
 let initialOwnershipEvidence = null;
+let disposeInitialOwnership = null;
 let pendingDispose = null;
 let recoveryAssets = null;
 const initialAcquisition = location.hash === "#initial-preparation";
@@ -158,6 +159,8 @@ async function initialize(networkOnly = false, titleRetry = false) {
 }
 
 function stopActiveRuntime() {
+  disposeInitialOwnership?.();
+  disposeInitialOwnership = null;
   initialOwnershipEvidence?.close();
   initialOwnershipEvidence = null;
   activeRuntime?.server?.destroy();
@@ -171,6 +174,55 @@ function stopActiveRuntime() {
   activeView = null;
   activeAudio?.destroy();
   activeAudio = null;
+}
+
+function requestInitialOwnership(gameAssets, current, onCommitted) {
+  const open = document.querySelector("#open-initial-ownership");
+  const dialog = document.querySelector("#initial-ownership");
+  const form = dialog.querySelector("form");
+  const status = dialog.querySelector("[role=status]");
+  const cancel = dialog.querySelector("[data-cancel]");
+  const submit = form.querySelector("[type=submit]");
+  const fieldset = form.querySelector("fieldset");
+  const handlers = new AbortController();
+  const {signal} = handlers;
+  const show = () => { if (current() && !dialog.open) dialog.showModal(); };
+  const setSaving = saving => { fieldset.disabled = cancel.disabled = submit.disabled = saving; };
+  open.addEventListener("click", show, {signal});
+  cancel.addEventListener("click", () => dialog.close(), {signal});
+  dialog.addEventListener("cancel", event => { if (submit.disabled) event.preventDefault(); }, {signal});
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!current() || submit.disabled) return;
+    const mode = new FormData(form).get("mode");
+    if (typeof mode !== "string") return;
+    setSaving(true);
+    status.textContent = "初回配布を準備しています…";
+    const attempt = await boundary(async () => {
+      const epoch = await generation();
+      return gameAssets.commitInitialOwnership(mode, epoch, () => current() && dialog.open && !signal.aborted);
+    });
+    if (signal.aborted) return;
+    setSaving(false);
+    const saved = attempt.ok ? attempt.value : attempt;
+    if (!saved.ok) {
+      status.textContent = saved.error;
+      return;
+    }
+    open.hidden = true;
+    dialog.close();
+    onCommitted();
+  }, {signal});
+  form.reset();
+  setSaving(false);
+  status.textContent = "";
+  open.hidden = false;
+  show();
+  return () => {
+    handlers.abort();
+    open.hidden = true;
+    if (dialog.open) dialog.close();
+  };
 }
 
 const setActiveClientBuild = installClientBuildUpdate(
@@ -497,9 +549,11 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     disposeLocal();
   };
   pendingDispose = runtime.disposeLocalControllers;
+  let initialModePending = false;
   const commitEconomyScene = view.onCommit;
   view.onCommit = name => {
     commitEconomyScene(name);
+    document.querySelector("#open-initial-ownership").hidden = !initialModePending || name !== "title";
     economyUI.setScene(name);
     homeView.setScene(name);
     detailPanel.hidden = name !== "unit_detail" || unitDetail === null;
@@ -563,6 +617,14 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   localControllers.start();
   pendingDispose=null;
   document.querySelector("#startup").hidden = true;
+  if (initialResources) {
+    initialModePending = true;
+    disposeInitialOwnership = requestInitialOwnership(gameAssets,
+      () => activeRuntime === runtime && runtime.active?.scene === "title", () => {
+        initialModePending = false;
+        void refreshOfflineEconomy();
+      });
+  }
   // Quest-only acquisition must not hold the home Scene behind an unavailable distribution.
   void (async () => {
     const economy = await boundary(refreshOfflineEconomy);

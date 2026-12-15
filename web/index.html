@@ -58,7 +58,23 @@
 <button id="quest-wave-retry" type="button" hidden>クエスト進行を再試行</button>
 <button id="quest-wave-recover" type="button" hidden>保存データを確認して復旧</button>
 <p id="quest-wave-status" role="status" hidden></p>
+<button id="open-initial-ownership" type="button" hidden>所持モードを選ぶ</button>
 </aside>
+<dialog id="initial-ownership" aria-labelledby="initial-ownership-heading">
+<h2 id="initial-ownership-heading">初回の所持モード</h2>
+<p>確定したモードは、ゲーム進行全体を初期化するまで変更できません。</p>
+<form>
+<fieldset>
+<legend>所持モードを選択</legend>
+<p><label><input type="radio" name="mode" value="standard" required> スタンダードモード（初期キャラクター3体）</label></p>
+<p><label><input type="radio" name="mode" value="ur_ssr_complete"> UR・SSRコンプリートモード（UR・SSRと初期キャラクター3体）</label></p>
+<p><label><input type="radio" name="mode" value="full_complete"> フルコンプリートモード（全キャラクター）</label></p>
+</fieldset>
+<p role="status"></p>
+<button type="submit">確定</button>
+<button type="button" data-cancel>後で選ぶ</button>
+</form>
+</dialog>
 <button id="open-settings" type="button" hidden>設定</button>
 <dialog id="asset-settings" aria-labelledby="settings-heading">
 <h2 id="settings-heading">設定</h2>
