@@ -4,7 +4,7 @@ import {QUEST_DATA_CHANGED, saveCatalogQuestWave, verifyCatalogQuestCheckpoint} 
 import {retryQuestWave, retrySavedQuest} from "../storage/quest-retry.js";
 import {startCatalogQuestWave} from "../storage/quest-start.js";
 import {abandonDefeatedQuest, advanceQuestWave, finalizeQuest, finalizeQuestDefeat} from "../storage/quest-wave-transitions.js";
-import {fail, ok} from "../../shared/io.js";
+import {boundary, fail, ok} from "../../shared/io.js";
 
 export class CatalogQuestSession {
   #wasm;
@@ -56,12 +56,23 @@ export class CatalogQuestSession {
     return wave ? this.selectQuestAction(wave, manual) : ok(null);
   }
   changeActiveQuestOption(option, now) { this.#questClock.changeOption(option, now); }
-  resumeQuestWave(checkpointDigest, current) {
-    return resumeQuestCheckpoint(checkpointDigest,
+  async resumeQuestWave(checkpointDigest, current = () => true) {
+    const marker = this.#readMarker();
+    const active = () => current() && marker === this.#readMarker();
+    const resumed = await resumeQuestCheckpoint(checkpointDigest,
       (checkpoint, storage) => this.verifyQuestCheckpoint(checkpoint, {
-        restore:true, current, beforeRestore:(questId, party) => storage.checkRewardCapacity(
+        restore:true, current:active, beforeRestore:(questId, party) => storage.checkRewardCapacity(
           cleared => this.#questRewardCapacity(questId, JSON.stringify(party), cleared), questId),
-      }), current);
+      }), active);
+    if (!resumed.ok || active()) return resumed;
+    const {wave, storage} = resumed.value;
+    this.#questWaves.delete(wave);
+    const cleanup = await boundary(async () => {
+      try { wave.free(); }
+      finally { await storage.release(); }
+    });
+    const expired = fail(marker === this.#readMarker() ? "クエストの再開操作が更新されました。" : QUEST_DATA_CHANGED);
+    return cleanup.ok ? expired : {...expired, questCleanupError:cleanup.error};
   }
   startQuestWave(questId, readStartInputs, options) {
     return startCatalogQuestWave({
