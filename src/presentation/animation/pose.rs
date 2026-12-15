@@ -62,10 +62,14 @@ fn pose_keys(
     let index = active_key(keys, at)?;
     let start = &keys[index];
     let mut first = sampled_frame(start)?;
-    let Some(end) = keys.get(index + 1).filter(|_| start["tweenFrame"] == true) else {
+    let start_time = n(&start["fi"])?;
+    let Some(end) = keys
+        .get(index + 1)
+        .filter(|_| start["tweenFrame"] == true && at > start_time)
+    else {
         return Ok(vec![first]);
     };
-    first.frame = n(&start["fi"])?;
+    first.frame = start_time;
     first.tween = Some(n(&start["twE"])?);
     let mut second = sampled_frame(end)?;
     second.frame = n(&end["fi"])?;
