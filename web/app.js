@@ -247,24 +247,31 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   signal.throwIfAborted();
   if (!preparedBuild.ok) return preparedBuild;
   const {wasm, pageId, versioned, interrupted, validateDistributionSources} = preparedBuild.value;
-  const savedDeletion = await boundary(() => offlineTransaction((state, control) => ({
+  const readStartupSave = () => boundary(() => offlineTransaction((state, control) => ({
     answer:{control, firstConnection:state?.progress_initialized !== true},
   }), false, {initialOwnershipRecovery:true}));
+  const beforeRecovery = await readStartupSave();
   signal.throwIfAborted();
-  const firstConnection = savedDeletion.ok && savedDeletion.value.firstConnection;
-  if (!firstConnection && (titleRetry || initialAcquisition && !networkOnly)) title.start();
+  const wasInitialized = beforeRecovery.ok && !beforeRecovery.value.firstConnection;
+  if (wasInitialized && (titleRetry || initialAcquisition && !networkOnly)) title.start();
   const checkAtStartup = normal && await automaticUpdatesEnabled();
   signal.throwIfAborted();
   const request = checkAtStartup ? startStartupManifestRequest() : null;
   if (request) {
     startupTask(signal, "ダウンロードチェック中", 0, null);
-    if (!firstConnection) void request.ready.then(({at}) => { if (!signal.aborted) title.start(at); });
-  } else if (normal && !firstConnection) title.start();
+    if (wasInitialized) void request.ready.then(({at}) => { if (!signal.aborted) title.start(at); });
+  } else if (normal && wasInitialized) title.start();
   setActiveClientBuild(versioned, request);
   const localRecovery = await prepareStartupLocalAssets();
   signal.throwIfAborted();
   if (!localRecovery.ok) return localRecovery;
   recoveryAssets = localRecovery.value;
+  const savedDeletion = await readStartupSave();
+  signal.throwIfAborted();
+  if (!savedDeletion.ok) return {...savedDeletion, exception:savedDeletion.exception,
+    startupCode:"STARTUP_SAVE_READ_FAILED",
+    startupMessage:"保存済みの進行を確認できませんでした。起動を再試行してください。"};
+  const {firstConnection, control:{pending:pendingDeletion}} = savedDeletion.value;
   const distribution = await prepareDistribution({networkOnly,
     signal,
     activeBuild:versioned,
@@ -285,7 +292,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   };
   const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
   signal.throwIfAborted();
-  if (!savedDeletion.ok || !savedDeletion.value.control.pending) {
+  if (!pendingDeletion) {
     const prepared = await prepareStartupDictionaries({
       sceneAssets: recoveryAssets, source, metadata: distribution.value.gameAssetsMetadata,
       activeBuild:versioned, networkOnly, signal,
@@ -302,7 +309,6 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
       startupMessage: "起動用の画面設定に問題があります。ゲームデータを再ダウンロードしてください。"};
   const gameAssets = new GameAssets(wasm, source, distribution.value.version,
     () => activeRuntime?.server?.session.state.player_id ?? null, distribution.value.gameAssetsMetadata, versioned, recoveryAssets);
-  const pendingDeletion = savedDeletion.ok && savedDeletion.value.control.pending;
   const preparedGameData = await prepareStartupGameData({
     gameAssets, files: distribution.value.files, readScene: (name, readSignal) => distribution.value.readScene(name, readSignal),
     sceneIndex, activeBuild:versioned, wasm, recoveryAssets, hasSource: source !== null, networkOnly, pendingDeletion, firstConnection,
@@ -600,8 +606,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     runtime, distribution: distribution.value, sceneVersion, sceneAssets, wasm,
     current: isCurrentRuntime, showError, showSceneError,
   });
-  if(!savedDeletion.ok)showError(savedDeletion.error, "データの削除状況を確認できませんでした。", "LOCAL_DELETION_STATUS_FAILED");
-  if(savedDeletion.ok&&savedDeletion.value.control.pending){
+  if(pendingDeletion){
     // Recovery must remain reachable even when a removed title asset cannot be prepared.
     runtime.server=new ServerRuntime(wasm,config);activeRuntime=runtime;
     deletionUI.setScene("title");document.querySelector("#startup").hidden=true;
