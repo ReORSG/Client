@@ -2,6 +2,7 @@ use super::{
     Outcome,
     animation_source::{list, num, object},
 };
+use scene_logic::export::{ExportDocument, WidgetSourceError};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -42,85 +43,19 @@ fn identifiers(v: &Value, track: bool) -> Vec<String> {
     }
     ids
 }
-fn reference(o: &Value) -> Outcome {
-    for key in [
-        "fileNameData",
-        "textureData",
-        "backGroundImageData",
-        "normalData",
-        "pressedData",
-        "disabledData",
-        "fileName",
-        "texture",
-    ] {
-        let v = &o[key];
-        let path = if v.is_string() { v } else { &v["path"] };
-        if path.is_null() || path == false || path == 0 || path == "" || path == "None" {
-            continue;
+fn authored_nodes(root: &Value) -> Vec<(&Value, Option<usize>)> {
+    let mut pending = vec![(root, None)];
+    let mut authored = Vec::new();
+    while let Some((value, parent)) = pending.pop() {
+        let index = authored.len();
+        authored.push((value, parent));
+        if let Some(children) = value["children"].as_array() {
+            pending.extend(children.iter().rev().map(|child| (child, Some(index))));
         }
-        if !path.is_string() {
-            return Err("Invalid widget image");
-        }
-        return Ok(path.clone());
     }
-    Ok(Value::Null)
+    authored
 }
-fn visit(
-    value: &Value,
-    parent: Option<usize>,
-    nodes: &mut Vec<Value>,
-    ids: &mut BTreeMap<String, Vec<usize>>,
-) -> Result<usize, &'static str> {
-    object(value)?;
-    let default = json!({});
-    let o = value
-        .get("options")
-        .filter(|v| !v.is_null())
-        .unwrap_or(&default);
-    object(o)?;
-    let kind = value["classname"].as_str().unwrap_or_default();
-    if !["Panel", "ImageView", "Button", "LoadingBar"].contains(&kind) {
-        return Err("Unsupported widget");
-    }
-    let mut base = json!({"visible":visible(o.get("visible"),true)?});
-    for (source, target, default) in [
-        ("x", "x", 0.0),
-        ("y", "y", 0.0),
-        ("scaleX", "sx", 1.0),
-        ("scaleY", "sy", 1.0),
-        ("rotation", "rotation", 0.0),
-        ("opacity", "opacity", 255.0),
-    ] {
-        base[target] = json!(num(o.get(source), default)?);
-    }
-    let width = num(o.get("width"), 1.0)?;
-    let height = num(o.get("height"), 1.0)?;
-    let percent = num(o.get("percent"), 100.0)?;
-    if width <= 0.0
-        || height <= 0.0
-        || !(0.0..=255.0).contains(&num(base.get("opacity"), 255.0)?)
-        || !(0.0..=100.0).contains(&percent)
-    {
-        return Err("Invalid widget bounds or opacity");
-    }
-    let index = nodes.len();
-    nodes.push(json!({"parent":parent,"options":o,"kind":kind,"children":[],"image":reference(o)?,"width":width,"height":height,"ax":num(o.get("anchorPointX"),0.5)?,"ay":num(o.get("anchorPointY"),0.5)?,"z":num(o.get("ZOrder"),0.0)?,"percent":percent,"base":base}));
-    for id in identifiers(o, false) {
-        ids.entry(id).or_default().push(index);
-    }
-    let mut children = Vec::new();
-    for child in list(&value["children"])? {
-        children.push(visit(child, Some(index), nodes, ids)?);
-    }
-    children.sort_by(|a, b| {
-        nodes[*a]["z"]
-            .as_f64()
-            .unwrap_or_default()
-            .total_cmp(&nodes[*b]["z"].as_f64().unwrap_or_default())
-    });
-    nodes[index]["children"] = json!(children);
-    Ok(index)
-}
+
 fn frames(t: &Value, duration: &mut f64) -> Result<Vec<Value>, &'static str> {
     let mut frames = Vec::new();
     let mut seen = BTreeSet::new();
@@ -159,14 +94,41 @@ fn frames(t: &Value, duration: &mut f64) -> Result<Vec<Value>, &'static str> {
     Ok(frames)
 }
 pub fn parse(root: &Value) -> Outcome {
-    let mut nodes = Vec::new();
-    let mut ids = BTreeMap::new();
-    let tree = visit(&root["widgetTree"], None, &mut nodes, &mut ids)?;
-    let width = num(root.get("designWidth"), 1280.0)?;
-    let height = num(root.get("designHeight"), 720.0)?;
-    if width <= 0.0 || height <= 0.0 {
-        return Err("Invalid widget design size");
-    }
+    let encoded = serde_json::to_vec(root).map_err(|_| "Invalid widget document")?;
+    let document =
+        ExportDocument::parse(&encoded, encoded.len()).map_err(|_| "Invalid widget document")?;
+    let model = document.widget_model().map_err(|error| match error {
+        WidgetSourceError::Field("classname") => "Unsupported widget",
+        WidgetSourceError::Field("design size") => "Invalid widget design size",
+        WidgetSourceError::Field("bounds or opacity") => "Invalid widget bounds or opacity",
+        WidgetSourceError::Field("visible") => "Invalid widget visibility",
+        _ => "Invalid widget document",
+    })?;
+    let [width, height] = model.layout;
+    let mut ids: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    // Shared bindings retain authored preorder even though child draw order
+    // is sorted by Z. Keep the original options in the browser-facing model.
+    let nodes: Vec<_> = authored_nodes(&root["widgetTree"])
+        .into_iter()
+        .zip(&model.nodes)
+        .enumerate()
+        .map(|(index, ((raw, parent), node))| {
+            let options = raw.get("options").filter(|value| !value.is_null());
+            for id in identifiers(&raw["options"], false) {
+                ids.entry(id).or_default().push(index);
+            }
+            let base = node.state;
+            json!({
+                "parent":parent, "options":options.cloned().unwrap_or_else(|| json!({})),
+                "kind":raw["classname"], "children":node.children, "image":node.image,
+                "width":node.size[0], "height":node.size[1], "ax":node.anchor[0], "ay":node.anchor[1],
+                "z":raw["options"]["ZOrder"].as_f64().unwrap_or(0.0),
+                "percent":raw["options"]["percent"].as_f64().unwrap_or(100.0),
+                "base":{"x":base.position[0],"y":base.position[1],"sx":base.scale[0],"sy":base.scale[1],
+                        "rotation":base.rotation_degrees,"opacity":base.opacity,"visible":base.visible}
+            })
+        })
+        .collect();
     let mut actions = Vec::new();
     let mut names = BTreeSet::new();
     for raw in list(&root["animation"]["actionlist"])? {
@@ -204,5 +166,5 @@ pub fn parse(root: &Value) -> Outcome {
         }
         actions.push(json!([name,{"duration":duration,"unit":unit,"loop":visible(raw.get("loop").filter(|v|!v.is_null()),false)?,"tracks":tracks}]));
     }
-    Ok(json!({"tree":tree,"nodes":nodes,"actions":actions,"width":width,"height":height}))
+    Ok(json!({"tree":0,"nodes":nodes,"actions":actions,"width":width,"height":height}))
 }
