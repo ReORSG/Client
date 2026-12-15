@@ -55,13 +55,6 @@ fn atlas_plan(
     })
 }
 
-fn field<'a>(plist: &'a Plist, key: &str) -> Option<&'a Plist> {
-    match plist {
-        Plist::Object(fields) => fields.get(key).map(AsRef::as_ref),
-        _ => None,
-    }
-}
-
 fn read_atlas(
     plist: Result<Rc<Plist>, &'static str>,
     source: &str,
@@ -71,52 +64,49 @@ fn read_atlas(
     let plist = plist?;
     let source: Value =
         serde_json::from_str(source).map_err(|_| "Invalid image source arguments")?;
-    let embedded = field(&plist, "metadata")
-        .into_iter()
-        .chain([plist.as_ref()])
-        .any(|object| {
-            ["textureImageData", "textureData", "imageData"]
-                .iter()
-                .any(|key| field(object, key).is_some())
-        });
-    let mut remaining = input_size.saturating_add(crate::serialization::json::MAX_JSON_BYTES);
-    let (mut plan, bytes) = if embedded || source["texture"] == "embedded" {
-        let file = source["plist"]
-            .as_str()
-            .and_then(|path| AssetPath::new(path, PathUse::Runtime).ok())
-            .ok_or("Invalid plist source")?;
-        let storage = match source.get("texture") {
-            None => None,
-            Some(value) if value == "embedded" => Some(TextureStorage::Embedded),
-            Some(_) => Some(TextureStorage::External),
-        };
-        let texture =
-            plist_texture(&plist, file, storage, None, None).map_err(|error| match error {
-                TextureError::StorageMismatch => {
-                    "Atlas storage disagrees with explicit external source"
-                }
-                TextureError::EmbeddedMissing => "Embedded atlas image missing",
-                _ => "Invalid embedded atlas image",
-            })?;
-        let AtlasTexture::Embedded(bytes) = texture else {
-            return Err("Embedded atlas image missing");
-        };
-        let frames = field(&plist, "frames").ok_or("Plist is not a sprite atlas")?;
-        let frames = crate::assets::plist::json_value(frames, &mut remaining, 0, integer)?;
-        let frames = crate::presentation::atlas::frames(&frames)?;
-        (
-            json!({"frames":frames,"texture":{"embedded":null}}),
-            Some(js_sys::Uint8Array::from(bytes.as_ref())),
-        )
-    } else {
-        let document = crate::assets::plist::json_value(&plist, &mut remaining, 0, integer)?;
-        (
-            crate::presentation::atlas::source_plan(&document, &source)?,
-            None,
-        )
+    let file = source["plist"]
+        .as_str()
+        .and_then(|path| AssetPath::new(path, PathUse::Runtime).ok())
+        .ok_or("Invalid plist source")?;
+    let storage = match source.get("texture") {
+        None => None,
+        Some(value) if value == "embedded" => Some(TextureStorage::Embedded),
+        Some(value) if value == "external" => Some(TextureStorage::External),
+        Some(_) => return Err("Invalid plist source"),
     };
-    plan["extent"] = crate::assets::image_source::atlas_extent(&plan["frames"])?;
-    Ok((plan, bytes))
+    let image = source
+        .get("image")
+        .map(|value| value.as_str().ok_or("Unsafe external atlas reference"))
+        .transpose()?;
+    let texture =
+        plist_texture(&plist, file, storage, image, None).map_err(|error| match error {
+            TextureError::StorageMismatch => {
+                "Atlas storage disagrees with explicit external source"
+            }
+            TextureError::EmbeddedMissing => "Embedded atlas image missing",
+            TextureError::InvalidEmbedded => "Invalid embedded atlas image",
+            TextureError::InvalidReference => "Unsafe external atlas reference",
+            TextureError::Lookup(_) => "External atlas reference is unresolved or ambiguous",
+        })?;
+    let Plist::Object(fields) = plist.as_ref() else {
+        return Err("Plist is not a sprite atlas");
+    };
+    let frames = fields.get("frames").ok_or("Plist is not a sprite atlas")?;
+    let mut remaining = input_size.saturating_add(crate::serialization::json::MAX_JSON_BYTES);
+    let frames = crate::assets::plist::json_value(frames, &mut remaining, 0, integer)?;
+    let frames = crate::presentation::atlas::frames(&frames)?;
+    let extent = crate::assets::image_source::atlas_extent(&frames)?;
+    let (texture, bytes) = match texture {
+        AtlasTexture::Embedded(bytes) => (
+            json!({"embedded":null}),
+            Some(js_sys::Uint8Array::from(bytes.as_ref())),
+        ),
+        AtlasTexture::External(candidates) => (json!({"tiers":candidates.tiers()}), None),
+    };
+    Ok((
+        json!({"frames":frames,"texture":texture,"extent":extent}),
+        bytes,
+    ))
 }
 
 fn atlas_buffers(plan: Result<(Value, Option<js_sys::Uint8Array>), &'static str>) -> js_sys::Array {

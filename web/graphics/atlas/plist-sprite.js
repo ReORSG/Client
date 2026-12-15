@@ -2,32 +2,39 @@ import {parsePlistAtlas} from "./plist.js";
 import {embeddedImage, restoreSprite} from "./bitmap.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {decodeAssetBytes} from "../../shared/io.js";
+import {RUNTIME_DICTIONARY_EXTENSIONS} from "../../data/dictionary/runtime-dictionary.js";
 function plan(method,...args) {
   const result=JSON.parse(rustCore().image_source(method,JSON.stringify(args)));
   if(!result.ok)throw new Error(result.error);
   return result.value;
 }
-async function atlasSource(selected, assets) {
+async function atlasSource(selected, assets, signal) {
   if (Object.hasOwn(selected, "embedded")) return selected;
-  const candidates=[];
-  for (const candidate of selected.candidates) {
-    if (!candidate.ok) throw new Error(candidate.error);
-    const {file, extension} = candidate.value;
-    if (assets.canonicalAssetPath) {
-      const path = await assets.canonicalAssetPath(file.slice(9), extension, true);
-      if (path) candidates.push("./assets/" + path);
-    } else if (!assets.paths || (await assets.paths(extension, true)).has(file.slice(9))) {
-      candidates.push(file);
+  for (const tier of selected.tiers) {
+    const candidates=[];
+    for (const file of tier) {
+      signal?.throwIfAborted();
+      const extension = file.split(".").at(-1).toLowerCase();
+      if (!RUNTIME_DICTIONARY_EXTENSIONS.includes(extension)) continue;
+      const relative = file.slice("./assets/".length);
+      if (assets.canonicalAssetPath) {
+        const path = await assets.canonicalAssetPath(relative, extension, true);
+        if (path) candidates.push("./assets/" + path);
+      } else if (!assets.paths || (await assets.paths(extension, true)).has(relative)) {
+        candidates.push(file);
+      }
     }
+    signal?.throwIfAborted();
+    if (candidates.length) return {file:plan("select_external",candidates)};
   }
-  return {file:plan("select_external",candidates)};
+  return {file:plan("select_external",[])};
 }
-async function readAtlas(source, assets, {bytes}) {
+async function readAtlas(source, assets, {bytes}, signal) {
   const parsed = parsePlistAtlas(bytes, source, {typedImage:true});
-  return {...parsed, frames:new Map(parsed.frames), structureBytes:bytes, texture:await atlasSource(parsed.texture, assets)};
+  return {...parsed, frames:new Map(parsed.frames), structureBytes:bytes, texture:await atlasSource(parsed.texture, assets, signal)};
 }
 export async function inspectPlistAtlas(source, assets, signal) {
-  const atlas = await readAtlas(source, assets, await assets.bytes(source.plist, {signal}));
+  const atlas = await readAtlas(source, assets, await assets.bytes(source.plist, {signal}), signal);
   signal?.throwIfAborted();
   const {texture} = atlas;
   if (texture.file) {
@@ -50,7 +57,7 @@ export async function loadPlistAtlas(source,assets,signal) {
 }
 
 async function prepareAtlas(source, assets, signal, loaded) {
-  const {frames, structureBytes, texture, extent} = await readAtlas(source, assets, loaded);
+  const {frames, structureBytes, texture, extent} = await readAtlas(source, assets, loaded, signal);
   signal?.throwIfAborted();
   const image = texture.file ? await assets.image(texture, {signal}) : await embeddedImage(texture.embedded);
   try{

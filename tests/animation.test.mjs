@@ -26,20 +26,31 @@ test("plist startup preflight checks the canonical external texture before decod
   // Binary plist containing one frame, hero, with metadata.textureFileName = Texture.PNG.
   const plist = Buffer.from("YnBsaXN0MDDSAQIDClZmcmFtZXNYbWV0YWRhdGHRBAVUaGVyb9IGBwgJVWZyYW1lWnNvdXJjZVNpemVZezAsMCw0LDh9V3sxMCwxMn3RCwxfEA90ZXh0dXJlRmlsZU5hbWVbVGV4dHVyZS5QTkcIDRQdICUqMDtFTVBiAAAAAAAAAQEAAAAAAAAADQAAAAAAAAAAAAAAAAAAAG4=", "base64");
   const source = {type:"plist_sprite", plist:"./assets/atlas/Hero.PLIST", sprite:"hero"};
+  const lookups = [];
   const assets = {
     async bytes(path) {
       assert.equal(path, source.plist);
       return {bytes:plist};
     },
     async canonicalAssetPath(path, extension) {
+      lookups.push(path);
       if (path === "atlas/Texture.PNG") {
         assert.equal(extension, "png");
         return "atlas/texture.png";
       }
+      if (path === "atlas/Hero.png") return "atlas/hero.png";
     },
     async file(path) { assert.equal(path, "./assets/atlas/texture.png"); throw new Error("texture missing"); },
   };
   await assert.rejects(confirmPlistSpriteFiles(source, assets), {assetPath:"./assets/atlas/texture.png"});
+  assert.deepEqual(lookups, ["atlas/Texture.PNG"]);
+  await assert.rejects(confirmPlistSpriteFiles(source, {
+    ...assets,
+    async canonicalAssetPath(path) {
+      return ["atlas/Hero.png","atlas/Hero.jpg"].includes(path) ? path : undefined;
+    },
+    async file() { assert.fail("ambiguous texture must not be opened"); },
+  }), /External atlas reference is unresolved or ambiguous/);
 });
 
 const fixture = () => ({armature_data:[{name:"body",bone_data:[
