@@ -418,109 +418,28 @@ fn collect_button_transition<'a>(
 }
 
 fn validate_button_appearance(button: &Value) -> Result<(), &'static str> {
-    use crate::serialization::value::number;
-    if button
-        .get("press_scale")
-        .is_some_and(|value| !number(value).is_some_and(|scale| (0.02..=1.0).contains(&scale)))
-    {
-        return Err("invalid press_scale");
-    }
-    let repeated = if let Some(width) = button.get("repeat_width") {
-        if !width
-            .as_u64()
-            .is_some_and(|width| (1..=8192).contains(&width))
-        {
-            return Err("invalid repeat_width");
-        }
-        true
-    } else {
-        false
+    use scene_logic::{
+        asset::PathUse,
+        document::{VisualError, button_appearance},
     };
-    if repeated || button.get("press_scale").is_some() {
-        let states = button["state"].as_object().ok_or("missing button states")?;
-        if states.len() != 2 || !states.contains_key("idle") || !states.contains_key("on push") {
-            return Err("expected idle and on push states");
-        }
+
+    if button.get("repeat_width").is_some() || button.get("press_scale").is_some() {
+        return button_appearance(button, PathUse::Runtime)
+            .map(|_| ())
+            .map_err(|error| match error {
+                VisualError::Field("press_scale") => "invalid press_scale",
+                VisualError::Field("button width") => "invalid repeat_width or edge width",
+                VisualError::Field("state") => "expected idle and on push states",
+                VisualError::Field("edge_layout") => "invalid edge_layout",
+                VisualError::Field("uv") => "invalid or missing button UV",
+                VisualError::Path(_) => "invalid button image path or sprite",
+                VisualError::Field(_) | VisualError::MixedSource => "invalid button image source",
+            });
     }
     for name in ["idle", "on push"] {
         let state = &button["state"][name];
-        if repeated {
-            validate_button_part(state, true, true)?;
-            validate_button_part(&state["repeat"], false, true)?;
-            if let Some(layout) = state.get("edge_layout") {
-                let layout = layout.as_object().ok_or("invalid edge_layout")?;
-                match layout.get("mode").and_then(Value::as_str) {
-                    Some("left" | "right") if layout.len() == 1 => {}
-                    Some("both")
-                        if layout.len() == 3
-                            && ["left", "right"].iter().all(|key| {
-                                layout
-                                    .get(*key)
-                                    .and_then(Value::as_u64)
-                                    .is_some_and(|n| (1..=8192).contains(&n))
-                            }) => {}
-                    Some("separate") if layout.len() == 2 => validate_button_part(
-                        layout.get("right").ok_or("missing right edge")?,
-                        false,
-                        true,
-                    )?,
-                    _ => return Err("invalid edge_layout"),
-                }
-            }
-        } else if state.get("repeat").is_some() || state.get("edge_layout").is_some() {
+        if state.get("repeat").is_some() || state.get("edge_layout").is_some() {
             return Err("button repeat requires repeat_width");
-        } else if button.get("press_scale").is_some() {
-            validate_button_part(state, false, false)?;
-        }
-    }
-    Ok(())
-}
-
-fn validate_button_part(part: &Value, edge: bool, optional_uv: bool) -> Result<(), &'static str> {
-    use crate::serialization::value::number;
-    let safe = |path: &Value| {
-        path.as_str()
-            .and_then(|path| path.strip_prefix("./assets/"))
-            .is_some_and(crate::assets::browser_policy::safe_asset)
-    };
-    let fields = part.as_object().ok_or("missing button image source")?;
-    if fields.keys().any(|key| match key.as_str() {
-        "file" | "uv" | "source" => false,
-        "repeat" | "edge_layout" => !edge,
-        _ => true,
-    }) {
-        return Err("invalid button image fields");
-    }
-    if let Some(source) = part.get("source") {
-        if part.get("file").is_some()
-            || part.get("uv").is_some()
-            || source["type"] != "plist_sprite"
-            || !safe(&source["plist"])
-            || source["sprite"].as_str().is_none_or(str::is_empty)
-        {
-            return Err("invalid button sprite source");
-        }
-    } else {
-        if !safe(&part["file"]) {
-            return Err("invalid button image path");
-        }
-        if let Some(uv) = part.get("uv") {
-            let coords = ["u0", "v0", "u1", "v1"].map(|key| number(&uv[key]));
-            let [Some(u0), Some(v0), Some(u1), Some(v1)] = coords else {
-                return Err("invalid button UV");
-            };
-            if uv.as_object().is_none_or(|uv| uv.len() != 4)
-                || u0 < 0.0
-                || v0 < 0.0
-                || u1 > 1.0
-                || v1 > 1.0
-                || u0 >= u1
-                || v0 >= v1
-            {
-                return Err("invalid button UV");
-            }
-        } else if !optional_uv {
-            return Err("missing button UV");
         }
     }
     Ok(())
