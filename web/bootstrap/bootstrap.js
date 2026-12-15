@@ -697,10 +697,13 @@ async function showQuestRecovery(recovery, autoReceive = true) {
       status.textContent = `保存済みの報酬を確認できません。保存データは保持しています。 (${inspected.code}) ${inspected.error}`;
       return;
     }
-    if (inspected.kind === "checkpoint_cleanup_pending") {
-      status.textContent = ["クエスト報酬の受取確認は保存済みです。再開データの後処理を再試行できます。",
-        inspected.error].filter(Boolean).join("\n");
-      questAction.textContent = "再開データの後処理を再試行";
+    const cleanupPending = inspected.kind === "checkpoint_cleanup_pending";
+    if (cleanupPending || inspected.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED") {
+      const message = cleanupPending
+        ? "クエスト報酬の受取確認は保存済みです。再開データの後処理を再試行できます。"
+        : "中断したクエスト保存を確認できませんでした。保存データを保持しています。";
+      status.textContent = [message, inspected.error].filter(Boolean).join("\n");
+      questAction.textContent = cleanupPending ? "再開データの後処理を再試行" : "クエスト保存の復旧を再試行";
       questAction.hidden = false;
       questAction.onclick = () => withQuestRecoveryControls(() => showQuestRecovery(recovery, false));
       return;
