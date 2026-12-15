@@ -88,10 +88,13 @@ fn available(state: &Value) -> Result<(), &'static str> {
     let results = state["results"]
         .as_object()
         .ok_or("Invalid reward history")?;
-    if results
-        .values()
-        .any(|v| v["reward_receipt_acknowledged"] != true)
-    {
+    if results.values().any(|result| {
+        if result["outcome"] == "defeat" {
+            result["result_finalized"] != true
+        } else {
+            result["reward_receipt_acknowledged"] != true
+        }
+    }) {
         return Err("Confirm pending Quest rewards before deletion");
     }
     Ok(())
