@@ -1,6 +1,16 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn read_offline_story_recovery(state: &str, generation: &str) -> String {
+    let result = (|| {
+        let economy = crate::serialization::json::parse_value(state)?;
+        let generation = crate::serialization::json::parse(generation)?;
+        crate::quest::progress::story_viewing_recovery(&economy, generation)
+    })();
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
 pub fn update_offline_story_viewing(state: &str, target: &str, completed: bool) -> String {
     use crate::quest::progress::{begin_story_viewing, complete_story_viewing};
     let result = (|| {

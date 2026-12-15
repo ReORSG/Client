@@ -153,6 +153,17 @@ export function saveStoryViewing(runLease, economyLease, target, completed, isCu
     }, true)))));
 }
 
+export async function readStoryViewingRecovery(questRecovery) {
+  if (!questRecovery.ok) return questRecovery;
+  if (questRecovery.value.kind !== "home") return ok(null);
+  const result = await boundary(() => offlineTransaction((state, control) => {
+    const epoch = deletionPolicy("guard", control, null);
+    return {answer:JSON.parse(rustCore().read_offline_story_recovery(
+      JSON.stringify(state ?? null), JSON.stringify(epoch)))};
+  }));
+  return result.ok ? result.value : result;
+}
+
 export async function prepareOfflineEconomy(initialState) {
   return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const copy = await inventoryCopy();

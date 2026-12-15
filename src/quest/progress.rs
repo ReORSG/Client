@@ -130,21 +130,48 @@ struct StoryViewingJournal {
 
 const STORY_JOURNAL: &str = "story_viewing_pending";
 
+/// Read after the caller has ruled out a recoverable Quest snapshot.
+pub fn story_viewing_recovery(economy: &Value, generation: u64) -> Result<Value, String> {
+    if economy[STORY_JOURNAL].is_null()
+        || super::storage::pending(economy)?
+        || !economy["quest_entry_pending"].is_null()
+    {
+        return Ok(Value::Null);
+    }
+    let progress = ProgressStatus::from_economy(economy)?;
+    let journal = StoryViewingJournal::deserialize(&economy[STORY_JOURNAL])
+        .map_err(|error| error.to_string())?;
+    let target = &journal.target;
+    let flags = super::storage::story_read_flags(economy)?;
+    if progress.ownership_mode.is_none()
+        || target.generation != generation
+        || !target.is_valid()
+        || !flags.contains_key(&target.sid.to_string())
+    {
+        return Err("現在の保存とストーリー閲覧の復旧記録が一致しません。".into());
+    }
+    serde_json::to_value(journal).map_err(|error| error.to_string())
+}
+
+impl StoryViewingTarget {
+    fn is_valid(&self) -> bool {
+        use crate::serialization::value::MAX_SAFE_INTEGER;
+        self.sid != 0
+            && self.sid == self.quest_id
+            && (1..=MAX_SAFE_INTEGER).contains(&self.party_id)
+            && self.generation <= MAX_SAFE_INTEGER
+            && !self.request_id.is_empty()
+    }
+}
+
 /// Starts a verified viewing request before the isolated page receives control.
 pub fn begin_story_viewing(economy: &mut Value, target: StoryViewingTarget) -> Result<(), String> {
-    use crate::serialization::value::MAX_SAFE_INTEGER;
     let progress = ProgressStatus::from_economy(economy)?;
     super::storage::story_read_flags(economy)?;
     if progress.ownership_mode.is_none() || super::storage::pending(economy)? {
         return Err("ストーリー閲覧を開始できません。".into());
     }
-    if target.sid == 0
-        || target.sid != target.quest_id
-        || !(1..=MAX_SAFE_INTEGER).contains(&target.party_id)
-        || target.generation > MAX_SAFE_INTEGER
-        || target.request_id.is_empty()
-        || !economy[STORY_JOURNAL].is_null()
-    {
+    if !target.is_valid() || !economy[STORY_JOURNAL].is_null() {
         return Err("ストーリー閲覧の復旧記録が不正か、既に存在します。".into());
     }
     let sid = target.sid.to_string();

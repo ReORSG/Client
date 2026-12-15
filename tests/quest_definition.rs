@@ -125,6 +125,15 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     begin_story_viewing(&mut viewing, target()).unwrap();
     assert_eq!(viewing["story_read_flags"]["11101"], true);
     assert_eq!(viewing["story_viewing_pending"]["completed"], false);
+    use reorsg_client::quest::progress::story_viewing_recovery;
+    assert_eq!(
+        story_viewing_recovery(&viewing, 0).unwrap()["completed"],
+        false
+    );
+    assert!(story_viewing_recovery(&viewing, 1).is_err());
+    let mut entry_pending = viewing.clone();
+    entry_pending["quest_entry_pending"] = json!({});
+    assert!(story_viewing_recovery(&entry_pending, 0).unwrap().is_null());
     let pending = viewing.clone();
     let mut stale = target();
     stale.request_id = "old-view".into();
@@ -133,6 +142,10 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(viewing, pending);
     complete_story_viewing(&mut viewing, &target()).unwrap();
     assert_eq!(viewing["story_viewing_pending"]["completed"], true);
+    assert_eq!(
+        story_viewing_recovery(&viewing, 0).unwrap()["completed"],
+        true
+    );
     assert!(complete_story_viewing(&mut viewing, &target()).is_err());
     assert_eq!(viewing["quest_clear_flags"], economy["quest_clear_flags"]);
     assert_eq!(viewing["balances"], economy["balances"]);
