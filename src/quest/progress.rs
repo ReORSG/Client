@@ -418,14 +418,21 @@ pub(crate) fn clear_defeated_story_return_for_history(
     economy: &mut Value,
     generation: u64,
 ) -> Result<(), &'static str> {
-    let Ok(context) = StoryQuestReturn::deserialize(&economy[QUEST_RETURN_PENDING]) else {
-        return Ok(());
-    };
-    if economy["results"][context.run_id.to_string()]["outcome"] == "defeat" {
+    const UNRESOLVED: &str = "敗北履歴と帰還記録が一致しません。保存データは保持されています。";
+    if let Ok(context) = StoryQuestReturn::deserialize(&economy[QUEST_RETURN_PENDING])
+        && economy["results"][context.run_id.to_string()]["outcome"] == "defeat"
+    {
         finish_story_quest_return(economy, generation, context.run_id, context.quest_id);
         if !economy[QUEST_RETURN_PENDING].is_null() {
-            return Err("敗北履歴と帰還記録が一致しません。保存データは保持されています。");
+            return Err(UNRESOLVED);
         }
+    }
+    if let Ok(journal) = StoryViewingJournal::read(economy)
+        && let Some(run_id) = journal.candidate_run_id
+        && economy["results"][run_id.to_string()]["outcome"] == "defeat"
+        && !finish_story_quest_return(economy, generation, run_id, journal.target.quest_id)
+    {
+        return Err(UNRESOLVED);
     }
     Ok(())
 }
