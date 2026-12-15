@@ -382,8 +382,31 @@ async function readBootstrapBytes(response, limit) {
 async function saveBootstrap() {
   const cache = await caches.open(BOOTSTRAP_CACHE);
   for (const path of BOOTSTRAP_FILES.keys()) {
-    if (!await readBootstrapFile(path)) return downloadBootstrap(cache);
+    if (!await readBootstrapFile(path)) {
+      if (!await saveActiveBootstrap(cache)) await downloadBootstrap(cache);
+      return;
+    }
   }
+}
+
+async function saveActiveBootstrap(cache) {
+  const {active} = await self.reorsgClientBuildState();
+  if (!active) return false;
+  const source = await caches.has(active.cacheName) ? await caches.open(active.cacheName) : null;
+  const cached = source && await readCachedManifest(source, active.manifestHash);
+  const stored = cached ?? await readFixedManifest(active);
+  if (!isFixedManifest(stored?.manifest) || stored.manifest.client_build_id !== active.id) return false;
+  const files = new Map();
+  for (const [path, relative] of BOOTSTRAP_FILES) {
+    const entry = stored.manifest.files.find(file => file.path === relative);
+    if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) return false;
+    const cachedFile = source && await verifiedBootEntry(source, entry);
+    const response = cachedFile ?? await restoreFixedEntry(null, active.id, entry, false);
+    if (!response) return false;
+    files.set(path, response);
+  }
+  await publishBootstrap(cache, active.manifestHash, await stored.response.arrayBuffer(), files);
+  return true;
 }
 
 function bootstrapManifestFailure(reason, path, httpStatus, logContext) {
@@ -483,6 +506,10 @@ async function downloadBootstrap(cache) {
       throw Object.assign(new Error("Bootstrap file could not be verified", {cause}), {path:relative});
     }
   }
+  await publishBootstrap(cache, hash, raw, files);
+}
+
+async function publishBootstrap(cache, hash, raw, files) {
   const marker = await cache.match(manifestUrl().href);
   const current = marker?.headers.get("X-ReORSG-Manifest-SHA256");
   const staged = [];
