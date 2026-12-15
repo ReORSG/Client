@@ -4,17 +4,20 @@ import {rustCore} from "../../shared/rust-core.js";
 import {assetHash, assetMatches} from "../../data/storage/asset-blob.js";
 
 import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, deletionPolicy, generation, guardedWrite,
-  offlineTransaction, withLocks} from "../../data/storage/offline-store.js";
+  offlineTransaction, requireBuildWritesAllowed, withLocks} from "../../data/storage/offline-store.js";
 
 const FILE = "quest_party.json";
 const BACKUP_FILE = "previous.json";
 
 // The caller holds the economy and party locks until it clears the initialization journal.
 export async function synchronizeInitialQuestParties(payload) {
-  const saved = await readText();
+  const observed = await boundary(readText);
+  if (!observed.ok && observed.exception?.name !== "NotFoundError") throw observed.exception;
+  const saved = observed.ok ? observed.value : ok(null);
   if (!saved.ok) throw new Error(saved.error);
   const text = JSON.stringify(payload);
   if (saved.value === text) return;
+  await requireBuildWritesAllowed();
   const directory = await opfsDirectory(["settings"], true);
   await writeFile(directory, FILE, text);
   const readback = await readText();
