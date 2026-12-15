@@ -74,7 +74,8 @@ pub(crate) fn recover(text: &str, current: &Value) -> Result<Value, &'static str
         "finish"
     } else if previous.is_null() && current.as_str() == Some(EMPTY_SHA256) {
         "discard_empty"
-    } else if current.is_null() {
+    } else if current.is_null() || current.as_str() == Some(EMPTY_SHA256) {
+        // Restoring a missing file can itself be interrupted after OPFS creates the empty handle.
         "restore"
     } else {
         "preserve"
