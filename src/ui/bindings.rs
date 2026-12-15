@@ -1,5 +1,13 @@
 use crate::serialization::json::canonical_positive_safe_u64;
+use scene_logic::bindings::{BindingError, Control, Controls, Handler, InteractiveKind};
+use scene_logic::transition::SceneName;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+const CONTROL_KINDS: [(&str, InteractiveKind); 2] = [
+    ("button", InteractiveKind::Button),
+    ("toggle button", InteractiveKind::Toggle),
+];
 
 pub fn resolve(input: &Value) -> Result<Value, &'static str> {
     let registry = input["registry"]
@@ -7,7 +15,30 @@ pub fn resolve(input: &Value) -> Result<Value, &'static str> {
         .ok_or("不正なAction対応表です")?;
     let scenes = &input["scenes"];
     let index = input["index"].as_array().ok_or("不正なAction対応表です")?;
-    let handlers = &input["handlers"];
+    let declarations = input["handlers"].as_object();
+    let scopes: BTreeMap<_, _> = declarations
+        .into_iter()
+        .flatten()
+        .map(|(name, handler)| (name.as_str(), scope(&handler["scene"])))
+        .collect();
+    let handlers = declarations
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, handler)| {
+            let (_, kind) = CONTROL_KINDS
+                .iter()
+                .find(|(kind, _)| handler["kind"] == *kind)?;
+            Some((
+                name.as_str(),
+                Handler {
+                    kind: *kind,
+                    scenes: scopes[name.as_str()].as_deref(),
+                    executable: handler["executable"] == true,
+                    same_scene: handler["sameScene"] == true,
+                },
+            ))
+        })
+        .collect();
     let mut bindings = Vec::new();
     for (key, entries) in registry {
         let id = canonical_positive_safe_u64(key).ok_or("不正なSceneIDまたはAction対応表です")?;
@@ -23,37 +54,60 @@ pub fn resolve(input: &Value) -> Result<Value, &'static str> {
         if scene["scene"] != scene_name {
             return Err("Action対応表のSceneがありません");
         }
-        for (name, entry) in entries {
-            if entry.as_object().is_none_or(|e| e.len() != 1) || !entry["action"].is_string() {
-                return Err("Actionの葉はaction文字列だけを指定してください");
-            }
-            let kinds: Vec<_> = ["button", "toggle button"]
+        let scene_id = SceneName::new(scene_name).ok_or("Action対応表のSceneがありません")?;
+        let actions = entries
+            .iter()
+            .map(|(name, entry)| {
+                if entry.as_object().is_none_or(|e| e.len() != 1) || !entry["action"].is_string() {
+                    return Err("Actionの葉はaction文字列だけを指定してください");
+                }
+                let action = entry["action"].as_str().ok_or("不正なAction対応表です")?;
+                Ok((name.as_str(), action))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let controls = Controls::new(CONTROL_KINDS.into_iter().flat_map(|(label, kind)| {
+            scene["assets"]["ui"][label]
+                .as_object()
                 .into_iter()
-                .filter(|kind| scene["assets"]["ui"][kind].get(name).is_some())
-                .collect();
-            let action = entry["action"].as_str().ok_or("不正なAction対応表です")?;
-            let handler = &handlers[action];
-            if kinds.len() != 1 || handler["kind"] != kinds[0] || handler["executable"] != true {
-                return Err("ActionのUI参照・種別・Controllerが未結線です");
-            }
-            let scope = &handler["scene"];
-            if !scope.is_null()
-                && scope != scene_name
-                && !scope
-                    .as_array()
-                    .is_some_and(|scenes| scenes.iter().any(|name| name == scene_name))
-            {
-                return Err("Actionの実行先Sceneと登録先Sceneが一致しません。");
-            }
-            if handler["sameScene"] == true
-                && scene["assets"]["ui"][kinds[0]][name]
-                    .get("transition")
-                    .is_some()
-            {
-                return Err("このActionのボタンにはScene遷移を設定できません。");
-            }
-            bindings.push(json!([format!("{key}/ui.{}.{name}", kinds[0]), action]));
-        }
+                .flatten()
+                .map(move |(name, entry)| Control {
+                    name,
+                    kind,
+                    root: true,
+                    has_transition: entry.get("transition").is_some(),
+                })
+        }));
+        let resolved = controls
+            .actions(scene_id, actions, &handlers)
+            .map_err(binding_error)?;
+        bindings.extend(resolved.into_iter().map(|(name, (action, control))| {
+            let kind = match control.kind {
+                InteractiveKind::Button => "button",
+                InteractiveKind::Toggle => "toggle button",
+            };
+            json!([format!("{key}/ui.{kind}.{name}"), action])
+        }));
     }
     Ok(json!(bindings))
+}
+
+fn scope(value: &Value) -> Option<Vec<SceneName<'_>>> {
+    if value.is_null() {
+        return None;
+    }
+    let names = value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .chain(value.as_str());
+    Some(names.filter_map(SceneName::new).collect())
+}
+
+fn binding_error(error: BindingError<'_>) -> &'static str {
+    match error {
+        BindingError::WrongScope(_) => "Actionの実行先Sceneと登録先Sceneが一致しません。",
+        BindingError::TransitionConflict(_) => "このActionのボタンにはScene遷移を設定できません。",
+        _ => "ActionのUI参照・種別・Controllerが未結線です",
+    }
 }

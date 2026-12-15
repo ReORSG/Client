@@ -2522,10 +2522,19 @@ test("Rust Scene state releases failed transitions and validates binding identit
     const sceneHandler = {kind:"button",scene:"title",sameScene:true,execute};
     assert.equal(resolveBindings(registry,scenes,index,new Map([["start",sceneHandler]])).ok,true);
     assert.equal(resolveBindings(registry,scenes,index,
+      new Map([["start",{...sceneHandler,scene:["home","title"]}]])).ok,true);
+    assert.equal(resolveBindings(registry,scenes,index,
       new Map([["start",{...sceneHandler,scene:"home"}]])).ok,false);
     scene.assets.ui.button.start.transition = {type:"normal",scene:"home"};
     assert.equal(resolveBindings(registry,scenes,index,new Map([["start",sceneHandler]])).ok,false);
     delete scene.assets.ui.button.start.transition;
+    scene.assets.ui["toggle button"].start = {};
+    assert.equal(resolveBindings(registry,scenes,index,new Map([["start",sceneHandler]])).ok,false);
+    delete scene.assets.ui["toggle button"].start;
+    const childOnly = {scene:"title",assets:{ui:{button:{},
+      "toggle button":{menu:{events:[{type:"show",asset:{group:"button",name:"start",data:{}}}]}}}}};
+    assert.equal(resolveBindings(registry,new Map([["title",childOnly]]),index,
+      new Map([["start",sceneHandler]])).ok,false);
     const handlers = new Map([["start",{kind:"button",execute}]]);
     assert.equal((await runtime.loadBindings({1:{}},handlers)).ok,false);
     assert.deepEqual(reads,[]);
