@@ -35,8 +35,9 @@ async function readCollection(sceneAssets, paths, relative) {
   return DECODER.decode(await file.arrayBuffer());
 }
 
-export async function readCharacterRarities(sceneAssets, characterIds) {
-  const checked = await boundary(() => navigator.locks.request("asset-storage-io", {mode:"shared"}, async () => {
+export async function readCharacterRarities(sceneAssets, characterIds, {storageLocked = false} = {}) {
+  if (!sceneAssets) return new Map();
+  const read = async () => {
     const paths = await activeCollectionPaths(sceneAssets);
     const ranks = new Map();
     const byPath = new Map();
@@ -51,7 +52,9 @@ export async function readCharacterRarities(sceneAssets, characterIds) {
       ranks.set(id, byPath.get(requested.value));
     }
     return ranks;
-  }));
+  };
+  const checked = await boundary(() => storageLocked ? read()
+    : navigator.locks.request("asset-storage-io", {mode:"shared"}, read));
   return checked.ok ? checked.value : new Map();
 }
 

@@ -40,6 +40,21 @@ export function setOwnedSaleLocks(selections, locked, revision, current) {
   });
 }
 
+export function readAutoSaleLockRank() {
+  return offlineTransaction(state => ({answer:economyOperation(state, "autoSaleLockRank").answer}),
+    false, {existingOnly:true});
+}
+
+export function setAutoSaleLockRank(rank, previous, current) {
+  return withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], () =>
+    offlineTransaction((state, control) => {
+      if (!current()) throw new Error("画面が変更されました。");
+      deletionPolicy("guard", control, null);
+      const result = economyOperation(state, "setAutoSaleLockRank", rank, previous);
+      return {state:result.state, answer:result.answer};
+    }, true));
+}
+
 async function synchronizeInventory(inventory, copy) {
   const text = JSON.stringify(inventory);
   if (copy && await (await copy.getFile()).text() === text) return false;

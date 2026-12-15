@@ -8,7 +8,7 @@ mod entry;
 mod resume;
 mod reward_capacity;
 mod rewards;
-mod sale_locks;
+pub(super) mod sale_locks;
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) use resume::UNSUPPORTED_CHECKPOINT_SCHEMA;
@@ -435,6 +435,8 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
         "pendingQuestEntry" => journal.cloned().unwrap_or(Value::Null),
         "observeKuuAccess" => entry::observe_kuu_access(&mut state, &a[0], &a[1])?,
         "setOwnedSaleLocks" => sale_locks::set_owned_sale_locks(&mut state, &a[0], &a[1], &a[2])?,
+        "autoSaleLockRank" => sale_locks::auto_sale_lock_rank(&state)?.clone(),
+        "setAutoSaleLockRank" => sale_locks::set_auto_sale_lock_rank(&mut state, &a[0], &a[1])?,
         "finishQuestEntry" => {
             let journal = journal.ok_or("未完了のクエスト入場がありません。")?;
             if journal["snapshot_sha256"] != a[0] {

@@ -2,6 +2,47 @@ use super::{count, economy_inventory, pending};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+const RANKS: [&str; 5] = [
+    "NORMAL",
+    "RARE",
+    "SUPER RARE",
+    "SUPER SUPER RARE",
+    "ULTRA RARE",
+];
+
+pub(super) fn auto_sale_lock_rank(state: &Value) -> Result<&Value, &'static str> {
+    state
+        .get("auto_sale_lock_min_rank")
+        .filter(|rank| rank.is_null() || rank.as_str().is_some_and(|rank| RANKS.contains(&rank)))
+        .ok_or("売却自動ロックの設定が不正です。")
+}
+
+pub(super) fn set_auto_sale_lock_rank(
+    state: &mut Value,
+    target: &Value,
+    expected: &Value,
+) -> Result<Value, &'static str> {
+    if pending(state)? || auto_sale_lock_rank(state)? != expected {
+        return Err("売却自動ロックの設定が変更されています。");
+    }
+    if !target.is_null() && !target.as_str().is_some_and(|rank| RANKS.contains(&rank)) {
+        return Err("売却自動ロックのランクが不正です。");
+    }
+    state["auto_sale_lock_min_rank"] = target.clone();
+    Ok(target.clone())
+}
+
+pub(in crate::quest) fn auto_sale_lock_threshold(
+    state: &Value,
+) -> Result<Option<u8>, &'static str> {
+    Ok(auto_sale_lock_rank(state)?.as_str().and_then(|rank| {
+        RANKS
+            .iter()
+            .position(|value| *value == rank)
+            .map(|rank| rank as u8)
+    }))
+}
+
 pub(super) fn set_owned_sale_locks(
     state: &mut Value,
     selections: &Value,

@@ -388,6 +388,28 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         json!({"owned_instance_id":0,"character_id":0,"level":0,"limit_break":0});
     assert!(apply(full, "commitGacha", &draw).is_ok());
     let committed = apply(issued["state"].clone(), "commitGacha", &draw).unwrap();
+    let mut ranked_draw = draw.clone();
+    ranked_draw[0]["verified_ranks"] = json!({"1003":3});
+    let auto_locked = apply(issued["state"].clone(), "commitGacha", &ranked_draw).unwrap();
+    assert_eq!(
+        auto_locked["state"]["owned_sale_locks"]
+            .as_object()
+            .unwrap()
+            .len(),
+        10
+    );
+    assert!(auto_locked["state"]["owned_sale_locks"].get("1").is_none());
+    let settings = apply(
+        auto_locked["state"].clone(),
+        "setAutoSaleLockRank",
+        &json!([null, "SUPER SUPER RARE"]),
+    )
+    .unwrap();
+    assert_eq!(settings["answer"], Value::Null);
+    assert_eq!(
+        settings["state"]["owned_sale_locks"],
+        auto_locked["state"]["owned_sale_locks"]
+    );
     assert_eq!(
         committed["state"]["episode_pt_by_character_id"],
         json!({"1003":7500})

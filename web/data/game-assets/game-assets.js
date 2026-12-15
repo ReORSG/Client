@@ -155,7 +155,8 @@ export class GameAssets {
   }
   saveDraw(kind, id, draws, quote, current = () => true) {
     return saveCatalogDraw(() => ({core:this.#core, marker:this.#published}),
-      () => this.#playerId(), kind, id, draws, quote, current);
+      () => this.#playerId(), kind, id, draws, quote, current,
+      ids => readCharacterRarities(this.#characterAssets, ids, {storageLocked:true}));
   }
   initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
   itemBalances(state) { return JSON.parse(this.#core.item_balances(JSON.stringify(state))); }

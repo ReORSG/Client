@@ -45,6 +45,8 @@ struct DrawCommit {
     table_path: String,
     table_sha256: String,
     character_ids: Vec<u32>,
+    #[serde(default)]
+    verified_ranks: std::collections::BTreeMap<u32, u8>,
 }
 
 struct DrawCapacity {
@@ -256,6 +258,18 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
     let inventory_revision = advance(&state["inventory_revision"])?;
     let mut instance_ids = (owned_ids(state, draws)?..=MAX_SAFE_INTEGER).take(draws as usize);
     let mut awarded = Vec::with_capacity(free.len());
+    if draw
+        .verified_ranks
+        .iter()
+        .any(|(id, rank)| *rank > 4 || !draw.character_ids.contains(id))
+    {
+        return Err("Invalid verified draw rank");
+    }
+    let threshold = if draw.verified_ranks.is_empty() {
+        None
+    } else {
+        super::storage::sale_locks::auto_sale_lock_threshold(state)?
+    };
     for ((index, character_id), next_instance) in free
         .into_iter()
         .zip(draw.character_ids)
@@ -263,6 +277,17 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
     {
         let instance = json!({"owned_instance_id":next_instance,"character_id":character_id});
         state["owned_characters"][index] = super::storage::owned_slot(next_instance, character_id);
+        if let Some(minimum) = threshold
+            && draw
+                .verified_ranks
+                .get(&character_id)
+                .is_some_and(|rank| *rank >= minimum)
+        {
+            state["owned_sale_locks"]
+                .as_object_mut()
+                .ok_or("Invalid owned sale locks")?
+                .insert(next_instance.to_string(), json!(true));
+        }
         awarded.push(instance);
     }
     let receipt = json!({"gacha_operation_id":draw.operation_id,"seed":draw.seed,
