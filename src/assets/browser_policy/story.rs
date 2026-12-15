@@ -137,7 +137,7 @@ impl StoryAssetIndex {
         bytes: &[u8],
         extension: &str,
         active_record: &str,
-        release_manifest: &str,
+        release_manifest: &[u8],
         is_story_path: impl Fn(&str) -> bool,
     ) -> Result<Self, &'static str> {
         if !supported_story_extension(extension) {
@@ -148,12 +148,13 @@ impl StoryAssetIndex {
             .as_u64()
             .ok_or("invalid_story_dictionary_generation")?;
         if release_manifest.len() > crate::serialization::json::MAX_JSON_BYTES
-            || active["manifest_sha256"]
-                != format!("{:x}", Sha256::digest(release_manifest.as_bytes()))
+            || active["manifest_sha256"] != format!("{:x}", Sha256::digest(release_manifest))
         {
             return Err("story_dictionary_manifest_mismatch");
         }
-        let auxiliary = stored_dictionary_manifest(release_manifest, &active)?;
+        let manifest = std::str::from_utf8(release_manifest)
+            .map_err(|_| "invalid_dictionary_manifest_utf8")?;
+        let auxiliary = stored_dictionary_manifest(manifest, &active)?;
         let entry = if let Some(entry) = active["files"].get(extension) {
             entry
         } else {
@@ -272,6 +273,21 @@ impl StoryAssetIndex {
             revision,
             digest,
         })
+    }
+
+    pub fn candidate_paths(
+        &self,
+        basename: &str,
+        dictionary_generation: u64,
+    ) -> Result<Vec<String>, &'static str> {
+        if self.generation != Some(dictionary_generation) {
+            return Err("stale_story_dictionary");
+        }
+        Ok(self
+            .groups_for_basename(basename)?
+            .iter()
+            .flat_map(|group| group.paths.iter().cloned())
+            .collect())
     }
 
     fn resolve_candidate(

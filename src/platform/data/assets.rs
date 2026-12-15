@@ -48,6 +48,42 @@ pub fn asset_policy(method: &str, input: &str) -> String {
 }
 
 #[wasm_bindgen]
+pub struct StoryDictionary(crate::assets::browser_policy::StoryAssetIndex);
+
+#[wasm_bindgen]
+impl StoryDictionary {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        dictionary: &[u8],
+        extension: &str,
+        active_record: &str,
+        release_manifest: &[u8],
+        approved_paths: Vec<String>,
+    ) -> Result<StoryDictionary, JsValue> {
+        let approved: std::collections::BTreeSet<_> = approved_paths.into_iter().collect();
+        crate::assets::browser_policy::StoryAssetIndex::from_active_dictionary(
+            dictionary,
+            extension,
+            active_record,
+            release_manifest,
+            |path| approved.contains(path),
+        )
+        .map(Self)
+        .map_err(JsValue::from_str)
+    }
+
+    pub fn candidate_paths(
+        &self,
+        basename: &str,
+        dictionary_generation: u64,
+    ) -> Result<Vec<String>, JsValue> {
+        self.0
+            .candidate_paths(basename, dictionary_generation)
+            .map_err(JsValue::from_str)
+    }
+}
+
+#[wasm_bindgen]
 #[derive(Default)]
 pub struct GameAssetsCore(crate::assets::catalog::Catalog);
 
