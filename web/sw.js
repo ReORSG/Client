@@ -306,11 +306,17 @@ async function readBootstrapState() {
   const {active, pending} = state;
   if (!active || pending) return {ok:true, ready:false, hasActive:Boolean(active), pending:Boolean(pending),
     initialInterrupted:!active && Boolean(state.initialStage)};
+  const storage = self.navigator?.storage;
+  const root = await storage?.getDirectory?.().catch(error => {
+    if (error.name === "NotAllowedError" || error.name === "SecurityError") return null;
+    throw error;
+  });
+  if (!root) return {ok:false, reason:"storage_unavailable"};
   const cache = await caches.open(active.cacheName).catch(error => {
     if (error.name === "QuotaExceededError") throw error;
     return null;
   });
-  if (!cache) return {ok:true, ready:false, hasActive:true, pending:false, reason:"storage_unavailable"};
+  if (!cache) return {ok:false, reason:"storage_unavailable"};
   const cached = await cachedManifest(cache, active.manifestHash);
   const stored = await readFixedManifest(active);
   const manifest = cached ?? stored?.manifest;
