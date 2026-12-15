@@ -68,10 +68,17 @@ export class LocalDeletion {
     },true);
     return this.#resume();
   });await this.invalidate(confirmed.categories);return result;}
-  async resume(){const result=await withLocks(LOCKS,()=>this.#resume());if(result.categories)await this.invalidate(result.categories);return result;}
+  async resume(expectedOperationId) {
+    const result = await withLocks(LOCKS, () => this.#resume(expectedOperationId));
+    if (result.categories) await this.invalidate(result.categories);
+    return result;
+  }
   async #mark(path){await offlineTransaction((_state,control)=>({control:deletionPolicy("progress",control,path),answer:null}),true);}
-  async #resume(){
+  async #resume(expectedOperationId){
     const {state,control}=await snapshot();
+    if (expectedOperationId !== undefined && control.pending?.id !== expectedOperationId)
+      throw Object.assign(new Error("未完了の初期化が変更されました。保存状態を確認し直してください。"),
+        {supportCode:"LOCAL_DELETION_OPERATION_CHANGED"});
     if(!control.pending)return {complete:true,results:[]};
     await requireBuildWritesAllowed();
     await requireSettledAssetOperations(null, DELETION_ASSET_GUARD);

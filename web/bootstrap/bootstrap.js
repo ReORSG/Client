@@ -736,7 +736,7 @@ async function showQuestRecovery(recovery, autoReceive = true) {
   let summary = "クエストの保存状態を確認しました。";
   if (kind === "checkpoint_reset_pending") {
     questAction.textContent = "再開データの初期化を再試行";
-    action = recovery.resumeCheckpointReset;
+    action = () => recovery.resumeCheckpointReset(inspected.value.operationId);
   } else if (kind === "resume_confirmation" || kind === "defeat_confirmation") {
     const retrying = kind === "defeat_confirmation";
     summary = retrying ? `Wave ${wave} の再挑戦データが保存されています。`

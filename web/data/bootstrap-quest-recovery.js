@@ -74,9 +74,10 @@ export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
       if (!checkpointOnly(plan)) return fail("初期化する保存区分を確認できません。");
       return checkpointResetResult(await deletion.execute(plan));
     }),
-    resumeCheckpointReset:() => recover(async control => {
-      if (!control.pending) return fail("未完了の初期化はありません。");
-      return checkpointResetResult(await deletion.resume());
+    resumeCheckpointReset:operationId => recover(async control => {
+      if (!control.pending || control.pending.id !== operationId)
+        return fail(CHECKPOINT_REVIEW_REQUIRED);
+      return checkpointResetResult(await deletion.resume(operationId));
     }, {allowCheckpointJournal:true}),
   };
 
@@ -104,7 +105,7 @@ export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
 }
 
 async function inspectOfflineRecovery(control, active) {
-  if (control.pending) return ok({kind:"checkpoint_reset_pending"});
+  if (control.pending) return ok({kind:"checkpoint_reset_pending", operationId:control.pending.id});
   const quest = await inspectQuestRecovery(control);
   if (!quest.ok || quest.value.kind !== "home") return quest;
   // Quest recovery may have just removed the checkpoint for an acknowledged reward.
