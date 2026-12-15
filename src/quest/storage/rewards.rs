@@ -359,17 +359,20 @@ fn receive_with_reductions(
             None => Some("invalid_participants"),
             Some(saved) => {
                 let mut valid = true;
+                let mut listed = BTreeSet::new();
                 for entry in saved {
                     match entry
                         .as_str()
                         .filter(|id| crate::serialization::json::canonical_u32(id).is_ok())
                     {
                         Some(id) => {
-                            participants.insert(id);
+                            valid &= listed.insert(id);
                         }
                         None => valid = false,
                     }
                 }
+                valid &= participants.is_subset(&listed);
+                participants.extend(listed);
                 (!valid).then_some("invalid_participants")
             }
         },
