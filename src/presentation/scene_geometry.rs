@@ -1,6 +1,7 @@
 use super::Outcome;
 use crate::serialization::value::number;
-use scene_logic::document::{VisualError, placement};
+use scene_logic::asset::PathUse;
+use scene_logic::document::{VisualError, WindowBinding, placement};
 use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
 use scene_logic::uv::{TextureSize, UvRect};
 use scene_logic::window::{Fill, OutputLimits, SliceMode, Window};
@@ -135,12 +136,16 @@ const WINDOW_LIMITS: OutputLimits = OutputLimits {
     max_pixels: u64::MAX,
 };
 
-pub(crate) fn validate_window(data: &Value) -> Result<(), &'static str> {
-    read_window(data)?
-        .0
-        .output_size(WINDOW_LIMITS)
-        .map(|_| ())
-        .map_err(|_| INVALID_SLICE)
+fn window_binding(data: &Value) -> Result<WindowBinding<'_>, &'static str> {
+    WindowBinding::parse(data, PathUse::Runtime, WINDOW_LIMITS).map_err(|_| INVALID_SLICE)
+}
+
+pub(crate) fn scene_window_matrix(data: &Value) -> Outcome {
+    let matrix = window_binding(data)?
+        .placement
+        .matrix(true)
+        .ok_or(INVALID_SLICE)?;
+    Ok(json!(matrix.0))
 }
 
 pub(super) fn pixel_dimension(value: &Value) -> Result<u32, &'static str> {
@@ -198,7 +203,13 @@ fn read_window(data: &Value) -> Result<(Window, UvRect), &'static str> {
 }
 
 fn window(image: &Value, data: &Value) -> Outcome {
-    let (window, uv) = read_window(data)?;
+    let (window, uv) = if data.get("file").is_some() {
+        let binding = window_binding(data)?;
+        (binding.window, binding.uv)
+    } else {
+        // Geometry-only requests can supply already-resolved texture dimensions.
+        read_window(data)?
+    };
     let texture = TextureSize::new(
         pixel_dimension(&image["width"])?,
         pixel_dimension(&image["height"])?,

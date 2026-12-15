@@ -286,9 +286,8 @@ impl View {
         model["matrix"] = if kind == "background" {
             json!([1, 0, 0, 1, 0, 0])
         } else if kind == "window" {
-            scene_geometry::validate_window(data)?;
             // Window geometry consumes axis scale before rotation and reflection.
-            scene_geometry::transform(data, true)?
+            scene_geometry::scene_window_matrix(data)?
         } else {
             scene_geometry::transform(data, false)?
         };

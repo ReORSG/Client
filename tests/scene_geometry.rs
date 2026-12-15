@@ -116,6 +116,24 @@ fn scaled_window_reflows_patches_and_uses_the_same_extent_for_hit_testing() {
         "size":{"width":200,"height":160},"slice":{"left":10,"right":10,"top":20,"bottom":20},
         "fill":"stretch","alpha":"source"});
     let geometry = dispatch("windowGeometry", &json!([{"width":100,"height":80},data])).unwrap();
+    let mut scene_window = data.clone();
+    scene_window["file"] = json!("./assets/window/panel.png");
+    assert_eq!(
+        dispatch(
+            "windowGeometry",
+            &json!([{"width":100,"height":80},scene_window])
+        )
+        .unwrap(),
+        geometry
+    );
+    scene_window["file"] = json!("./assets/window/panel.hca");
+    assert!(
+        dispatch(
+            "windowGeometry",
+            &json!([{"width":100,"height":80},scene_window])
+        )
+        .is_err()
+    );
     let matrix = dispatch("windowTransform", &json!([data])).unwrap();
     assert_eq!(matrix, json!([1.0, 0.0, -0.0, 1.0, 0.0, 0.0]));
     let mut reflected = data.clone();
