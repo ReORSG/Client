@@ -8,6 +8,16 @@ import {reportError, setErrorLogClientIdentity} from "../../shared/error-log.js"
 import {verifyBuildDictionary} from "./client-build-dictionary-journal.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
 
+function matchesStartupBuild(current, expected) {
+  return current != null && current.id === expected.id &&
+    current.manifestHash === expected.manifestHash &&
+    current.cacheName === expected.cacheName &&
+    current.active_revision === expected.active_revision &&
+    current.dictionary?.dictionary_version === expected.dictionary?.dictionary_version &&
+    current.dictionary?.generation_id === expected.dictionary?.generation_id &&
+    current.dictionary?.manifest_sha256 === expected.dictionary?.manifest_sha256;
+}
+
 export async function resolveStartupBuild(pageId) {
   if (!navigator.serviceWorker?.controller || typeof indexedDB === "undefined")
     return {...fail("保存済みのClient Buildを確認できません。"),
@@ -28,17 +38,17 @@ export async function resolveStartupBuild(pageId) {
   }
   const resolved = await requestBuildWorker("client-build-status");
   const running = resolved?.active;
-  if (!resolved?.ok || !running || running.id !== pageId || running.id !== expected.id ||
-      running.manifestHash !== expected.manifestHash || running.cacheName !== expected.cacheName ||
-      running.active_revision !== expected.active_revision ||
-      running.dictionary?.dictionary_version !== expected.dictionary?.dictionary_version ||
-      running.dictionary?.generation_id !== expected.dictionary?.generation_id ||
-      running.dictionary?.manifest_sha256 !== expected.dictionary?.manifest_sha256 ||
+  const latest = await reorsgClientBuildState();
+  const sameTrial = trial ? latest.pending?.id === trial.id &&
+    latest.pending.previousRevision === trial.previousRevision : !latest.pending;
+  const current = trial ? latest.pending?.candidate : latest.active;
+  if (!resolved?.ok || running?.id !== pageId || !matchesStartupBuild(running, expected) ||
+      !sameTrial || !matchesStartupBuild(current, expected) ||
       Boolean(trial) !== resolved.pending ||
       (trial && (trial.id !== resolved.trialId || trial.previousRevision !== resolved.baseRevision)))
     return {...fail("起動中のページと保存済みClient Buildが一致しません。ページを再読み込みしてください。"),
       startupCode:"CLIENT_BUILD_MISMATCH"};
-  return ok({...resolved, interrupted:state.interrupted});
+  return ok({...resolved, interrupted:latest.interrupted});
 }
 
 export function recordActiveClientVersion(buildId, clientVersion, interrupted) {
@@ -54,12 +64,7 @@ export async function syncActiveBuildDictionary(build) {
   await withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     await verifyAssetWriterStopped(ACTIVE_DICTIONARY_PATH);
     const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
-    if (!active || pending || preparing || dictionaryJournal || active.id !== build.id ||
-        active.manifestHash !== build.manifestHash || active.cacheName !== build.cacheName ||
-        active.active_revision !== build.active_revision ||
-        active.dictionary?.dictionary_version !== build.dictionary?.dictionary_version ||
-        active.dictionary?.generation_id !== build.dictionary?.generation_id ||
-        active.dictionary?.manifest_sha256 !== build.dictionary?.manifest_sha256)
+    if (pending || preparing || dictionaryJournal || !matchesStartupBuild(active, build))
       throw new Error("使用中の素材辞書が変更されました。");
     await syncDictionaryPointer(active.dictionary ?? null);
   });
