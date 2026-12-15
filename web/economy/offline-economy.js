@@ -250,6 +250,23 @@ export async function clearAcknowledgedStoryRecovery() {
   return ["STORAGE_BUSY", "STORAGE_LOCK_UNAVAILABLE"].includes(result.code) ? ok(null) : result;
 }
 
+export function observeSavedKuuAccess() {
+  return boundary(async () => {
+    const canObserve = (state, control) => state?.kuu_access != null &&
+      state.quest_entry_pending == null && control.pending == null;
+    const active = await offlineTransaction((state, control) => ({answer:canObserve(state, control)}),
+      false, {existingOnly:true});
+    if (!active) return;
+    await withLocks(["offline-economy-write"], () => offlineTransaction((state, control) => {
+      if (!canObserve(state, control)) return {};
+      const wall = Date.now();
+      const monotonic = Math.floor(performance.timeOrigin + performance.now());
+      const {state:observed} = economyOperation(state, "observeKuuAccess", wall, monotonic);
+      return observed.kuu_access.last_observed_ms === state.kuu_access.last_observed_ms ? {} : {state:observed};
+    }, true));
+  });
+}
+
 export async function prepareOfflineEconomy() {
   return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const copy = await inventoryCopy();
