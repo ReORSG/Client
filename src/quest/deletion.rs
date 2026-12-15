@@ -274,8 +274,8 @@ pub fn commit(
             super::progress::clear_defeated_story_return_for_history(&mut state, generation)?;
         }
         let items = selected_items(&state, &selected, &confirmed["selection"]["masterItemIds"])?;
+        super::progress::advance_story_recovery_generation(&mut state, generation, next_generation);
         apply_economy(&mut state, &selected, &items)?;
-        super::progress::advance_story_return_generation(&mut state, generation, next_generation);
     }
     control["generation"] = json!(next_generation);
     control["next_operation_id"] = json!(id + 1);

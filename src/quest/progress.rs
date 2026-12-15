@@ -212,8 +212,11 @@ impl StoryQuestReturn {
     }
 }
 
-/// Keep durable Run return records usable after deletion invalidates old callers.
-pub(crate) fn advance_story_return_generation(economy: &mut Value, generation: u64, next: u64) {
+/// Keep durable story records usable after deletion invalidates old callers.
+pub(crate) fn advance_story_recovery_generation(economy: &mut Value, generation: u64, next: u64) {
+    if recoverable_story_viewing(economy, generation).is_ok_and(|journal| journal.is_some()) {
+        economy[STORY_JOURNAL]["target"]["generation"] = Value::from(next);
+    }
     let Some(next_run) = positive_safe_u64(&economy["next_run_id"]) else {
         return;
     };
