@@ -1,5 +1,6 @@
 import {SceneAssets} from "../../scene/scene-assets.js";
 import {boundary, ok} from "../../shared/io.js";
+import {reportError} from "../../shared/error-log.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
 import {beginAssetWriterRecovery} from "../storage/asset-writer-state.js";
 import {pendingRecoveryImports, recoverInterruptedImports} from "../storage/recovery-import-journal.js";
@@ -25,8 +26,9 @@ export async function prepareStartupLocalAssets() {
     startupCode:"INITIAL_OWNERSHIP_RECOVERY_FAILED",
     startupMessage:"初回配布の保存を復旧できませんでした。ページを再読み込みしてください。"};
   const storyReturns = await clearAcknowledgedStoryReturns();
-  if (!storyReturns.ok) return {...storyReturns,
-    startupCode:"STORY_RETURN_RECOVERY_FAILED",
-    startupMessage:"確認済みクエストの帰還情報を整理できませんでした。起動を再試行してください。"};
+  if (!storyReturns.ok) reportError("STORY_RETURN_RECOVERY_FAILED", {
+    component:"quest", operation:"clear_acknowledged_return_context",
+    detail:{diagnostic:storyReturns.code ?? storyReturns.reason}, exception:storyReturns.exception,
+  });
   return ok(new SceneAssets());
 }
