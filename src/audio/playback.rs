@@ -1,4 +1,4 @@
-use scene_logic::audio::{Audio, AudioError, EffectIntent, Token, Track, Volume};
+use scene_logic::audio::{AudioError, EffectCommand, OwnedAudio, Token, Track, Volume};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -37,7 +37,7 @@ pub struct Mixer {
     epoch: u64,
     bgm: Option<u64>,
     pending: Option<Value>,
-    effects: Audio<'static>,
+    effects: OwnedAudio,
 }
 impl Default for Mixer {
     fn default() -> Self {
@@ -51,7 +51,7 @@ impl Default for Mixer {
             epoch: 0,
             bgm: None,
             pending: None,
-            effects: Audio::default(),
+            effects: OwnedAudio::default(),
         }
     }
 }
@@ -101,12 +101,14 @@ impl Mixer {
                     .begin_scene()
                     .map_err(|_| "Audio effect generation exhausted")?;
             }
-            // The Web Audio adapter holds the recording. Each accepted play call has a distinct ID.
+            let reference = hash
+                .as_str()
+                .map_or_else(|| hash.to_string(), str::to_owned);
             match self
                 .effects
-                .reserve_effect(self.effects.generation(), id, "se")
+                .reserve_effect(self.effects.generation(), id, reference)
             {
-                Ok(EffectIntent::Load { token, .. }) => Some(token),
+                Ok(EffectCommand::Load { token, .. }) => Some(token),
                 Err(AudioError::EffectLimit) => return Ok(json!({"dropped":true})),
                 _ => return Err("Invalid audio effect reservation"),
             }
@@ -182,7 +184,7 @@ impl Mixer {
                 };
                 Ok(json!(matches!(
                     self.effects.finish_effect(token, true),
-                    Ok(EffectIntent::Play { .. })
+                    Ok(EffectCommand::Play { .. })
                 )))
             }
             "stop" => {
