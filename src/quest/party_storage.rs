@@ -322,7 +322,7 @@ pub fn owned_unit_settings_revision(economy: &Value) -> Result<u64, &'static str
         .ok_or("所持個体の設定リビジョンが不正です。")
 }
 
-#[derive(Default, serde::Deserialize, serde::Serialize)]
+#[derive(Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct OwnedUnitSettings {
     pub quest_arena_ability_ids: [u32; EQUIPMENT_SLOT_COUNT],
@@ -553,7 +553,13 @@ pub fn initial_quest_parties(
 pub fn verify_initial_party_journal(economy: &Value, payload: &Value) -> Result<(), &'static str> {
     const INVALID_JOURNAL: &str = "初期クエスト編成の復旧データが破損しています。";
     let progress = ProgressStatus::from_economy(economy)?;
-    owned_unit_settings(economy)?;
+    let settings = owned_unit_settings(economy)?;
+    let default_settings = OwnedUnitSettings::default();
+    if economy[UNIT_SETTINGS_REVISION] != INITIAL_UNIT_SETTINGS_REVISION
+        || settings.values().any(|entry| *entry != default_settings)
+    {
+        return Err(INVALID_JOURNAL);
+    }
     SavedPlacementCollection::read(payload)?;
     if payload.as_object().is_none_or(|root| root.len() != 3)
         || payload["schema_version"] != PLACEMENT_SCHEMA_VERSION
