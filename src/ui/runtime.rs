@@ -1,4 +1,5 @@
 use super::scene::{Scene, Transition};
+use scene_logic::{index::SceneIndex, transition::SceneName};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,22 +17,19 @@ pub struct Runtime {
     activation_quest_loading_committed: bool,
     activation_quest_battle_attempted: bool,
 }
-fn index_names(value: &Value) -> Result<Vec<String>, &'static str> {
+fn index_names(value: &Value) -> Result<Vec<SceneName<'_>>, &'static str> {
     let scenes = value["scenes"].as_array().ok_or("invalid Scene index")?;
     let mut names = BTreeSet::new();
     let mut ordered = Vec::new();
     for entry in scenes {
-        let name = entry["scene_name"].as_str().ok_or("invalid Scene name")?;
-        if name == "scene_index"
-            || !name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-            || !name
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-            || !names.insert(name.to_owned())
-        {
+        let name = entry["scene_name"]
+            .as_str()
+            .and_then(SceneName::new)
+            .ok_or("invalid Scene name")?;
+        if !names.insert(name) {
             return Err("invalid Scene name");
         }
-        ordered.push(name.to_owned());
+        ordered.push(name);
     }
     Ok(ordered)
 }
@@ -164,18 +162,15 @@ impl Runtime {
         matches_id: impl Fn(&Value, u64) -> bool,
     ) -> Result<BTreeMap<String, u64>, &'static str> {
         let names = index_names(index)?;
+        let shared = SceneIndex::build(names.iter().copied(), |input| Sha256::digest(input).into())
+            .map_err(|_| "invalid SceneID")?;
         let mut staged = BTreeMap::new();
-        let mut ids = BTreeSet::new();
         for (i, name) in names.into_iter().enumerate() {
-            // SceneID is the first 48 bits of SHA-256(name), interpreted big endian.
-            let hash = Sha256::digest(name.as_bytes());
-            let mut prefix = [0; 8];
-            prefix[2..].copy_from_slice(&hash[..6]);
-            let id = u64::from_be_bytes(prefix);
-            if id == 0 || !matches_id(&index["scenes"][i]["scene_id"], id) || !ids.insert(id) {
+            let id = shared.id(name).ok_or("invalid SceneID")?.value();
+            if !matches_id(&index["scenes"][i]["scene_id"], id) {
                 return Err("invalid SceneID");
             }
-            staged.insert(name, id);
+            staged.insert(name.as_str().to_owned(), id);
         }
         Ok(staged)
     }
