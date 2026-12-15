@@ -1,6 +1,18 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn validate_initial_party_journal(state: &str) -> String {
+    let result = crate::serialization::json::parse_value(state).and_then(|economy| {
+        crate::quest::party_storage::verify_initial_party_journal(
+            &economy,
+            &economy["initial_party_pending"],
+        )?;
+        Ok(serde_json::Value::Null)
+    });
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
 pub fn enable_offline_story_unlock(state: &str) -> String {
     let result = crate::serialization::json::parse_value(state).and_then(|mut economy| {
         let already_unlocked = economy["story_unlock_all"] == true;

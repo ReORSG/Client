@@ -88,6 +88,9 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     let mut incorrect = prepared.party_payload.clone();
     incorrect["parties"][7]["members"][0]["owned_instance_id"] = json!(99);
+    use reorsg_client::quest::party_storage::verify_initial_party_journal;
+    assert!(verify_initial_party_journal(&prepared.economy, &prepared.party_payload).is_ok());
+    assert!(verify_initial_party_journal(&prepared.economy, &incorrect).is_err());
     assert!(
         prepared
             .verify_party_readback(&incorrect.to_string())

@@ -155,6 +155,11 @@ export async function prepareOfflineEconomy(initialState) {
 
 export function persistInitialOwnership(prepared, expectedGeneration, isPreparationCurrent) {
   const recovery = {initialOwnershipRecovery:true};
+  const validatedJournal = state => {
+    const validation = JSON.parse(rustCore().validate_initial_party_journal(JSON.stringify(state)));
+    if (!validation.ok) throw new Error(validation.error);
+    return {inventory:checkedInventory(state), parties:state.initial_party_pending};
+  };
   return boundary(() => withLocks([QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_LOCK,
     ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const copy = await inventoryCopy();
@@ -166,16 +171,14 @@ export function persistInitialOwnership(prepared, expectedGeneration, isPreparat
         if (prepared && state.ownership_mode !== prepared.economy.ownership_mode)
           throw new Error("確定済みの所持モードは変更できません。");
         if (state.initial_party_pending === undefined) return {answer:null};
-        if (!Array.isArray(state.initial_party_pending?.parties))
-          throw new Error("初期クエスト編成の復旧データが破損しています。");
-        return {answer:{inventory:checkedInventory(state), parties:state.initial_party_pending}};
+        return {answer:validatedJournal(state)};
       }
       requireUninitializedEconomy(initialized, copy);
       if (prepared === null) return {answer:null};
       if (!isPreparationCurrent()) throw new Error("初回配布の準備が失効しました。");
       const stateToCommit = {...prepared.economy, initial_party_pending:prepared.party_payload};
       return {state:stateToCommit, economyInitialized:true,
-        answer:{inventory:checkedInventory(stateToCommit), parties:stateToCommit.initial_party_pending}};
+        answer:validatedJournal(stateToCommit)};
     }, true, recovery);
     if (journal === null) return false;
     await synchronizeInventory(journal.inventory, copy);

@@ -202,6 +202,69 @@ pub fn initial_quest_parties(
     Ok(json!({"schema_version":PLACEMENT_SCHEMA_VERSION,"revision":revision,"parties":parties}))
 }
 
+pub fn verify_initial_party_journal(economy: &Value, payload: &Value) -> Result<(), &'static str> {
+    const INVALID_JOURNAL: &str = "初期クエスト編成の復旧データが破損しています。";
+    let progress = ProgressStatus::from_economy(economy)?;
+    if payload.as_object().is_none_or(|root| root.len() != 3)
+        || payload["schema_version"] != PLACEMENT_SCHEMA_VERSION
+        || payload["revision"] != INITIAL_PARTY_REVISION
+    {
+        return Err(INVALID_JOURNAL);
+    }
+    let leader = progress.leader.ok_or(INVALID_JOURNAL)?;
+    let parties = payload["parties"]
+        .as_array()
+        .filter(|parties| parties.len() == SAVED_PARTY_COUNT as usize)
+        .ok_or(INVALID_JOURNAL)?;
+    let members = &parties[0]["members"];
+    for (party, id) in parties.iter().zip(1..=SAVED_PARTY_COUNT) {
+        if party
+            != &json!({"party_id":id,"party_name":"","formation_id":INITIAL_FORMATION_ID,"members":members})
+        {
+            return Err(INVALID_JOURNAL);
+        }
+    }
+    let members = members
+        .as_array()
+        .filter(|members| members.len() == INITIAL_MEMBER_COUNT)
+        .ok_or(INVALID_JOURNAL)?;
+    let inventory = super::storage::owned_inventory(economy)?
+        .as_array()
+        .ok_or(INVALID_JOURNAL)?;
+    let mut bases = BTreeSet::new();
+    let mut previous = None;
+    for member in members {
+        let id = member["character_id"]
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .ok_or(INVALID_JOURNAL)?;
+        let position = member["position_no"]
+            .as_u64()
+            .and_then(|position| u8::try_from(position).ok())
+            .ok_or(INVALID_JOURNAL)?;
+        if member.as_object().is_none_or(|entry| entry.len() != 3)
+            || id == 0
+            || previous
+                .is_some_and(|(last_id, last_position)| id <= last_id || position <= last_position)
+            || !bases.insert(base_character_id(id))
+            || !inventory.iter().any(|slot| {
+                slot["character_id"] == id
+                    && slot["owned_instance_id"] == member["owned_instance_id"]
+            })
+        {
+            return Err(INVALID_JOURNAL);
+        }
+        previous = Some((id, position));
+    }
+    if !members.iter().any(|member| {
+        member["character_id"] == leader.character_id
+            && member["owned_instance_id"] == leader.owned_instance_id
+    }) {
+        return Err(INVALID_JOURNAL);
+    }
+    Ok(())
+}
+
 pub fn edit_members(input: &str) -> Result<Value, String> {
     let (mut party, action, positions): (Draft, Edit, Vec<u8>) =
         serde_json::from_str(input).map_err(|error| error.to_string())?;
