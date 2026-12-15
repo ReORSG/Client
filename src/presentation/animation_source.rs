@@ -1,6 +1,6 @@
 use super::Outcome;
 use crate::serialization::value::number;
-use scene_logic::export::{ExportDocument, ExportDocumentError, ExportError, Kind};
+use scene_logic::export::{ArmatureError, ExportDocument, ExportDocumentError, ExportError, Kind};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -172,33 +172,21 @@ fn movement(v: &Value, bones: &[Value]) -> Outcome {
         json!({"name":name(&v["name"])?,"duration":duration,"sourceDuration":source_duration,"loop":boolean(v.get("lp"),false)?,"timelines":timelines}),
     )
 }
-fn visit(
-    index: usize,
-    bones: &[Value],
-    visiting: &mut BTreeSet<usize>,
-    visited: &mut BTreeSet<usize>,
-    order: &mut Vec<usize>,
-) -> Result<(), &'static str> {
-    if visited.contains(&index) {
-        return Ok(());
-    }
-    if !visiting.insert(index) {
-        return Err("Cyclic bone parent");
-    }
-    if let Some(parent) = bones[index]["parent"].as_str().filter(|s| !s.is_empty()) {
-        let at = bones
-            .iter()
-            .position(|b| b["name"] == parent)
-            .ok_or("Unknown bone parent")?;
-        visit(at, bones, visiting, visited, order)?;
-    } else if !bones[index]["parent"].is_string() {
-        return Err("Invalid bone parent");
-    }
-    visiting.remove(&index);
-    visited.insert(index);
-    order.push(index);
-    Ok(())
+fn bone_order(document: &ExportDocument, name: &str) -> Result<Vec<usize>, &'static str> {
+    let skeleton = document.skeleton(name).map_err(|error| match error {
+        ArmatureError::ParentCycle(_) => "Cyclic bone parent",
+        ArmatureError::UnknownParent(_) => "Unknown bone parent",
+        ArmatureError::InvalidField("parent") => "Invalid bone parent",
+        ArmatureError::DuplicateBone(_) => "Duplicate animation reference",
+        _ => "Invalid armature skeleton",
+    })?;
+    Ok(skeleton
+        .bones
+        .into_iter()
+        .map(|bone| bone.source_index)
+        .collect())
 }
+
 fn unique(values: &[Value]) -> Result<(), &'static str> {
     let mut names = BTreeSet::new();
     for v in values {
@@ -239,15 +227,29 @@ pub fn parse(bytes: &[u8]) -> Outcome {
             .iter()
             .map(bone)
             .collect::<Result<Vec<_>, _>>()?;
-        unique(&bones)?;
-        let mut order = Vec::new();
-        let mut visiting = BTreeSet::new();
-        let mut visited = BTreeSet::new();
-        for i in 0..bones.len() {
-            visit(i, &bones, &mut visiting, &mut visited, &mut order)?;
-        }
-        armatures
-            .push(json!({"name":name(&a["name"])?,"bones":bones,"order":order,"movements":[]}));
+        armatures.push(json!({"name":name(&a["name"])?,"bones":bones,"movements":[]}));
+    }
+    // Resolve parent relationships independently of the browser's display
+    // metadata. The shared skeleton uses bounded render indices, whereas the
+    // Client wire model keeps authored display values for diagnostics.
+    let hierarchy = armatures
+        .iter()
+        .map(|armature| {
+            let bones: Vec<_> = armature["bones"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|bone| json!({"name":bone["name"],"parent":bone["parent"]}))
+                .collect();
+            json!({"name":armature["name"],"bone_data":bones})
+        })
+        .collect::<Vec<_>>();
+    let hierarchy = serde_json::to_vec(&json!({"armature_data":hierarchy}))
+        .map_err(|_| "Invalid armature skeleton")?;
+    let hierarchy = ExportDocument::parse(&hierarchy, hierarchy.len())
+        .map_err(|_| "Invalid armature skeleton")?;
+    for armature in &mut armatures {
+        armature["order"] = json!(bone_order(&hierarchy, name(&armature["name"])?)?);
     }
     let animations = list(&root["animation_data"])?;
     for a in animations {
