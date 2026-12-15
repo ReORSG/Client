@@ -139,7 +139,9 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
     const state = await requestBootstrap(activeRegistration.active, "bootstrap-state", BOOTSTRAP_RECOVERY_TIMEOUT_MS);
     if (!state?.ok) {
       reportBootFailure("check_active_build", state ?? {reason:"bootstrap_worker_response_missing"});
-      status.textContent = "使用中の配布データを確認できませんでした。";
+      status.textContent = state?.reason === "insufficient_storage"
+        ? "端末の空き容量が不足しています。空き容量を確保してから再試行してください。"
+        : "使用中の配布データを確認できませんでした。";
       retry.hidden = false;
       if (forceRecovery && requestedRecovery === "quest" && navigator.serviceWorker?.controller) {
         questRecovery.textContent = "クエストの保存データを確認";

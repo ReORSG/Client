@@ -252,7 +252,8 @@ self.addEventListener("message", event => {
     event.waitUntil(readBootstrapState().then(result => {
       event.ports[0]?.postMessage(result);
       return rememberBootstrap().catch(error => console.warn("BOOTSTRAP_CACHE_UNAVAILABLE", error.name, error.path));
-    }, error => event.ports[0]?.postMessage({ok:false, reason:error.name})));
+    }, error => event.ports[0]?.postMessage({ok:false,
+      reason:error.name === "QuotaExceededError" ? "insufficient_storage" : error.name})));
     return;
   }
   if (event.data?.type === "distribution-build") {
@@ -300,7 +301,10 @@ async function readBootstrapState() {
   const {active, pending} = state;
   if (!active || pending) return {ok:true, ready:false, hasActive:Boolean(active), pending:Boolean(pending),
     initialInterrupted:!active && Boolean(state.initialStage)};
-  const cache = await caches.open(active.cacheName).catch(() => null);
+  const cache = await caches.open(active.cacheName).catch(error => {
+    if (error.name === "QuotaExceededError") throw error;
+    return null;
+  });
   if (!cache) return {ok:true, ready:false, hasActive:true, pending:false, reason:"storage_unavailable"};
   const cached = await cachedManifest(cache, active.manifestHash);
   const stored = await restoreFixedManifest(cache, active, !cached);
