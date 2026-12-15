@@ -75,7 +75,7 @@ export function startStartupManifestRequest() {
 
 export async function discoverStartupUpdates(active, request) {
   const {status} = await request.ready;
-  if (status === "timeout" || status === "disabled" || !await automaticUpdatesEnabled() ||
+  if (status !== "response" || !await automaticUpdatesEnabled() ||
       request.signal.aborted) {
     request.cancel();
     return [null, null, null];
