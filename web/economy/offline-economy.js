@@ -236,7 +236,7 @@ export async function clearAcknowledgedStoryReturns() {
   return ["STORAGE_BUSY", "STORAGE_LOCK_UNAVAILABLE"].includes(result.code) ? ok(null) : result;
 }
 
-export async function prepareOfflineEconomy(initialState) {
+export async function prepareOfflineEconomy() {
   return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const copy = await inventoryCopy();
     const snapshot = await offlineTransaction((state, control, initialized) => {
@@ -244,10 +244,7 @@ export async function prepareOfflineEconomy(initialState) {
       if (state !== undefined)
         return {answer:drawSnapshot(state), economyInitialized:true};
       requireUninitializedEconomy(initialized, copy);
-      if (!initialState) return {answer: null};
-      const initial = initialState();
-      if (!initial.ok) throw new Error(initial.error);
-      return {state: initial.value, answer:drawSnapshot(initial.value), economyInitialized:true};
+      return {answer:null};
     }, true);
 
     return finishDrawSnapshot(snapshot, () => copy);

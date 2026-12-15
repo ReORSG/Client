@@ -156,7 +156,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     const receiptId = readingDrawReceipt = pendingDrawReceipt;
     const resultWasOpen = drawResult.open;
     economyRefresh = (async () => {
-      const economy = receiptId === null ? await boundary(viewOnly ? readDrawHistory : () => prepareOfflineEconomy(null))
+      const economy = receiptId === null ? await boundary(viewOnly ? readDrawHistory : prepareOfflineEconomy)
         : await (async () => {
           const attempt = await boundary(() => readDrawReceipt(receiptId, {includeSnapshot:true}));
           if (!valid() || pendingDrawReceipt !== receiptId) return null;
