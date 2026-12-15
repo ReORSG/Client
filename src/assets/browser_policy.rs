@@ -157,13 +157,6 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
                 a[2] == true,
             )
         }
-        "initialProgressAssetPaths" => {
-            let text = a[0].as_str().ok_or("invalid_scene")?;
-            let scene = crate::ui::scene::Scene::parse(text, "scene_downloading")
-                .map_err(|_| "invalid_scene")?;
-            let scene = serde_json::to_value(scene).map_err(|_| "invalid_scene")?;
-            crate::ui::view::View::initial_progress_asset_paths(&scene)
-        }
         "dictionaryTransition" => {
             let previous =
                 crate::serialization::json::parse(a[0].as_str().ok_or("Invalid AssetDictionary")?)

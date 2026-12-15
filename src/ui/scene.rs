@@ -547,7 +547,7 @@ fn placed_image_parts(entry: &Value) -> impl Iterator<Item = &Value> {
     )
 }
 
-pub(super) fn collect_placed_dictionary_paths<'a>(entry: &'a Value, paths: &mut BTreeSet<&'a str>) {
+fn collect_placed_dictionary_paths<'a>(entry: &'a Value, paths: &mut BTreeSet<&'a str>) {
     for part in placed_image_parts(entry) {
         insert_dictionary_asset_path(part, paths);
     }

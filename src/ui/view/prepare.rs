@@ -13,7 +13,7 @@ use scene_logic::{
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn required_references<'a>(
+fn required_references<'a>(
     critical: impl Iterator<Item = &'a str>,
     visibility: Option<&'a Value>,
     bgm: Option<&'a str>,

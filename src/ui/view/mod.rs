@@ -7,7 +7,7 @@ use scene_logic::animation::AnimationClock;
 use scene_logic::scroll::ScrollViewport;
 use scene_logic::transition::Ticket;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 struct SceneScrollGroup {
     data: Value,
@@ -66,31 +66,6 @@ impl View {
             bindings.push(binding);
         }
         Ok(Value::Array(bindings))
-    }
-
-    pub fn initial_progress_asset_paths(scene: &Value) -> Outcome {
-        use super::scene::{collect_placed_dictionary_paths, select_bgm};
-
-        let view = Self::prepare(scene)?;
-        let visibility = view.visibility()?;
-        let mut paths = BTreeSet::new();
-        let critical = scene["critical"]
-            .as_array()
-            .ok_or("Invalid Scene critical references")?;
-        let selected = select_bgm(&scene["assets"]["bgm"], None)?;
-        let references = prepare::required_references(
-            critical.iter().filter_map(Value::as_str),
-            Some(&visibility),
-            selected.as_str(),
-        );
-        for reference in references {
-            if let Some(model) = view.models.get(reference) {
-                collect_placed_dictionary_paths(&model["data"], &mut paths);
-            } else if let Some((kind @ ("bgm" | "se"), name)) = reference.split_once('.') {
-                collect_placed_dictionary_paths(&scene["assets"][kind][name], &mut paths);
-            }
-        }
-        Ok(json!(paths))
     }
 
     pub fn snapshot(&self) -> Value {
