@@ -13,6 +13,11 @@ fn transition_invalidates_effects_but_keeps_background_music() {
         mixer.call("transition", &json!(["music"])).unwrap(),
         json!([se["id"], voice["id"]])
     );
+    mixer.call("volumePercent", &json!(["bgm", 25])).unwrap();
+    assert_eq!(
+        mixer.call("begin", &json!(["bgm", "music", true])).unwrap()["duplicate"],
+        true
+    );
     assert_eq!(
         mixer
             .call("current", &json!([se["id"], se["epoch"]]))
@@ -29,6 +34,10 @@ fn transition_invalidates_effects_but_keeps_background_music() {
     mixer.call("stop", &json!([voice["id"]])).unwrap();
     assert_eq!(
         mixer.call("transition", &json!(["different"])).unwrap(),
+        json!([bgm["id"]])
+    );
+    assert_eq!(
+        mixer.call("transition", &json!(["music", true])).unwrap(),
         json!([bgm["id"]])
     );
 }

@@ -1,4 +1,4 @@
-use scene_logic::audio::{MAX_SIMULTANEOUS_EFFECTS, Volume};
+use scene_logic::audio::{MAX_SIMULTANEOUS_EFFECTS, Track, Volume};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -9,6 +9,20 @@ fn next_generation(current: u64, error: &'static str) -> Result<u64, &'static st
         .checked_add(1)
         .filter(|next| *next <= MAX_JS_SAFE_INTEGER)
         .ok_or(error)
+}
+
+fn same_bgm(current: &Value, candidate: &Value) -> bool {
+    // Scene BGM loops and both recordings use the current mixer volume.
+    // Compare at unity gain so a settings change never restarts the recording.
+    let track = |content_id| Track {
+        content_id,
+        looped: true,
+        volume: Volume::percent(100).expect("valid volume"),
+    };
+    match (current.as_str(), candidate.as_str()) {
+        (Some(current), Some(candidate)) => track(current) == track(candidate),
+        _ => current == candidate,
+    }
 }
 
 struct Playback {
@@ -53,8 +67,11 @@ impl Mixer {
             if self
                 .bgm
                 .and_then(|id| self.active.get(&id))
-                .is_some_and(|p| p.hash == *hash)
-                || self.pending.as_ref() == Some(hash)
+                .is_some_and(|p| same_bgm(&p.hash, hash))
+                || self
+                    .pending
+                    .as_ref()
+                    .is_some_and(|pending| same_bgm(pending, hash))
             {
                 return Ok(json!({"duplicate":true}));
             }
@@ -91,8 +108,9 @@ impl Mixer {
     }
     fn transition(&mut self, next_bgm: &Value, silence: bool) -> Result<Vec<u64>, &'static str> {
         self.epoch = next_generation(self.epoch, "Audio epoch exhausted")?;
-        let changes_bgm =
-            |hash: Option<&Value>| silence || (!next_bgm.is_null() && hash != Some(next_bgm));
+        let changes_bgm = |hash: Option<&Value>| {
+            silence || (!next_bgm.is_null() && !hash.is_some_and(|hash| same_bgm(hash, next_bgm)))
+        };
         if next_bgm.is_null() || changes_bgm(self.pending.as_ref()) {
             self.pending = None;
         }
