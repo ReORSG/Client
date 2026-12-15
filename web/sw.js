@@ -594,7 +594,8 @@ async function serveBootstrapInstallFile(clientId, hash, request) {
   if (!name || (install && !await caches.has(name))) return Response.error();
   if (!install) {
     const {active, pending, preparing, dictionaryJournal} = await self.reorsgClientBuildState();
-    if (active?.id !== recovery.id || active.manifestHash !== hash || pending || preparing || dictionaryJournal) {
+    if (active?.id !== recovery.id || active.manifestHash !== hash ||
+        active.active_revision !== recovery.active_revision || pending || preparing || dictionaryJournal) {
       bootstrapRecoveryReaders.delete(clientId);
       return Response.error();
     }
@@ -667,7 +668,7 @@ async function prepareBootstrapRecovery(clientId) {
   bootstrapInstallers.delete(clientId);
   bootstrapRecoveryReaders.set(clientId, active);
   const assetImportProtocol = manifest.files.some(file => file.path === "./data/recovery-zip-import.js") ? 2 : 1;
-  return {ok:true, id:active.id, hash:active.manifestHash, assetImportProtocol};
+  return {ok:true, id:active.id, hash:active.manifestHash, activeRevision:active.active_revision, assetImportProtocol};
 }
 
 async function verifiedBootstrapStyle(manifest, cached) {

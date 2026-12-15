@@ -12,8 +12,13 @@ import {validateCatalog} from "./game-assets/game-assets-catalog-validation.js";
 import {readCharacterRarities} from "./game-assets/character-name-collections.js";
 import {readGenerationDictionaryText} from "./dictionary/dictionary-generation-files.js";
 import {verifyStoredStoryEntry} from "./dictionary/story-asset-reader.js";
+import {matchesClientBuild} from "./client-build/client-build-storage.js";
 
-export async function openBootstrapQuestRecovery({id, hash}) {
+export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
+  const {active:preparedBuild} = await reorsgClientBuildState();
+  if (!preparedBuild || preparedBuild.id !== id || preparedBuild.manifestHash !== hash ||
+      (activeRevision !== undefined && preparedBuild.active_revision !== activeRevision))
+    throw new Error("使用中のBuildが変更されました。保存状態の確認を開き直してください。");
   await init();
   setRustCore(wasm);
   const deletion = new LocalDeletion();
@@ -64,7 +69,7 @@ export async function openBootstrapQuestRecovery({id, hash}) {
       const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
       if (pending || preparing || dictionaryJournal)
         return fail("更新処理中のため保存データを操作できません。更新または更新の復旧が終わってから再試行してください。");
-      if (active?.id !== id || active.manifestHash !== hash)
+      if (!matchesClientBuild(active, preparedBuild))
         return {...fail("使用中のBuildが変更されました。保存状態の確認を開き直してください。"), kind:"read_only_recovery"};
       const saved = await boundary(() => offlineTransaction((_state, control) => ({answer:control}),
         false, {existingOnly:true}));
