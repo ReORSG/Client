@@ -12,7 +12,7 @@ export async function isActiveBuildWritable(build) {
     current.cacheName === build.cacheName && current.active_revision === build.active_revision;
   if (!matches(selectedBuild)) return false;
   const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
-  return matches(active) && !pending && !preparing && !dictionaryJournal;
+  return matches(selectedBuild) && matches(active) && !pending && !preparing && !dictionaryJournal;
 }
 
 export function buildStorageParts(id, path) {
