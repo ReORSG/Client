@@ -5,7 +5,7 @@ import {deletionPolicy, offlineTransaction, withLocks} from "./storage/offline-s
 import {LocalDeletion} from "./local-deletion/local-deletion.js";
 import {discardUnavailableCheckpoint, readQuestRecovery} from "../quest/storage/quest-storage.js";
 import {updateQuestReward} from "../quest/storage/quest-reward-storage.js";
-import {finishStoryQuestReturn, readStoryViewingRecovery} from "../economy/offline-economy.js";
+import {clearAcknowledgedStoryRecovery, finishStoryQuestReturn, readStoryViewingRecovery} from "../economy/offline-economy.js";
 import {reportError} from "../shared/error-log.js";
 import {collectSavedEntries, parseGameAssetsManifest, readVerifiedCatalogManifest} from "./game-assets/game-assets-files.js";
 import {validateCatalog} from "./game-assets/game-assets-catalog-validation.js";
@@ -86,6 +86,9 @@ async function inspectOfflineRecovery(control, active) {
   if (control.pending) return ok({kind:"checkpoint_reset_pending"});
   const quest = await readQuestRecovery();
   if (!quest.ok || quest.value.kind !== "home") return quest;
+  // Quest recovery may have just removed the checkpoint for an acknowledged reward.
+  const cleaned = await clearAcknowledgedStoryRecovery();
+  if (!cleaned.ok) return {...cleaned, diagnostic:"story_viewing_recovery_unverified"};
   const story = await readStoryViewingRecovery(quest, async (target, parties, economy) => {
     const attempt = await boundary(() => verifyStoryRecoveryTarget(active, target, parties, economy));
     const verified = attempt.ok ? attempt.value : attempt;
