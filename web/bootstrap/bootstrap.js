@@ -14,6 +14,7 @@ const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
 const BOOTSTRAP_RECOVERY_TIMEOUT_MS = 15_000;
 const requestedRecovery = new URL(location.href).searchParams.get("repair");
 let replacement = null;
+let retryRequiresReload = false;
 let initialAcquisitionPending = true;
 let initialDownload = null;
 let initialPrepared = null;
@@ -113,6 +114,7 @@ function requestBootstrap(worker, type, timeout = BOOTSTRAP_RECOVERY_TIMEOUT_MS,
 }
 
 async function boot(forceRecovery = ["build", "quest", "assets"].includes(requestedRecovery), firstAcquisition = false) {
+  retryRequiresReload = false;
   retry.hidden = true;
   retry.textContent = "再試行";
   install.hidden = true;
@@ -175,6 +177,8 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
     }
     if (!navigator.serviceWorker.controller) {
       status.textContent = "Service Worker の制御を有効にするため、接続した状態でページを再読み込みしてください。";
+      retryRequiresReload = true;
+      retry.textContent = "再読み込み";
       retry.hidden = false;
       return;
     }
@@ -885,5 +889,8 @@ async function confirmCheckpointReset(recovery, digest, saveGeneration) {
   if (!result.ok) showQuestActionFailure("reset_checkpoint", result);
 }
 
-retry.addEventListener("click", () => void boot(false));
+retry.addEventListener("click", () => {
+  if (retryRequiresReload) location.reload();
+  else void boot(false);
+});
 void boot();
