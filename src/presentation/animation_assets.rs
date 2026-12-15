@@ -2,7 +2,7 @@ use super::{Outcome, animation_geometry};
 use crate::serialization::value::number;
 use scene_logic::{
     asset::{AssetPath, PathUse},
-    export::{ExportError, MotionIndex, default_armature_atlas},
+    export::{ExportError, MotionIndex, Sprite, SpriteIndex, default_armature_atlas},
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -194,22 +194,31 @@ pub(super) fn movement_seconds(movements: &[Value], name: &str) -> Result<f32, &
 }
 
 fn sprite(a: &Value) -> Outcome {
-    let name = a[0]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .ok_or("Missing display image")?;
-    let mut found = Vec::new();
+    let name = a[0].as_str().ok_or("Missing display image")?;
+    let scope = if a[1].is_null() {
+        None
+    } else {
+        Some(a[1].as_str().ok_or("Invalid animation dependency")?)
+    };
+    let mut frames = Vec::new();
     for atlas in a[2].as_array().ok_or("Invalid animation atlases")? {
-        if !a[1].is_null() && a[1] != atlas["path"] {
+        if scope.is_some_and(|scope| atlas["path"] != scope) {
             continue;
         }
-        for frame in references(&atlas["frames"])? {
-            if stem(&frame) == stem(name) {
-                found.push(json!({"path":atlas["path"],"frame":frame}));
-            }
-        }
+        let path = atlas["path"]
+            .as_str()
+            .ok_or("Invalid animation dependency")?;
+        frames.extend(
+            references(&atlas["frames"])?
+                .into_iter()
+                .map(|frame| (path, frame)),
+        );
     }
-    select_sprite(name, !a[1].is_null(), found.into_iter())
+    select_sprite(
+        name,
+        scope,
+        frames.iter().map(|(path, frame)| (*path, frame.as_str())),
+    )
 }
 
 #[derive(Default)]
@@ -222,7 +231,7 @@ pub(crate) struct AnimationSpriteIndex {
 #[cfg(target_arch = "wasm32")]
 impl AnimationSpriteIndex {
     pub(crate) fn add_atlas(&mut self, path: &str, frames: Vec<String>) {
-        if frames.iter().any(String::is_empty) {
+        if atlas_path(path).is_err() || frames.iter().any(String::is_empty) {
             self.invalid_atlases.insert(path.to_owned());
             return;
         }
@@ -243,26 +252,44 @@ impl AnimationSpriteIndex {
         }) {
             return Err("Invalid animation dependency");
         }
-        let matches = self
+        // Keep an owned stem index between WASM calls. SceneLogic resolves
+        // candidates from the matching bucket without rebuilding the full index.
+        let candidates = self
             .frames
             .get(&stem(name))
             .into_iter()
             .flatten()
-            .filter(|(path, _)| scope.is_none_or(|scope| path == scope))
-            .map(|(path, frame)| json!({"path":path,"frame":frame}));
-        select_sprite(name, scope.is_some(), matches)
+            .map(|(path, frame)| (path.as_str(), frame.as_str()));
+        select_sprite(name, scope, candidates)
     }
 }
 
-fn select_sprite(name: &str, scoped: bool, mut matches: impl Iterator<Item = Value>) -> Outcome {
-    if let Some(frame) = matches.next() {
-        if matches.next().is_some() {
-            return Err("Ambiguous animation sprite");
+fn select_sprite<'a>(
+    name: &str,
+    scope: Option<&str>,
+    candidates: impl Iterator<Item = (&'a str, &'a str)>,
+) -> Outcome {
+    let scope = scope.map(atlas_path).transpose()?;
+    let sprites = candidates
+        .map(|(file, frame)| {
+            Ok(Sprite {
+                atlas: atlas_path(file)?,
+                frame,
+            })
+        })
+        .collect::<Result<Vec<_>, &'static str>>()?;
+    match SpriteIndex::new(sprites).resolve(name, scope) {
+        Ok(Some(sprite)) => {
+            return Ok(
+                json!({"atlas":{"path":format!("./assets/{}", sprite.atlas.relative()),"frame":sprite.frame}}),
+            );
         }
-        return Ok(json!({"atlas":frame}));
-    }
-    if scoped {
-        return Err("Display missing from specified atlas");
+        Ok(None) => (),
+        Err(ExportError::AmbiguousSprite) => return Err("Ambiguous animation sprite"),
+        Err(ExportError::MissingSprite) if scope.is_some() => {
+            return Err("Display missing from specified atlas");
+        }
+        Err(_) => return Err("Missing display image"),
     }
     let candidates = if name.ends_with(".png") || name.ends_with(".jpg") {
         vec![name.to_owned()]
@@ -270,4 +297,8 @@ fn select_sprite(name: &str, scoped: bool, mut matches: impl Iterator<Item = Val
         vec![format!("{name}.png"), format!("{name}.jpg")]
     };
     Ok(json!({"candidates":candidates}))
+}
+
+fn atlas_path(file: &str) -> Result<AssetPath<'_>, &'static str> {
+    AssetPath::new(file, PathUse::Runtime).map_err(|_| "Invalid animation dependency")
 }

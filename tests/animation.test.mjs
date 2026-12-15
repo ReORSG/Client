@@ -84,6 +84,17 @@ test("Rust animation assets select unique frames and apply pivot and UV correcti
   assert.equal(await deps.sprite("hero"),image);
   deps.registerAtlas("./assets/other.plist",{frames:new Map([["hero.jpg",{}]])});
   await assert.rejects(deps.sprite("hero"),/Ambiguous animation sprite/);
+  const sprites = new core.AnimationSpriteCore();
+  try {
+    sprites.add_atlas("./assets/test.plist", ["Hero.PNG"]);
+    sprites.add_atlas("./assets/other.plist", ["hero.jpg"]);
+    assert.deepEqual(JSON.parse(sprites.select("folder/HERO.JPG", "./assets/test.plist")).value,
+      {atlas:{path:"./assets/test.plist",frame:"Hero.PNG"}});
+    assert.equal(JSON.parse(sprites.select("missing", "./assets/test.plist")).error,
+      "Display missing from specified atlas");
+  } finally {
+    sprites.free();
+  }
   const result = JSON.parse(core.animation_assets("geometry",JSON.stringify([[1,0,0,1,10,20],100,40,0,1,0.25])));
   assert.equal(result.ok,true);
   assert.deepEqual(result.value.matrix,[1,0,0,1,60,0]);
