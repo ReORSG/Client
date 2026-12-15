@@ -560,6 +560,7 @@ fn applied_reward_display(mut result: Value) -> Value {
         return result;
     };
     let entries = summary.len();
+    let mut invalid_previous = false;
     summary.retain(|id, row| {
         let Some(points) = integer(&row["points"]) else {
             return false;
@@ -568,9 +569,16 @@ fn applied_reward_display(mut result: Value) -> Value {
             return false;
         }
         row["level"] = json!(super::displayed_episode_level(points));
+        if let Some(previous) = integer(&row["previous_points"]).filter(|&before| before <= points)
+        {
+            row["previous_level"] = json!(super::displayed_episode_level(previous));
+        } else if let Some(fields) = row.as_object_mut() {
+            invalid_previous |= fields.remove("previous_points").is_some();
+            invalid_previous |= fields.remove("previous_level").is_some();
+        }
         true
     });
-    let invalid_totals = summary.len() != entries;
+    let invalid_totals = summary.len() != entries || invalid_previous;
     let invalid_order = result
         .get("episode_participant_order")
         .is_some_and(|order| {
