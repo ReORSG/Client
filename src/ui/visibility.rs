@@ -24,7 +24,15 @@ pub fn evaluate(input: &Value) -> Result<Value, &'static str> {
             );
         }
     }
-    with_graph(&models, groups, overrides, |graph, overrides| {
+    evaluate_models(&models, groups, overrides)
+}
+
+pub(super) fn evaluate_models<'a>(
+    models: &BTreeMap<&'a str, &'a Value>,
+    groups: BTreeSet<&'a str>,
+    overrides: BTreeMap<&'a str, bool>,
+) -> Result<Value, &'static str> {
+    with_graph(models, groups, overrides, |graph, overrides| {
         let visibility = graph.visibility(&graph.initial_on(), overrides);
         let nodes: Vec<_> = models
             .keys()

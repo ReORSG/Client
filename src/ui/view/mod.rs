@@ -49,8 +49,16 @@ impl View {
         self.visibility_for(&self.models)
     }
     fn visibility_for(&self, models: &BTreeMap<String, Value>) -> Outcome {
-        super::visibility::evaluate(
-            &json!({"models":models,"groups":self.groups.keys().collect::<Vec<_>>(),"overrides":self.overrides}),
+        super::visibility::evaluate_models(
+            &models
+                .iter()
+                .map(|(name, model)| (name.as_str(), model))
+                .collect(),
+            self.groups.keys().map(String::as_str).collect(),
+            self.overrides
+                .iter()
+                .map(|(name, &open)| (name.as_str(), open))
+                .collect(),
         )
     }
     pub fn call(&mut self, method: &str, a: &Value) -> Outcome {
