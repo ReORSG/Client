@@ -199,12 +199,9 @@ pub fn finish_story_quest_return(
     run_id: u64,
     quest_id: u32,
 ) -> bool {
-    let Some(context) = story_quest_return(economy, run_id, &serde_json::json!(quest_id)) else {
-        return false;
-    };
-    let result = &economy["results"][run_id.to_string()];
-    if context["generation"] != generation
-        || !economy["quest_entry_pending"].is_null()
+    let key = run_id.to_string();
+    let result = &economy["results"][&key];
+    if !economy["quest_entry_pending"].is_null()
         || result["quest_run_id"] != run_id
         || result["quest_id"] != quest_id
         || result["result_finalized"] != true
@@ -213,7 +210,27 @@ pub fn finish_story_quest_return(
     {
         return false;
     }
-    economy[QUEST_RETURN_PENDING] = Value::Null;
+    if result["outcome"] == "defeat" {
+        let context = story_quest_return(economy, run_id, &serde_json::json!(quest_id));
+        if context.is_none_or(|context| context["generation"] != generation) {
+            return false;
+        }
+        economy[QUEST_RETURN_PENDING] = Value::Null;
+    } else {
+        let Ok(context) = StoryQuestReturn::deserialize(&result["return_context"]) else {
+            return false;
+        };
+        if context.run_id != run_id
+            || context.quest_id != quest_id
+            || context.generation != generation
+        {
+            return false;
+        }
+        let Some(result) = economy["results"][&key].as_object_mut() else {
+            return false;
+        };
+        result.remove("return_context");
+    }
     true
 }
 
