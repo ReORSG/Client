@@ -6,6 +6,44 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 #[test]
+fn exclusive_toggle_plan_does_not_commit_the_visibility_change() {
+    let mut first = json!({"px":0,"py":0,"sx":1,"sy":1,"rotate":0,"default":"on","group":"tab"});
+    let image = json!({"px":0,"py":0,"sx":1,"sy":1,"rotate":0});
+    let mut second = first.clone();
+    second["default"] = json!("off");
+    second["events"] = json!([{"type":"show","asset":{
+        "group":"image","name":"second","layer":1,"critical":true,"prefetch":false,"data":image
+    }}]);
+    first["events"] = json!([{"type":"show_existing","target":"ui.image.first"}]);
+    let scene = json!({
+        "assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{
+            "toggle button":{"a":first,"b":second}, "image":{"first":image}
+        }},
+        "asset_order":["ui.image.first","ui.toggle button.a","ui.toggle button.b"],
+        "critical":[],"prefetch":[]
+    });
+    let mut view = View::default();
+    view.call("initialize", &json!([scene])).unwrap();
+    let before = view.snapshot();
+    let target = json!(["ui.toggle button.b"]);
+    assert_eq!(
+        view.call("togglePlan", &target).unwrap(),
+        json!(["ui.image.second"])
+    );
+    assert_eq!(view.snapshot(), before);
+    assert_eq!(view.call("toggle", &target).unwrap(), true);
+    assert_eq!(
+        view.call("visibility", &json!([])).unwrap()["visible"],
+        json!([
+            ["ui.image.first", false],
+            ["ui.image.second", true],
+            ["ui.toggle button.a", true],
+            ["ui.toggle button.b", true]
+        ])
+    );
+}
+
+#[test]
 fn scroll_commands_are_atomic_and_disabled_axes_do_not_move_content() {
     let scene = json!({
         "assets": {"bgm": {}, "se": {}, "animation": {}, "background": {}, "ui": {

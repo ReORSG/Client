@@ -108,39 +108,38 @@ impl View {
         );
         Ok(())
     }
-    fn proposed_toggle(
-        &self,
-        reference: &str,
-        before: &Value,
-    ) -> Result<BTreeMap<String, Value>, &'static str> {
+    fn proposed_toggle(&self, reference: &str) -> Result<BTreeMap<String, Value>, &'static str> {
         let model = self.models.get(reference).ok_or("Toggle unavailable")?;
-        if model["kind"] != "toggle button"
-            || model["enabled"] == false
-            || !before["visible"].as_array().is_some_and(|nodes| {
-                nodes
-                    .iter()
-                    .any(|entry| entry[0] == reference && entry[1] == true)
-            })
-        {
-            return Err("Toggle unavailable");
-        }
-        let mut proposal = self.models.clone();
-        if let Some(group) = model["data"]["group"].as_str().filter(|s| !s.is_empty()) {
-            for (name, other) in &mut proposal {
-                if other["kind"] == "toggle button" && other["data"]["group"] == group {
-                    other["on"] = json!(name == reference);
+        let models = self
+            .models
+            .iter()
+            .map(|(name, model)| (name.as_str(), model))
+            .collect();
+        let groups = self.groups.keys().map(String::as_str).collect();
+        let overrides = self
+            .overrides
+            .iter()
+            .map(|(name, on)| (name.as_str(), *on))
+            .collect();
+        crate::ui::visibility::with_graph(&models, groups, overrides, |graph, overrides| {
+            let current = graph.initial_on();
+            let visibility = graph.visibility(&current, overrides);
+            let next = graph
+                .propose_toggle(reference, model["enabled"] != false, &current, &visibility)
+                .map_err(|_| "Toggle unavailable")?;
+            let mut proposal = self.models.clone();
+            for (name, model) in &mut proposal {
+                if model["kind"] == "toggle button" {
+                    model["on"] = json!(next.contains(name.as_str()));
                 }
             }
-        } else {
-            proposal.get_mut(reference).ok_or("Toggle unavailable")?["on"] =
-                json!(model["on"] != true);
-        }
-        Ok(proposal)
+            Ok(proposal)
+        })
     }
 
     pub(super) fn toggle_plan(&self, reference: &str) -> Outcome {
         let before = self.visibility()?;
-        let proposal = self.proposed_toggle(reference, &before)?;
+        let proposal = self.proposed_toggle(reference)?;
         let after = self.visibility_for(&proposal)?;
         let visible_refs = |value: Value| -> Result<BTreeSet<String>, &'static str> {
             let entries = value["visible"].as_array().ok_or("Invalid visibility")?;
@@ -165,7 +164,7 @@ impl View {
     }
 
     pub(super) fn toggle(&mut self, reference: &str) -> Outcome {
-        let proposal = self.proposed_toggle(reference, &self.visibility()?)?;
+        let proposal = self.proposed_toggle(reference)?;
         self.visibility_for(&proposal)?;
         self.models = proposal;
         Ok(self.models[reference]["on"].clone())

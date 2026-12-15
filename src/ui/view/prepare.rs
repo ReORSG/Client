@@ -2,7 +2,7 @@ use super::{View, drawing::image_states, group_viewport};
 use crate::presentation::scene_geometry;
 use crate::serialization::value::{Outcome, number};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 pub(super) fn required_references<'a>(
     critical: impl Iterator<Item = &'a str>,
@@ -257,7 +257,6 @@ impl View {
         }
         state.groups(scene)?;
         state.validate_events(scene)?;
-        state.validate_exclusive_toggles()?;
         state.order(scene)?;
         if let Some(background) = scene["assets"]["background"]
             .get("main")
@@ -273,30 +272,5 @@ impl View {
             )?;
         }
         Ok(state)
-    }
-
-    fn validate_exclusive_toggles(&self) -> Result<(), &'static str> {
-        let mut exclusive = BTreeMap::<&str, (usize, usize)>::new();
-        for model in self
-            .models
-            .values()
-            .filter(|m| m["kind"] == "toggle button")
-        {
-            if let Some(group) = model["data"]["group"].as_str().filter(|s| !s.is_empty()) {
-                if !model["parent"].is_null() {
-                    return Err("Exclusive child toggle is invalid");
-                }
-                let (members, enabled) = exclusive.entry(group).or_default();
-                *members += 1;
-                *enabled += usize::from(model["on"] == true);
-            }
-        }
-        if exclusive
-            .values()
-            .any(|&(members, enabled)| members < 2 || enabled != 1)
-        {
-            return Err("Invalid exclusive toggle defaults");
-        }
-        Ok(())
     }
 }

@@ -1,124 +1,111 @@
+use scene_logic::visibility::{Graph, GraphError, Node, Toggle, ToggleEvent};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Default)]
-struct Edges<'a> {
-    children: Vec<&'a str>,
-    hides: Vec<&'a str>,
-    groups: Vec<&'a str>,
+pub fn evaluate(input: &Value) -> Result<Value, &'static str> {
+    let models: BTreeMap<_, _> = input["models"]
+        .as_object()
+        .ok_or("Invalid Scene visibility models")?
+        .iter()
+        .map(|(name, model)| (name.as_str(), model))
+        .collect();
+    let groups = input["groups"]
+        .as_array()
+        .ok_or("Invalid Scene visibility groups")?
+        .iter()
+        .map(|group| group.as_str().ok_or("Invalid Scene group"))
+        .collect::<Result<BTreeSet<_>, _>>()?;
+    let mut overrides = BTreeMap::new();
+    for &group in &groups {
+        if let Some(value) = input["overrides"].get(group) {
+            overrides.insert(
+                group,
+                value.as_bool().ok_or("Invalid Scene visibility override")?,
+            );
+        }
+    }
+    with_graph(&models, groups, overrides, |graph, overrides| {
+        let visibility = graph.visibility(&graph.initial_on(), overrides);
+        let nodes: Vec<_> = models
+            .keys()
+            .map(|name| (name, visibility.nodes.contains(name)))
+            .collect();
+        Ok(
+            json!({"visible":nodes,"groupVisibility":visibility.groups.into_iter().collect::<Vec<_>>()}),
+        )
+    })
 }
 
-pub fn evaluate(input: &Value) -> Result<Value, &'static str> {
-    let models = input["models"]
-        .as_object()
-        .ok_or("Invalid Scene visibility models")?;
-    let mut edges: BTreeMap<&str, Edges<'_>> = BTreeMap::new();
-    let mut targets = BTreeSet::new();
-    let mut controlled = BTreeSet::new();
-    for (name, model) in models {
-        if let Some(parent) = model["parent"].as_str() {
-            edges.entry(parent).or_default().children.push(name);
-        }
-        if model["kind"] != "toggle button" {
-            continue;
-        }
-        let outgoing = edges.entry(name).or_default();
+pub(super) fn with_graph<'a, T>(
+    models: &BTreeMap<&'a str, &'a Value>,
+    groups: BTreeSet<&'a str>,
+    mut overrides: BTreeMap<&'a str, bool>,
+    operation: impl FnOnce(&Graph<'_>, &BTreeMap<&str, bool>) -> Result<T, &'static str>,
+) -> Result<T, &'static str> {
+    let mut events = BTreeMap::new();
+    let mut self_controlled = BTreeSet::new();
+    let mut opened_elsewhere = BTreeSet::new();
+    for (&name, model) in models
+        .iter()
+        .filter(|(_, model)| model["kind"] == "toggle button")
+    {
+        let mut outgoing = Vec::new();
         for event in model["data"]["events"].as_array().into_iter().flatten() {
             match event["type"].as_str() {
                 Some("show_existing" | "hide") => {
                     let target = event["target"]
                         .as_str()
                         .ok_or("Invalid visibility event target")?;
-                    if event["type"] == "hide" {
-                        outgoing.hides.push(target);
+                    outgoing.push(if event["type"] == "hide" {
+                        ToggleEvent::Hide(target)
                     } else {
-                        targets.insert(target);
-                        outgoing.children.push(target);
-                    }
+                        ToggleEvent::ShowExisting(target)
+                    });
                 }
                 Some("show_scroll_group") => {
                     let group = event["group"]
                         .as_str()
                         .ok_or("Invalid visibility event group")?;
-                    controlled.insert(group);
-                    outgoing.groups.push(group);
+                    if model["group"].as_str() == Some(group) {
+                        // A member cannot make itself reachable. Keep the standalone
+                        // evaluator's closed initial state for such legacy graphs.
+                        self_controlled.insert(group);
+                    } else {
+                        opened_elsewhere.insert(group);
+                        outgoing.push(ToggleEvent::ShowGroup(group));
+                    }
                 }
                 _ => {}
             }
         }
+        events.insert(name, outgoing);
     }
-    let roots: Vec<&str> = models
+    for &group in self_controlled.difference(&opened_elsewhere) {
+        overrides.entry(group).or_insert(false);
+    }
+    let nodes = models
         .iter()
-        .filter(|(name, model)| model["parent"].is_null() && !targets.contains(name.as_str()))
-        .map(|(name, _)| name.as_str())
+        .map(|(&name, model)| {
+            (
+                name,
+                Node {
+                    owner: model["parent"].as_str(),
+                    scroll_group: model["group"].as_str(),
+                    toggle: events.get(name).map(|events| Toggle {
+                        initial_on: model["on"] == true,
+                        exclusive_group: model["data"]["group"]
+                            .as_str()
+                            .filter(|group| !group.is_empty()),
+                        events,
+                    }),
+                    background: model["kind"] == "background",
+                },
+            )
+        })
         .collect();
-    let mut structural = BTreeSet::new();
-    let mut pending = roots.clone();
-    let mut hidden = BTreeSet::new();
-    while let Some(name) = pending.pop() {
-        if structural.insert(name)
-            && models[name]["on"] == true
-            && let Some(outgoing) = edges.get(name)
-        {
-            pending.extend(outgoing.children.iter().copied());
-            hidden.extend(outgoing.hides.iter().copied());
-        }
-    }
-    let mut groups = BTreeMap::new();
-    for group in input["groups"]
-        .as_array()
-        .ok_or("Invalid Scene visibility groups")?
-    {
-        let name = group.as_str().ok_or("Invalid Scene group")?;
-        let state = match input["overrides"].get(name) {
-            Some(value) => value.as_bool().ok_or("Invalid Scene visibility override")?,
-            None => !controlled.contains(name),
-        };
-        groups.insert(name, state);
-    }
-
-    let mut candidates: BTreeSet<_> = roots.into_iter().collect();
-    let mut visible = BTreeSet::new();
-    // An edge can only add visibility. A group without a reachable trigger stays closed.
-    loop {
-        let ready: Vec<_> = candidates
-            .iter()
-            .copied()
-            .filter(|name| {
-                !hidden.contains(name)
-                    && models[*name]["group"]
-                        .as_str()
-                        .is_none_or(|group| groups.get(group) == Some(&true))
-            })
-            .collect();
-        if ready.is_empty() {
-            break;
-        }
-        for name in ready {
-            candidates.remove(name);
-            visible.insert(name);
-            if models[name]["on"] == true
-                && let Some(outgoing) = edges.get(name)
-            {
-                candidates.extend(
-                    outgoing
-                        .children
-                        .iter()
-                        .copied()
-                        .filter(|child| !visible.contains(child)),
-                );
-                for group in &outgoing.groups {
-                    if input["overrides"].get(group).is_none() {
-                        groups.insert(group, true);
-                    }
-                }
-            }
-        }
-    }
-
-    let nodes: Vec<_> = models
-        .keys()
-        .map(|name| (name, visible.contains(name.as_str())))
-        .collect();
-    Ok(json!({"visible":nodes,"groupVisibility":groups.into_iter().collect::<Vec<_>>()}))
+    let graph = Graph::new(nodes, groups).map_err(|error| match error {
+        GraphError::InvalidExclusiveGroup(_) => "Invalid exclusive toggle defaults",
+        _ => "Invalid Scene visibility graph",
+    })?;
+    operation(&graph, &overrides)
 }
