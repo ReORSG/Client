@@ -17,8 +17,10 @@ export async function prepareStartupDictionaries(options) {
     startupMessage: "素材辞書を準備できませんでした。配布データを再ダウンロードしてください。"};
 }
 
-export async function requireStartupDictionarySnapshot(sceneAssets) {
+export async function requireStartupDictionarySnapshot(sceneAssets, signal) {
+  signal?.throwIfAborted();
   await sceneAssets.prepareDictionaries();
+  signal?.throwIfAborted();
 }
 
 async function prepareDictionaries({
@@ -26,14 +28,16 @@ async function prepareDictionaries({
   onCancelable, onDownload, onProgress,
 }) {
   try {
-    await requireStartupDictionarySnapshot(sceneAssets);
+    await requireStartupDictionarySnapshot(sceneAssets, signal);
     return ok(null);
   } catch (error) {
+    signal.throwIfAborted();
     if (networkOnly) {
       const repaired = await repairSavedDictionaryRelease({signal, onProgress});
+      signal.throwIfAborted();
       if (repaired && !repaired.ok) return repaired;
       if (repaired?.ok || (!activeBuild && await repairActiveDictionaryGeneration())) {
-        await requireStartupDictionarySnapshot(sceneAssets);
+        await requireStartupDictionarySnapshot(sceneAssets, signal);
         return ok(null);
       }
     }
@@ -45,12 +49,13 @@ async function prepareDictionaries({
   signal.throwIfAborted();
   onDownload();
   const release = await checkDictionaryRelease(signal);
+  signal.throwIfAborted();
   if (release.ok) {
     const verified = await stageDictionaryRelease(release.value, {signal, onProgress});
     if (!verified.ok) return verified;
     return activateInitialDictionary(sceneAssets, verified.value.generation, {
       commitSha:verified.value.sourceCommit, releaseTag:null, release:verified.value,
-    });
+    }, signal);
   }
   if (release.kind !== "missing" || release.path !== "asset_dictionary_manifest.json") return release;
   if (source === null) return {...fail("素材辞書の配信元が設定されていません。"),
@@ -61,17 +66,18 @@ async function prepareDictionaries({
   return activateInitialDictionary(sceneAssets, generation, {
     commitSha: source.commit_sha,
     releaseTag: source.release_tag,
-  });
+  }, signal);
 }
 
-async function activateInitialDictionary(sceneAssets, generation, identity) {
-  const activated = await activateDictionaryGeneration(generation, {...identity, baseActiveRevision:null});
+async function activateInitialDictionary(sceneAssets, generation, identity, signal) {
+  signal.throwIfAborted();
+  const activated = await activateDictionaryGeneration(generation, {...identity, baseActiveRevision:null, signal});
   if (typeof BroadcastChannel === "function") {
     const channel = new BroadcastChannel("reorsg-dictionary");
     channel.postMessage({generation_id: activated.generation_id});
     channel.close();
   }
-  await requireStartupDictionarySnapshot(sceneAssets);
+  await requireStartupDictionarySnapshot(sceneAssets, signal);
   return ok(null);
 }
 

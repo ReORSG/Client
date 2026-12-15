@@ -36,9 +36,10 @@ export async function checkedDictionaryReplacement(generation, {commitSha, relea
 }
 
 export async function activateDictionaryGeneration(generation, {
-  commitSha, releaseTag, release, baseActiveRevision, prepareActivation,
+  commitSha, releaseTag, release, baseActiveRevision, prepareActivation, signal,
 }) {
   return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
+    signal?.throwIfAborted();
     await verifyAssetWriterStopped();
     const dictionary = await opfsDirectory(["assets", "dict"]);
     const active = await readActiveRecord(dictionary);
@@ -48,7 +49,8 @@ export async function activateDictionaryGeneration(generation, {
     const {record} = await checkedDictionaryReplacement(generation, {commitSha, releaseTag, release}, active);
     // On first installation there is no displayed Scene or existing generation to replace.
     if (prepareActivation) await prepareActivation(record);
-    await writeFile(dictionary, ACTIVE_RECORD_FILENAME, JSON.stringify(record));
+    signal?.throwIfAborted();
+    await writeFile(dictionary, ACTIVE_RECORD_FILENAME, JSON.stringify(record), () => signal?.throwIfAborted());
     return record;
   });
 }
