@@ -235,13 +235,14 @@ export async function generation() {
     false, {initialOwnershipRecovery:true});
 }
 
-export async function enableOfflineStoryUnlock(expectedGeneration) {
+export async function enableOfflineStoryUnlock(expectedGeneration, current = () => true) {
   return boundary(() => {
     if (!Number.isSafeInteger(expectedGeneration) || expectedGeneration < 0)
       throw new Error("ストーリー設定の保存世代を確認できません。");
     return withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], () =>
       offlineTransaction((state, control) => {
         deletionPolicy("guard", control, expectedGeneration);
+        if (!current()) throw new Error("ストーリー設定の操作が更新されました。");
         const result = JSON.parse(rustCore().enable_offline_story_unlock(JSON.stringify(state ?? null)));
         if (!result.ok) throw new Error(result.error);
         return result.value === null ? {answer:false} : {state:result.value, answer:true};

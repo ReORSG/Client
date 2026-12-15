@@ -3,9 +3,68 @@ import {selectedClientBuild} from "../data/client-build/client-build-storage.js"
 import {LocalDeletion} from "../data/local-deletion/local-deletion.js";
 import {LocalDeletionUI} from "../data/local-deletion/local-deletion-ui.js";
 import {boundary} from "../shared/io.js";
-import {readAutoSaleLockRank, setAutoSaleLockRank} from "../economy/offline-economy.js";
+import {readAutoSaleLockRank, readOfflineOwnershipSettings, setAutoSaleLockRank} from "../economy/offline-economy.js";
+import {enableOfflineStoryUnlock} from "../data/storage/offline-store.js";
+
+const ownershipModeLabels = Object.freeze({standard:"スタンダードモード",
+  ur_ssr_complete:"UR・SSRコンプリートモード", full_complete:"フルコンプリートモード"});
+
+function installStorySettings(dialog, readState) {
+  const form = dialog.querySelector("#offline-story-settings");
+  if (!form) return {load() {}, busy:false};
+  const status = form.querySelector("[role=status]");
+  const save = form.querySelector("button");
+  const confirm = form.querySelector("input");
+  const mode = form.querySelector("[data-ownership-mode]");
+  const warning = form.querySelector("[data-story-unlock-warning]");
+  let epoch, visit, saving = false;
+  const current = (request, runtime) => visit === request && dialog.open &&
+    readState().runtime === runtime && runtime?.active?.scene === "title";
+  const render = (unlocked, available) => {
+    warning.hidden = confirm.parentElement.hidden = save.hidden = unlocked || !available;
+    if (unlocked) status.textContent = "ストーリー全開放済み";
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const runtime = readState().runtime;
+    const request = visit;
+    if (saving || epoch === undefined || !confirm.checked || !current(request, runtime)) return;
+    const stillCurrent = () => current(request, runtime);
+    saving = save.disabled = true;
+    const result = await enableOfflineStoryUnlock(epoch, stillCurrent);
+    saving = false;
+    if (!stillCurrent()) return;
+    if (result.ok) render(true, true);
+    else { status.textContent = result.error; save.disabled = false; }
+  };
+  return {
+    get busy() { return saving; },
+    async load(visible) {
+      const runtime = readState().runtime;
+      const request = visit = Symbol();
+      form.hidden = !visible;
+      form.reset();
+      save.disabled = true;
+      epoch = undefined;
+      status.textContent = "";
+      mode.textContent = "";
+      render(false, false);
+      if (!visible) return;
+      const result = await boundary(readOfflineOwnershipSettings);
+      if (!current(request, runtime)) return;
+      if (!result.ok) { status.textContent = result.error; return; }
+      const {mode: selected, unlocked, generation} = result.value;
+      mode.textContent = selected === null ? "所持モードは未確定です。" : ownershipModeLabels[selected];
+      render(unlocked, selected !== null);
+      if (selected === null || unlocked) return;
+      epoch = generation;
+      save.disabled = saving;
+    },
+  };
+}
 
 export function installSettingsPanel({assetSettings, openSettings, recovery, redownload, readState, loadDictionarySettings}) {
+  const storySettings = installStorySettings(assetSettings, readState);
   let audioSettings;
   let cacheClearUI;
   const lockForm = assetSettings.querySelector("#auto-sale-lock-settings");
@@ -82,6 +141,7 @@ export function installSettingsPanel({assetSettings, openSettings, recovery, red
     }
     if (cacheClearUI) cacheClearUI.button.hidden = !questStartSettings;
     assetSettings.showModal();
+    void storySettings.load(title);
     void loadSaleLockRank(title);
     if (!title && canSaveAudio) {
       void loadAudio(null, audioForm);
@@ -96,6 +156,6 @@ export function installSettingsPanel({assetSettings, openSettings, recovery, red
   return {
     loadAudio,
     discardAudioDraft() { audioSettings?.discardDraft(); },
-    get busy() { return savingRank || audioSettings?.busy || readState().questStartSettings?.busy || cacheClearUI?.busy; },
+    get busy() { return storySettings.busy || savingRank || audioSettings?.busy || readState().questStartSettings?.busy || cacheClearUI?.busy; },
   };
 }

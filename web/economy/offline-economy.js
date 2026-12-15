@@ -32,6 +32,15 @@ function validateOfflineProgress(state) {
   if (!result.ok) throw Object.assign(new Error(result.error), {supportCode:"OFFLINE_PROGRESS_INCOMPATIBLE"});
 }
 
+export function readOfflineOwnershipSettings() {
+  return offlineTransaction((state, control) => {
+    const generation = deletionPolicy("guard", control, null);
+    if (state === undefined) return {answer:{mode:null, unlocked:false, generation}};
+    validateOfflineProgress(state);
+    return {answer:{mode:state.ownership_mode, unlocked:state.story_unlock_all, generation}};
+  });
+}
+
 export function setOwnedSaleLocks(selections, locked, revision, current) {
   return withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const inventory = await offlineTransaction(state => ({answer:checkedInventory(state)}), false, {existingOnly:true});

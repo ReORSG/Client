@@ -78,6 +78,13 @@
 <button id="open-settings" type="button" hidden>設定</button>
 <dialog id="asset-settings" aria-labelledby="settings-heading">
 <h2 id="settings-heading">設定</h2>
+<form id="offline-story-settings" hidden>
+<p data-ownership-mode></p>
+<p data-story-unlock-warning>全開放を確定すると、ストーリー固有の初回報酬と全 Quest の固定初回クリア報酬を受け取れなくなります。ゲーム進行を初期化しても資格は戻りません。</p>
+<label><input type="checkbox" required> 初回報酬資格が失われることを確認しました</label>
+<button type="submit" disabled>ストーリー全開放を確定</button>
+<p role="status"></p>
+</form>
 <p id="active-client-version">Client バージョン未確定</p>
 <div class="recovery-actions">
 <button id="settings-distribution-repair" type="button">ゲームデータを再ダウンロード</button>
