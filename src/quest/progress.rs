@@ -109,3 +109,66 @@ pub fn enable_story_unlock_all(
     economy["first_reward_eligibility_lost"] = Value::Bool(true);
     Ok(())
 }
+
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoryViewingTarget {
+    pub quest_id: u32,
+    pub sid: u32,
+    pub party_id: u64,
+    pub generation: u64,
+    pub request_id: String,
+    pub selection: serde_json::Map<String, Value>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct StoryViewingJournal {
+    target: StoryViewingTarget,
+    completed: bool,
+}
+
+const STORY_JOURNAL: &str = "story_viewing_pending";
+
+/// Starts a verified viewing request before the isolated page receives control.
+pub fn begin_story_viewing(economy: &mut Value, target: StoryViewingTarget) -> Result<(), String> {
+    use crate::serialization::value::MAX_SAFE_INTEGER;
+    let progress = ProgressStatus::from_economy(economy)?;
+    super::storage::story_read_flags(economy)?;
+    if progress.ownership_mode.is_none() || super::storage::pending(economy)? {
+        return Err("ストーリー閲覧を開始できません。".into());
+    }
+    if target.sid == 0
+        || target.sid != target.quest_id
+        || !(1..=MAX_SAFE_INTEGER).contains(&target.party_id)
+        || target.generation > MAX_SAFE_INTEGER
+        || target.request_id.is_empty()
+        || !economy[STORY_JOURNAL].is_null()
+    {
+        return Err("ストーリー閲覧の復旧記録が不正か、既に存在します。".into());
+    }
+    let sid = target.sid.to_string();
+    economy[STORY_JOURNAL] = serde_json::to_value(StoryViewingJournal {
+        target,
+        completed: false,
+    })
+    .map_err(|error| error.to_string())?;
+    economy["story_read_flags"][sid] = Value::Bool(true);
+    Ok(())
+}
+
+/// Records a completion already authenticated by the viewing controller.
+pub fn complete_story_viewing(
+    economy: &mut Value,
+    target: &StoryViewingTarget,
+) -> Result<(), String> {
+    let journal = StoryViewingJournal::deserialize(&economy[STORY_JOURNAL])
+        .map_err(|error| error.to_string())?;
+    let read = super::storage::story_read_flags(economy)?;
+    if journal.completed || journal.target != *target || !read.contains_key(&target.sid.to_string())
+    {
+        return Err("現在のストーリー閲覧と完了通知が一致しません。".into());
+    }
+    economy[STORY_JOURNAL]["completed"] = Value::Bool(true);
+    Ok(())
+}

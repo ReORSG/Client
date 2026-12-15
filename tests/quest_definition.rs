@@ -111,6 +111,32 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(economy["story_unlock_all"], false);
     assert_eq!(economy["first_reward_eligibility_lost"], false);
     use reorsg_client::quest::progress::{
+        StoryViewingTarget, begin_story_viewing, complete_story_viewing,
+    };
+    let target = || StoryViewingTarget {
+        quest_id: 11101,
+        sid: 11101,
+        party_id: 1,
+        generation: 0,
+        request_id: "view-1".into(),
+        selection: Default::default(),
+    };
+    let mut viewing = economy.clone();
+    begin_story_viewing(&mut viewing, target()).unwrap();
+    assert_eq!(viewing["story_read_flags"]["11101"], true);
+    assert_eq!(viewing["story_viewing_pending"]["completed"], false);
+    let pending = viewing.clone();
+    let mut stale = target();
+    stale.request_id = "old-view".into();
+    assert!(complete_story_viewing(&mut viewing, &stale).is_err());
+    assert!(begin_story_viewing(&mut viewing, target()).is_err());
+    assert_eq!(viewing, pending);
+    complete_story_viewing(&mut viewing, &target()).unwrap();
+    assert_eq!(viewing["story_viewing_pending"]["completed"], true);
+    assert!(complete_story_viewing(&mut viewing, &target()).is_err());
+    assert_eq!(viewing["quest_clear_flags"], economy["quest_clear_flags"]);
+    assert_eq!(viewing["balances"], economy["balances"]);
+    use reorsg_client::quest::progress::{
         ProgressStatus, enable_story_unlock_all, fixed_clear_reward_eligible,
     };
     let mut unlocked = economy.clone();
