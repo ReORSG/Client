@@ -16,9 +16,15 @@ export async function dictionaryText(file, expected) {
 export async function readVerifiedDictionary(directory, extension, metadata) {
   const source = await directory.getDirectoryHandle(extension);
   const file = await (await source.getFileHandle(FILENAME)).getFile();
+  const limit = assetPolicy("jsonByteLimit");
+  if (!limit.ok || file.size > limit.value)
+    throw Object.assign(new Error(`Dictionary generation exceeds the JSON size limit: ${extension}`),
+      {name:"DictionaryIntegrityError"});
   if (file.size !== metadata.sizeBytes)
     throw Object.assign(new Error(`Dictionary generation size mismatch: ${extension}`), {name: "DictionaryIntegrityError"});
   const bytes = await file.arrayBuffer();
+  if (bytes.byteLength !== metadata.sizeBytes)
+    throw Object.assign(new Error(`Dictionary generation size mismatch: ${extension}`), {name:"DictionaryIntegrityError"});
   if (await digest(bytes) !== metadata.sha256)
     throw Object.assign(new Error(`Dictionary generation SHA-256 mismatch: ${extension}`), {name: "DictionaryIntegrityError"});
   return bytes;
