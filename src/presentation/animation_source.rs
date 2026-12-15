@@ -1,5 +1,6 @@
 use super::Outcome;
 use crate::serialization::value::number;
+use scene_logic::export::{ExportError, Kind, classify};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -212,12 +213,18 @@ pub fn parse(bytes: &[u8]) -> Outcome {
     let root: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
         .map_err(|_| "Invalid ExportJson")?;
     object(&root)?;
-    let Some(raw_armatures) = root["armature_data"].as_array() else {
-        if root["widgetTree"].is_object() || root["widgetTree"].is_array() {
-            return Ok(json!({"kind":"widget","raw":root}));
-        }
-        return Err("Unsupported ExportJson structure");
-    };
+    let raw_armatures = root["armature_data"].as_array();
+    let widget_tree = &root["widgetTree"];
+    match classify(
+        raw_armatures.is_some(),
+        widget_tree.is_object() || widget_tree.is_array(),
+    ) {
+        Ok(Kind::Widget) => return Ok(json!({"kind":"widget","raw":root})),
+        Ok(Kind::Armature) => (),
+        Err(ExportError::AmbiguousKind) => return Err("Ambiguous ExportJson structure"),
+        Err(_) => return Err("Unsupported ExportJson structure"),
+    }
+    let raw_armatures = raw_armatures.ok_or("Unsupported ExportJson structure")?;
     num(root.get("content_scale"), 0.0)?;
     let mut armatures = Vec::new();
     for a in raw_armatures {

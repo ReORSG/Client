@@ -1,5 +1,9 @@
 use super::{Outcome, animation_geometry};
 use crate::serialization::value::number;
+use scene_logic::{
+    asset::{AssetPath, PathUse},
+    export::{ExportError, MotionIndex, default_armature_atlas},
+};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 #[cfg(target_arch = "wasm32")]
@@ -52,14 +56,9 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
             if armature && raw["config_file_path"].is_null() {
                 let file = a[2]
                     .as_str()
-                    .ok_or("Invalid animation file")?
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or("");
-                atlases.push(
-                    file.strip_suffix(".ExportJson")
-                        .map_or_else(|| file.to_owned(), |name| format!("{name}0.plist")),
-                );
+                    .and_then(|file| AssetPath::new(file, PathUse::Runtime).ok())
+                    .ok_or("Invalid animation file")?;
+                atlases.push(default_armature_atlas(file).map_err(|_| "Invalid animation file")?);
             }
             Ok(
                 json!({"atlases":atlases,"images":references(&raw[if armature {"config_png_path"} else {"texturesPng"}])?}),
@@ -88,19 +87,35 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
         "geometry" => animation_geometry::geometry(a),
         "geometryBatch" => animation_geometry::batch(&a[0]),
         "displayModelCompatibility" => super::model_fingerprint::check_compatibility(&a[0], &a[1]),
-        "armature" => {
-            let candidates: Vec<_> = a[0]
-                .as_array()
-                .ok_or("Invalid animation armatures")?
-                .iter()
-                .filter(|v| v["movements"].as_array().is_some_and(|m| m.contains(&a[1])))
-                .collect();
-            if candidates.len() != 1 {
-                return Err("Missing or ambiguous animation key");
-            }
-            Ok(candidates[0]["name"].clone())
-        }
+        "armature" => select_armature(&a[0], &a[1], &a[2]),
         _ => Err("Unknown animation asset operation"),
+    }
+}
+
+fn select_armature(armatures: &Value, movement: &Value, scope: &Value) -> Outcome {
+    let movement = movement.as_str().ok_or("Movement not found")?;
+    let scope = if scope.is_null() {
+        None
+    } else {
+        Some(scope.as_str().ok_or("Movement not found")?)
+    };
+    let mut entries = Vec::new();
+    for armature in armatures.as_array().ok_or("Invalid animation armatures")? {
+        let name = armature["name"]
+            .as_str()
+            .ok_or("Invalid animation armature")?;
+        let movements = armature["movements"]
+            .as_array()
+            .ok_or("Invalid animation movements")?;
+        for key in movements {
+            entries.push((name, key.as_str().ok_or("Invalid animation movement")?));
+        }
+    }
+    let index = MotionIndex::new(entries).map_err(|_| "Invalid or duplicate animation movement")?;
+    match index.resolve(scope, movement) {
+        Ok((owner, _)) => Ok(json!(owner)),
+        Err(ExportError::MissingMotion) => Err("Movement not found"),
+        Err(_) => Err("Missing or ambiguous animation key"),
     }
 }
 

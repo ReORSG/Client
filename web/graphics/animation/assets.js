@@ -91,21 +91,24 @@ function readAnimation(data, loaded) {
   }
   const model=parseExportJson(loaded.bytes);
   let selected;
-  if (data.armatureName !== undefined) {
-    const armature = model.kind === "armature" ? model.armatures.get(data.armatureName) : null;
-    if (!armature?.movements.has(data.key)) {
+  if (model.kind === "armature" || data.armatureName !== undefined) {
+    try {
+      if (data.armatureName !== undefined && typeof data.armatureName !== "string")
+        throw new Error("Movement not found");
+      const armatures = model.kind === "armature"
+        ? [...model.armatures.values()].map(a=>({name:a.name,movements:[...a.movements.keys()]}))
+        : [];
+      selected = plan("armature",armatures,data.key,data.armatureName);
+    } catch (cause) {
+      if (cause.message !== "Movement not found") throw cause;
+      if (data.armatureName === undefined) {
+        cause.name = "MissingMovementError";
+        throw cause;
+      }
       const error = new Error("Movement not found in the selected armature");
       error.name = "MissingMovementError";
       throw error;
     }
-    selected = data.armatureName;
-  } else if (model.kind === "armature") {
-    if (![...model.armatures.values()].some(armature => armature.movements.has(data.key))) {
-      const error = new Error("Movement not found");
-      error.name = "MissingMovementError";
-      throw error;
-    }
-    selected = plan("armature",[...model.armatures.values()].map(a=>({name:a.name,movements:[...a.movements.keys()]})),data.key);
   }
   return {model, selected, loaded};
 }
