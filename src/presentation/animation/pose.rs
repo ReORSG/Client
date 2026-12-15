@@ -1,0 +1,139 @@
+use super::{n, sample, transform};
+use crate::presentation::Outcome;
+use scene_logic::animation::{
+    Bone, DrawProperties, Keyframe, Timeline, Transform, pose as shared_pose,
+};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+struct SampledBone {
+    parent: Option<usize>,
+    rest: Transform,
+    display: i32,
+    frame: Option<Keyframe>,
+}
+
+fn display_index(value: &Value) -> i32 {
+    value
+        .as_f64()
+        .filter(|value| value.fract() == 0.0 && (0.0..=f64::from(i32::MAX)).contains(value))
+        .map_or(-1, |value| value as i32)
+}
+
+fn sampled_frame(value: &Value) -> Result<Keyframe, &'static str> {
+    let mut color = [255.0; 4];
+    if let Some(channels) = value.get("color") {
+        for (index, channel) in color.iter_mut().enumerate() {
+            *channel = n(&channels[index])?;
+        }
+    }
+    let blend = |key, default| {
+        let factor = value.get(key).map(n).transpose()?.unwrap_or(default);
+        if factor.fract() != 0.0 || !(0.0..=f64::from(u16::MAX)).contains(&factor) {
+            return Err("Invalid armature blend factor");
+        }
+        Ok(factor as u16)
+    };
+    // The adapter has already sampled the source timeline at the requested time.
+    // A single key preserves that sample for the shared bone hierarchy evaluation.
+    Ok(Keyframe {
+        frame: 0.0,
+        transform: transform(value)?,
+        color,
+        display: value
+            .get("dI")
+            .filter(|display| !display.is_null())
+            .map(display_index),
+        tween: None,
+        draw: DrawProperties {
+            z: value.get("z").map(n).transpose()?.unwrap_or(0.0),
+            blend: [blend("bd_src", 770.0)?, blend("bd_dst", 771.0)?],
+        },
+    })
+}
+
+fn sample_bones(
+    bones: &[Value],
+    movement: &Value,
+    at: f64,
+) -> Result<Vec<SampledBone>, &'static str> {
+    let mut names = BTreeMap::new();
+    let mut sampled = Vec::with_capacity(bones.len());
+    for (index, bone) in bones.iter().enumerate() {
+        let name = bone["name"].as_str().ok_or("Missing bone name")?;
+        let parent = bone["parent"]
+            .as_str()
+            .filter(|name| !name.is_empty())
+            .map(|parent| names.get(parent).copied().ok_or("Unknown bone parent"))
+            .transpose()?;
+        let frame = sample(&movement["timelines"][name]["frames"], at)?;
+        sampled.push(SampledBone {
+            parent,
+            rest: transform(bone)?,
+            display: display_index(&bone["dI"]),
+            frame: (!frame.is_null())
+                .then(|| sampled_frame(&frame))
+                .transpose()?,
+        });
+        names.insert(name, index);
+    }
+    Ok(sampled)
+}
+
+pub(crate) fn pose(armature: &Value, movement: &Value, elapsed: f64) -> Outcome {
+    let duration = n(&movement["duration"])?;
+    if duration < 1.0 {
+        return Err("Invalid movement duration");
+    }
+    // Logical 60 fps is independent of rendering cadence; non-looping clips hold duration - 1.
+    let logical = (elapsed * 60.0).floor().max(0.0);
+    let looping = movement["loop"] == true;
+    let at = if looping {
+        logical % duration
+    } else {
+        logical.min(duration - 1.0)
+    };
+    let bones = armature["ordered"]
+        .as_array()
+        .ok_or("Invalid armature bones")?;
+    let sampled = sample_bones(bones, movement, at)?;
+    let input = sampled
+        .iter()
+        .map(|bone| {
+            Ok(Bone {
+                parent: bone.parent,
+                rest: bone.rest,
+                display: bone.display,
+                timeline: Timeline::new(bone.frame.as_slice())
+                    .map_err(|_| "Invalid animation timeline")?,
+            })
+        })
+        .collect::<Result<Vec<_>, &str>>()?;
+    let order = armature["order"].as_array().ok_or("Invalid bone order")?;
+    let mut draw = Vec::new();
+    for (index, (bone, pose)) in bones
+        .iter()
+        .zip(shared_pose(&input, 0).map_err(|_| "Invalid armature pose")?)
+        .enumerate()
+    {
+        let Some(display_index) = pose.display else {
+            continue;
+        };
+        let Some(display) = bone["displays"].get(display_index as usize) else {
+            continue;
+        };
+        let z = n(&bone["z"])? + pose.draw.z;
+        let rank = order.iter().position(|name| *name == bone["name"]);
+        let matrix = pose.matrix.compose(transform(&display["skin"])?.matrix()).0;
+        draw.push((
+            z,
+            rank,
+            json!({"boneIndex":index,"displayIndex":display_index,"matrix":matrix,
+            "z":z,"tint":pose.tint,"blend":pose.draw.blend}),
+        ));
+    }
+    draw.sort_by(|(a_z, a_rank, _), (b_z, b_rank, _)| a_z.total_cmp(b_z).then(a_rank.cmp(b_rank)));
+    let draw: Vec<_> = draw.into_iter().map(|(_, _, node)| node).collect();
+    Ok(json!({"draw":draw,"finished":!looping && logical>=duration,
+        "loopCompleted":looping && logical>=duration}))
+}

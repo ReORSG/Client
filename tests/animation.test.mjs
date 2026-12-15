@@ -113,6 +113,14 @@ test("Rust armatures preserve draw order and the selected effect timing", async 
   const end = pose(body, body.movements.get("walk"), 1);
   assert.equal(end.finished, true);
   assert.equal(end.draw[1].matrix[4], 190);
+  const longClip = fixture();
+  const longMovement = longClip.animation_data[0].mov_data[0];
+  const frameOffset = 2 ** 32;
+  longMovement.dr += frameOffset;
+  for (const frame of longMovement.mov_bone_data[0].frame_data) frame.fi += frameOffset;
+  const longBody = parse(longClip).armatures.get("body");
+  const longResult = pose(longBody, longBody.movements.get("walk"), (frameOffset + 5.5) / 60);
+  assert.deepEqual(longResult.draw.map(d => d.matrix), result.draw.map(d => d.matrix));
   const prepared = prepareArmaturePose(body, body.movements.get("walk"));
   try {
     for (const elapsed of [0, 5 / 60, 0.1 + 0.2, 1]) {

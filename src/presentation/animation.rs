@@ -2,7 +2,9 @@ use super::{Outcome, lerp};
 use crate::serialization::value::number;
 use scene_logic::{animation::Transform, geometry::Affine};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+
+mod pose;
+pub(crate) use pose::pose;
 
 pub type Matrix = [f64; 6];
 fn n(v: &Value) -> Result<f64, &'static str> {
@@ -11,13 +13,16 @@ fn n(v: &Value) -> Result<f64, &'static str> {
 pub fn multiply(p: Matrix, m: Matrix) -> Matrix {
     Affine(p).compose(Affine(m)).0
 }
-fn matrix(v: &Value) -> Result<Matrix, &'static str> {
-    let transform = Transform {
+fn transform(v: &Value) -> Result<Transform, &'static str> {
+    Ok(Transform {
         scale: [n(&v["cX"])?, n(&v["cY"])?],
         skew: [n(&v["kX"])?, n(&v["kY"])?],
         position: [n(&v["x"])?, n(&v["y"])?],
-    };
-    Ok(transform.matrix().0)
+    })
+}
+
+fn matrix(v: &Value) -> Result<Matrix, &'static str> {
+    Ok(transform(v)?.matrix().0)
 }
 pub use scene_logic::animation::easing;
 pub fn sample(frames: &Value, at: f64) -> Outcome {
@@ -47,96 +52,6 @@ pub fn sample(frames: &Value, at: f64) -> Outcome {
     }
     value["color"] = json!(color);
     Ok(value)
-}
-
-pub(crate) fn pose(armature: &Value, movement: &Value, elapsed: f64) -> Outcome {
-    let duration = n(&movement["duration"])?;
-    if duration < 1.0 {
-        return Err("Invalid movement duration");
-    }
-    // Logical 60 fps is independent of rendering cadence; non-looping clips hold duration - 1.
-    let logical = (elapsed * 60.0).floor().max(0.0);
-    let looping = movement["loop"] == true;
-    let at = if looping {
-        logical % duration
-    } else {
-        logical.min(duration - 1.0)
-    };
-    let bones = armature["ordered"]
-        .as_array()
-        .ok_or("Invalid armature bones")?;
-    let mut world = BTreeMap::<String, Value>::new();
-    let mut draw = Vec::new();
-    for (index, b) in bones.iter().enumerate() {
-        let name = b["name"].as_str().ok_or("Missing bone name")?;
-        let f = sample(&movement["timelines"][name]["frames"], at)?;
-        let mut v = b.clone();
-        if !f.is_null() {
-            for key in ["x", "y", "kX", "kY"] {
-                v[key] = json!(n(&v[key])? + n(&f[key])?);
-            }
-            for key in ["cX", "cY"] {
-                v[key] = json!(n(&v[key])? + n(&f[key])? - 1.0);
-            }
-        }
-        if let Some(parent) = b["parent"].as_str().filter(|s| !s.is_empty()) {
-            let p = world.get(parent).ok_or("Unknown bone parent")?;
-            let m = read_matrix(&p["matrix"])?;
-            let x = n(&v["x"])?;
-            let y = n(&v["y"])?;
-            let [x, y] = Affine(m).project([x, y]);
-            v["x"] = json!(x);
-            v["y"] = json!(y);
-            for key in ["cX", "cY"] {
-                v[key] = json!(n(&v[key])? * n(&p[key])?);
-            }
-            for key in ["kX", "kY"] {
-                v[key] = json!(n(&v[key])? + n(&p[key])?);
-            }
-        }
-        let m = matrix(&v)?;
-        v["matrix"] = json!(m);
-        world.insert(name.to_owned(), v);
-        let display_index = f
-            .get("dI")
-            .filter(|v| !v.is_null())
-            .unwrap_or(&b["dI"])
-            .as_f64()
-            .filter(|v| v.fract() == 0.0 && *v >= 0.0 && *v < usize::MAX as f64)
-            .map(|v| v as i64)
-            .unwrap_or(-1);
-        if let Some(display) = usize::try_from(display_index)
-            .ok()
-            .and_then(|i| b["displays"].get(i))
-        {
-            let color = f
-                .get("color")
-                .cloned()
-                .unwrap_or(json!([255, 255, 255, 255]));
-            // Normalize 8-bit authored tint to the renderer's unit interval.
-            let tint = (0..4)
-                .map(|i| n(&color[i]).map(|v| v / 255.0))
-                .collect::<Result<Vec<_>, _>>()?;
-            draw.push(json!({"boneIndex":index,"displayIndex":display_index,"matrix":multiply(m,matrix(&display["skin"])?),"z":n(&b["z"])?+f.get("z").map(n).transpose()?.unwrap_or(0.0),"tint":tint,"blend":[f.get("bd_src").cloned().unwrap_or(json!(770)),f.get("bd_dst").cloned().unwrap_or(json!(771))]}));
-        }
-    }
-    let order = armature["order"].as_array().ok_or("Invalid bone order")?;
-    draw.sort_by(|a, b| {
-        a["z"]
-            .as_f64()
-            .unwrap_or_default()
-            .total_cmp(&b["z"].as_f64().unwrap_or_default())
-            .then_with(|| {
-                let rank = |d: &Value| {
-                    order.iter().position(|name| {
-                        *name == bones[d["boneIndex"].as_u64().unwrap_or_default() as usize]["name"]
-                    })
-                };
-                rank(a).cmp(&rank(b))
-            })
-    });
-    Ok(json!({"draw":draw,"finished":!looping && logical>=duration,
-        "loopCompleted":looping && logical>=duration}))
 }
 
 fn read_matrix(v: &Value) -> Result<Matrix, &'static str> {
