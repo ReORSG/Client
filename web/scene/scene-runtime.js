@@ -441,19 +441,21 @@ export class SceneRuntime {
   async #followTransition(scene, transition, context, expectedScenes, authorization, stage, pendingBinding) {
     const current = () => this.#activationCurrent(scene, context) && (!pendingBinding || pendingBinding());
     const values = Object.create(null);
-    for (const route of transition.routes ?? []) {
+    const definition = JSON.stringify(transition);
+    let destination;
+    for (;;) {
       if (!current()) return fail("Sceneの遷移要求が更新されました");
-      const evaluate = this.#conditions.get(route.condition);
-      if (!evaluate) return fail("未結線の遷移条件: " + route.condition);
+      destination = JSON.parse(this.#wasm.resolve_transition_step(definition, JSON.stringify(values)));
+      if (!destination.ok || destination.value === null) return destination;
+      if (typeof destination.value === "string") break;
+      const {condition} = destination.value;
+      const evaluate = this.#conditions.get(condition);
+      if (!evaluate) return fail("未結線の遷移条件: " + condition);
       const evaluated = await boundary(() => evaluate(context));
       if (!evaluated.ok) return evaluated;
       if (typeof evaluated.value !== "boolean") return fail("遷移条件がbool値ではありません");
-      values[route.condition] = evaluated.value;
-      if (evaluated.value) break;
+      values[condition] = evaluated.value;
     }
-    if (!current()) return fail("Sceneの遷移要求が更新されました");
-    const destination = JSON.parse(this.#wasm.resolve_transition(JSON.stringify(transition), JSON.stringify(values)));
-    if (!destination.ok || destination.value === null) return destination;
     if (expectedScenes !== undefined && ![expectedScenes].flat().includes(destination.value))
       return fail("Controllerが要求したSceneと遷移先が一致しません");
     if (pendingBinding) this.#call("setJsonOwnsTransition", false);

@@ -39,18 +39,28 @@ pub fn validate_scene_critical_bindings(text: &str, name: &str) -> String {
 
 #[wasm_bindgen]
 pub fn resolve_transition(text: &str, condition_values: &str) -> String {
+    resolve_transition_with(text, condition_values, false)
+}
+
+#[wasm_bindgen]
+pub fn resolve_transition_step(text: &str, condition_values: &str) -> String {
+    resolve_transition_with(text, condition_values, true)
+}
+
+fn resolve_transition_with(text: &str, condition_values: &str, step: bool) -> String {
     response((|| {
         let value: Value = crate::serialization::json::parse(text)?;
         let conditions: BTreeMap<String, bool> =
             crate::serialization::json::parse(condition_values)?;
         let binding = ParsedTransition::parse(&value)?;
-        let destination = binding
+        match binding
             .binding()
             .resolve(|condition| conditions.get(condition).copied())
-            .map_err(|error| match error {
-                RouteError::UnboundCondition(name) => format!("unbound condition: {name}"),
-                _ => "invalid conditional route".into(),
-            })?;
-        Ok(json!(destination.map(|name| name.as_str())))
+        {
+            Ok(destination) => Ok(json!(destination.map(|name| name.as_str()))),
+            Err(RouteError::UnboundCondition(name)) if step => Ok(json!({"condition":name})),
+            Err(RouteError::UnboundCondition(name)) => Err(format!("unbound condition: {name}")),
+            Err(_) => Err("invalid conditional route".into()),
+        }
     })())
 }
