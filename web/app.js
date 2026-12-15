@@ -207,7 +207,7 @@ function requestInitialOwnership(gameAssets, current, onCommitted) {
     setSaving(false);
     const saved = attempt.ok ? attempt.value : attempt;
     if (!saved.ok) {
-      status.textContent = saved.error;
+      status.textContent = [saved.error, saved.path ?? saved.logContext?.path].filter(Boolean).join("\n");
       return;
     }
     open.hidden = true;

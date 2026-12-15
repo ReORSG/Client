@@ -254,14 +254,14 @@ export async function prepareOfflineEconomy(initialState) {
   });
 }
 
-export function persistInitialOwnership(mode, expectedGeneration, isPreparationCurrent, prepare, verifyResources) {
+export async function persistInitialOwnership(mode, expectedGeneration, isPreparationCurrent, prepare, verifyResources) {
   const recovery = {initialOwnershipRecovery:true};
   const validatedJournal = state => {
     const validation = JSON.parse(rustCore().validate_initial_party_journal(JSON.stringify(state)));
     if (!validation.ok) throw new Error(validation.error);
     return {inventory:checkedInventory(state), parties:state.initial_party_pending};
   };
-  return boundary(() => withLocks([QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_LOCK,
+  const outcome = await boundary(() => withLocks([QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_LOCK,
     ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const copy = await inventoryCopy();
     let prepared;
@@ -277,10 +277,10 @@ export function persistInitialOwnership(mode, expectedGeneration, isPreparationC
         requireUninitializedEconomy(undefined, await hasSavedQuestParties() || await hasQuestCheckpointEvidence());
         if (!isPreparationCurrent()) throw new Error("初回配布の準備が失効しました。");
         const result = await prepare(mode);
-        if (!result.ok) throw new Error(result.error);
+        if (!result.ok) return result;
         prepared = result.value;
         const resources = await verifyResources();
-        if (!resources.ok) throw new Error(resources.error);
+        if (!resources.ok) return resources;
       }
     }
     const journal = await offlineTransaction((state, control, initialized) => {
@@ -302,15 +302,17 @@ export function persistInitialOwnership(mode, expectedGeneration, isPreparationC
       return {state:stateToCommit, economyInitialized:true,
         answer:validatedJournal(stateToCommit)};
     }, true, recovery);
-    if (journal === null) return false;
+    if (journal === null) return ok(false);
     await synchronizeInventory(journal.inventory, copy);
     await synchronizeInitialQuestParties(journal.parties);
-    return offlineTransaction((state, control) => {
+    const synchronized = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, expectedGeneration);
       delete state.initial_party_pending;
       return {state, answer:true};
     }, true, recovery);
+    return ok(synchronized);
   }));
+  return outcome.ok ? outcome.value : outcome;
 }
 
 export async function recoverInitialOwnership() {
