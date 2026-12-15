@@ -80,14 +80,34 @@ fn exclusive_toggle_plan_does_not_commit_the_visibility_change() {
     first["events"] = json!([{"type":"show_existing","target":"ui.image.first"}]);
     let scene = json!({
         "version":2, "scene":"home",
-        "assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{
+        "assets":{"bgm":{},"se":{"extra":{"file":"./assets/extra.hca"}},"background":{},"animation":{},"ui":{
             "toggle button":{"a":first,"b":second}, "image":{"first":image}, "button":{}, "window":{}
         }},
         "asset_order":["ui.image.first","ui.toggle button.a","ui.toggle button.b"],
-        "critical":[],"prefetch":[]
+        "critical":[],"prefetch":["se.extra"]
     });
     let mut view = View::default();
     view.call("initialize", &json!([scene])).unwrap();
+    let plan = view
+        .call("loadPlan", &json!([scene, null, false, true]))
+        .unwrap();
+    assert_eq!(plan["audio"], json!(["se.extra"]));
+    assert!(
+        !plan["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("se.extra"))
+    );
+    let report = json!([
+        ["ui.image.first", []],
+        ["ui.toggle button.a", []],
+        ["ui.toggle button.b", []]
+    ]);
+    assert_eq!(
+        view.call("loadPlan", &json!([scene, null, false, true, report]))
+            .unwrap()["ready"],
+        true
+    );
     let before = view.snapshot();
     assert_eq!(
         before["order"],

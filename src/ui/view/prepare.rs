@@ -107,7 +107,7 @@ impl View {
         let visible = visible_references(visibility.as_ref());
         let required_bgm = bgm.as_str().filter(|_| require_visible);
         let optional_bgm = bgm.as_str().filter(|_| !critical_only);
-        let prefetch = !critical_only && !require_visible;
+        let prefetch = !critical_only;
         let prefetched: Vec<_> = scene["prefetch"]
             .as_array()
             .filter(|_| prefetch)
@@ -132,6 +132,13 @@ impl View {
         for reference in critical.iter().copied().chain(required_bgm) {
             priorities.entry(reference).or_insert(Priority::OnDemand);
         }
+        // The shared Entry stage retains prefetch priority. A startup
+        // preview also treats its initial visible bindings as required.
+        let entry_required = critical
+            .iter()
+            .copied()
+            .chain(visible.iter().copied())
+            .collect();
         let stage = if prefetch {
             Stage::Entry
         } else {
@@ -139,7 +146,7 @@ impl View {
         };
         let (plan, ticket) = self.binding_plan(
             stage,
-            &critical.iter().copied().collect(),
+            &entry_required,
             &visible,
             &BTreeSet::new(),
             required_bgm,
