@@ -24,11 +24,19 @@ pub(super) fn pending_entry(state: &Value) -> Result<Option<&Value>, &'static st
     let decoded = crate::serialization::json::parse_value(snapshot).map_err(|_| INVALID_ENTRY)?;
     let new = count(&journal["new_run_id"]).ok_or(INVALID_ENTRY)?;
     let old = count(&journal["old_run_id"]).ok_or(INVALID_ENTRY)?;
+    let quest_id = journal["quest_id"]
+        .as_u64()
+        .and_then(|id| u32::try_from(id).ok())
+        .ok_or(INVALID_ENTRY)?;
+    let previous_hash = journal["previous_sha256"]
+        .as_str()
+        .filter(|hash| crate::serialization::valid_sha256(hash))
+        .ok_or(INVALID_ENTRY)?;
     let defeated = &state["results"][old.to_string()];
     if old >= new
         || count(&state["next_run_id"]) != new.checked_add(1)
         || decoded["quest_run_id"] != journal["new_run_id"]
-        || decoded["quest_id"] != journal["quest_id"]
+        || decoded["quest_id"] != quest_id
         || defeated["quest_run_id"].as_u64() != Some(old)
         || defeated["result_finalized"] != true
         || defeated["outcome"] != "defeat"
@@ -38,10 +46,8 @@ pub(super) fn pending_entry(state: &Value) -> Result<Option<&Value>, &'static st
         || applied(state, old)?
         || applied(state, new)?
         || journal["costs"] != continue_costs()
+        || journal["snapshot_sha256"] == previous_hash
         || journal["snapshot_sha256"] != digest(snapshot)
-        || !journal["previous_sha256"]
-            .as_str()
-            .is_some_and(crate::serialization::valid_sha256)
         || crate::quest::checkpoint::validate_scheduling(&decoded).is_err()
     {
         return Err(INVALID_ENTRY);
