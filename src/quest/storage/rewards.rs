@@ -555,8 +555,26 @@ fn verified_applied_reward<'a>(
 }
 
 fn applied_reward_display(mut result: Value) -> Value {
-    if result.get("episode_summary").is_none() {
+    let Some(summary) = result["episode_summary"].as_object_mut() else {
+        if let Some(fields) = result.as_object_mut() {
+            fields.remove("episode_summary");
+        }
         result["episode_display_issue"] = json!("missing_episode_totals");
+        return result;
+    };
+    let entries = summary.len();
+    summary.retain(|id, row| {
+        let Some(points) = integer(&row["points"]) else {
+            return false;
+        };
+        if crate::serialization::json::canonical_u32(id).is_err() {
+            return false;
+        }
+        row["level"] = json!(super::displayed_episode_level(points));
+        true
+    });
+    if summary.len() != entries {
+        result["episode_display_issue"] = json!("invalid_episode_totals");
     }
     result
 }

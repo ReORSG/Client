@@ -851,6 +851,8 @@ function renderQuestRewards(result) {
     episodeLines.push("参加者の保存情報に不正な値があるため、確認できたEpisode Ptのみ表示します。");
   if (result.episode_display_issue === "missing_episode_totals")
     episodeLines.push("累計の保存情報がないため、Episode PtとEpLvを表示できません。");
+  if (result.episode_display_issue === "invalid_episode_totals")
+    episodeLines.push("累計の保存情報に不正な値があるため、確認できたEpisode PtとEpLvのみ表示します。");
   const lines = [
     ...(result.fixed_rewards ?? []).map(item => `固定報酬 ${label(item)}`),
     ...(result.drops ?? []).map(item => `ドロップ ${label(item)}`),
