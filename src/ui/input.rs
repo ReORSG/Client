@@ -24,7 +24,7 @@ fn reported_context(current: &Value) -> Context {
 
 #[derive(Default)]
 pub struct Input {
-    state: SharedInput<()>,
+    state: SharedInput<usize>,
     last_pointer: i32,
     reference: String,
 }
@@ -76,42 +76,54 @@ impl Input {
         let hits = hits.as_array().ok_or("Invalid pointer hits")?;
         let targets = hits
             .iter()
-            .map(|hit| {
-                let reference = hit
+            .enumerate()
+            .map(|(index, hit)| {
+                let (reference, enabled) =
+                    if let Some(pair) = hit.as_array().filter(|pair| pair.len() == 2) {
+                        (
+                            &pair[0],
+                            pair[1].as_bool().ok_or("Invalid pointer hit state")?,
+                        )
+                    } else {
+                        (hit, true)
+                    };
+                let reference = reference
                     .as_str()
                     .and_then(AssetRef::parse)
                     .ok_or("Invalid pointer reference")?;
                 let target = match reference.parts().0 {
-                    Kind::Toggle => Target::Toggle(()),
-                    Kind::Button => Target::Button(()),
+                    Kind::Toggle => Target::Toggle(index),
+                    Kind::Button => Target::Button(index),
                     _ => return Err("Invalid pointer reference"),
                 };
-                Ok(Hit {
-                    target,
-                    enabled: true,
-                })
+                Ok(Hit { target, enabled })
             })
             .collect::<Result<Vec<_>, &str>>()?;
         let press = self.state.press(
             CURRENT_CONTEXT,
             pointer,
             &targets,
-            background.then_some(()),
+            background.then_some(0),
             HitSelection::Unique,
         );
         let Some(press) = press else {
             return Ok(json!(false));
         };
         let reference = match press.target {
-            Target::Background(()) => "start_game",
-            _ => hits[0].as_str().ok_or("Invalid pointer reference")?,
+            Target::Background(_) => "start_game",
+            Target::Button(index) | Target::Toggle(index) => {
+                let hit = &hits[index];
+                hit.as_str()
+                    .or_else(|| hit[0].as_str())
+                    .ok_or("Invalid pointer reference")?
+            }
         };
         self.last_pointer = pointer;
         self.reference = reference.to_owned();
         Ok(json!(true))
     }
 
-    fn snapshot(&self, press: Press<()>) -> Value {
+    fn snapshot(&self, press: Press<usize>) -> Value {
         json!({"id":press.pointer,"ref":self.reference})
     }
 }

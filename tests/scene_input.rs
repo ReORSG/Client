@@ -110,6 +110,25 @@ fn title_background_is_a_fallback_when_no_button_was_hit() {
         input.call("cancel", &json!([])).unwrap()["ref"],
         "ui.button.a"
     );
+    assert_eq!(
+        input
+            .call("press", &json!([1, [["ui.button.a", false]], true]))
+            .unwrap(),
+        false
+    );
+    assert_eq!(
+        input
+            .call(
+                "press",
+                &json!([1, [["ui.button.a", false], ["ui.button.b", true]], true])
+            )
+            .unwrap(),
+        true
+    );
+    assert_eq!(
+        input.call("cancel", &json!([])).unwrap()["ref"],
+        "ui.button.b"
+    );
     assert_eq!(input.call("press", &json!([1, [], true])).unwrap(), true);
     let released = input
         .call("release", &json!([1, false, true, true]))

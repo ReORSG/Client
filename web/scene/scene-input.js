@@ -52,7 +52,7 @@ export class SceneInput {
     }
     const hits = this.buttonHits(event);
     const background = hits.length === 0 && this.onTitleBackground(event);
-    if (!this.policy("press",event.pointerId,hits.filter(node => node.interactive).map(node=>node.ref),background)) return;
+    if (!this.policy("press",event.pointerId,hits.map(node=>[node.ref,Boolean(node.interactive)]),background)) return;
     this.pressedState = view.current;
     this.pressedLayout = view.renderer.pointerLayoutRevision;
     try {
