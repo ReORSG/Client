@@ -174,7 +174,7 @@ fn invalid_toggle_event(toggle: &Value, reference: &str) -> Option<String> {
                     return Some(error);
                 }
             }
-            Some("show" | "hide" | "show_scroll_group") => {}
+            Some("show" | "hide" | "show_scroll_group" | "show_existing") => {}
             kind => return Some(format!("{path}: unsupported type {}", json!(kind))),
         }
     }
@@ -304,10 +304,10 @@ mod tests {
             gacha_button_issues(&gacha),
             ["gacha_button_missing: ui.button.normal_gacha (found under ui.image.normal_gacha)"]
         );
-        let unsupported = json!({"events":[{"type":"show_existing"}]});
+        let unsupported = json!({"events":[{"type":"unsupported"}]});
         assert_eq!(
             invalid_toggle_event(&unsupported, "ui.toggle button.tab"),
-            Some("ui.toggle button.tab.events[0]: unsupported type \"show_existing\"".into())
+            Some("ui.toggle button.tab.events[0]: unsupported type \"unsupported\"".into())
         );
         let index =
             json!({"scenes":[{"scene_name":"title","scene_id":0xaaf232064610_u64}]}).to_string();

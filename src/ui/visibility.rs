@@ -1,119 +1,124 @@
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-struct Visibility<'a> {
-    models: &'a Value,
-    overrides: &'a Value,
-    hidden_by: BTreeMap<String, Vec<String>>,
-    shown_by: BTreeMap<String, Vec<String>>,
-    visible: BTreeMap<String, bool>,
-    groups: BTreeMap<String, bool>,
-    visiting: BTreeSet<String>,
+#[derive(Default)]
+struct Edges<'a> {
+    children: Vec<&'a str>,
+    hides: Vec<&'a str>,
+    groups: Vec<&'a str>,
 }
-impl Visibility<'_> {
-    fn active(&mut self, reference: &str) -> Result<bool, &'static str> {
-        let model = self
-            .models
-            .get(reference)
-            .ok_or("Unknown Scene visibility reference")?;
-        Ok(model["on"] == true && self.visible(reference)?)
-    }
-    fn any_active(&mut self, triggers: Vec<String>) -> Result<bool, &'static str> {
-        for reference in triggers {
-            if self.active(&reference)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-    fn group(&mut self, name: &str) -> Result<bool, &'static str> {
-        if let Some(value) = self.groups.get(name) {
-            return Ok(*value);
-        }
-        let key = format!("group:{name}");
-        if !self.visiting.insert(key.clone()) {
-            return Err("Cyclic Scene visibility");
-        }
-        let value = if let Some(value) = self.overrides.get(name).filter(|v| !v.is_null()) {
-            value.as_bool().ok_or("Invalid Scene visibility override")?
-        } else if let Some(triggers) = self.shown_by.get(name) {
-            self.any_active(triggers.clone())?
-        } else {
-            true
-        };
-        self.visiting.remove(&key);
-        self.groups.insert(name.to_owned(), value);
-        Ok(value)
-    }
-    fn visible(&mut self, reference: &str) -> Result<bool, &'static str> {
-        if let Some(value) = self.visible.get(reference) {
-            return Ok(*value);
-        }
-        if !self.visiting.insert(reference.to_owned()) {
-            return Err("Cyclic Scene visibility");
-        }
-        let model = self
-            .models
-            .get(reference)
-            .ok_or("Unknown Scene visibility reference")?;
-        let parent = model["parent"].as_str().unwrap_or_default().to_owned();
-        let group = model["group"].as_str().unwrap_or_default().to_owned();
-        let triggers = self.hidden_by.get(reference).cloned().unwrap_or_default();
-        let value = (parent.is_empty() || self.active(&parent)?)
-            && !self.any_active(triggers)?
-            && (group.is_empty() || self.group(&group)?);
-        self.visiting.remove(reference);
-        self.visible.insert(reference.to_owned(), value);
-        Ok(value)
-    }
-}
+
 pub fn evaluate(input: &Value) -> Result<Value, &'static str> {
     let models = input["models"]
         .as_object()
         .ok_or("Invalid Scene visibility models")?;
-    let mut state = Visibility {
-        models: &input["models"],
-        overrides: &input["overrides"],
-        hidden_by: BTreeMap::new(),
-        shown_by: BTreeMap::new(),
-        visible: BTreeMap::new(),
-        groups: BTreeMap::new(),
-        visiting: BTreeSet::new(),
-    };
-    for (reference, model) in models {
+    let mut edges: BTreeMap<&str, Edges<'_>> = BTreeMap::new();
+    let mut targets = BTreeSet::new();
+    let mut controlled = BTreeSet::new();
+    for (name, model) in models {
+        if let Some(parent) = model["parent"].as_str() {
+            edges.entry(parent).or_default().children.push(name);
+        }
         if model["kind"] != "toggle button" {
             continue;
         }
-        if let Some(events) = model["data"]["events"].as_array() {
-            for event in events {
-                let triggers = match event["type"].as_str() {
-                    Some("hide") => &mut state.hidden_by,
-                    Some("show_scroll_group") => &mut state.shown_by,
-                    _ => continue,
-                };
-                let key = event
-                    .get("target")
-                    .filter(|v| !v.is_null())
-                    .unwrap_or(&event["group"])
-                    .as_str()
-                    .ok_or("Invalid visibility event target")?;
-                triggers
-                    .entry(key.to_owned())
-                    .or_default()
-                    .push(reference.clone());
+        let outgoing = edges.entry(name).or_default();
+        for event in model["data"]["events"].as_array().into_iter().flatten() {
+            match event["type"].as_str() {
+                Some("show_existing" | "hide") => {
+                    let target = event["target"]
+                        .as_str()
+                        .ok_or("Invalid visibility event target")?;
+                    if event["type"] == "hide" {
+                        outgoing.hides.push(target);
+                    } else {
+                        targets.insert(target);
+                        outgoing.children.push(target);
+                    }
+                }
+                Some("show_scroll_group") => {
+                    let group = event["group"]
+                        .as_str()
+                        .ok_or("Invalid visibility event group")?;
+                    controlled.insert(group);
+                    outgoing.groups.push(group);
+                }
+                _ => {}
             }
         }
     }
-    for reference in models.keys() {
-        state.visible(reference)?;
+    let roots: Vec<&str> = models
+        .iter()
+        .filter(|(name, model)| model["parent"].is_null() && !targets.contains(name.as_str()))
+        .map(|(name, _)| name.as_str())
+        .collect();
+    let mut structural = BTreeSet::new();
+    let mut pending = roots.clone();
+    let mut hidden = BTreeSet::new();
+    while let Some(name) = pending.pop() {
+        if structural.insert(name)
+            && models[name]["on"] == true
+            && let Some(outgoing) = edges.get(name)
+        {
+            pending.extend(outgoing.children.iter().copied());
+            hidden.extend(outgoing.hides.iter().copied());
+        }
     }
-    for name in input["groups"]
+    let mut groups = BTreeMap::new();
+    for group in input["groups"]
         .as_array()
         .ok_or("Invalid Scene visibility groups")?
     {
-        state.group(name.as_str().ok_or("Invalid Scene group")?)?;
+        let name = group.as_str().ok_or("Invalid Scene group")?;
+        let state = match input["overrides"].get(name) {
+            Some(value) => value.as_bool().ok_or("Invalid Scene visibility override")?,
+            None => !controlled.contains(name),
+        };
+        groups.insert(name, state);
     }
-    Ok(
-        json!({"visible":state.visible.into_iter().collect::<Vec<_>>(),"groupVisibility":state.groups.into_iter().collect::<Vec<_>>()}),
-    )
+
+    let mut candidates: BTreeSet<_> = roots.into_iter().collect();
+    let mut visible = BTreeSet::new();
+    // An edge can only add visibility. A group without a reachable trigger stays closed.
+    loop {
+        let ready: Vec<_> = candidates
+            .iter()
+            .copied()
+            .filter(|name| {
+                !hidden.contains(name)
+                    && models[*name]["group"]
+                        .as_str()
+                        .is_none_or(|group| groups.get(group) == Some(&true))
+            })
+            .collect();
+        if ready.is_empty() {
+            break;
+        }
+        for name in ready {
+            candidates.remove(name);
+            visible.insert(name);
+            if models[name]["on"] == true
+                && let Some(outgoing) = edges.get(name)
+            {
+                candidates.extend(
+                    outgoing
+                        .children
+                        .iter()
+                        .copied()
+                        .filter(|child| !visible.contains(child)),
+                );
+                for group in &outgoing.groups {
+                    if input["overrides"].get(group).is_none() {
+                        groups.insert(group, true);
+                    }
+                }
+            }
+        }
+    }
+
+    let nodes: Vec<_> = models
+        .keys()
+        .map(|name| (name, visible.contains(name.as_str())))
+        .collect();
+    Ok(json!({"visible":nodes,"groupVisibility":groups.into_iter().collect::<Vec<_>>()}))
 }

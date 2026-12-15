@@ -83,6 +83,41 @@ fn toggle_only_waits_for_critical_assets_that_become_visible() {
         .unwrap();
     assert_eq!(state.call("togglePlan", &button).unwrap(), json!([]));
     assert_eq!(state.call("toggle", &button).unwrap(), true);
+
+    let mut definition = scene();
+    let target = "ui.image.panel";
+    definition["assets"]["ui"]["image"]["panel"] = json!({"px":0,"py":0,"sx":1,"sy":1,"rotate":0});
+    definition["asset_order"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!(target));
+    definition["critical"] = json!([target]);
+    let event = json!({"type":"show_existing","target":target});
+    definition["assets"]["ui"]["toggle button"]["b"]["events"] = json!([event]);
+    state.call("initialize", &json!([definition])).unwrap();
+    assert_eq!(
+        state.call("visibility", &json!([])).unwrap()["visible"][0],
+        json!([target, false])
+    );
+    // Root critical assets are prepared at Scene entry, even if initially hidden.
+    assert_eq!(state.call("togglePlan", &button).unwrap(), json!([]));
+    state.call("toggle", &button).unwrap();
+    assert_eq!(
+        state.call("visibility", &json!([])).unwrap()["visible"][0],
+        json!([target, true])
+    );
+    for invalid in [
+        json!([event, event]),
+        json!([{"type":"show_existing","target":button[0]}]),
+        json!([{"type":"show_existing","target":"ui.image.missing"}]),
+        json!([{"type":"show_existing","target":target,"layer":0}]),
+    ] {
+        definition["assets"]["ui"]["toggle button"]["b"]["events"] = invalid;
+        assert_eq!(
+            View::validate_definition(&definition),
+            Err("Invalid toggle show_existing target")
+        );
+    }
 }
 
 #[test]

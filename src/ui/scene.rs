@@ -367,7 +367,7 @@ fn remove_title_gameplay_hide_events(toggle: &mut Value, removed: &BTreeSet<Stri
         return;
     };
     events.retain_mut(|event| match event["type"].as_str() {
-        Some("hide") => !event["target"]
+        Some("hide" | "show_existing") => !event["target"]
             .as_str()
             .is_some_and(|target| removed.contains(target)),
         Some("show") if event["asset"]["group"] == "toggle button" => {

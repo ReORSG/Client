@@ -7,6 +7,7 @@ impl View {
     pub(super) fn validate_events(&self, scene: &Value) -> Result<(), &'static str> {
         for (reference, model) in &self.models {
             let mut seen = BTreeSet::new();
+            let mut shown = BTreeSet::new();
             if let Some(se) = model["data"]["se"].as_str().filter(|s| !s.is_empty())
                 && scene["assets"]["se"].get(se).is_none()
             {
@@ -32,16 +33,23 @@ impl View {
                             }
                         }
                         Some("toggle button") => match kind {
-                            "hide" => {
-                                let target = event["target"]
-                                    .as_str()
-                                    .ok_or("Invalid toggle hide target")?;
-                                let model = self
-                                    .models
-                                    .get(target)
-                                    .ok_or("Invalid toggle hide target")?;
+                            "hide" | "show_existing" => {
+                                let invalid = if kind == "hide" {
+                                    "Invalid toggle hide target"
+                                } else {
+                                    "Invalid toggle show_existing target"
+                                };
+                                let target = event["target"].as_str().ok_or(invalid)?;
+                                let model = self.models.get(target).ok_or(invalid)?;
                                 if !model["parent"].is_null() || target == reference {
-                                    return Err("Invalid toggle hide target");
+                                    return Err(invalid);
+                                }
+                                if kind == "show_existing"
+                                    && (model["kind"] == "background"
+                                        || event.as_object().is_none_or(|fields| fields.len() != 2)
+                                        || !shown.insert(target))
+                                {
+                                    return Err(invalid);
                                 }
                             }
                             "show_scroll_group" => {
