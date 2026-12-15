@@ -1,7 +1,7 @@
 import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {QUEST_RUN_LOCK, QUEST_PARTY_LOCK, ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, requireBuildWritesAllowed, withLocks} from "../data/storage/offline-store.js";
-import {hasSavedQuestParties, synchronizeInitialQuestParties} from "../quest/party/quest-party-storage.js";
+import {hasSavedQuestParties, readStoryRecoveryQuestParties, synchronizeInitialQuestParties} from "../quest/party/quest-party-storage.js";
 import {hasActiveQuestCheckpoint, hasQuestCheckpointEvidence} from "../quest/storage/checkpoint-files.js";
 
 const INVENTORY_PATH = ["settings", "gacha"];
@@ -194,13 +194,22 @@ export function renewStoryViewing(runLease, economyLease, previous, target, isCu
 export async function readStoryViewingRecovery(questRecovery) {
   if (!questRecovery.ok) return questRecovery;
   if (questRecovery.value.kind !== "home") return ok({kind:"quest"});
-  const result = await boundary(() => withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+  const result = await boundary(() => withLocks([QUEST_RUN_LOCK, "offline-economy-write",
+    QUEST_PARTY_LOCK, ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     if (await hasActiveQuestCheckpoint()) return ok({kind:"quest"});
-    return offlineTransaction((state, control) => {
+    const {story, economy} = await offlineTransaction((state, control) => {
       const epoch = deletionPolicy("guard", control, null);
-      return {answer:JSON.parse(rustCore().read_offline_story_recovery(
-        JSON.stringify(state ?? null), JSON.stringify(epoch)))};
+      const economy = JSON.stringify(state ?? null);
+      const story = JSON.parse(rustCore().read_offline_story_recovery(economy, JSON.stringify(epoch)));
+      return {answer:{story, economy}};
     });
+    if (!story.ok || story.value.kind !== "story") return story;
+    const parties = await readStoryRecoveryQuestParties();
+    if (!parties.ok) return parties;
+    if (parties.value === null) return ok({...story.value, partyNeedsReview:true});
+    const members = JSON.parse(rustCore().story_recovery_party_retains_owned_members(
+      parties.value, story.value.party_id, economy));
+    return members.ok ? ok({...story.value, partyNeedsReview:!members.value}) : members;
   }));
   return result.ok ? result.value : result;
 }

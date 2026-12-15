@@ -1,4 +1,4 @@
-import {boundary, digest, fail, ok, opfsDirectory, writeFile} from "../../shared/io.js";
+import {assetPolicy, boundary, digest, fail, ok, opfsDirectory, writeFile} from "../../shared/io.js";
 
 import {rustCore} from "../../shared/rust-core.js";
 import {assetHash, assetMatches} from "../../data/storage/asset-blob.js";
@@ -46,6 +46,15 @@ export async function hasSavedQuestParties() {
   const saved = await readFile();
   if (!saved.ok) throw new Error(saved.error);
   return saved.value !== null;
+}
+
+export async function readStoryRecoveryQuestParties() {
+  const saved = await readFile();
+  if (!saved.ok || saved.value === null) return saved;
+  const limit = assetPolicy("jsonByteLimit");
+  if (!limit.ok) return limit;
+  if (saved.value.size > limit.value) return fail("quest_party_collection_too_large");
+  return ok(new TextDecoder("utf-8", {fatal:true}).decode(await saved.value.arrayBuffer()));
 }
 
 // Validators use the currently verified GameAssets; missing masters are never empty equipment.

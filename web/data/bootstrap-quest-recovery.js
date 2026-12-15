@@ -75,7 +75,8 @@ async function inspectOfflineRecovery(control) {
   if (!story.ok) return Object.assign(story, {diagnostic:"story_viewing_recovery_unverified"});
   if (story.value.kind === "quest") return readQuestRecovery();
   if (story.value.kind === "none") return quest;
-  return ok({kind:"story_viewing_pending", completed:story.value.completed});
+  return ok({kind:"story_viewing_pending", completed:story.value.completed,
+    partyNeedsReview:story.value.partyNeedsReview});
 }
 
 function checkpointResetResult(outcome) {

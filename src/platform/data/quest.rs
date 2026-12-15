@@ -35,3 +35,16 @@ pub fn validate_quest_party(
 pub fn quest_party_collection_schema_version() -> u32 {
     crate::quest::party_storage::PLACEMENT_SCHEMA_VERSION
 }
+
+#[wasm_bindgen]
+pub fn story_recovery_party_retains_owned_members(
+    text: &str,
+    party_id: u32,
+    state: &str,
+) -> String {
+    response((|| {
+        let economy = crate::serialization::json::parse_value(state)?;
+        let collection = crate::quest::party_storage::SavedPlacementCollection::parse(text)?;
+        Ok(json!(collection.retains_owned_members(party_id, &economy)?))
+    })())
+}

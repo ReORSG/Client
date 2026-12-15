@@ -369,7 +369,8 @@ pub(crate) fn inspect_story_viewing_recovery(
         return Ok(serde_json::json!({"kind":"quest"}));
     }
     Ok(match recoverable_story_viewing(economy, generation)? {
-        Some(journal) => serde_json::json!({"kind":"story", "completed":journal.completed}),
+        Some(journal) => serde_json::json!({"kind":"story", "completed":journal.completed,
+            "party_id":journal.target.party_id}),
         None => serde_json::json!({"kind":"none"}),
     })
 }

@@ -97,6 +97,22 @@ impl SavedPlacementCollection {
         Self::read(&value).map_err(str::to_owned)
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn retains_owned_members(
+        &self,
+        party_id: u32,
+        economy: &Value,
+    ) -> Result<bool, &'static str> {
+        let owned = owned_party_characters(economy)?;
+        Ok(self.parties.iter().any(|party| {
+            party.party_id == party_id
+                && !party.members.is_empty()
+                && party.members.iter().all(|member| {
+                    owned.get(&member.owned_instance_id) == Some(&member.character_id)
+                })
+        }))
+    }
+
     pub fn verify_revisions(
         &self,
         economy: &Value,
