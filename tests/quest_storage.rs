@@ -468,6 +468,20 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         json!({"owned_instance_id":0,"character_id":0,"level":0,"limit_break":0});
     assert!(apply(full, "commitGacha", &draw).is_ok());
     let committed = apply(issued["state"].clone(), "commitGacha", &draw).unwrap();
+    let mut with_settings = issued["state"].clone();
+    let defaults = json!({"quest_arena_ability_ids":[0,0],"guild_battle_ability_ids":[0,0],
+        "follower_owned_instance_ids":[0,0]});
+    with_settings["owned_unit_settings"] = json!({"1":defaults,"2":defaults});
+    let with_settings = apply(with_settings, "commitGacha", &draw).unwrap();
+    assert_eq!(with_settings["state"]["owned_unit_settings"]["3"], defaults);
+    let replay = apply(with_settings["state"].clone(), "commitGacha", &draw).unwrap();
+    assert_eq!(
+        replay["state"]["owned_unit_settings"],
+        with_settings["state"]["owned_unit_settings"]
+    );
+    let mut damaged_settings = issued["state"].clone();
+    damaged_settings["owned_unit_settings"] = json!({"1":defaults});
+    assert!(apply(damaged_settings, "commitGacha", &draw).is_err());
     let mut ranked_draw = draw.clone();
     ranked_draw[0]["verified_ranks"] = json!({"1003":3});
     let auto_locked = apply(issued["state"].clone(), "commitGacha", &ranked_draw).unwrap();

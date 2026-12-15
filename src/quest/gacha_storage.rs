@@ -277,6 +277,14 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
     {
         return Err("正式rankを確認できないため、ガチャの取得を確定できません。");
     }
+    let has_unit_settings =
+        state.get("owned_unit_settings").is_some() || super::progress::has_progress_fields(state);
+    let empty_settings = if has_unit_settings {
+        super::party_storage::owned_unit_settings(state)?;
+        Some(json!(super::party_storage::OwnedUnitSettings::default()))
+    } else {
+        None
+    };
     for ((index, character_id), next_instance) in free
         .into_iter()
         .zip(draw.character_ids)
@@ -284,6 +292,9 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
     {
         let instance = json!({"owned_instance_id":next_instance,"character_id":character_id});
         state["owned_characters"][index] = super::storage::owned_slot(next_instance, character_id);
+        if let Some(settings) = &empty_settings {
+            state["owned_unit_settings"][next_instance.to_string()] = settings.clone();
+        }
         if let Some(minimum) = threshold
             && draw
                 .verified_ranks
