@@ -210,6 +210,7 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
   const record = assetPolicy("createQuestCheckpointWrite",
     previousBytes === null ? null : await digest(previousBytes), await digest(expected), partyId);
   if (!record.ok) return record;
+  if (current && !current()) return cancelBeforeJournal();
   const journal = new TextEncoder().encode(record.value);
   const journalWrite = await boundary(async () => {
     await writeFile(directory, checkpointWriteJournal, journal);
