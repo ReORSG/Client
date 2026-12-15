@@ -130,17 +130,23 @@ async function readFixedStorage(id, path, limit) {
   }
 }
 
-async function restoreFixedManifest(cache, active, persist = true) {
+async function readFixedManifest(active) {
   if (!self.navigator?.storage?.getDirectory) return null;
   const bytes = await readFixedStorage(active.id, MANIFEST, BOOTSTRAP_MANIFEST_LIMIT);
   if (!bytes || await sha256(bytes) !== active.manifestHash) return null;
   const manifest = decodeStoredManifest(bytes);
   if (!isFixedManifest(manifest) || manifest.client_build_id !== active.id || !Array.isArray(manifest.files))
     return null;
-  if (persist) await cache.put(manifestUrl().href, new Response(bytes, {headers:{
+  return {manifest, response:new Response(bytes, {headers:{
     "Content-Type":"application/json", "X-ReORSG-Manifest-SHA256":active.manifestHash,
-  }}));
-  return manifest;
+  }})};
+}
+
+async function restoreFixedManifest(cache, active, persist = true) {
+  const restored = await readFixedManifest(active);
+  if (!restored) return null;
+  if (persist) await cache.put(manifestUrl().href, restored.response);
+  return restored.manifest;
 }
 
 async function restoreFixedEntry(cache, id, entry, persist = true) {
@@ -1152,8 +1158,10 @@ async function fetchDistributionFile(request, event) {
   if (request.mode === "navigate") url.searchParams.delete("client_trial");
   if (url.pathname.endsWith("/")) url.pathname += "index.html";
   const manifestLocation = manifestUrl();
-  const manifest = await cachedManifest(cache, revision) ??
-    (fixed ? await restoreFixedManifest(cache, {id:Number(fixed[1]), manifestHash:revision}) : null);
+  const cached = await cachedManifest(cache, revision);
+  const restoredManifest = !cached && fixed
+    ? await readFixedManifest({id:Number(fixed[1]), manifestHash:revision}) : null;
+  const manifest = cached ?? restoredManifest?.manifest;
   if (fixed) {
     if (!isFixedManifest(manifest) || manifest.client_build_id !== Number(fixed[1])) return Response.error();
     if (fixed[2] === "manifest.webmanifest") return Response.redirect(new URL(fixed[2], scope).href, 302);
@@ -1163,6 +1171,8 @@ async function fetchDistributionFile(request, event) {
   }
   // Boot cached recovery code even if its manifest needs to be downloaded again.
   if (!manifest && url.pathname === manifestLocation.pathname) return Response.error();
+  if (url.pathname === manifestLocation.pathname && restoredManifest)
+    return restoredManifest.response;
   const saved = await cache.match(url.href);
   const managed = manifest?.files.find(entry => {
     const expected = new URL(entry.path, manifestLocation);
@@ -1176,7 +1186,7 @@ async function fetchDistributionFile(request, event) {
   }
   if (!manifest) return Response.error();
   if (fixed && managed && !url.search) {
-    const restored = await restoreFixedEntry(cache, manifest.client_build_id, managed);
+    const restored = await restoreFixedEntry(cache, manifest.client_build_id, managed, false);
     if (restored) return restored;
   }
   // An absent Active file must not come from a newer deployment.

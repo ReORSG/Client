@@ -532,11 +532,18 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   const cachedActiveFiles = stores.get(active.cacheName);
   stores.delete(active.cacheName);
   assert.equal(await (await runInContext(rootRequest, context)).text(), activeHtml);
-  const module = await runInContext(`restoreFixedEntry(null, 124,
-    JSON.parse(${JSON.stringify(activeManifest)}).files.find(entry => entry.path === "./extra.mjs"), false)`, context);
+  cacheWritesAllowed = false;
+  const fixedRequest = path => runInContext(`{
+    fetchDistributionFile({url:new URL("builds/124/${path}", self.registration.scope).href,
+      headers:new Map()}, {request:{}})
+  }`, context);
+  context.indexedDB = {};
+  const module = await fixedRequest("extra.mjs");
   assert.equal(module.headers.get("Content-Type"), "text/javascript");
   assert.equal(await module.text(), activeFiles.get("extra.mjs"));
-  assert.equal(stores.has(active.cacheName), false);
+  assert.equal(await (await fixedRequest("static_manifest.json")).text(), activeManifest);
+  assert.equal(rejectedWrites, 0);
+  cacheWritesAllowed = true;
   savedFiles.set("bootstrap/bootstrap.css", "damaged stored stylesheet");
   assert.equal(await (await runInContext(rootRequest, context)).text(), recoveryHtml);
   delete context.self.navigator.storage;
@@ -807,10 +814,7 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
         if (url === scope + "app.js") return new Response(app);
         if (url === scope + "unlisted.js") return new Response("unlisted cached program");
       },
-      async put(url, response) {
-        assert.equal(url, scope + "static_manifest.json");
-        cachedManifestBytes = await response.text();
-      },
+      put:async () => assert.fail("Serving a fixed Build must not rewrite the cache"),
     })},
     fetch:async () => assert.fail("Unmatched fixed assets must not reach the network"),
   });
@@ -838,7 +842,7 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
   context.self.navigator = {storage:{getDirectory:async () => directory}};
   cachedManifestBytes = null;
   assert.equal(await (await fetchFixed("builds/42/app.js")).text(), app);
-  assert.equal(cachedManifestBytes, raw);
+  assert.equal(cachedManifestBytes, null);
   const pwa = await fetchFixed("builds/42/manifest.webmanifest");
   assert.equal(pwa.headers.get("Location"), scope+"manifest.webmanifest");
 });
