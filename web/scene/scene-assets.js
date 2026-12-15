@@ -229,14 +229,15 @@ export class SceneAssets {
     const controller = new AbortController();
     const {signal} = controller;
     const paths = new Set();
+    const completed = new Set();
     const abort = () => controller.abort(parentSignal?.reason);
     const finish = () => parentSignal?.removeEventListener("abort", abort);
     if (parentSignal?.aborted) abort();
     else parentSignal?.addEventListener("abort", abort, {once:true});
-    this.#assetReads.set(signal, paths);
+    this.#assetReads.set(signal, {paths, completed});
     const admission = this.#admissionAssets.get(parentSignal);
     if (admission) this.#admissionAssets.set(signal, admission);
-    return {signal, paths, finish, cancel() { abort(); finish(); }};
+    return {signal, paths, completed, finish, cancel() { abort(); finish(); }};
   }
   async #resolveFile(file, signal) {
     signal?.throwIfAborted();
@@ -254,7 +255,9 @@ export class SceneAssets {
     if(!RUNTIME_DICTIONARY_EXTENSIONS.includes(extension))throw new Error("Unsupported asset extension: "+extension);
     const path = await this.canonicalAssetPath(requested, extension);
     if(!path)throw new Error("Asset path is not allowed by dictionary: "+file);
-    this.#assetReads.get(signal)?.add("./assets/" + path);
+    const reads = this.#assetReads.get(signal);
+    const canonical = "./assets/" + path;
+    reads?.paths.add(canonical);
     if (!this.localAssetSource && !this.#activationCandidate)
       await requireSettledAssetOperations("./assets/" + path);
     signal?.throwIfAborted();
@@ -263,6 +266,7 @@ export class SceneAssets {
         const asset = await this.#readBuildAsset("assets/" + path);
         signal?.throwIfAborted();
         if (!asset.blob.size) throw new Error("Empty asset: " + file);
+        reads?.completed.add(canonical);
         return {...asset, path};
       }
       const blob = await readPhysicalSceneAsset(this, file, path);
@@ -277,6 +281,7 @@ export class SceneAssets {
         }
         tracked.files.set(path, hash);
       }
+      reads?.completed.add(canonical);
       return {blob, hash, path};
     } catch (error) {
       if (!signal?.aborted && (error?.name === "NotFoundError" || error?.cause?.name === "NotFoundError"))

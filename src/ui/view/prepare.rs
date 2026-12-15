@@ -2,6 +2,7 @@ use super::{View, drawing::image_states, group_viewport};
 use crate::presentation::scene_geometry;
 use crate::serialization::value::Outcome;
 use scene_logic::{
+    asset::{AssetPath, PathUse},
     document::{DocumentLayoutError, SceneDocument},
     edit::{AssetRef, Kind},
     layout::{LayoutError, Node},
@@ -34,16 +35,57 @@ pub(super) fn report_readiness<'a>(
     mut plan: Plan<'a>,
     ticket: Ticket,
     required: &[&'a str],
-    ready: &Value,
+    ready: &'a Value,
 ) -> Outcome {
-    let ready = ready.as_array().ok_or("Invalid Scene readiness report")?;
-    let ready: BTreeSet<_> = ready.iter().filter_map(Value::as_str).collect();
-    for reference in required.iter().copied().filter(|name| ready.contains(name)) {
-        plan.complete(&ticket, reference, Ok(&[]))
+    let entries = ready.as_array().ok_or("Invalid Scene readiness report")?;
+    let mut ready = BTreeMap::new();
+    for entry in entries {
+        let (reference, files) = if let Some(reference) = entry.as_str() {
+            (reference, &[][..])
+        } else {
+            let reference = entry[0].as_str().ok_or("Invalid Scene readiness binding")?;
+            let files = entry[1].as_array().ok_or("Invalid Scene readiness files")?;
+            (reference, files.as_slice())
+        };
+        if ready.insert(reference, files).is_some() {
+            return Err("Duplicate Scene readiness binding");
+        }
+    }
+    let mut completed_files = BTreeSet::new();
+    for &reference in required {
+        let Some(files) = ready.get(reference) else {
+            continue;
+        };
+        let files = files
+            .iter()
+            .map(|entry| physical_dependency(entry, reference))
+            .collect::<Result<Vec<_>, _>>()?;
+        plan.complete(&ticket, reference, Ok(&files))
             .map_err(|_| "Invalid Scene readiness binding")?;
+        completed_files.extend(files.into_iter().map(|dependency| dependency.path));
+    }
+    for file in completed_files {
+        plan.complete(&ticket, file, Ok(&[]))
+            .map_err(|_| "Invalid Scene readiness file")?;
     }
     Ok(json!({"ready": plan.critical_ready(),
-        "missing": required.iter().copied().find(|name| !ready.contains(name))}))
+        "missing": required.iter().copied().find(|name| !ready.contains_key(name))}))
+}
+
+fn physical_dependency<'a>(
+    entry: &'a Value,
+    reference: &str,
+) -> Result<Dependency<'a>, &'static str> {
+    let raw = entry.as_str().ok_or("Invalid Scene readiness file")?;
+    let path = AssetPath::new(raw, PathUse::Runtime).map_err(|_| "Invalid Scene readiness file")?;
+    let role = match reference.split_once('.') {
+        Some(("bgm", _)) => Role::Bgm,
+        Some(("se", _)) => Role::Se,
+        _ if path.is_one_of(&["plist"]) => Role::Plist,
+        _ if path.is_one_of(&["exportjson"]) => Role::Animation,
+        _ => Role::Texture,
+    };
+    Ok(Dependency { path: raw, role })
 }
 
 impl View {

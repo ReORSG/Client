@@ -1546,9 +1546,19 @@ test("Scene dictionaries use the published lowercase directory and allow empty o
     return new Blob(["fixture"]);
   };
   await assets.prepareDictionaries();
-  assert.equal(await (await assets.file("./assets/Images/sample  image.png")).text(), "fixture");
+  const readsForScene = assets.trackAssetReads();
+  const trackedPath = "./assets/Images/Sample  Image.PNG";
+  assert.equal(await (await assets.file("./assets/Images/sample  image.png", {signal:readsForScene.signal})).text(), "fixture");
+  assert.deepEqual([...readsForScene.completed], [trackedPath]);
+  readsForScene.finish();
   await assert.rejects(assets.file("./assets/images/sample  image.png"), /not allowed by dictionary/);
   await assert.rejects(assets.file("./assets/Images/sample image.png"), /not allowed by dictionary/);
+  const failedRead = assets.trackAssetReads();
+  assets.readFile = async () => { throw new Error("synthetic storage failure"); };
+  await assert.rejects(assets.file(trackedPath, {signal:failedRead.signal}), /synthetic storage failure/);
+  assert.deepEqual([...failedRead.paths], [trackedPath]);
+  assert.equal(failedRead.completed.size, 0);
+  failedRead.finish();
 });
 
 test("Voice lookup uses the same validated dictionary as permitted asset paths", async () => {
@@ -2446,7 +2456,8 @@ test("Scene preparation can bind only the current transition ticket for its scen
   const runtimeCall = (method, ...args) => JSON.parse(runtime.call(method, JSON.stringify(args)));
   const viewCall = (method, ...args) => JSON.parse(view.call(method, JSON.stringify(args)));
   const scene = {version:2, scene:"title", assets:{bgm:{}, se:{}, background:{}, animation:{},
-    ui:{image:{}, button:{}, "toggle button":{}, window:{}}}, asset_order:[], critical:[], prefetch:[]};
+    ui:{image:{}, button:{}, "toggle button":{}, window:{}}}, asset_order:[], critical:["background.main"], prefetch:[]};
+  scene.assets.background.main = {file:"./assets/title.png"};
   const scenes = ["title", "home"].map(scene_name => ({scene_name,
     scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16)}));
   try {
@@ -2461,7 +2472,11 @@ test("Scene preparation can bind only the current transition ticket for its scen
     const current = runtimeCall("beginTransition", "title", "build", 3).value;
     runtime.bind_preparation(view, JSON.stringify(current));
     assert.throws(() => runtime.bind_preparation(view, JSON.stringify(current)));
-    assert.equal(viewCall("loadPlan", scene, null, false, false, []).value.ready, true);
+    assert.equal(viewCall("loadPlan", scene, null, false, false, []).value.ready, false);
+    const invalid = [["background.main", ["../title.png"]]];
+    assert.equal(viewCall("loadPlan", scene, null, false, false, invalid).ok, false);
+    const ready = [["background.main", ["./assets/title.png", "./assets/title.png"]]];
+    assert.equal(viewCall("loadPlan", scene, null, false, false, ready).value.ready, true);
   } finally {
     runtime.free();
     view.free();
