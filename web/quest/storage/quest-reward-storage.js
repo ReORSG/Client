@@ -21,8 +21,7 @@ async function updateWhileLocked(storage, runId, acknowledge, confirmedRecovery,
   if (!recovery.ok) return recovery;
   if (recovery.value.kind !== "reward" || recovery.value.result.quest_run_id !== runId)
     return storage.readAppliedReward(runId, acknowledge);
-  if (acknowledge) return storage.acknowledge(runId, current);
-  if (recovery.value.result.reward_applied !== true && confirmedRecovery === null) {
+  if (!acknowledge && recovery.value.result.reward_applied !== true && confirmedRecovery === null) {
     const plan = await storage.rewardRecoveryPlan(runId);
     if (!current()) return expiredRewardAction();
     if (!plan.ok) return plan;
@@ -35,11 +34,12 @@ async function updateWhileLocked(storage, runId, acknowledge, confirmedRecovery,
       plan: plan.value,
     };
   }
-  const received = confirmedRecovery === null || recovery.value.result.reward_applied === true
-    ? await storage.receive(runId, current)
-    : await storage.receiveRecovered(runId, confirmedRecovery, current);
-  if (!received.ok) return received;
+  const updated = await (acknowledge ? storage.acknowledge(runId, current)
+    : confirmedRecovery === null || recovery.value.result.reward_applied === true
+      ? storage.receive(runId, current)
+      : storage.receiveRecovered(runId, confirmedRecovery, current));
+  if (!updated.ok) return updated;
   const checked = await storage.recoveryState();
   const checkpointCleanupError = checked.ok ? checked.value?.result?.checkpointCleanupError : checked.error;
-  return checkpointCleanupError ? ok({...received.value, checkpointCleanupError}) : received;
+  return checkpointCleanupError ? ok({...updated.value, checkpointCleanupError}) : updated;
 }
