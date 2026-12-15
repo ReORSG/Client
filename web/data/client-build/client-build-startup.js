@@ -52,13 +52,15 @@ export function recordActiveClientVersion(buildId, clientVersion, interrupted) {
 export async function syncActiveBuildDictionary(build) {
   if (!build) return;
   await withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
-    const {active, pending, dictionaryJournal} = await reorsgClientBuildState();
-    if (pending || dictionaryJournal || active?.manifestHash !== build.manifestHash ||
+    await verifyAssetWriterStopped(ACTIVE_DICTIONARY_PATH);
+    const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
+    if (!active || pending || preparing || dictionaryJournal || active.id !== build.id ||
+        active.manifestHash !== build.manifestHash || active.cacheName !== build.cacheName ||
         active.active_revision !== build.active_revision ||
+        active.dictionary?.dictionary_version !== build.dictionary?.dictionary_version ||
         active.dictionary?.generation_id !== build.dictionary?.generation_id ||
         active.dictionary?.manifest_sha256 !== build.dictionary?.manifest_sha256)
       throw new Error("使用中の素材辞書が変更されました。");
-    await verifyAssetWriterStopped(ACTIVE_DICTIONARY_PATH);
     await syncDictionaryPointer(active.dictionary ?? null);
   });
 }
