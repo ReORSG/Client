@@ -344,7 +344,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   await settingsPanel.loadAudio(audio);
   signal.throwIfAborted();
   if (!pendingDeletion) {
-    const dictionaries = await boundary(() => requireStartupDictionarySnapshot(sceneAssets));
+    const dictionaries = await boundary(() => requireStartupDictionarySnapshot(sceneAssets, signal, versioned));
     signal.throwIfAborted();
     if (!dictionaries.ok) return Object.assign(dictionaries, {
       path:dictionaries.exception?.assetPath,

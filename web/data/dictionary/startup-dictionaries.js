@@ -5,6 +5,9 @@ import {prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./d
 import {DECODER} from "../game-assets/game-assets-files.js";
 import {checkDictionaryRelease, stageDictionaryRelease} from "./dictionary-release.js";
 import {repairSavedDictionaryRelease} from "./dictionary-release-repair.js";
+import {isActiveBuildWritable} from "../client-build/client-build-storage.js";
+
+const STARTUP_DICTIONARY_BUILD_CHANGED = "STARTUP_DICTIONARY_BUILD_CHANGED";
 
 export async function prepareStartupDictionaries(options) {
   const attempt = await boundary(() => prepareDictionaries(options));
@@ -17,10 +20,20 @@ export async function prepareStartupDictionaries(options) {
     startupMessage: "素材辞書を準備できませんでした。配布データを再ダウンロードしてください。"};
 }
 
-export async function requireStartupDictionarySnapshot(sceneAssets, signal) {
+export async function requireStartupDictionarySnapshot(sceneAssets, signal, activeBuild) {
+  const requireCurrentBuild = async () => {
+    if (activeBuild && !await isActiveBuildWritable(activeBuild))
+      throw Object.assign(new Error("辞書の確認中に使用中のBuildが変更されました。"),
+        {supportCode:STARTUP_DICTIONARY_BUILD_CHANGED});
+    signal?.throwIfAborted();
+  };
   signal?.throwIfAborted();
-  await sceneAssets.prepareDictionaries();
-  signal?.throwIfAborted();
+  await requireCurrentBuild();
+  try {
+    await sceneAssets.prepareDictionaries();
+  } finally {
+    await requireCurrentBuild();
+  }
 }
 
 async function prepareDictionaries({
@@ -28,16 +41,17 @@ async function prepareDictionaries({
   onCancelable, onDownload, onProgress,
 }) {
   try {
-    await requireStartupDictionarySnapshot(sceneAssets, signal);
+    await requireStartupDictionarySnapshot(sceneAssets, signal, activeBuild);
     return ok(null);
   } catch (error) {
     signal.throwIfAborted();
+    if (error.supportCode === STARTUP_DICTIONARY_BUILD_CHANGED) throw error;
     if (networkOnly) {
       const repaired = await repairSavedDictionaryRelease({signal, onProgress});
       signal.throwIfAborted();
       if (repaired && !repaired.ok) return repaired;
       if (repaired?.ok || (!activeBuild && await repairActiveDictionaryGeneration())) {
-        await requireStartupDictionarySnapshot(sceneAssets, signal);
+        await requireStartupDictionarySnapshot(sceneAssets, signal, activeBuild);
         return ok(null);
       }
     }
