@@ -193,14 +193,43 @@ pub fn story_quest_return(economy: &Value, run_id: u64, quest: &Value) -> Option
     (context.run_id == run_id && *quest == context.quest_id).then(|| saved.clone())
 }
 
-pub fn clear_acknowledged_story_returns(economy: &mut Value) -> bool {
+fn acknowledged_story_viewing(economy: &Value, generation: u64) -> bool {
+    let Ok(journal) = StoryViewingJournal::read(economy) else {
+        return false;
+    };
+    let Some(run_id) = journal.candidate_run_id else {
+        return false;
+    };
+    let result = &economy["results"][run_id.to_string()];
+    let quest_id = journal.target.quest_id;
+    journal.target.generation == generation
+        && result["quest_run_id"] == run_id
+        && result["quest_id"] == quest_id
+        && result["outcome"] != "defeat"
+        && result["result_finalized"] == true
+        && result["reward_applied"] == true
+        && result["reward_receipt_acknowledged"] == true
+        && economy["applied_runs"].as_array().is_some_and(|runs| {
+            runs.iter().all(|id| positive_safe_u64(id).is_some())
+                && runs.iter().any(|id| *id == run_id)
+        })
+        && super::storage::quest_clear_flags(economy)
+            .is_ok_and(|flags| flags.contains_key(&format!("{quest_id}.json")))
+        && super::storage::story_read_flags(economy)
+            .is_ok_and(|flags| flags.contains_key(&journal.target.sid.to_string()))
+}
+
+pub fn clear_acknowledged_story_recovery(economy: &mut Value, generation: u64) -> bool {
     if !economy["quest_entry_pending"].is_null() {
         return false;
+    }
+    let mut changed = acknowledged_story_viewing(economy, generation);
+    if changed {
+        economy[STORY_JOURNAL] = Value::Null;
     }
     let Some(results) = economy["results"].as_object_mut() else {
         return false;
     };
-    let mut changed = false;
     for result in results.values_mut().filter(|result| {
         result["result_finalized"] == true
             && result["outcome"] != "defeat"

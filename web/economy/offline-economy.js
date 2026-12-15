@@ -219,11 +219,12 @@ export function finishStoryQuestReturn(generation, runId, questId) {
   }));
 }
 
-export async function clearAcknowledgedStoryReturns() {
+export async function clearAcknowledgedStoryRecovery() {
   const cleanup = (state, control) => {
     if (state === undefined || control.pending) return {};
-    deletionPolicy("guard", control, null);
-    const cleaned = JSON.parse(rustCore().clear_acknowledged_story_returns(JSON.stringify(state)));
+    const generation = deletionPolicy("guard", control, null);
+    const cleaned = JSON.parse(rustCore().clear_acknowledged_story_recovery(
+      JSON.stringify(state), JSON.stringify(generation)));
     if (!cleaned.ok) throw new Error(cleaned.error);
     return cleaned.value === null ? {} : {state:cleaned.value};
   };

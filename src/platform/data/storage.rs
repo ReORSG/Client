@@ -1,13 +1,14 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
-pub fn clear_acknowledged_story_returns(state: &str) -> String {
-    let result = crate::serialization::json::parse_value(state).map(|mut economy| {
-        if crate::quest::progress::clear_acknowledged_story_returns(&mut economy) {
+pub fn clear_acknowledged_story_recovery(state: &str, generation: &str) -> String {
+    let result = crate::serialization::json::parse_value(state).and_then(|mut economy| {
+        let generation = crate::serialization::json::parse(generation)?;
+        Ok(if crate::quest::progress::clear_acknowledged_story_recovery(&mut economy, generation) {
             economy
         } else {
             serde_json::Value::Null
-        }
+        })
     });
     crate::platform::response(result)
 }
