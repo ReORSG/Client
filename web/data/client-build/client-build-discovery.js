@@ -32,7 +32,7 @@ export function startStartupManifestRequest() {
   let ended = false;
   let resolveReady;
   const ready = new Promise(resolve => { resolveReady = resolve; });
-  const timer = setTimeout(checkDeadline, Math.ceil(deadline - performance.now()));
+  let timer = setTimeout(onTimer, Math.ceil(deadline - performance.now()));
   page?.addEventListener?.("pageshow", checkDeadline);
   visibility?.addEventListener?.("visibilitychange", checkDeadline);
 
@@ -47,6 +47,14 @@ export function startStartupManifestRequest() {
   }
   function checkDeadline() {
     if (performance.now() >= deadline) finish("timeout");
+  }
+  function onTimer() {
+    const remaining = deadline - performance.now();
+    if (remaining > 0) {
+      timer = setTimeout(onTimer, Math.ceil(remaining));
+    } else {
+      finish("timeout");
+    }
   }
   const root = fixedBuildScope();
   const url = root ? new URL("static_manifest.json", root).href : "./static_manifest.json";

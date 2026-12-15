@@ -1395,6 +1395,24 @@ test("startup update discovery expires and aborts its requests without waiting f
   const active = {id:7,manifestHash:"a".repeat(64)};
   let now = 0;
   Object.defineProperty(globalThis, "performance", {configurable:true, value:{now:() => now}});
+  const setTimeout = globalThis.setTimeout;
+  const timers = [];
+  globalThis.setTimeout = (callback, delay) => { timers.push({callback, delay}); };
+  let early;
+  try {
+    early = startStartupManifestRequest();
+    now += 2499;
+    timers.shift().callback();
+    assert.equal(timers[0].delay, 1);
+    assert.equal(early.signal.aborted, false);
+    now += 1;
+    timers.shift().callback();
+  } finally {
+    globalThis.setTimeout = setTimeout;
+  }
+  assert.equal((await early.ready).status, "timeout");
+  assert.equal(early.signal.aborted, true);
+
   for (const elapsed of [2500, 2501]) {
     const request = startStartupManifestRequest();
     const result = discoverStartupUpdates(active, request);
