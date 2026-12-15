@@ -698,6 +698,14 @@ fn quest_routes_are_scoped_to_owned_manifest_entries_and_fail_per_feature() {
         &[111601],
     )
     .unwrap();
+    let state = |flags| {
+        serde_json::json!({
+            "quest_clear_flags":flags,
+            "story_read_flags":{"11101":true},
+        })
+    };
+    let empty = state(serde_json::json!({}));
+    let cleared = |id| state(serde_json::json!({(format!("{id}.json")):true}));
     for (quest, predecessor) in [
         (11103, 11101),
         (11201, 11103),
@@ -708,15 +716,28 @@ fn quest_routes_are_scoped_to_owned_manifest_entries_and_fail_per_feature() {
         (110201, 110001),
         (111601, 110201),
     ] {
-        assert_eq!(progression.is_unlocked(quest, |_| false), Some(false));
+        assert_eq!(progression.is_unlocked(quest, &empty), Ok(Some(false)));
         assert_eq!(
-            progression.is_unlocked(quest, |id| id == predecessor),
-            Some(true)
+            progression.is_unlocked(quest, &cleared(predecessor)),
+            Ok(Some(true))
         );
     }
-    assert_eq!(progression.is_unlocked(11101, |_| false), Some(true));
-    assert_eq!(progression.is_unlocked(11103, |id| id == 11103), Some(true));
-    assert_eq!(progression.is_unlocked(11102, |_| true), None);
+    assert_eq!(progression.is_unlocked(11101, &empty), Ok(Some(true)));
+    assert_eq!(
+        progression.is_unlocked(11103, &cleared(11103)),
+        Ok(Some(true))
+    );
+    assert_eq!(progression.is_unlocked(11102, &cleared(11102)), Ok(None));
+    assert!(
+        progression
+            .is_unlocked(11101, &serde_json::json!({}))
+            .is_err()
+    );
+    assert!(
+        progression
+            .is_unlocked(11103, &state(serde_json::json!({"11101.json":false})))
+            .is_err()
+    );
     use reorsg_client::assets::browser_policy::{StoryAssetIndex, StoryLaunch};
     let dictionary = r#"{"AdvRedirectPage.html":{"path":"adventure/entry.html","paths":{}}}"#;
     let approved = "./assets/adventure/entry.html";

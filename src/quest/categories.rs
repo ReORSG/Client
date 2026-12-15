@@ -108,10 +108,14 @@ impl MainStoryProgression {
     pub fn is_unlocked(
         &self,
         quest: u32,
-        mut has_cleared: impl FnMut(u32) -> bool,
-    ) -> Option<bool> {
-        let previous = self.predecessors.get(&quest)?;
-        Some(has_cleared(quest) || previous.is_none_or(has_cleared))
+        economy: &serde_json::Value,
+    ) -> Result<Option<bool>, &'static str> {
+        let Some(previous) = self.predecessors.get(&quest) else {
+            return Ok(None);
+        };
+        let flags = super::storage::quest_clear_flags(economy)?;
+        let has_cleared = |id| flags.contains_key(&format!("{id}.json"));
+        Ok(Some(has_cleared(quest) || previous.is_none_or(has_cleared)))
     }
 }
 
