@@ -34,7 +34,15 @@ export async function syncDictionaryPointer(record) {
   const expected = await digest(bytes);
   const matches = async () => {
     const file = await readOpfsFileIfPresent(path);
-    return file?.size === bytes.byteLength && await digest(await file.arrayBuffer()) === expected;
+    if (file?.size !== bytes.byteLength) return false;
+    let stored;
+    try {
+      stored = await file.arrayBuffer();
+    } catch (error) {
+      if (error.name === "NotFoundError") return false;
+      throw error;
+    }
+    return await digest(stored) === expected;
   };
   if (await matches()) return;
   await writeFile(await opfsDirectory(directory), ACTIVE_RECORD_FILENAME, bytes);
