@@ -61,14 +61,20 @@ fn bump(state: &mut Value, key: &str) -> Result<(), &'static str> {
     state[key] = json!(counter(&state[key])? + 1);
     Ok(())
 }
-fn applied(state: &Value) -> Result<BTreeSet<u64>, &'static str> {
+fn applied(state: &Value, next_run: u64) -> Result<BTreeSet<u64>, &'static str> {
     let values = state["applied_runs"]
         .as_array()
         .ok_or("Invalid applied Run ledger")?;
-    values
-        .iter()
-        .map(|v| positive_safe_u64(v).ok_or("Invalid applied Run ID"))
-        .collect()
+    let mut ids = BTreeSet::new();
+    for value in values {
+        let id = positive_safe_u64(value)
+            .filter(|&id| id < next_run)
+            .ok_or("Invalid applied Run ID")?;
+        if !ids.insert(id) {
+            return Err("Duplicate Run ID in applied reward ledger");
+        }
+    }
+    Ok(ids)
 }
 pub(super) fn apply_economy(
     state: &mut Value,
@@ -119,15 +125,21 @@ pub(super) fn apply_economy(
         }
     }
     if selected.contains("history") {
-        let ids = applied(state)?;
+        let next_run =
+            positive_safe_u64(&state["next_run_id"]).ok_or("Invalid Quest Run counter")?;
+        let ids = applied(state, next_run)?;
         for (key, result) in state["results"]
             .as_object()
             .ok_or("Invalid reward history")?
         {
-            let run = positive_safe_u64(&result["quest_run_id"]).ok_or("Invalid result Run ID")?;
+            let run = positive_safe_u64(&result["quest_run_id"])
+                .filter(|&id| id < next_run)
+                .ok_or("Invalid result Run ID")?;
             if result["outcome"] == "defeat" {
                 if *key != run.to_string()
                     || result["result_finalized"] != true
+                    || result["reward_applied"] == true
+                    || result["reward_receipt_acknowledged"] == true
                     || ids.contains(&run)
                 {
                     return Err("Invalid saved Quest defeat");
