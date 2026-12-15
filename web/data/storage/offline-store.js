@@ -187,7 +187,9 @@ export async function allocateLocalId(kind) {
   });
 }
 // The callback is synchronous: state, deletion generation and journal share one IDB transaction.
-export async function offlineTransaction(change,write=false,{existingOnly = false, questEntryRecovery = false} = {}) {
+export async function offlineTransaction(change,write=false,{
+  existingOnly = false, questEntryRecovery = false, initialOwnershipRecovery = false,
+} = {}) {
   if (write && existingOnly) throw new Error("Read-only verification cannot write saved data");
   if (write) await requireBuildWritesAllowed();
   const db=await openDatabase({existingOnly});
@@ -201,6 +203,8 @@ export async function offlineTransaction(change,write=false,{existingOnly = fals
       try{
         if(controlRequest.result===null)throw new Error("削除管理情報が破損しています。");
         if(stateRequest.result===null)throw new Error("経済正本が破損しています。");
+        if (stateRequest.result?.initial_party_pending !== undefined && !initialOwnershipRecovery)
+          throw new Error("初回配布の保存を復旧してください。");
         if (write && stateRequest.result?.quest_entry_pending != null && !questEntryRecovery)
           throw new Error("未完了のクエスト入場を復旧してください。");
         const control=controlRequest.result===undefined?deletionPolicy("initial"):controlRequest.result;
@@ -227,7 +231,8 @@ export async function offlineTransaction(change,write=false,{existingOnly = fals
   });
 }
 export async function generation() {
-  return offlineTransaction((_state,control)=>({answer:deletionPolicy("guard",control,null)}));
+  return offlineTransaction((_state,control)=>({answer:deletionPolicy("guard",control,null)}),
+    false, {initialOwnershipRecovery:true});
 }
 
 export async function enableOfflineStoryUnlock(expectedGeneration) {

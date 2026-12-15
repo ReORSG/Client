@@ -1,6 +1,7 @@
 import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
-import {QUEST_RUN_LOCK, ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, requireBuildWritesAllowed, withLocks} from "../data/storage/offline-store.js";
+import {QUEST_RUN_LOCK, QUEST_PARTY_LOCK, ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, requireBuildWritesAllowed, withLocks} from "../data/storage/offline-store.js";
+import {synchronizeInitialQuestParties} from "../quest/party/quest-party-storage.js";
 
 const INVENTORY_PATH = ["settings", "gacha"];
 const INVENTORY_FILE = "owned_characters.json";
@@ -150,6 +151,41 @@ export async function prepareOfflineEconomy(initialState) {
 
     return finishDrawSnapshot(snapshot, () => copy);
   });
+}
+
+export function persistInitialOwnership(prepared, expectedGeneration, isPreparationCurrent) {
+  const recovery = {initialOwnershipRecovery:true};
+  return boundary(() => withLocks([QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_LOCK,
+    ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    const copy = await inventoryCopy();
+    const journal = await offlineTransaction((state, control, initialized) => {
+      deletionPolicy("guard", control, expectedGeneration);
+      if (state !== undefined) {
+        if (state.progress_initialized !== true || !state.ownership_mode)
+          throw new Error("初回配布の保存データに互換性がありません。");
+        if (prepared && state.ownership_mode !== prepared.economy.ownership_mode)
+          throw new Error("確定済みの所持モードは変更できません。");
+        if (state.initial_party_pending === undefined) return {answer:null};
+        if (!Array.isArray(state.initial_party_pending?.parties))
+          throw new Error("初期クエスト編成の復旧データが破損しています。");
+        return {answer:{inventory:checkedInventory(state), parties:state.initial_party_pending}};
+      }
+      requireUninitializedEconomy(initialized, copy);
+      if (prepared === null) return {answer:null};
+      if (!isPreparationCurrent()) throw new Error("初回配布の準備が失効しました。");
+      const stateToCommit = {...prepared.economy, initial_party_pending:prepared.party_payload};
+      return {state:stateToCommit, economyInitialized:true,
+        answer:{inventory:checkedInventory(stateToCommit), parties:stateToCommit.initial_party_pending}};
+    }, true, recovery);
+    if (journal === null) return false;
+    await synchronizeInventory(journal.inventory, copy);
+    await synchronizeInitialQuestParties(journal.parties);
+    return offlineTransaction((state, control) => {
+      deletionPolicy("guard", control, expectedGeneration);
+      delete state.initial_party_pending;
+      return {state, answer:true};
+    }, true, recovery);
+  }));
 }
 
 export async function checkOfflineDrawStorage(currency = null, draws = null) {

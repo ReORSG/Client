@@ -7,6 +7,19 @@ import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, generation, guardedWrite, o
 const FILE = "quest_party.json";
 const COLLECTION_SCHEMA = 5;
 
+// The caller holds the economy and party locks until it clears the initialization journal.
+export async function synchronizeInitialQuestParties(payload) {
+  const saved = await readText();
+  if (!saved.ok) throw new Error(saved.error);
+  const text = JSON.stringify(payload);
+  if (saved.value === text) return;
+  const directory = await opfsDirectory(["settings"], true);
+  await writeFile(directory, FILE, text);
+  const readback = await readText();
+  if (!readback.ok || readback.value !== text)
+    throw new Error("初期クエスト編成の保存を確認できません。");
+}
+
 const conflict = () => ({...fail("編成の保存状態が変更されています。"), code:"QUEST_PARTY_CONFLICT"});
 
 async function readFile() {
