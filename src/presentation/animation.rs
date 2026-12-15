@@ -1,5 +1,6 @@
 use super::{Outcome, lerp};
 use crate::serialization::value::number;
+use scene_logic::{animation::Transform, geometry::Affine};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -8,55 +9,17 @@ fn n(v: &Value) -> Result<f64, &'static str> {
     number(v).ok_or("Invalid animation number")
 }
 pub fn multiply(p: Matrix, m: Matrix) -> Matrix {
-    // Affine composition P*M with [a,b,c,d,tx,ty] column vectors.
-    [
-        p[0] * m[0] + p[2] * m[1],
-        p[1] * m[0] + p[3] * m[1],
-        p[0] * m[2] + p[2] * m[3],
-        p[1] * m[2] + p[3] * m[3],
-        p[0] * m[4] + p[2] * m[5] + p[4],
-        p[1] * m[4] + p[3] * m[5] + p[5],
-    ]
+    Affine(p).compose(Affine(m)).0
 }
 fn matrix(v: &Value) -> Result<Matrix, &'static str> {
-    let cx = n(&v["cX"])?;
-    let cy = n(&v["cY"])?;
-    let kx = n(&v["kX"])?;
-    let ky = n(&v["kY"])?;
-    // Cocos bone axes use kY for the first column and kX for the second.
-    Ok([
-        cx * ky.cos(),
-        cx * ky.sin(),
-        cy * kx.sin(),
-        cy * kx.cos(),
-        n(&v["x"])?,
-        n(&v["y"])?,
-    ])
+    let transform = Transform {
+        scale: [n(&v["cX"])?, n(&v["cY"])?],
+        skew: [n(&v["kX"])?, n(&v["kY"])?],
+        position: [n(&v["x"])?, n(&v["y"])?],
+    };
+    Ok(transform.matrix().0)
 }
-pub fn easing(code: f64, r: f64) -> f64 {
-    use std::f64::consts::PI;
-    // Sine EaseIn/Out/InOut; quadratic through quartic polynomial modes follow in groups of three.
-    if code == 1.0 {
-        return 1.0 - (r * PI / 2.0).cos();
-    }
-    if code == 2.0 {
-        return (r * PI / 2.0).sin();
-    }
-    if code == 3.0 {
-        return (1.0 - (PI * r).cos()) / 2.0;
-    }
-    if code.fract() != 0.0 || !(4.0..=12.0).contains(&code) {
-        return r;
-    }
-    let code = code as i32;
-    let power = 2 + (code - 4) / 3;
-    match (code - 4) % 3 {
-        0 => r.powi(power),
-        1 => 1.0 - (1.0 - r).powi(power),
-        _ if r < 0.5 => (2.0 * r).powi(power) / 2.0,
-        _ => 1.0 - (2.0 * (1.0 - r)).powi(power) / 2.0,
-    }
-}
+pub use scene_logic::animation::easing;
 pub fn sample(frames: &Value, at: f64) -> Outcome {
     let Some(frames) = frames.as_array().filter(|f| !f.is_empty()) else {
         return Ok(Value::Null);
@@ -121,9 +84,9 @@ pub(crate) fn pose(armature: &Value, movement: &Value, elapsed: f64) -> Outcome 
             let m = read_matrix(&p["matrix"])?;
             let x = n(&v["x"])?;
             let y = n(&v["y"])?;
-            // Parent matrix transforms position; scale multiplies and skew adds before reconstruction.
-            v["x"] = json!(m[0] * x + m[2] * y + m[4]);
-            v["y"] = json!(m[1] * x + m[3] * y + m[5]);
+            let [x, y] = Affine(m).project([x, y]);
+            v["x"] = json!(x);
+            v["y"] = json!(y);
             for key in ["cX", "cY"] {
                 v[key] = json!(n(&v[key])? * n(&p[key])?);
             }
