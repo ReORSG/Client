@@ -1,16 +1,18 @@
 import {assetPolicy, boundary, ok} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {confirmPlistSpriteFiles} from "../../graphics/atlas/plist-sprite.js";
+import {confirmAnimationFiles} from "../../graphics/animation-assets.js";
 import {confirmCriticalSceneBindings} from "../../scene/startup/critical-assets.js";
 import {decodeCriticalSceneBindings} from "../../scene/scene-schema.js";
 import {CHARACTER_FALLBACK} from "./asset-source.js";
 
-export async function checkInitialSceneFilesAndAtlases(sceneIndex, readScene, assets, signal, onProgress) {
+export async function checkInitialSceneResourceFiles(sceneIndex, readScene, assets, signal, onProgress) {
   const names = assetPolicy("initialSceneNames", JSON.stringify(sceneIndex));
   if (!names.ok) return {...names, path:"./assets/scene/scene_index.json"};
   const decoder = new TextDecoder("utf-8", {fatal:true});
   const verifiedFiles = new Set();
   const verifiedAtlases = new Set();
+  const verifiedAnimations = new Set();
   let completed = 0;
   onProgress?.(completed, names.value.length);
   for (const scene of names.value) {
@@ -42,6 +44,17 @@ export async function checkInitialSceneFilesAndAtlases(sceneIndex, readScene, as
         signal?.throwIfAborted();
         if (!checked.ok) return {...checked, scene, path:checked.exception?.assetPath ?? source.plist};
         verifiedAtlases.add(key);
+      }
+      for (const source of references.value.animations) {
+        signal?.throwIfAborted();
+        const key = JSON.stringify([
+          source.file, source.key, source.armatureName, source.fingerprint, source.embedded_textures,
+        ]);
+        if (verifiedAnimations.has(key)) continue;
+        const checked = await boundary(() => confirmAnimationFiles(source, assets, signal));
+        signal?.throwIfAborted();
+        if (!checked.ok) return {...checked, scene, path:checked.exception?.assetPath ?? source.file};
+        verifiedAnimations.add(key);
       }
       return ok(null);
     });

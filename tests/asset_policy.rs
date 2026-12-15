@@ -69,6 +69,10 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
     )
     .unwrap();
     assert_eq!(
+        refs["animations"],
+        json!([scene["assets"]["animation"]["spark"]])
+    );
+    assert_eq!(
         refs["atlases"],
         json!([{"plist":"./assets/ui/brand.plist","sprite":"unused.png"}])
     );

@@ -172,13 +172,13 @@ impl Scene {
 
     pub fn dictionary_asset_paths(&self) -> Result<BTreeSet<&str>, &'static str> {
         let mut paths = BTreeSet::new();
-        self.visit_resource_entries(|entry| collect_placed_dictionary_paths(entry, &mut paths))?;
+        self.visit_resource_entries(|entry, _| collect_placed_dictionary_paths(entry, &mut paths))?;
         Ok(paths)
     }
 
     pub fn atlas_sources(&self) -> Result<Vec<&Value>, &'static str> {
         let mut sources = Vec::new();
-        self.visit_resource_entries(|entry| {
+        self.visit_resource_entries(|entry, _| {
             for part in placed_image_parts(entry) {
                 if part["source"]["plist"].is_string() {
                     sources.push(&part["source"]);
@@ -188,19 +188,32 @@ impl Scene {
         Ok(sources)
     }
 
+    pub fn animation_sources(&self) -> Result<Vec<&Value>, &'static str> {
+        let mut sources = Vec::new();
+        self.visit_resource_entries(|entry, is_animation| {
+            if is_animation {
+                sources.push(entry);
+            }
+        })?;
+        Ok(sources)
+    }
+
     fn visit_resource_entries<'a>(
         &'a self,
-        mut visit: impl FnMut(&'a Value),
+        mut visit: impl FnMut(&'a Value, bool),
     ) -> Result<(), &'static str> {
         let entries = self.entries();
-        for entry in entries
+        for (name, entry) in entries {
+            visit_resource_entry(entry, name.starts_with("animation."), &mut visit, 0)?;
+        }
+        for entry in self
+            .assets
+            .background
             .values()
-            .copied()
-            .chain(self.assets.background.values())
             .chain(self.assets.bgm.values())
             .chain(self.assets.se.values())
         {
-            visit_resource_entry(entry, &mut visit, 0)?;
+            visit_resource_entry(entry, false, &mut visit, 0)?;
         }
         Ok(())
     }
@@ -532,15 +545,21 @@ pub(super) fn collect_placed_dictionary_paths<'a>(entry: &'a Value, paths: &mut 
 
 fn visit_resource_entry<'a>(
     entry: &'a Value,
-    visit: &mut impl FnMut(&'a Value),
+    is_animation: bool,
+    visit: &mut impl FnMut(&'a Value, bool),
     depth: usize,
 ) -> Result<(), &'static str> {
     if depth > MAX_ASSET_DEPTH {
         return Err("Invalid nested asset reference");
     }
-    visit(entry);
+    visit(entry, is_animation);
     for asset in shown_assets(entry) {
-        visit_resource_entry(&asset["data"], visit, depth + 1)?;
+        visit_resource_entry(
+            &asset["data"],
+            asset["group"] == "animation",
+            visit,
+            depth + 1,
+        )?;
     }
     Ok(())
 }
