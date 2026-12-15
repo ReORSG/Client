@@ -43,15 +43,18 @@ export async function switchSceneBgm(view, name, signal) {
     return fail("Scene BGM request is unavailable");
   const selected = view.selectBgm(state.scene, name);
   if (!selected.ok) return selected;
-  const request = state.bgmRequest = Symbol();
+  state.bgmRequest?.abort();
+  const request = state.bgmRequest = new AbortController();
+  const cancel = () => request.abort(signal.reason);
+  signal?.addEventListener("abort", cancel, {once:true});
   state.pendingBgmReference = selected.value;
   const isCurrent = () => view.current === state && !state.disposed &&
-    state.bgmRequest === request && !signal?.aborted;
+    state.bgmRequest === request && !request.signal.aborted && !signal?.aborted;
   try {
     const resource = await prepareSceneAudio(state, selected.value);
     if (!isCurrent()) return fail("Scene BGM request is stale");
     if (!resource) return fail(state.audioErrors?.get(selected.value)?.message ?? "Scene BGM is unavailable");
-    const prepared = await view.audio?.prepareBgmPlayback?.(resource);
+    const prepared = await view.audio?.prepareBgmPlayback?.(resource, request.signal);
     if (!isCurrent()) {
       prepared?.dispose();
       return fail("Scene BGM request is stale");
@@ -60,8 +63,9 @@ export async function switchSceneBgm(view, name, signal) {
     if (isCurrent() && (playing.ok || playing.error === "permission_pending")) state.bgmReference = selected.value;
     return playing;
   } catch (error) {
-    return fail(error.message ?? error);
+    return fail(isCurrent() ? error.message ?? error : "Scene BGM request is stale");
   } finally {
+    signal?.removeEventListener("abort", cancel);
     if (state.bgmRequest === request) state.pendingBgmReference = null;
   }
 }
@@ -132,6 +136,7 @@ export function invalidateSceneAudio(state, path) {
 }
 
 export function disposeSceneAudio(state) {
+  state.bgmRequest?.abort();
   for (const reads of state.audioReads?.values() ?? []) reads.cancel();
   for (const pending of state.audio.values()) pending.then(resource => resource?.dispose?.());
 }

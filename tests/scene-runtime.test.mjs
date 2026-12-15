@@ -15,7 +15,7 @@ import {createAssetImportScreen} from "../web/data/legacy-import/asset-import-sc
 import {describeImportInterruption, importPausedMessage} from "../web/data/legacy-import/asset-import-errors.js";
 import {resolveBindings} from "../web/scene/scene-bindings.js";
 import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
-import {invalidateSceneAudio, prepareSceneAudio} from "../web/scene/scene-audio.js";
+import {invalidateSceneAudio, prepareSceneAudio, switchSceneBgm} from "../web/scene/scene-audio.js";
 import {loadSceneModel} from "../web/scene/scene-resources.js";
 import {SceneInput} from "../web/scene/scene-input.js";
 import {installUnitCardHold} from "../web/economy/unit-card-hold.js";
@@ -2902,6 +2902,34 @@ test("invalidated Scene audio drops a late decode and is resolved on the next re
   assert.equal((await next).hash, "new");
   assert.equal(state.ready.has(reference), true);
   assert.deepEqual([decodes, disposed], [2, 1]);
+});
+
+test("A newer Scene BGM request cancels preparation and keeps the current track if preparation fails", async () => {
+  const state = {scene:{assets:{bgm:{older:{file:"older"},newer:{file:"newer"}}}},
+    assets:{audio:async ({file}) => ({hash:file})}, ready:new Set(), audio:new Map(),
+    bgmReference:"bgm.current"};
+  let started;
+  const preparing = new Promise(resolve => { started = resolve; });
+  const plays = [];
+  const view = {current:state, selectBgm:(_scene, name) => ({ok:true,value:"bgm."+name}),
+    audio:{
+      async prepareBgmPlayback(resource, signal) {
+        if (resource.hash === "newer") throw new Error("PCM unavailable");
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), {once:true});
+          started(signal);
+        });
+      },
+      play: resource => plays.push(resource.hash),
+    }};
+  const first = switchSceneBgm(view, "older");
+  const signal = await preparing;
+  const latest = await switchSceneBgm(view, "newer");
+  assert.equal(signal.aborted, true);
+  assert.equal((await first).error, "Scene BGM request is stale");
+  assert.equal(latest.error, "PCM unavailable");
+  assert.equal(state.bgmReference, "bgm.current");
+  assert.deepEqual(plays, []);
 });
 
 test("Scene audio uses explicit BGM selection and invalidates old effects after commit", async () => {

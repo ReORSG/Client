@@ -239,7 +239,7 @@ export class SceneView {
     }
     if (state.scene.scene === "loading") state.firstDrawAt = performance.now();
     for(const video of [...this.videos])video.stop();this.videos.clear();this.dynamic.clear();
-    if (old) old.bgmRequest = null;
+    old?.bgmRequest?.abort();
     this.#titleFadeAnimation?.cancel();
     // Black overlay alpha = 1 - clamp(elapsed / duration, 0, 1).
     this.#titleFadeAnimation = state.scene.scene === "title"
