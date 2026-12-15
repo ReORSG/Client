@@ -1,7 +1,10 @@
 use super::Outcome;
 use crate::serialization::value::number;
+use scene_logic::geometry::Viewport;
+use scene_logic::scroll::{ScrollViewport, unique_scroll_target};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 struct Rect {
@@ -190,34 +193,56 @@ fn hit(node: &Value, view: &View, rect: &Value, client_x: f64, client_y: f64) ->
 }
 fn wheel(a: &Value) -> Outcome {
     let view: View = parse(&a[0])?;
+    let viewport = Viewport {
+        scale: view.scale,
+        center: [view.cx, view.cy],
+        origin: [view.left, view.top],
+        size: [view.width, view.height],
+    };
     let rect = &a[1];
-    let canvas_x = n(&a[2])? - n(&rect["left"])?;
-    let canvas_y = n(&a[3])? - n(&rect["top"])?;
-    if view.scale == 0.0 || !contains(clip(&view, &Value::Null)?, canvas_x, canvas_y) {
+    let point = [n(&a[2])? - n(&rect["left"])?, n(&a[3])? - n(&rect["top"])?];
+    if view.scale <= 0.0
+        || !viewport
+            .surface_clip(None)
+            .is_some_and(|rect| rect.contains(point))
+    {
         return Ok(Value::Null);
     }
-    // Invert viewport: scene x=(client x-left-cx)/scale, y=(cy-client y+top)/scale.
-    let x = (canvas_x - view.cx) / view.scale;
-    let y = (view.cy - canvas_y) / view.scale;
-    let mut selected = None;
+    let mut viewports = BTreeMap::new();
+    let mut visible = BTreeMap::new();
+    let mut groups = BTreeMap::new();
     for entry in a[6].as_array().ok_or("Invalid scroll groups")? {
         let name = entry[0].as_str().ok_or("Invalid scroll group")?;
-        let g = &entry[1];
-        if a[7][name] != true
-            || (x - n(&g["px"])?).abs() > n(&g["width"])? / 2.0
-            || (y - n(&g["py"])?).abs() > n(&g["height"])? / 2.0
-        {
+        if a[7][name] != true {
             continue;
         }
-        if selected.is_some() {
+        let g = &entry[1];
+        // Return both deltas to the caller. The view enforces enabled axes when applying them.
+        let group = ScrollViewport::new(
+            [n(&g["px"])?, n(&g["py"])?],
+            [n(&g["width"])?, n(&g["height"])?],
+            [true; 2],
+        )
+        .ok_or("Invalid scroll group")?;
+        if viewports.insert(name, group).is_some() {
             return Ok(Value::Null);
         }
-        // Scroll displacement in scene coordinates = wheel displacement / viewport scale.
-        selected = Some(
-            json!({"name":name,"x":n(&g["x"])?+n(&a[4])?/view.scale,"y":n(&g["y"])?+n(&a[5])?/view.scale}),
-        );
+        visible.insert(name, true);
+        groups.insert(name, g);
     }
-    Ok(selected.unwrap_or(Value::Null))
+    let Some(name) = unique_scroll_target(viewport, point, &viewports, &visible) else {
+        return Ok(Value::Null);
+    };
+    let group = viewports[name];
+    let g = groups[name];
+    let current = group
+        .position([n(&g["x"])?, n(&g["y"])?])
+        .ok_or("Invalid scroll offset")?;
+    let [x, y] = group
+        .wheel(current, viewport, [n(&a[4])?, n(&a[5])?])
+        .ok_or("Invalid scroll offset")?
+        .offset();
+    Ok(json!({"name":name,"x":x,"y":y}))
 }
 pub fn dispatch(method: &str, a: &Value) -> Outcome {
     match method {
