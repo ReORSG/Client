@@ -368,10 +368,12 @@ test("ExportJson kind, default atlas and motion scope use shared rules", () => {
   const invoke = (method, ...args) => JSON.parse(core.animation_assets(method, JSON.stringify(args)));
   assert.throws(() => parse({...fixture(), widgetTree:{}}), /Ambiguous ExportJson structure/);
   assert.throws(() => parse({widgetTree:[]}), /Unsupported ExportJson structure/);
-  assert.deepEqual(invoke("dependencies", "armature", {}, "./assets/unit/model.EXPORTJSON").value,
+  assert.deepEqual(invoke("dependencies", "armature", {armature_data:[]}, "./assets/unit/model.EXPORTJSON").value,
     {atlases:["model0.plist"],images:[]});
-  assert.deepEqual(invoke("dependencies", "armature", {config_file_path:[]}, "./assets/unit/model.EXPORTJSON").value,
+  assert.deepEqual(invoke("dependencies", "armature", {armature_data:[],config_file_path:[]}, "./assets/unit/model.EXPORTJSON").value,
     {atlases:[],images:[]});
+  assert.deepEqual(invoke("dependencies", "widget", {widgetTree:{},textures:"atlas.plist",texturesPng:["page.png"]},
+    "./assets/unit/model.ExportJson").value, {atlases:["atlas.plist"],images:["page.png"]});
   const armatures = [{name:"first",movements:["idle"]},{name:"second",movements:["idle"]}];
   assert.match(invoke("armature", armatures, "idle").error, /ambiguous/);
   assert.equal(invoke("armature", armatures, "idle", "second").value, "second");

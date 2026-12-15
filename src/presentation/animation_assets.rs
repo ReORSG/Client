@@ -2,7 +2,7 @@ use super::{Outcome, animation_geometry};
 use crate::serialization::value::number;
 use scene_logic::{
     asset::{AssetPath, PathUse},
-    export::{ExportError, MotionIndex, Sprite, SpriteIndex, default_armature_atlas},
+    export::{Catalog, ExportDocument, ExportError, Kind, MotionIndex, Sprite, SpriteIndex},
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -40,6 +40,40 @@ fn references(value: &Value) -> Result<Vec<String>, &'static str> {
         .collect()
 }
 
+fn dependencies(kind: &Value, raw: &Value, file: &Value) -> Outcome {
+    let file = file.as_str().ok_or("Invalid animation file")?;
+    let base = AssetPath::new(file, PathUse::Runtime).map_err(|_| "Invalid animation file")?;
+    let source = raw.to_string();
+    let document = ExportDocument::parse(
+        source.as_bytes(),
+        crate::serialization::json::MAX_JSON_BYTES,
+    )
+    .map_err(|_| "Invalid animation dependency")?;
+    if !matches!(
+        (kind.as_str(), document.kind()),
+        (Some("armature"), Kind::Armature) | (Some("widget"), Kind::Widget)
+    ) {
+        return Err("Invalid animation dependency");
+    }
+    // The host resolves the returned references against its actual dictionary.
+    let catalog = Catalog::new(base, []).map_err(|_| "Invalid animation file")?;
+    let dependencies = document
+        .dependencies(base, &catalog)
+        .map_err(|_| "Invalid animation dependency")?;
+    let atlases: Vec<_> = dependencies
+        .atlases
+        .into_iter()
+        .map(|dependency| dependency.reference)
+        .collect();
+    let images: Vec<_> = dependencies
+        .images
+        .into_iter()
+        .filter(|dependency| !dependency.inferred)
+        .map(|dependency| dependency.reference)
+        .collect();
+    Ok(json!({"atlases":atlases, "images":images}))
+}
+
 pub fn dispatch(method: &str, a: &Value) -> Outcome {
     match method {
         "hitTiming" => hit_timing(&a[0]),
@@ -54,27 +88,7 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
                     .collect::<Vec<_>>()
             ))
         }
-        "dependencies" => {
-            let armature = a[0] == "armature";
-            let raw = &a[1];
-            let mut atlases = references(
-                &raw[if armature {
-                    "config_file_path"
-                } else {
-                    "textures"
-                }],
-            )?;
-            if armature && raw["config_file_path"].is_null() {
-                let file = a[2]
-                    .as_str()
-                    .and_then(|file| AssetPath::new(file, PathUse::Runtime).ok())
-                    .ok_or("Invalid animation file")?;
-                atlases.push(default_armature_atlas(file).map_err(|_| "Invalid animation file")?);
-            }
-            Ok(
-                json!({"atlases":atlases,"images":references(&raw[if armature {"config_png_path"} else {"texturesPng"}])?}),
-            )
-        }
+        "dependencies" => dependencies(&a[0], &a[1], &a[2]),
         "sprite" => sprite(a),
         "texture" => {
             let name = a[0].as_str().ok_or("Missing display image")?;
