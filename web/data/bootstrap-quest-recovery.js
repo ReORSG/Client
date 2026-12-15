@@ -85,7 +85,7 @@ async function inspectOfflineRecovery(control, active) {
   if (story.value.kind === "quest") return readQuestRecovery();
   if (story.value.kind === "none") return quest;
   return ok({kind:"story_viewing_pending", completed:story.value.completed,
-    partyNeedsReview:story.value.partyNeedsReview});
+    partyNeedsReview:story.value.partyNeedsReview, hasPartyAlternatives:story.value.hasPartyAlternatives});
 }
 
 async function verifyStoryRecoveryTarget(active, target, parties, economy) {
@@ -105,15 +105,18 @@ async function verifyStoryRecoveryTarget(active, target, parties, economy) {
     catalog.set_status(JSON.stringify(status));
     const quest = JSON.parse(catalog.quest_ready(JSON.stringify(target.quest_id)));
     if (!quest.ok) return quest;
-    if (parties === null) return ok(false);
+    if (parties === null) return ok({partyNeedsReview:true, hasPartyAlternatives:false});
     return await verifyStoryRecoveryParty(catalog, active, target, parties, economy);
   } finally {
     catalog.free();
   }
 }
 
-async function verifyStoryRecoveryParty(catalog, active, {quest_id:questId, party_id:partyId}, parties, economy) {
-  const ids = JSON.parse(catalog.saved_quest_follower_rank_ids(parties, economy, partyId));
+async function verifyStoryRecoveryParty(catalog, active, target, parties, economy) {
+  const {quest_id:questId, party_id:partyId, completed} = target;
+  // Completed story viewing permits reselection. Its verified story Quest has no attribute restriction.
+  const selection = completed ? undefined : partyId;
+  const ids = JSON.parse(catalog.saved_quest_follower_rank_ids(parties, economy, selection));
   if (!ids.ok) return ids;
   let ranks = new Map();
   if (ids.value.length) {
@@ -133,11 +136,15 @@ async function verifyStoryRecoveryParty(catalog, active, {quest_id:questId, part
     ranks = await readCharacterRarities(reader, ids.value, {storageLocked:true});
   }
   const projection = JSON.parse(catalog.project_saved_quest_placement(
-    parties, economy, partyId, JSON.stringify(Object.fromEntries(ranks))));
-  if (!projection.ok) return ok(false);
+    parties, economy, selection, JSON.stringify(Object.fromEntries(ranks))));
+  if (!projection.ok) return completed ? projection : ok({partyNeedsReview:true, hasPartyAlternatives:false});
+  if (completed) {
+    const {available_ids:available} = projection.value;
+    return ok({partyNeedsReview:!available.includes(partyId), hasPartyAlternatives:available.some(id => id !== partyId)});
+  }
   const {formation_id, members} = projection.value;
   const admission = JSON.parse(catalog.validate_quest_admission_party(questId, JSON.stringify({formation_id, members})));
-  return ok(admission.ok);
+  return ok({partyNeedsReview:!admission.ok, hasPartyAlternatives:false});
 }
 
 function checkpointResetResult(outcome) {

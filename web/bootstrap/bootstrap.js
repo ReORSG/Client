@@ -763,7 +763,9 @@ async function showQuestRecovery(recovery, autoReceive = true) {
         ? "閲覧済みのストーリーに対応するクエストの出撃準備が残っています。"
         : "途中のストーリー閲覧が保存されています。";
       if (inspected.value.partyNeedsReview)
-        status.textContent += " 保存された編成を確認してください。";
+        status.textContent += inspected.value.hasPartyAlternatives
+          ? " 保存された編成は使用できません。出撃時は別の編成を選択してください。"
+          : " 保存された編成を確認してください。";
       return;
     }
     const cleared = "再開・再挑戦・報酬受け取りを待っているクエストはありません。";

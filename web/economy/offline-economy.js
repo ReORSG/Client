@@ -209,8 +209,9 @@ export async function readStoryViewingRecovery(questRecovery, verifyTarget) {
     const inputs = parties.value === null ? ok(false) : JSON.parse(rustCore().check_story_recovery_party_inputs(
       parties.value, story.value.party_id, economy));
     if (!inputs.ok) return inputs;
-    const verified = await verifyTarget(story.value, inputs.value ? parties.value : null, economy);
-    return verified.ok ? ok({...story.value, partyNeedsReview:!verified.value}) : verified;
+    const partyText = inputs.value || story.value.completed ? parties.value : null;
+    const verified = await verifyTarget(story.value, partyText, economy);
+    return verified.ok ? ok({...story.value, ...verified.value}) : verified;
   }));
   return result.ok ? result.value : result;
 }
