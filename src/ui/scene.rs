@@ -567,16 +567,16 @@ fn collect_dictionary_asset_paths<'a>(
 }
 
 pub fn select_bgm(registry: &Value, requested: Option<&str>) -> Result<Value, &'static str> {
+    use scene_logic::audio::{BgmSelection, BgmTarget, select_bgm};
+
     let registry = registry.as_object().ok_or("Invalid Scene BGM registry")?;
-    match requested {
-        Some(name) if registry.contains_key(name) => Ok(serde_json::json!(format!("bgm.{name}"))),
-        Some(_) => Err("Unknown Scene BGM registration"),
-        None if registry.len() == 1 => Ok(serde_json::json!(format!(
-            "bgm.{}",
-            registry.keys().next().ok_or("Invalid Scene BGM registry")?
-        ))),
-        None => Ok(Value::Null),
-    }
+    let names = registry.keys().map(String::as_str).collect();
+    let selection = requested.map_or(BgmSelection::Automatic, BgmSelection::Named);
+    let target = select_bgm(&names, selection).map_err(|_| "Unknown Scene BGM registration")?;
+    Ok(match target {
+        BgmTarget::Play(name) => serde_json::json!(format!("bgm.{name}")),
+        BgmTarget::Keep | BgmTarget::Silence => Value::Null,
+    })
 }
 
 impl Transition {

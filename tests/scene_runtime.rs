@@ -177,6 +177,10 @@ fn scene_accepts_multiple_bgm_registrations_and_chooses_the_first_true_route() {
           "ui":{"image":{},"button":{},"toggle button":{},"window":{}}},
         "asset_order":[],"critical":[],"prefetch":[]});
     assert!(Scene::parse(&scene.to_string(), "title").is_ok());
+    assert_eq!(
+        reorsg_client::ui::scene::select_bgm(&scene["assets"]["bgm"], None).unwrap(),
+        "bgm.one"
+    );
     scene["assets"]["bgm"]["two"] = json!({"file":"./assets/audio/two.hca"});
     assert!(Scene::parse(&scene.to_string(), "title").is_ok());
     let bgm = &scene["assets"]["bgm"];
