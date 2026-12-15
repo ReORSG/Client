@@ -1,7 +1,7 @@
 use super::scene::Scene;
 use scene_logic::{
     edit::{AssetRef, Kind},
-    index::SceneIndex,
+    index::{IndexError, SceneIndex},
     transition::{Controller, Identity, SceneName, Ticket, valid_condition_name},
 };
 use serde_json::{Value, json};
@@ -47,22 +47,6 @@ fn ticket_value(ticket: &Ticket) -> Value {
     let identity = ticket.identity();
     json!({"request":ticket.request(), "version":identity.build,
         "generation":identity.dictionary_generation, "name":ticket.scene().as_str()})
-}
-fn index_names(value: &Value) -> Result<Vec<SceneName<'_>>, &'static str> {
-    let scenes = value["scenes"].as_array().ok_or("invalid Scene index")?;
-    let mut names = BTreeSet::new();
-    let mut ordered = Vec::new();
-    for entry in scenes {
-        let name = entry["scene_name"]
-            .as_str()
-            .and_then(SceneName::new)
-            .ok_or("invalid Scene name")?;
-        if !names.insert(name) {
-            return Err("invalid Scene name");
-        }
-        ordered.push(name);
-    }
-    Ok(ordered)
 }
 impl Runtime {
     pub fn call(&mut self, method: &str, a: &Value) -> Result<Value, &'static str> {
@@ -259,17 +243,25 @@ impl Runtime {
         index: &Value,
         read_id: impl Fn(&Value) -> Option<u64>,
     ) -> Result<BTreeMap<String, u64>, &'static str> {
-        let names = index_names(index)?;
-        let entries = names
-            .into_iter()
-            .enumerate()
-            .map(|(i, name)| {
-                let id = read_id(&index["scenes"][i]["scene_id"]).ok_or("invalid SceneID")?;
+        let scenes = index["scenes"].as_array().ok_or("invalid Scene index")?;
+        let entries = scenes
+            .iter()
+            .map(|entry| {
+                let name = entry["scene_name"]
+                    .as_str()
+                    .and_then(SceneName::new)
+                    .ok_or("invalid Scene name")?;
+                let id = read_id(&entry["scene_id"]).ok_or("invalid SceneID")?;
                 Ok((name, id))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let shared = SceneIndex::verify(entries, |input| Sha256::digest(input).into())
-            .map_err(|_| "invalid SceneID")?;
+        let shared =
+            SceneIndex::verify(entries, |input| Sha256::digest(input).into()).map_err(|error| {
+                match error {
+                    IndexError::DuplicateName(_) => "invalid Scene name",
+                    _ => "invalid SceneID",
+                }
+            })?;
         Ok(shared
             .entries()
             .map(|(name, id)| (name.as_str().to_owned(), id.value()))
