@@ -724,7 +724,8 @@ async function showQuestRecovery(recovery, autoReceive = true) {
     if (inspected.kind === "corrupt" && inspected.checkpointDigest) {
       questAction.textContent = "再開データの初期化を確認";
       questAction.hidden = false;
-      questAction.onclick = () => withQuestRecoveryControls(() => confirmCheckpointReset(recovery, inspected.checkpointDigest));
+      questAction.onclick = () => withQuestRecoveryControls(() =>
+        confirmCheckpointReset(recovery, inspected.checkpointDigest, inspected.saveGeneration));
     }
     return;
   }
@@ -863,8 +864,8 @@ async function recoverQuestReward(recovery, runId, received, current, rewardGene
   return recovery.reward(runId, false, plan, current, rewardGeneration);
 }
 
-async function confirmCheckpointReset(recovery, digest) {
-  const preview = await recovery.previewCheckpointReset(digest);
+async function confirmCheckpointReset(recovery, digest, saveGeneration) {
+  const preview = await recovery.previewCheckpointReset(digest, saveGeneration);
   if (!preview.ok) { showQuestActionFailure("preview_checkpoint_reset", preview); return; }
   const [checkpoint] = preview.value.files;
   if (!window.confirm([

@@ -62,10 +62,12 @@ export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
       }
       return received;
     }),
-    previewCheckpointReset:digest => recover(async () => {
+    previewCheckpointReset:(digest, expectedGeneration) => recover(async control => {
+      if (expectedGeneration !== deletionPolicy("guard", control, null))
+        return fail(CHECKPOINT_REVIEW_REQUIRED);
       const plan = await deletion.preview({categories:["checkpoint"], assetPaths:[]});
-      if (plan.files.length !== 1 || plan.files[0].sha256 !== digest)
-        return fail("再開データが変更されました。保存状態を再確認してください。");
+      if (plan.generation !== expectedGeneration || !checkpointOnly(plan) || plan.files[0].sha256 !== digest)
+        return fail(CHECKPOINT_REVIEW_REQUIRED);
       return ok(plan);
     }),
     resetCheckpoint:plan => recover(async () => {
@@ -124,7 +126,12 @@ async function inspectOfflineRecovery(control, active) {
 
 async function inspectQuestRecovery(control) {
   const quest = await readQuestRecovery();
-  if (!quest.ok || !["reward", "resume_confirmation", "defeat_confirmation"].includes(quest.value.kind))
+  if (!quest.ok) {
+    if (quest.kind === "corrupt" && quest.checkpointDigest)
+      return {...quest, saveGeneration:deletionPolicy("guard", control, null)};
+    return quest;
+  }
+  if (!["reward", "resume_confirmation", "defeat_confirmation"].includes(quest.value.kind))
     return quest;
   return {...quest, value:{...quest.value, saveGeneration:deletionPolicy("guard", control, null)}};
 }
