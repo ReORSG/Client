@@ -7,7 +7,7 @@ import {verifiedBytes} from "../distribution/distribution-files.js";
 import {GENERATIONS_PATH} from "./dictionary-generation-files.js";
 import {readActiveRecord, syncDictionaryPointer} from "./dictionary-pointer.js";
 import {checkDictionaryRelease, manifestHashConflict, manifestName} from "./dictionary-release.js";
-import {acquireReleaseFiles, fetchDictionaryFile, validateReleaseJson} from "./dictionary-release-files.js";
+import {acquireReleaseFiles, fetchDictionaryFile, readMatchingDictionary, validateReleaseJson} from "./dictionary-release-files.js";
 
 async function checkReplacementDictionary(failure, active, signal, onProgress) {
   if (![404, 410].includes(failure.httpStatus)) return failure;
@@ -56,8 +56,12 @@ export async function repairSavedDictionaryRelease({
   if (!limit.ok) return limit;
   const prefix = `dictionaries/${active.dictionary_version}/`;
   const parts = [...GENERATIONS_PATH, String(active.generation_id)];
-  const savedManifest = await readOpfsFileIfPresent([...parts, manifestName]);
-  const localBytes = savedManifest && savedManifest.size <= limit.value && await savedManifest.arrayBuffer();
+  const localRead = await boundary(async () => {
+    const savedManifest = await readOpfsFileIfPresent([...parts, manifestName]);
+    return savedManifest && savedManifest.size <= limit.value ? savedManifest.arrayBuffer() : null;
+  });
+  signal?.throwIfAborted();
+  const localBytes = localRead.ok ? localRead.value : null;
   const bytes = localBytes && await digest(localBytes) === active.manifest_sha256 ? ok(localBytes)
     : await fetchDictionaryFile(prefix + manifestName, limit.value, signal);
   if (!bytes.ok) return checkReplacementDictionary(bytes, active, signal, onProgress);
@@ -83,8 +87,7 @@ export async function repairSavedDictionaryRelease({
       const [extension, name] = entry.path.split("/");
       signal?.throwIfAborted();
       const location = [...parts, extension];
-      const existing = await readOpfsFileIfPresent([...location, name]);
-      if (existing && (await verifiedBytes(existing, entry, "dictionary")).ok) continue;
+      if (await readMatchingDictionary(parts, entry, signal)) continue;
       const saved = await boundary(async () => {
         const directory = await opfsDirectory(location, true);
         await writeFile(directory, name, acquired.value.get(entry.path), () => signal?.throwIfAborted());
@@ -97,8 +100,8 @@ export async function repairSavedDictionaryRelease({
           expected_size:entry.size_bytes, expected_sha256:entry.sha256}};
     }
     signal?.throwIfAborted();
-    const existingManifest = await readOpfsFileIfPresent([...parts, manifestName]);
-    if (existingManifest?.size !== release.bytes.byteLength || await digest(await existingManifest.arrayBuffer()) !== hash) {
+    const manifestEntry = {path:manifestName, size_bytes:release.bytes.byteLength, sha256:hash};
+    if (!await readMatchingDictionary(parts, manifestEntry, signal)) {
       const root = await opfsDirectory(parts);
       await writeFile(root, manifestName, release.bytes, () => signal?.throwIfAborted());
       if (await digest(await (await readDirectoryFile(root, manifestName)).arrayBuffer()) !== hash)

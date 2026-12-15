@@ -37,11 +37,13 @@ export function validateReleaseJson(bytes, path, extension) {
     logContext:{stage:"validate_dictionary_json", candidate_diagnostic:parsed.error}};
 }
 
-export async function readMatchingDictionary(parts, entry) {
-  const file = await readOpfsFileIfPresent([...parts, ...entry.path.split("/")]);
-  if (!file) return null;
-  const checked = await verifiedBytes(file, entry, "dictionary");
-  return checked.ok ? checked : null;
+export async function readMatchingDictionary(parts, entry, signal) {
+  const read = await boundary(async () => {
+    const file = await readOpfsFileIfPresent([...parts, ...entry.path.split("/")]);
+    return file ? verifiedBytes(file, entry, "dictionary") : null;
+  });
+  signal?.throwIfAborted();
+  return read.ok && read.value?.ok ? read.value : null;
 }
 
 export async function acquireReleaseFiles(release, signal, progress, localParts = null, initialStage = null) {
@@ -62,7 +64,7 @@ export async function acquireReleaseFiles(release, signal, progress, localParts 
   for (const entry of release.manifest.files) {
     signal?.throwIfAborted();
     const path = release.prefix + entry.path;
-    let verified = localParts && await readMatchingDictionary(localParts, entry);
+    let verified = localParts && await readMatchingDictionary(localParts, entry, signal);
     const stagedUrl = initialStage && new URL(path, initialStage.scope);
     let fromStage = false;
     if (!verified && stagedUrl) {
@@ -105,7 +107,9 @@ async function acquirePackagedDictionaries(release, signal, progress, localParts
   const {manifest, prefix} = release;
   const scope = initialStage?.scope ?? (await navigator.serviceWorker.getRegistration())?.scope;
   if (!scope) return invalidPublishedData("dictionary", prefix, "distribution_scope_unavailable");
-  const previous = await readPreviousDictionaryManifest(release, localParts);
+  const priorRead = await boundary(() => readPreviousDictionaryManifest(release, localParts));
+  signal?.throwIfAborted();
+  const previous = priorRead.ok ? priorRead.value : null;
   const descriptors = new Map(manifest.packages.map(item => [item.path, item]));
   const total = manifest.packages.reduce((size, item) => size + item.size_bytes, 0);
   const files = new Map();
@@ -115,7 +119,8 @@ async function acquirePackagedDictionaries(release, signal, progress, localParts
     const descriptor = descriptors.get(entry.package);
     const path = prefix + entry.path;
     const stagedUrl = initialStage && new URL(path, scope);
-    let verified = matchingPackage(previous, descriptor, [entry]) && await readMatchingDictionary(localParts, entry);
+    let verified = matchingPackage(previous, descriptor, [entry]) &&
+      await readMatchingDictionary(localParts, entry, signal);
     if (!verified && stagedUrl) {
       const cached = await cachedDictionaryBytes(initialStage.cache, stagedUrl, entry.size_bytes, signal);
       if (cached) {
