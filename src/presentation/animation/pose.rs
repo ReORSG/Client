@@ -1,4 +1,4 @@
-use super::{n, sample, transform};
+use super::{active_key, n, sample, transform};
 use crate::presentation::Outcome;
 use scene_logic::animation::{
     ARMATURE_FPS, Bone, DrawProperties, Keyframe, Timeline, Transform, logical_frame,
@@ -11,7 +11,7 @@ struct SampledBone {
     parent: Option<usize>,
     rest: Transform,
     display: i32,
-    frame: Option<Keyframe>,
+    keys: Vec<Keyframe>,
 }
 
 fn display_index(value: &Value) -> i32 {
@@ -35,8 +35,6 @@ fn sampled_frame(value: &Value) -> Result<Keyframe, &'static str> {
         }
         Ok(factor as u16)
     };
-    // The adapter has already sampled the source timeline at the requested time.
-    // A single key preserves that sample for the shared bone hierarchy evaluation.
     Ok(Keyframe {
         frame: 0.0,
         transform: transform(value)?,
@@ -53,10 +51,37 @@ fn sampled_frame(value: &Value) -> Result<Keyframe, &'static str> {
     })
 }
 
+fn pose_keys(
+    frames: &Value,
+    at: f64,
+    shared_frame: Option<u32>,
+) -> Result<Vec<Keyframe>, &'static str> {
+    let Some(keys) = frames.as_array().filter(|keys| !keys.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    if shared_frame.is_none() {
+        // The pinned shared public API samples u32 frames. Keep the legacy
+        // result for fractional loop boundaries and longer movements.
+        return Ok(vec![sampled_frame(&sample(frames, at)?)?]);
+    }
+    let index = active_key(keys, at)?;
+    let start = &keys[index];
+    let mut first = sampled_frame(start)?;
+    let Some(end) = keys.get(index + 1).filter(|_| start["tweenFrame"] == true) else {
+        return Ok(vec![first]);
+    };
+    first.frame = n(&start["fi"])?;
+    first.tween = Some(n(&start["twE"])?);
+    let mut second = sampled_frame(end)?;
+    second.frame = n(&end["fi"])?;
+    Ok(vec![first, second])
+}
+
 fn sample_bones(
     bones: &[Value],
     movement: &Value,
     at: f64,
+    shared_frame: Option<u32>,
 ) -> Result<Vec<SampledBone>, &'static str> {
     let mut names = BTreeMap::new();
     let mut sampled = Vec::with_capacity(bones.len());
@@ -67,14 +92,11 @@ fn sample_bones(
             .filter(|name| !name.is_empty())
             .map(|parent| names.get(parent).copied().ok_or("Unknown bone parent"))
             .transpose()?;
-        let frame = sample(&movement["timelines"][name]["frames"], at)?;
         sampled.push(SampledBone {
             parent,
             rest: transform(bone)?,
             display: display_index(&bone["dI"]),
-            frame: (!frame.is_null())
-                .then(|| sampled_frame(&frame))
-                .transpose()?,
+            keys: pose_keys(&movement["timelines"][name]["frames"], at, shared_frame)?,
         });
         names.insert(name, index);
     }
@@ -94,7 +116,9 @@ pub(crate) fn pose(armature: &Value, movement: &Value, elapsed: f64) -> Outcome 
     let bones = armature["ordered"]
         .as_array()
         .ok_or("Invalid armature bones")?;
-    let sampled = sample_bones(bones, movement, at)?;
+    let shared_frame =
+        (at.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&at)).then_some(at as u32);
+    let sampled = sample_bones(bones, movement, at, shared_frame)?;
     let input = sampled
         .iter()
         .map(|bone| {
@@ -102,8 +126,7 @@ pub(crate) fn pose(armature: &Value, movement: &Value, elapsed: f64) -> Outcome 
                 parent: bone.parent,
                 rest: bone.rest,
                 display: bone.display,
-                timeline: Timeline::new(bone.frame.as_slice())
-                    .map_err(|_| "Invalid animation timeline")?,
+                timeline: Timeline::new(&bone.keys).map_err(|_| "Invalid animation timeline")?,
             })
         })
         .collect::<Result<Vec<_>, &str>>()?;
@@ -111,7 +134,7 @@ pub(crate) fn pose(armature: &Value, movement: &Value, elapsed: f64) -> Outcome 
     let mut draw = Vec::new();
     for (index, (bone, pose)) in bones
         .iter()
-        .zip(shared_pose(&input, 0).map_err(|_| "Invalid armature pose")?)
+        .zip(shared_pose(&input, shared_frame.unwrap_or(0)).map_err(|_| "Invalid armature pose")?)
         .enumerate()
     {
         let Some(display_index) = pose.display else {

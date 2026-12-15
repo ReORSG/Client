@@ -25,14 +25,19 @@ fn matrix(v: &Value) -> Result<Matrix, &'static str> {
     Ok(transform(v)?.matrix().0)
 }
 pub use scene_logic::animation::easing;
-pub fn sample(frames: &Value, at: f64) -> Outcome {
-    let Some(frames) = frames.as_array().filter(|f| !f.is_empty()) else {
-        return Ok(Value::Null);
-    };
+fn active_key(frames: &[Value], at: f64) -> Result<usize, &'static str> {
     let mut index = 0;
     while index + 1 < frames.len() && n(&frames[index + 1]["fi"])? <= at {
         index += 1;
     }
+    Ok(index)
+}
+
+pub fn sample(frames: &Value, at: f64) -> Outcome {
+    let Some(frames) = frames.as_array().filter(|f| !f.is_empty()) else {
+        return Ok(Value::Null);
+    };
+    let index = active_key(frames, at)?;
     let a = &frames[index];
     let mut value = a.clone();
     let Some(b) = frames.get(index + 1).filter(|_| a["tweenFrame"] == true) else {
