@@ -86,7 +86,7 @@ def publication_version(commit, static_files, managed_inventory):
     return "build-" + hashlib.sha256(raw).hexdigest()
 
 
-def publish_build(root, source, document, validate_manifest, validate_assets=None, reserve_identity=None, *,
+def publish_build(root, source, document, validate_manifest, *, reserve_identity=None,
                   replace_policy=False):
     manifest = (json.dumps(document, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
     check_artifact_size(MANIFEST, len(manifest))
@@ -125,8 +125,6 @@ def publish_build(root, source, document, validate_manifest, validate_assets=Non
         for artifact in (*BOOTSTRAP_FILES.values(), "sw.js", "build-state.js", QUEST_RECOVERY_MODULE):
             if not (candidate / artifact).is_file():
                 raise ValueError("Build is missing a required publication artifact: " + artifact)
-        if validate_assets is not None:
-            validate_assets(marker)
         published = destination.exists()
         if published:
             for file in candidate.rglob("*"):

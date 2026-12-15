@@ -11,8 +11,6 @@ use std::{
     process::ExitCode,
 };
 
-mod published_scene_assets;
-
 fn permanent_gacha_blockers(catalog: &game_assets::Sources) -> BTreeMap<&str, &BTreeSet<String>> {
     catalog
         .gacha_blockers
@@ -30,21 +28,9 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
     let source = release_source::source(&source)?;
     let manifest =
         game_assets::manifest(&fs::read_to_string(root.join("game_assets_manifest.json"))?)?;
-    let scene_names = manifest
-        .files
-        .iter()
-        .filter(|entry| entry.kind == "scene_json")
-        .filter_map(|entry| published_scene_assets::scene_name(&entry.path))
-        .collect();
-    let missing_scenes = published_scene_assets::missing_feature_scenes(&scene_names, |feature| {
-        feature == "gacha_json" || manifest.files.iter().any(|entry| entry.kind == feature)
-    });
-    let mut scene_issues = Vec::new();
     let mut files = BTreeMap::new();
     for entry in &manifest.files {
-        let gacha_scene = entry.kind == "scene_json"
-            && published_scene_assets::scene_name(&entry.path) == Some("gacha");
-        if !gacha_scene && !game_assets::is_catalog_text(&entry.kind) {
+        if !game_assets::is_catalog_text(&entry.kind) {
             continue;
         }
         let bytes = fs::read(root.join(&entry.path[2..]))
@@ -59,13 +45,7 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
             .into());
         }
         let text = String::from_utf8(bytes).map_err(|error| format!("{}: {error}", entry.path))?;
-        if gacha_scene {
-            let scene = reorsg_client::ui::scene::Scene::parse(&text, "gacha")
-                .map_err(|error| format!("{}: {error}", entry.path))?;
-            scene_issues.extend(published_scene_assets::gacha_button_issues(&scene));
-        } else {
-            files.insert(entry.path.clone(), text);
-        }
+        files.insert(entry.path.clone(), text);
     }
     let (duplicates, invalid_csv) = master_diagnostics::inspect(&manifest, &files);
     if duplicates.is_empty() && invalid_csv.is_empty() {
@@ -80,20 +60,14 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
             })
             .collect();
         let gacha = permanent_gacha_blockers(&catalog);
-        if catalog.blockers.is_empty()
-            && quest.is_empty()
-            && gacha.is_empty()
-            && missing_scenes.is_empty()
-            && scene_issues.is_empty()
-        {
+        if catalog.blockers.is_empty() && quest.is_empty() && gacha.is_empty() {
             return Ok(true);
         }
         eprintln!("ビルドに含めるオフライン機能の配布データを検証できませんでした。");
         eprintln!(
             "{}",
             json!({"code":"offline_sources_invalid","commit_sha":source["commit_sha"],
-            "shared":catalog.blockers,"quests":quest,"gacha":gacha,"missing_scenes":missing_scenes,
-            "gacha_scene_issues":scene_issues})
+            "shared":catalog.blockers,"quests":quest,"gacha":gacha})
         );
         return Ok(false);
     }
@@ -105,8 +79,7 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
     eprintln!(
         "{}",
         json!({"code":if duplicates.is_empty() {"invalid_csv"} else {"duplicate_id"},
-            "commit_sha":source["commit_sha"], "groups":duplicates, "invalidCsv":invalid_csv,
-            "missing_scenes":missing_scenes,"gacha_scene_issues":scene_issues})
+            "commit_sha":source["commit_sha"], "groups":duplicates, "invalidCsv":invalid_csv})
     );
     Ok(false)
 }
@@ -160,9 +133,8 @@ fn main() -> ExitCode {
             eprintln!("公開用の統合Manifestを1つ指定してください。");
             return ExitCode::FAILURE;
         };
-        let dictionary = args.next();
         if args.next().is_some() {
-            eprintln!("統合Manifestと、必要に応じて辞書フォルダーを指定してください。");
+            eprintln!("公開用の統合Manifestを1つ指定してください。");
             return ExitCode::FAILURE;
         }
         return match fs::read_to_string(&path)
@@ -170,15 +142,6 @@ fn main() -> ExitCode {
             .and_then(|text| {
                 browser_policy::dispatch("distributedBuildManifest", &json!([text]))
                     .map_err(str::to_owned)
-            })
-            .and_then(|manifest| {
-                if let Some(root) = dictionary {
-                    let build = Path::new(&path)
-                        .parent()
-                        .ok_or("Invalid Build manifest path")?;
-                    published_scene_assets::verify(build, &manifest, Path::new(&root))?;
-                }
-                Ok(())
             }) {
             Ok(_) => ExitCode::SUCCESS,
             Err(error) => {

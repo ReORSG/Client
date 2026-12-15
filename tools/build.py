@@ -16,9 +16,7 @@ from publish_build import build_manifest, publication_version, publish_build, re
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
-SCENE_NAME = re.compile(r"[a-z][a-z0-9_]*", re.ASCII)
 ENTRY_SCENE = "title"
-INITIAL_PROGRESS_SCENE = "scene_downloading"
 SCENE_INDEX = "assets/scene/scene_index.json"
 RETIRED_IMPORT_MODULE = re.compile(
     r"data/(?:asset-(?:import|ready|repair|direct-placement)[\w-]*|pending-assets?[\w-]*"
@@ -34,11 +32,6 @@ IMPORT_MODULES = {
     "input/asset-import-directory.js",
 }
 
-class SceneInputError(ValueError):
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code = code
-
 def unique_object(pairs):
     result = {}
     for key, value in pairs:
@@ -52,60 +45,20 @@ def read_json(path):
     return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
 
 
-def scenes(source, *, write=True, destination=DIST):
-    if not source.is_dir():
-        raise SceneInputError("BUILD_SCENE_DIRECTORY_MISSING",
-                              f"画面データのフォルダーが見つかりません。指定先を確認してください。\n対象：{source}")
+def scenes(source, *, destination=DIST):
     entries = []
-    ids = set()
     target = destination / "assets" / "scene"
-    pending = []
-    mismatches = []
+    target.mkdir(parents=True, exist_ok=True)
     for path in sorted(source.glob("*.json")):
-        name = path.stem
-        if name == "scene_index" or not SCENE_NAME.fullmatch(name):
-            raise SceneInputError("BUILD_SCENE_FILENAME_INVALID", f"画面データのファイル名を確認してください。\n対象：{path.name}")
-        raw = path.read_bytes()
-        if len(raw) > 8_000_000:
-            raise SceneInputError("BUILD_SCENE_TOO_LARGE", f"画面データのサイズが上限を超えています。\n対象：{path.name}")
-        try:
-            data = json.loads(raw, object_pairs_hook=unique_object)
-        except ValueError as error:
-            raise SceneInputError("BUILD_SCENE_JSON_INVALID", f"画面データを読み込めませんでした。JSONの内容を確認してください。\n対象：{path.name}") from error
-        if (not isinstance(data, dict) or type(data.get("version")) is not int
-                or data["version"] != 2 or data.get("scene") != name):
-            mismatches.append(f"{path.name} (expected version=2, scene={name})")
+        if path.name == "scene_index.json":
             continue
-        assets = data.get("assets")
-        bgm = assets.get("bgm") if isinstance(assets, dict) else None
-        if not isinstance(bgm, dict):
-            raise SceneInputError(
-                "BUILD_SCENE_BGM_INVALID",
-                f"{path.name}: assets.bgm をJSONオブジェクトで指定してください。"
-                "BGM指定がない場合は空のオブジェクト {} を指定してください。"
-                "\nこの検査はScene JSONの設定が対象です。音源ファイルは不要です。",
-            )
+        name = path.stem
         # SceneID = big-endian integer of SHA-256(UTF-8(name))[0:6].
         scene_id = int.from_bytes(hashlib.sha256(name.encode("utf-8")).digest()[:6], "big")
-        if scene_id == 0 or scene_id in ids:
-            raise SceneInputError("BUILD_SCENE_ID_INVALID", f"画面データの識別子を確定できませんでした。\n対象：{path.name}")
-        ids.add(scene_id)
         entries.append({"scene_id": scene_id, "scene_name": name})
-        pending.append((path.name, raw))
-    if mismatches:
-        raise SceneInputError("BUILD_SCENE_METADATA_INVALID",
-                              "画面データの名前またはバージョンが一致しません。\n対象：" + "、".join(mismatches))
-    names = {item["scene_name"] for item in entries}
-    if ENTRY_SCENE not in names:
-        raise SceneInputError("BUILD_TITLE_MISSING", "タイトル画面のデータがありません。画面データのフォルダーに title.json を用意してください。")
-    if INITIAL_PROGRESS_SCENE not in names:
-        raise SceneInputError("BUILD_INITIAL_PROGRESS_SCENE_MISSING",
-                              f"初回準備画面のデータがありません。画面データのフォルダーに {INITIAL_PROGRESS_SCENE}.json を用意してください。")
-    if write:
-        target.mkdir(parents=True, exist_ok=True)
-        for name, raw in pending:
-            (target / name).write_bytes(raw)
+        shutil.copyfile(path, target / path.name)
     return entries
+
 
 def write_json(name, value, destination=DIST):
     (destination / name).parent.mkdir(parents=True, exist_ok=True)
@@ -217,14 +170,14 @@ def stage_scenes(managed, extra_scenes, scene_source):
                 and path.endswith(".json") and path != SCENE_INDEX):
             (scene_source / pathlib.PurePosixPath(path).name).write_bytes(raw)
     if extra_scenes is not None:
-        scenes(extra_scenes, write=False)
+        if not extra_scenes.is_dir():
+            raise ValueError("Scene input directory does not exist: " + str(extra_scenes))
         for path in extra_scenes.glob("*.json"):
             target = scene_source / path.name
             raw = path.read_bytes()
             if target.exists() and target.read_bytes() != raw:
                 raise ValueError("Scene が GameAssets の固定コミットと一致しません: " + path.name)
             target.write_bytes(raw)
-    scenes(scene_source, write=False)
 
 
 def copy_web_files(web_root, output):
@@ -257,23 +210,9 @@ def build_distribution_decoder(output):
     return [f"{directory}/distribution_decoder.js", f"{directory}/distribution_decoder_bg.wasm"]
 
 
-def validate_publication_manifest(path, dictionary=None):
-    with ExitStack() as scratch:
-        def expand(root, marker):
-            manifest = read_json(root / marker)
-            if "packages" not in manifest:
-                return root
-            output = pathlib.Path(scratch.enter_context(tempfile.TemporaryDirectory(prefix="reorsg-verified-", dir=ROOT)))
-            expand_packages(root, manifest, output)
-            shutil.copyfile(root / marker, output / marker)
-            return output
-
-        arguments = [str(path.resolve())]
-        if dictionary is not None:
-            arguments = [str((expand(path.parent, path.name) / path.name).resolve()),
-                         str(expand(dictionary, "asset_dictionary_manifest.json").resolve())]
-        subprocess.run(["cargo", "run", "--offline", "--locked", "--bin", "check-published-masters",
-                        "--", "--build-manifest", *arguments], cwd=ROOT, check=True)
+def validate_publication_manifest(path):
+    subprocess.run(["cargo", "run", "--offline", "--locked", "--bin", "check-published-masters",
+                    "--", "--build-manifest", str(path.resolve())], cwd=ROOT, check=True)
 
 
 def published_dictionary_root(root):
@@ -287,6 +226,8 @@ def published_dictionary_root(root):
     fixed = root / "dictionaries" / str(version)
     if (fixed / latest.name).read_bytes() != latest.read_bytes():
         raise ValueError("Latest and fixed dictionary manifests differ")
+    if "packages" in manifest:
+        expand_packages(fixed, manifest)
     return fixed
 
 
@@ -321,7 +262,7 @@ def main():
         parser.error(f"[BUILD_DIRECTORY_CHECK_FAILED] 配信先と素材入力のパスを安全に照合できませんでした。 {error}")
     scratch = ExitStack()
     try:
-        dictionary = published_dictionary_root(args.publication_root)
+        published_dictionary_root(args.publication_root)
         output = pathlib.Path(scratch.enter_context(
             tempfile.TemporaryDirectory(prefix="reorsg-build-", dir=ROOT)))
         configuration = runtime_configuration(args.api_config)
@@ -392,14 +333,8 @@ def main():
                 entry.update(size_bytes=actual["size_bytes"], sha256=actual["sha256"])
         generation = {**logical, **packed, "schema_version":4, "client_version":version, "client_build_id":identifier}
         publish_build(args.publication_root, output, generation, validate_publication_manifest,
-                      lambda path: validate_publication_manifest(path, dictionary),
-                      lambda document: reserve_build_identity(history / "publications", version, document),
+                      reserve_identity=lambda document: reserve_build_identity(history / "publications", version, document),
                       replace_policy=args.operator_config is not None)
-    except SceneInputError as error:
-        print(f"{error}\nエラーコード：{error.code}", file=sys.stderr)
-        if error.__cause__ is not None:
-            print(f"詳細：{error.__cause__}", file=sys.stderr)
-        return 1
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"テスト用ファイルを作成できませんでした。\nエラーコード：CLIENT_BUILD_FAILED\n詳細：{error}", file=sys.stderr)
         return 1

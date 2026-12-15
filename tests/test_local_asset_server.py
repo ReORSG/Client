@@ -151,7 +151,7 @@ class AssetRouting(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "must be imported locally"):
                 managed.prepare_repository(pathlib.Path("client"), pathlib.Path("assets"),
                                            None, None, build.unique_object)
-        self.assertEqual(git.call_count, 3)
+            self.assertEqual(git.call_count, 3)
 
     def test_explicit_character_fallback_enters_the_inventory_without_replacing_original(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -305,7 +305,7 @@ class AssetRouting(unittest.TestCase):
                 commit = "a" * 40
                 dictionary_commit = "b" * 40
                 with patch.object(server.subprocess, "check_output", side_effect=[
-                    commit + "\n", "scene/title.json\nscene/scene_downloading.json\n",
+                    commit + "\n",
                     dictionary_commit + "\n",
                 ]) as git:
                     with patch.object(server.subprocess, "run") as run:
@@ -314,12 +314,9 @@ class AssetRouting(unittest.TestCase):
                 (root / "unrelated.txt").write_text("user data", encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "空のフォルダー"):
                     server.verify_build_destination(args, root)
-            self.assertEqual(git.call_count, 3)
+            self.assertEqual(git.call_count, 2)
             self.assertEqual(git.call_args_list[0].args[0], ["git", "-C", str(client), "rev-parse", "HEAD:assets"])
             self.assertEqual(git.call_args_list[1].args[0],
-                ["git", "-C", str(client / "assets"), "ls-tree", "-r", "--name-only", commit, "--",
-                 "scene/title.json", "scene/scene_downloading.json"])
-            self.assertEqual(git.call_args_list[2].args[0],
                 ["git", "-C", str(client / "assets"), "rev-parse", "--verify", "HEAD^{commit}"])
             dictionary, build_call = (call.args[0] for call in run.call_args_list)
             self.assertEqual(dictionary[2:], [
@@ -328,11 +325,6 @@ class AssetRouting(unittest.TestCase):
             ])
             self.assertEqual(build_call[2:], ["--publication-root", str(root)])
             self.assertTrue(all(call.kwargs["check"] for call in run.call_args_list))
-            with patch.object(server.subprocess, "check_output", side_effect=[commit + "\n", "scene/title.json\n"]):
-                with patch.object(server.subprocess, "run") as run:
-                    with self.assertRaisesRegex(ValueError, r"scene/scene_downloading\.json"):
-                        server.prepare_build(args, root)
-                    run.assert_not_called()
 
     def test_automatic_dictionary_version_preserves_the_previous_generation(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -418,18 +410,17 @@ class AssetRouting(unittest.TestCase):
             self.assertIn(str(identifier).encode("ascii"), (root / "sw.js").read_bytes())
             self.assertEqual(files, build.static_file_entries(root, ["index.html", "sw.js"]))
 
-    def test_distribution_requires_the_initial_progress_scene_definition(self):
+    def test_scene_collection_generates_index_entries_and_preserves_source_bytes(self):
         with tempfile.TemporaryDirectory() as temporary:
-            source = pathlib.Path(temporary)
-            (source / "title.json").write_text(
-                '{"version":2,"scene":"title","assets":{"bgm":{}}}', encoding="utf-8")
-            with self.assertRaises(build.SceneInputError) as missing:
-                build.scenes(source, write=False)
-            self.assertEqual(missing.exception.code, "BUILD_INITIAL_PROGRESS_SCENE_MISSING")
-            (source / "scene_downloading.json").write_text(
-                '{"version":2,"scene":"scene_downloading","assets":{"bgm":{}}}', encoding="utf-8")
-            self.assertEqual([entry["scene_name"] for entry in build.scenes(source, write=False)],
-                             ["scene_downloading", "title"])
+            root = pathlib.Path(temporary)
+            source = root / "scenes"
+            source.mkdir()
+            # Scene content is validated by the authoring tool, not by collection.
+            raw = b'{"scene":"fixture"}\r\n'
+            (source / "home.json").write_bytes(raw)
+            self.assertEqual(build.scenes(source, destination=root / "output"),
+                             [{"scene_name":"home", "scene_id":0x4ea140588150}])
+            self.assertEqual((root / "output/assets/scene/home.json").read_bytes(), raw)
 
     def test_static_manifest_uses_version_prefix_and_root_relative_paths(self):
         self.assertEqual(build.client_build_id("abc"), 0xba7816bf8f01)
@@ -567,10 +558,10 @@ class AssetRouting(unittest.TestCase):
             self.assertFalse((root / "builds/7").exists())
 
             def reject(_):
-                raise ValueError("missing dependency")
+                raise ValueError("invalid publication manifest")
 
-            with self.assertRaisesRegex(ValueError, "missing dependency"):
-                build.publish_build(root, source, document, lambda _: None, reject, reservations.append)
+            with self.assertRaisesRegex(ValueError, "invalid publication manifest"):
+                build.publish_build(root, source, document, reject, reserve_identity=reservations.append)
             self.assertEqual(reservations, [])
             self.assertFalse((root / "static_manifest.json").exists())
             worker = source / "sw.js"

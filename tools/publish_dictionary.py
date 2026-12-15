@@ -175,7 +175,7 @@ def publish_files(output, version, data, files, previous_manifest):
             fixed_build = output / "builds" / str(identifier) / current_build.name
             if fixed_build.read_bytes() != raw_build:
                 raise ValueError("Latest and fixed Client Build manifests differ")
-            validate_publication_manifest(fixed_build, staged)
+            validate_publication_manifest(fixed_build)
         if destination.exists():
             if (destination / MANIFEST).read_bytes() != data or any(
                     (destination / path).read_bytes() != raw for path, raw in files):
