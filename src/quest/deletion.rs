@@ -181,11 +181,15 @@ pub fn prepare(
     if economic && state.is_null() {
         return Err("Offline economy is not initialized");
     }
-    if selected.contains("history") {
-        require_defeat_history_ready(state, selection)?;
-    }
     // Validate selected economic fields before showing a confirmation, without mutating the source.
     let mut preview = state.clone();
+    if selected.contains("history") {
+        require_defeat_history_ready(state, selection)?;
+        super::progress::clear_defeated_story_return_for_history(
+            &mut preview,
+            counter(&control["generation"])?,
+        )?;
+    }
     let items = selected_items(state, &selected, &selection["masterItemIds"])?;
     if economic {
         apply_economy(&mut preview, &selected, &items)?;
@@ -264,7 +268,7 @@ pub fn commit(
             super::progress::clear_defeated_story_return_for_history(
                 &mut state,
                 counter(&control["generation"])?,
-            );
+            )?;
         }
         let items = selected_items(&state, &selected, &confirmed["selection"]["masterItemIds"])?;
         apply_economy(&mut state, &selected, &items)?;
