@@ -1,6 +1,6 @@
 # オフライン版の未確定事項
 
-確認した仕様は `c6aa4a0`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
+確認した仕様は `97814c7`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
 
 ## 仕様から判断できない事項
 
@@ -40,7 +40,7 @@ GameAssets `4678205` で HTTPS テスト用の配布ビルドを確認しまし�
 
 | 項目 | 確認したいこと |
 | --- | --- |
-| ガチャの実Sceneと通し抽選 | ガチャの正式4ボタンは登録名から直接抽選へ接続しました。固定 GameAssets の Scene と排出テーブルを使用した通し抽選・所持反映は検証が残っています。 [ガチャ仕様](../../Specifications/specification/game/gacha.md) [Scene遷移](../../Specifications/design/client/scene_transition.md) |
+| ガチャの実Sceneと通し抽選 | 正式3ボタンを登録名から直接抽選へ接続し、騎士ポイントの回数・費用を受付時と確定時に再照合します。固定 GameAssets の Scene と排出テーブルを使用した通し抽選・所持反映は検証が残っています。 [ガチャ仕様](../../Specifications/specification/game/gacha.md) [Scene遷移](../../Specifications/design/client/scene_transition.md) |
 | Questの画面と演出 | 通常起動からRegistryを適用します。編成保存・Quest開始・報酬受取への接続には、実Sceneの固定ボタン・遷移・条件名と業務処理の対応、および条件の意味が必要です。戦闘フィールドと効果のレイヤー・座標変換、同名候補があるSkill効果・SE等の正式な参照も実データで確認します。 [Quest画面](../../Specifications/design/client/quest_scene.md) [Scene遷移](../../Specifications/design/client/scene_transition.md) |
 | Quest・Formationの本番データ | Questの本番配布Path、採用する実在話とIDの一意性、実ボタン・既知Action・出撃Sceneの対応と到達性、Wave・敵・報酬の参照先、およびFormation CSVの実配布URL・レコード・SHA-256を照合する必要があります。 [未確定の外部入力](../../Specifications/design/programming/undecided.md) |
 | 独立辞書とBuildの互換性 | 独立辞書Manifestと10辞書の実配布物でSize・Raw SHA-256・Schemaを照合し、対象Buildとの互換性と、不一致時に旧Activeを保持する動作を確認する必要があります。 [配布世代](../../Specifications/design/programming/client/distribution_generations.md) |
