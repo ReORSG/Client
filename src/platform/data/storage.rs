@@ -1,6 +1,18 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn renew_offline_story_viewing(state: &str, previous: &str, target: &str) -> String {
+    let result = (|| {
+        let mut economy = crate::serialization::json::parse_value(state)?;
+        let target = crate::serialization::json::parse(target)?;
+        let completed =
+            crate::quest::progress::renew_story_viewing_request(&mut economy, previous, target)?;
+        Ok(serde_json::json!({"state":economy,"completed":completed}))
+    })();
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
 pub fn bind_story_checkpoint_candidate(
     state: &str,
     generation: &str,

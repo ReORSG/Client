@@ -158,6 +158,17 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let mut in_progress = pending;
     assert!(cancel_completed_story_viewing(&mut in_progress, &target(), false).is_err());
     let completed = viewing.clone();
+    use reorsg_client::quest::progress::renew_story_viewing_request;
+    let mut renewal = completed.clone();
+    let mut new_target = target();
+    new_target.request_id = "view-2".into();
+    new_target.party_id = 2;
+    assert_eq!(
+        renew_story_viewing_request(&mut renewal, "view-1", new_target),
+        Ok(true)
+    );
+    assert!(complete_story_viewing(&mut renewal, &target()).is_err());
+    assert_eq!(renewal["story_viewing_pending"]["target"]["party_id"], 2);
     use reorsg_client::quest::progress::{
         bind_story_viewing_checkpoint, bind_story_viewing_run, clear_story_viewing_after_start,
     };

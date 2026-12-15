@@ -174,6 +174,29 @@ pub fn story_viewing_recovery(economy: &Value, generation: u64) -> Result<Value,
     serde_json::to_value(journal).map_err(|error| error.to_string())
 }
 
+/// Replace the expired request after the caller has revalidated admission and storage.
+pub fn renew_story_viewing_request(
+    economy: &mut Value,
+    previous_request: &str,
+    target: StoryViewingTarget,
+) -> Result<bool, String> {
+    let journal = story_viewing_recovery(economy, target.generation)?;
+    let mut journal: StoryViewingJournal = serde_json::from_value(journal)
+        .map_err(|_| "再開できるストーリー閲覧の復旧記録がありません。")?;
+    if !target.is_valid()
+        || journal.target.request_id != previous_request
+        || target.request_id == previous_request
+        || target.sid != journal.target.sid
+        || (!journal.completed && target.party_id != journal.target.party_id)
+    {
+        return Err("ストーリー閲覧の再開要求と復旧記録が一致しません。".into());
+    }
+    journal.target = target;
+    journal.candidate_run_id = None;
+    economy[STORY_JOURNAL] = serde_json::to_value(&journal).map_err(|error| error.to_string())?;
+    Ok(journal.completed)
+}
+
 impl StoryViewingTarget {
     fn is_valid(&self) -> bool {
         use crate::serialization::value::MAX_SAFE_INTEGER;

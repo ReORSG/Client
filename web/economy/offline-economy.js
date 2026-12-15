@@ -169,6 +169,21 @@ function writeStoryViewing(runLease, economyLease, target, isCurrentStory, prepa
     }))));
 }
 
+export function renewStoryViewing(runLease, economyLease, previous, target, isCurrentStory) {
+  return runLease.perform(() => economyLease.perform(() => boundary(() =>
+    withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
+      if (await hasQuestCheckpointEvidence()) throw new Error("クエストの保存を先に復旧してください。");
+      return offlineTransaction((state, control) => {
+        deletionPolicy("guard", control, target.generation);
+        if (!isCurrentStory(target)) throw new Error("ストーリーの再開操作が更新されました。");
+        const result = JSON.parse(rustCore().renew_offline_story_viewing(
+          JSON.stringify(state ?? null), previous, JSON.stringify(target)));
+        if (!result.ok) throw new Error(result.error);
+        return {state:result.value.state, answer:result.value.completed};
+      }, true);
+    }))));
+}
+
 export async function readStoryViewingRecovery(questRecovery) {
   if (!questRecovery.ok) return questRecovery;
   if (questRecovery.value.kind !== "home") return ok(null);
