@@ -75,7 +75,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
         if (activeBuild === expected) show(`${task} ${complete}/${total}（Build ${candidate.id}）`);
       }, {signal}));
       const stage = result.ok ? result.value : result;
-      if (activeBuild !== expected || signal.aborted || !manual && !await automaticUpdatesEnabled()) return;
+      if (!manual && !await automaticUpdatesEnabled() || activeBuild !== expected || signal.aborted) return;
       if (stage.nextCandidate) {
         candidate = stage.nextCandidate;
         continue;
@@ -100,11 +100,12 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
 
   async function inspect(manual, expected, startupChecks, acceptDictionary, signal) {
     const checked = startupChecks ?? await Promise.all(updateManifestChecks(expected, manual, signal));
-    if (activeBuild !== expected || signal.aborted || !manual && !await automaticUpdatesEnabled()) return;
+    if (!manual && !await automaticUpdatesEnabled() || activeBuild !== expected || signal.aborted) return;
     const [revision, policy, dictionary] = checked;
     const workerCheck = boundary(async () => {
       const registration = await navigator.serviceWorker?.getRegistration();
-      if (registration && !signal.aborted && (manual || await automaticUpdatesEnabled())) await registration.update();
+      if (registration && (manual || await automaticUpdatesEnabled()) &&
+          activeBuild === expected && !signal.aborted) await registration.update();
     });
     if (!manual && dictionary?.ok && dictionary.value.release) acceptDictionary(dictionary.value.release);
     if (policy?.ok && policy.value.ok) {

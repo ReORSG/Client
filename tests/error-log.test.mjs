@@ -1388,6 +1388,7 @@ test("startup update discovery expires and aborts its requests without waiting f
   });
   const signals = [];
   let onPageShow;
+  let readUpdatePreference = async () => new Blob(["auto_update: true\n"]);
   const mocks = {
     window:{isSecureContext:true,addEventListener(type,callback) {
       if (type === "pageshow") onPageShow = callback;
@@ -1400,7 +1401,7 @@ test("startup update discovery expires and aborts its requests without waiting f
         async getDirectoryHandle() { return {
           async getFileHandle(name) {
             if (name !== "config_cfg_override.yaml") throw new DOMException("Missing", "NotFoundError");
-            return {async getFile() { return new Blob(["auto_update: true\n"]); }};
+            return {getFile:() => readUpdatePreference()};
           },
         }; },
       }; }},
@@ -1447,6 +1448,22 @@ test("startup update discovery expires and aborts its requests without waiting f
 
   let sendHeaders;
   let body;
+  globalThis.fetch = async () => new Response(null, {status:503});
+  let startPreferenceRead, finishPreferenceRead;
+  const readingPreference = new Promise(resolve => { startPreferenceRead = resolve; });
+  readUpdatePreference = () => new Promise(resolve => {
+    finishPreferenceRead = resolve;
+    startPreferenceRead();
+  });
+  const superseded = startStartupManifestRequest();
+  const supersededResult = discoverStartupUpdates(active, superseded);
+  await readingPreference;
+  superseded.cancel();
+  globalThis.fetch = () => assert.fail("superseded discovery issued a follow-up request");
+  finishPreferenceRead(new Blob(["auto_update: true\n"]));
+  assert.deepEqual(await supersededResult, [null,null,null]);
+  readUpdatePreference = async () => new Blob(["auto_update: true\n"]);
+
   globalThis.fetch = () => new Promise(resolve => { sendHeaders = resolve; });
   const request = startStartupManifestRequest();
   now += 2499;
