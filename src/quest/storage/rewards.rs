@@ -259,15 +259,15 @@ fn finalized_episode_points<'a>(
     result: &'a Value,
     state: &Value,
 ) -> Result<Option<&'a Map<String, Value>>, &'static str> {
-    let Some(points) = result.get("episode_pt_by_character_id") else {
-        return Ok(None);
-    };
-    let awarded = episode_points(points)?;
-    if awarded.is_empty() {
-        return Ok(None);
+    let awarded = result
+        .get("episode_pt_by_character_id")
+        .map(episode_points)
+        .transpose()?
+        .filter(|points| !points.is_empty());
+    if awarded.is_some() || state.get("episode_pt_by_character_id").is_some() {
+        episode_points(&state["episode_pt_by_character_id"])?;
     }
-    episode_points(&state["episode_pt_by_character_id"])?;
-    Ok(Some(awarded))
+    Ok(awarded)
 }
 
 fn apply_finalized_amounts(
