@@ -303,6 +303,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const preparedGameData = await prepareStartupGameData({
     gameAssets, files: distribution.value.files, readScene: (name, readSignal) => distribution.value.readScene(name, readSignal),
     sceneIndex, activeBuild:versioned, wasm, recoveryAssets, hasSource: source !== null, networkOnly, pendingDeletion, firstConnection,
+    distributionPublication:distribution.value.publication, distributionFailures:distribution.value.publicationFailures,
     signal, startupDownloadCancel,
     onProgress:firstConnection ? (task, complete, total, bytes) => startupTask(signal, task, complete, total, bytes) : reportProgress,
   });

@@ -121,6 +121,11 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     if (stageRevision) return completeStagedRevision(stagingCache, manifestUrl, verified.value, unavailable);
     const distribution = {...manifest, ...readStagedDistributionMetadata(staged),
       clientVersion:versioned ? identity.client_version : null, readScene, repairScene};
+    if (activeBuild) {
+      // Stored files = manifest entries − unavailable entries.
+      distribution.publication = {stored:manifest.files.length - unavailable.size, total:manifest.files.length};
+      distribution.publicationFailures = [...unavailable.values()];
+    }
     if (reuseActive) {
       if (activeBuild) {
         const restored = await restoreActiveManifestFile(activeBuild, manifestPath, manifestBytes, signal);

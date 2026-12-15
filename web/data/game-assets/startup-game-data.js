@@ -94,10 +94,17 @@ export async function checkInitialSceneResourceFiles(sceneIndex, files, readScen
   return ok(null);
 }
 
+function incompleteInitialDistribution(publication, failures = []) {
+  const cause = failures.find(failure => failure.reason === "writer_stop_unconfirmed") ?? failures[0];
+  const message = "初回準備に必要な配布ファイルの保存が完了していません。";
+  return {...(cause ?? fail(message)), exception:cause?.exception, setup:true, publication, failures,
+    startupCode:"INITIAL_GAME_DATA_INCOMPLETE", startupMessage:message};
+}
+
 export async function prepareStartupGameData({
   gameAssets, files, readScene, sceneIndex, activeBuild, wasm, recoveryAssets, hasSource, networkOnly,
   pendingDeletion, firstConnection, signal, startupDownloadCancel, onProgress,
-  onVerifiedInitial,
+  onVerifiedInitial, distributionPublication, distributionFailures,
 }) {
   let initiallyPrepared = null;
   let initialResources = null;
@@ -124,13 +131,10 @@ export async function prepareStartupGameData({
     const publication = initiallyPrepared?.publication;
     if (firstConnection) {
       if (initiallyPrepared?.ok === false) return {...initiallyPrepared, setup:true};
-      if (publication && publication.stored !== publication.total) {
-        const failures = initiallyPrepared.failures ?? [];
-        const cause = failures.find(failure => failure.reason === "writer_stop_unconfirmed") ?? failures[0];
-        const message = "初回準備に必要な配布ファイルの保存が完了していません。";
-        return {...(cause ?? fail(message)), exception:cause?.exception, setup:true, publication, failures,
-          startupCode:"INITIAL_GAME_DATA_INCOMPLETE", startupMessage:message};
-      }
+      if (distributionPublication && distributionPublication.stored !== distributionPublication.total)
+        return incompleteInitialDistribution(distributionPublication, distributionFailures);
+      if (publication && publication.stored !== publication.total)
+        return incompleteInitialDistribution(publication, initiallyPrepared.failures);
       const dictionary = await recoveryAssets.assetImportDictionaryGeneration();
       initialResources = trackInitialResources(recoveryAssets, signal);
       initialResources.registerAssetCheck(async () => {
