@@ -168,6 +168,10 @@ const GROUP_FACTOR: u32 = 1_000;
 pub const MIN_NORMAL_QUEST_ID: u32 = 1_000_000;
 const MAX_NORMAL_QUEST_ID: u32 = 9_999_999;
 
+pub(crate) fn has_supported_quest_id_format(id: u32) -> bool {
+    id < MIN_NORMAL_QUEST_ID || NormalQuestNumber::from_id(id).is_some()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum NormalQuestKind {

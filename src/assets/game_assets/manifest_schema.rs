@@ -195,8 +195,7 @@ pub fn quest_id(path: &str) -> Result<u32, String> {
         .and_then(|path| path.strip_suffix(".json"))
         .ok_or("invalid_quest_path")?;
     let id = crate::serialization::json::canonical_u32(id)?;
-    use crate::quest::categories::{MIN_NORMAL_QUEST_ID, NormalQuestNumber};
-    if id >= MIN_NORMAL_QUEST_ID && NormalQuestNumber::from_id(id).is_none() {
+    if !crate::quest::categories::has_supported_quest_id_format(id) {
         return Err("invalid_normal_quest_id".into());
     }
     Ok(id)

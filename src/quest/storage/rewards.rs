@@ -76,9 +76,11 @@ fn validate_gold_breakdown(value: Option<&Value>) -> Result<(), &'static str> {
 
 pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static str> {
     let run = count(&a[0]).ok_or("不正なQuest結果です")?;
-    if run >= integer(&state["next_run_id"]).ok_or("不正なQuest結果です")?
-        || integer(&a[1]).is_none_or(|v| v > u64::from(u32::MAX))
-    {
+    let quest_id = a[1]
+        .as_u64()
+        .and_then(|id| u32::try_from(id).ok())
+        .ok_or("不正なQuest結果です")?;
+    if run >= integer(&state["next_run_id"]).ok_or("不正なQuest結果です")? {
         return Err("不正なQuest結果です");
     }
     let key = run.to_string();
@@ -116,6 +118,9 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
     }
     if run_is_applied {
         return Err("Quest result was deleted; this Run is already applied");
+    }
+    if !crate::quest::categories::has_supported_quest_id_format(quest_id) {
+        return Err("不正なQuest結果です");
     }
     if super::pending(state)? {
         return Err("A prior Quest reward must be confirmed");
