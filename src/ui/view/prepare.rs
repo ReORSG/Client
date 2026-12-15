@@ -116,7 +116,8 @@ impl View {
         model["matrix"] = if kind == "background" {
             json!([1, 0, 0, 1, 0, 0])
         } else if kind == "window" {
-            // Window geometry applies axis scale to the nine-slice extent before rotation and reflection.
+            scene_geometry::validate_window(data)?;
+            // Window geometry consumes axis scale before rotation and reflection.
             scene_geometry::dispatch("windowTransform", &json!([data]))?
         } else {
             scene_geometry::dispatch("transform", &json!([data]))?

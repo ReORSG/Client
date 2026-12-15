@@ -139,6 +139,37 @@ fn scaled_window_reflows_patches_and_uses_the_same_extent_for_hit_testing() {
         shrunk["sx"] = json!(invalid);
         assert!(dispatch("windowGeometry", &json!([image, shrunk])).is_err());
     }
+    let mut sliced = data.clone();
+    sliced["uv"] = json!({"u0":0.1,"v0":0.25,"u1":0.6,"v1":0.75});
+    sliced["fill"] = json!("repeat");
+    for (mode, edges, tile_axis, stretch_axis, ratio) in [
+        (
+            "horizontal",
+            json!({"left":10,"right":10,"top":0,"bottom":0}),
+            "repeatX",
+            "repeatY",
+            380.0 / 30.0,
+        ),
+        (
+            "vertical",
+            json!({"left":0,"right":0,"top":10,"bottom":10}),
+            "repeatY",
+            "repeatX",
+            60.0 / 20.0,
+        ),
+    ] {
+        sliced["slice_mode"] = json!(mode);
+        sliced["slice"] = edges;
+        let geometry = dispatch("windowGeometry", &json!([image, sliced])).unwrap();
+        let patches = geometry["patches"].as_array().unwrap();
+        assert_eq!(patches.len(), 3);
+        assert_eq!(patches[0]["u0"], 0.1);
+        assert_eq!(patches[0]["v0"], 0.25);
+        assert_eq!(patches[1][tile_axis], ratio);
+        assert_eq!(patches[1][stretch_axis], 1.0);
+    }
+    sliced["slice_mode"] = json!("horizontal");
+    assert!(dispatch("windowGeometry", &json!([image, sliced])).is_err());
     let node = json!({"matrix":matrix,"geometry":geometry});
     let view = dispatch("viewport", &json!([1280, 720, {}])).unwrap();
     let origin = json!({"left":0,"top":0});

@@ -113,12 +113,9 @@ fn viewport(width: f64, height: f64, inset: &Value) -> Outcome {
         "width":game_width,"height":game_height}))
 }
 
-fn image(image: &Value, data: &Value) -> Outcome {
-    let default = json!({"u0":0.0,"v0":0.0,"u1":1.0,"v1":1.0});
-    let uv = if data["uv"].is_null() {
-        &default
-    } else {
-        &data["uv"]
+fn uv_rect(uv: Option<&Value>) -> Result<[f64; 4], &'static str> {
+    let Some(uv) = uv else {
+        return Ok([0.0, 0.0, 1.0, 1.0]);
     };
     let u0 = num(&uv["u0"])?;
     let u1 = num(&uv["u1"])?;
@@ -127,6 +124,11 @@ fn image(image: &Value, data: &Value) -> Outcome {
     if u0 < 0.0 || v0 < 0.0 || u1 > 1.0 || v1 > 1.0 || u1 <= u0 || v1 <= v0 {
         return Err("scene_definition_error: invalid UV");
     }
+    Ok([u0, v0, u1, v1])
+}
+
+fn image(image: &Value, data: &Value) -> Outcome {
+    let [u0, v0, u1, v1] = uv_rect(data.get("uv").filter(|uv| !uv.is_null()))?;
     // Selected image extent = texture dimensions * normalized UV span.
     let width = num(&image["width"])? * (u1 - u0);
     let height = num(&image["height"])? * (v1 - v0);
@@ -151,41 +153,78 @@ fn background(image: &Value) -> Outcome {
     ]}))
 }
 
+const INVALID_SLICE: &str = "scene_definition_error: invalid slice";
+
+struct WindowDimensions {
+    output: [f64; 2],
+    edges: [[f64; 2]; 2],
+}
+
+pub(crate) fn validate_window(data: &Value) -> Result<(), &'static str> {
+    window_dimensions(data).map(drop)
+}
+
+fn window_dimensions(data: &Value) -> Result<WindowDimensions, &'static str> {
+    uv_rect(data.get("uv"))?;
+    let size = [num(&data["size"]["width"])?, num(&data["size"]["height"])?];
+    let edges = [
+        [num(&data["slice"]["left"])?, num(&data["slice"]["right"])?],
+        [num(&data["slice"]["top"])?, num(&data["slice"]["bottom"])?],
+    ];
+    let split = match data.get("slice_mode").map(Value::as_str) {
+        None | Some(Some("nine")) => [true, true],
+        Some(Some("horizontal")) => [true, false],
+        Some(Some("vertical")) => [false, true],
+        _ => return Err(INVALID_SLICE),
+    };
+    if !matches!(data["fill"].as_str(), Some("repeat" | "stretch"))
+        || data["alpha"] != "source"
+        || data.get("source").is_some()
+    {
+        return Err(INVALID_SLICE);
+    }
+    let mut output = [0.0; 2];
+    for (axis, key) in ["sx", "sy"].into_iter().enumerate() {
+        let [first, last] = edges[axis];
+        let minimum = first + last + 1.0;
+        let scale = data.get(key).map_or(Ok(1.0), num)?;
+        // Destination extent = round_ties_even(authored extent * axis scale).
+        output[axis] = (size[axis] * scale).round_ties_even();
+        if edges[axis].iter().any(|edge| {
+            if split[axis] {
+                *edge < 1.0 || edge.fract() != 0.0
+            } else {
+                *edge != 0.0
+            }
+        }) || size[axis].fract() != 0.0
+            || !(minimum..=8192.0).contains(&size[axis])
+            || !output[axis].is_finite()
+            || output[axis] < minimum
+        {
+            return Err(INVALID_SLICE);
+        }
+    }
+    Ok(WindowDimensions { output, edges })
+}
+
 fn window(image: &Value, data: &Value) -> Outcome {
-    let authored_width = num(&data["size"]["width"])?;
-    let authored_height = num(&data["size"]["height"])?;
-    let scale = |key| data.get(key).map_or(Ok(1.0), num);
-    // Destination extent = round_ties_even(authored extent * axis scale).
-    let width = (authored_width * scale("sx")?).round_ties_even();
-    let height = (authored_height * scale("sy")?).round_ties_even();
-    let left = num(&data["slice"]["left"])?;
-    let right = num(&data["slice"]["right"])?;
-    let top = num(&data["slice"]["top"])?;
-    let bottom = num(&data["slice"]["bottom"])?;
+    let WindowDimensions {
+        output: [width, height],
+        edges: [[left, right], [top, bottom]],
+    } = window_dimensions(data)?;
     let iw = num(&image["width"])?;
     let ih = num(&image["height"])?;
-    if [authored_width, authored_height, left, right, top, bottom]
-        .iter()
-        .any(|v| *v <= 0.0 || v.fract() != 0.0)
-        || authored_width > 8192.0
-        || authored_height > 8192.0
-        || left + right >= iw
-        || top + bottom >= ih
-        || authored_width < left + right + 1.0
-        || authored_height < top + bottom + 1.0
-        || !width.is_finite()
-        || !height.is_finite()
-        || width < left + right + 1.0
-        || height < top + bottom + 1.0
-        || !matches!(data["fill"].as_str(), Some("repeat" | "stretch"))
-        || data["alpha"] != "source"
-        || !data["source"].is_null()
-        || !data["uv"].is_null()
-    {
-        return Err("scene_definition_error: invalid nine-slice");
+    let [u0, v0, u1, v1] = uv_rect(data.get("uv"))?;
+    // Source edges are restored individually to integer pixels using nearest-even rounding.
+    let x0 = (u0 * iw).round_ties_even();
+    let x1 = (u1 * iw).round_ties_even();
+    let y0 = (v0 * ih).round_ties_even();
+    let y1 = (v1 * ih).round_ties_even();
+    if x1 - x0 < left + right + 1.0 || y1 - y0 < top + bottom + 1.0 {
+        return Err(INVALID_SLICE);
     }
-    let xs = [0.0, left, iw - right, iw];
-    let ys = [0.0, top, ih - bottom, ih];
+    let xs = [x0, x0 + left, x1 - right, x1];
+    let ys = [y0, y0 + top, y1 - bottom, y1];
     let dx = [0.0, left, width - right, width];
     let dy = [0.0, top, height - bottom, height];
     let repeat = data["fill"] == "repeat";
@@ -195,13 +234,18 @@ fn window(image: &Value, data: &Value) -> Outcome {
             // Patch extent is the difference of adjacent edges; UV = source edge / texture extent.
             let sw = xs[col + 1] - xs[col];
             let sh = ys[row + 1] - ys[row];
+            if sw == 0.0 || sh == 0.0 {
+                continue;
+            }
             let dw = dx[col + 1] - dx[col];
             let dh = dy[row + 1] - dy[row];
+            let tile_x = repeat && col == 1 && left > 0.0;
+            let tile_y = repeat && row == 1 && top > 0.0;
             // Repetition count = destination extent / source tile extent; one quad per patch.
             patches.push(json!({"x":dx[col],"y":dy[row],"width":dw,"height":dh,
             "u0":xs[col]/iw,"v0":ys[row]/ih,"u1":xs[col+1]/iw,"v1":ys[row+1]/ih,
-            "repeatX":if repeat && col==1 {dw/sw} else {1.0},
-            "repeatY":if repeat && row==1 {dh/sh} else {1.0},"tiled":repeat}));
+            "repeatX":if tile_x {dw/sw} else {1.0},
+            "repeatY":if tile_y {dh/sh} else {1.0},"tiled":repeat}));
         }
     }
     Ok(json!({"width":width,"height":height,"patches":patches}))
