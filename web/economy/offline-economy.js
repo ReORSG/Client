@@ -304,6 +304,12 @@ export async function persistInitialOwnership(mode, expectedGeneration, isPrepar
     await synchronizeInitialQuestParties(journal.parties);
     const synchronized = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, expectedGeneration);
+      if (state?.initial_party_pending === undefined)
+        throw new Error("同期した初回配布の保存記録が見つかりません。");
+      const current = validatedJournal(state);
+      if (JSON.stringify(current.inventory) !== JSON.stringify(journal.inventory) ||
+          JSON.stringify(current.parties) !== JSON.stringify(journal.parties))
+        throw new Error("初回配布の同期中に保存データが変更されました。");
       delete state.initial_party_pending;
       return {state, answer:true};
     }, true, recovery);
