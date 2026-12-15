@@ -89,9 +89,10 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
     validate_gold_breakdown(breakdown)?;
     let gross_episode = episode_points(episode)?;
     reward_totals(&a[2], &a[3], gold)?;
-    let existing = &state["results"][&key];
-    if !existing.is_null() {
-        if existing["outcome"] == "defeat"
+    if let Some(existing) = results(state)?.get(&key) {
+        if existing["quest_run_id"] != run
+            || existing["result_finalized"] != true
+            || existing["outcome"] == "defeat"
             || existing["quest_id"] != a[1]
             || existing["fixed_rewards"] != a[2]
             || existing["drops"] != a[3]
@@ -100,12 +101,14 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
         {
             return Err("確定済み結果と一致しません");
         }
+        validate_history_reward(existing)?;
+        let received = existing["reward_applied"] == true;
+        if applied(state, run)? != received || (received && !quest_cleared(state, &a[1])?) {
+            return Err("Quest result does not match the applied Run ledger or clear flag");
+        }
         let stored = existing.get("episode_pt_by_character_id").unwrap_or(&empty);
         // After receipt, the caller must replay the stored award because the cumulative points changed.
-        if stored != episode
-            && (existing["reward_applied"] == true
-                || *stored != capped_episodes(state, gross_episode)?)
-        {
+        if stored != episode && (received || *stored != capped_episodes(state, gross_episode)?) {
             return Err("確定済み結果と一致しません");
         }
         return Ok(existing.clone());
