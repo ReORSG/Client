@@ -5,19 +5,22 @@ import {acquireQuestLease} from "./quest-storage.js";
 export async function retrySavedQuest(context, expectedDigest, current = () => true, beforeAllocation) {
   const expired = () => fail("クエストの再挑戦操作が更新されました。");
   if (!current()) return expired();
+  const marker = context.readMarker();
   const acquired = await acquireQuestLease();
   if (!acquired.ok) return acquired;
   const storage = acquired.value;
   const attempt = await boundary(async () => {
     if (!current()) return expired();
+    if (marker !== context.readMarker()) return fail(QUEST_DATA_CHANGED);
     const saved = await storage.recoveryState({continueFromDigest:expectedDigest});
+    if (!current()) return expired();
+    if (marker !== context.readMarker()) return fail(QUEST_DATA_CHANGED);
     if (!saved.ok) return saved;
     if (!["defeat_confirmation", "paid_continue"].includes(saved.value.kind) ||
         saved.checkpointDigest !== expectedDigest)
       return fail("再挑戦する保存データが更新されました。");
-    if (!current()) return expired();
     return saveQuestRetry(context, storage, {...saved.value.result, party:saved.value.party},
-      context.readMarker(), current, beforeAllocation);
+      marker, current, beforeAllocation);
   });
   const retried = attempt.ok ? attempt.value : attempt;
   if (retried.ok) return ok({wave:retried.value, storage});
