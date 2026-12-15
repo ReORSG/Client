@@ -3377,6 +3377,10 @@ test("startup recovery stays available when storage initialization is unavailabl
   };
   const lockForm = element("#auto-sale-lock-settings");
   lockForm.querySelector = selector => element(`#auto-sale-lock-settings ${selector}`);
+  const storyForm = element("#offline-story-settings");
+  storyForm.querySelector = selector => element(`#offline-story-settings ${selector}`);
+  storyForm.reset = () => { storyForm.querySelector("input").checked = false; };
+  storyForm.querySelector("input").parentElement = element("#offline-story-settings label");
   element("#asset-settings").querySelector = selector => element(selector);
   try {
     for(const [name,value] of Object.entries({window:{isSecureContext:false},navigator:{},
@@ -3391,6 +3395,7 @@ test("startup recovery stays available when storage initialization is unavailabl
     element("#recovery-open-settings").handlers.click();
     assert.equal(settings.open,true);
     assert.equal(lockForm.hidden,true);
+    assert.equal(storyForm.hidden,true);
     assert.equal(element("#settings-distribution-repair").disabled,true);
     const credits = element("#credits");
     credits.showModal = () => { credits.open = true; };
