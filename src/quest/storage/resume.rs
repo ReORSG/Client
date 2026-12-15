@@ -157,9 +157,15 @@ pub(super) fn can_save(state: &Value, a: &Value) -> Result<Value, String> {
 
 pub(super) fn matches_checkpoint(a: &Value) -> Result<Value, String> {
     let snapshot = parse_checkpoint(&a[0])?;
-    if snapshot["quest_run_id"] != a[1]
+    let run = count(&a[1]).ok_or("不正なQuestRunIDです")?;
+    if count(&snapshot["quest_run_id"]) != Some(run)
         || (!a[2].is_null()
-            && (snapshot["quest_id"] != a[2]["quest_id"]
+            && (snapshot["quest_id"]
+                .as_u64()
+                .is_none_or(|id| u32::try_from(id).is_err())
+                || count(&snapshot["resume_wave_index"])
+                    .is_none_or(|index| u32::try_from(index).is_err())
+                || snapshot["quest_id"] != a[2]["quest_id"]
                 || snapshot["resume_wave_index"] != a[2]["wave_index"]))
     {
         return Err("別のQuestの保存データです".into());

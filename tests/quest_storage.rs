@@ -767,6 +767,22 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     let duplicate = json!([duplicate]);
     assert!(apply(state.clone(), "canSave", &duplicate).is_err());
     assert!(apply(state.clone(), "recovery", &duplicate).is_err());
+    assert!(
+        apply(
+            state.clone(),
+            "matchesCheckpoint",
+            &json!([snapshot.to_string(), 1, identity])
+        )
+        .is_ok()
+    );
+    for args in [
+        json!(["{}", null, null]),
+        json!([r#"{"quest_run_id":1}"#, 1, {}]),
+        json!([r#"{"quest_run_id":1,"quest_id":23,"resume_wave_index":0}"#, 1,
+            {"quest_id":23,"wave_index":0}]),
+    ] {
+        assert!(apply(state.clone(), "matchesCheckpoint", &args).is_err());
+    }
     let mut unissued = snapshot.clone();
     unissued["quest_run_id"] = state["next_run_id"].clone();
     let unissued = json!([unissued.to_string()]);
