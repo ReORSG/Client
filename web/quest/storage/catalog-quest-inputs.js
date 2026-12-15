@@ -63,6 +63,7 @@ export async function readCatalogQuestInputs(wasm, marker, plan, {resume = false
 }
 
 export async function saveCatalogQuestWave(wasm, context, wave, storage, input, current) {
+  const stillCurrent = () => current() && input.marker === context.readMarker();
   const waveDigest = wasm.quest_checkpoint_wave_digest(input.quest, wave.wave_index());
   return storage.savePreparedWave(wave, waveDigest, async checkpoint => {
     if (input.marker !== context.readMarker()) return fail(QUEST_DATA_CHANGED);
@@ -71,10 +72,11 @@ export async function saveCatalogQuestWave(wasm, context, wave, storage, input, 
       const verifiedParty = await input.verify();
       if (!verifiedParty.ok) return verifiedParty;
     }
-    const verified = await context.verifyQuestCheckpoint(checkpoint, {restore: true, current});
+    const verified = await context.verifyQuestCheckpoint(checkpoint, {restore: true, current: stillCurrent});
     if (!verified.ok) return verified;
     context.forgetWave(verified.value);
     verified.value.free();
-    return ok(null);
-  }, current, input.newQuestId, input.partyId);
+    if (input.marker !== context.readMarker()) return fail(QUEST_DATA_CHANGED);
+    return current() ? ok(null) : fail("クエストの開始操作が更新されました。");
+  }, stillCurrent, input.newQuestId, input.partyId);
 }
