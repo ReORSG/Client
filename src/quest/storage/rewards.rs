@@ -210,6 +210,10 @@ pub(super) fn finalized_reward_totals(result: &Value) -> Result<ItemTotals, &'st
 
 pub(super) fn validate_history_reward(result: &Value) -> Result<(), &'static str> {
     let invalid = "不正なQuest履歴の受取状態または減額明細です";
+    result["quest_id"]
+        .as_u64()
+        .and_then(|id| u32::try_from(id).ok())
+        .ok_or("保存済みの報酬に不正なQuest IDがあります。")?;
     let applied = result["reward_applied"].as_bool().ok_or(invalid)?;
     let acknowledged = result["reward_receipt_acknowledged"]
         .as_bool()
