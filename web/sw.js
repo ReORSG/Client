@@ -72,13 +72,20 @@ function cacheRevision(name) {
 }
 
 async function cachedManifest(cache, revision) {
-  const marker = await cache.match(manifestUrl().href);
-  if (!marker) return null;
-  const body = await marker.blob();
-  if (body.size > BOOTSTRAP_MANIFEST_LIMIT) return null;
-  const bytes = await body.arrayBuffer();
-  if (await sha256(bytes) !== revision) return null;
+  const marker = await cache.match(manifestUrl().href).catch(() => null);
+  const bytes = await readCachedBytes(marker, BOOTSTRAP_MANIFEST_LIMIT);
+  if (!bytes || await sha256(bytes) !== revision) return null;
   return decodeStoredManifest(bytes);
+}
+
+async function readCachedBytes(response, limit) {
+  if (!response?.ok) return null;
+  try {
+    const body = await response.clone().blob();
+    return body.size <= limit ? await body.arrayBuffer() : null;
+  } catch {
+    return null;
+  }
 }
 
 function decodeStoredManifest(bytes) {
@@ -110,16 +117,8 @@ async function verifiedBootEntry(cache, entry) {
   return verifiedCachedBootResponse(await cache.match(url.href), entry);
 }
 async function verifiedCachedBootResponse(response, entry) {
-  if (!response?.ok) return null;
-  let bytes;
-  try {
-    const body = await response.clone().blob();
-    if (body.size !== entry.size_bytes) return null;
-    bytes = await body.arrayBuffer();
-  } catch {
-    return null;
-  }
-  if (await sha256(bytes) !== entry.sha256) return null;
+  const bytes = await readCachedBytes(response, entry.size_bytes);
+  if (!bytes || !await matchesDistributionBytes(bytes, entry)) return null;
   const contentType = FIXED_BUILD_EXECUTABLE_TYPES.get(entry.kind);
   if (!contentType || response.headers.get("Content-Type") === contentType) return response;
   const verified = new Response(response.body, {

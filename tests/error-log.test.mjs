@@ -811,7 +811,11 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
   const hash = createHash("sha256").update(raw).digest("hex");
   const cacheName = "reorsg-build-candidate-" + hash;
   let cachedManifestBytes = raw;
+  let unreadableManifest = false;
   let unreadableApp = false;
+  const unreadableResponse = () => new Response(new ReadableStream({start(controller) {
+    controller.error(new Error("Cached body could not be read"));
+  }}));
   const context = createContext({
     URL, Response, TextDecoder, crypto:globalThis.crypto, indexedDB:{},
     self:{location:new URL("sw.js", scope), addEventListener(){},
@@ -820,12 +824,9 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
       match:async url => {
         assert.equal(name, cacheName);
         if (url === scope + "static_manifest.json")
-          return cachedManifestBytes === null ? undefined : new Response(cachedManifestBytes);
-        if (url === scope + "app.js") return unreadableApp
-          ? new Response(new ReadableStream({start(controller) {
-            controller.error(new Error("Cached body could not be read"));
-          }}))
-          : new Response(app);
+          return unreadableManifest ? unreadableResponse()
+            : cachedManifestBytes === null ? undefined : new Response(cachedManifestBytes);
+        if (url === scope + "app.js") return unreadableApp ? unreadableResponse() : new Response(app);
         if (url === scope + "unlisted.js") return new Response("unlisted cached program");
       },
       put:async () => assert.fail("Serving a fixed Build must not rewrite the cache"),
@@ -861,6 +862,9 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
   const restoredApp = await fetchFixed("builds/42/app.js");
   assert.equal(restoredApp.headers.get("Content-Type"), "text/javascript");
   assert.equal(await restoredApp.text(), app);
+  unreadableManifest = true;
+  assert.equal(await (await fetchFixed("builds/42/app.js")).text(), app);
+  unreadableManifest = false;
   cachedManifestBytes = null;
   assert.equal(await (await fetchFixed("builds/42/app.js")).text(), app);
   assert.equal(cachedManifestBytes, null);
