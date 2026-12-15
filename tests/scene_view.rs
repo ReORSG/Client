@@ -99,7 +99,13 @@ fn toggle_only_waits_for_critical_assets_that_become_visible() {
     state.call("initialize", &json!([definition])).unwrap();
     assert_eq!(
         state
-            .call("toggle", &json!(["ui.toggle button.b", ["ui.image.child"]]))
+            .call(
+                "toggle",
+                &json!([
+                    "ui.toggle button.b",
+                    [["ui.image.child", ["./assets/child.png"]]]
+                ])
+            )
             .unwrap(),
         true
     );
@@ -185,6 +191,10 @@ fn scene_load_plan_keeps_prefetch_separate_from_first_display_requirements() {
         (true, vec![a, b], Some(bgm)),
         (true, vec![a, b, bgm], None),
     ] {
+        let ready: Vec<_> = ready
+            .into_iter()
+            .map(|reference| (reference, ["./assets/shared.png"]))
+            .collect();
         let readiness = state
             .call(
                 "loadPlan",

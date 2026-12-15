@@ -41,13 +41,12 @@ pub(super) fn report_readiness<'a>(
     let entries = ready.as_array().ok_or("Invalid Scene readiness report")?;
     let mut ready = BTreeMap::new();
     for entry in entries {
-        let (reference, files) = if let Some(reference) = entry.as_str() {
-            (reference, &[][..])
-        } else {
-            let reference = entry[0].as_str().ok_or("Invalid Scene readiness binding")?;
-            let files = entry[1].as_array().ok_or("Invalid Scene readiness files")?;
-            (reference, files.as_slice())
-        };
+        let pair = entry
+            .as_array()
+            .filter(|fields| fields.len() == 2)
+            .ok_or("Invalid Scene readiness binding")?;
+        let reference = pair[0].as_str().ok_or("Invalid Scene readiness binding")?;
+        let files = pair[1].as_array().ok_or("Invalid Scene readiness files")?;
         if ready.insert(reference, files).is_some() {
             return Err("Duplicate Scene readiness binding");
         }

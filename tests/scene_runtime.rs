@@ -107,7 +107,10 @@ fn exclusive_toggle_plan_does_not_commit_the_visibility_change() {
     assert_eq!(
         view.call(
             "toggle",
-            &json!(["ui.toggle button.b", ["ui.image.second"]])
+            &json!([
+                "ui.toggle button.b",
+                [["ui.image.second", ["./assets/second.png"]]]
+            ])
         )
         .unwrap(),
         true

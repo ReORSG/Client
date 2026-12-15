@@ -2484,6 +2484,7 @@ test("Scene preparation can bind only the current transition ticket for its scen
     runtime.bind_preparation(view, JSON.stringify(current));
     assert.throws(() => runtime.bind_preparation(view, JSON.stringify(current)));
     assert.equal(viewCall("loadPlan", scene, null, false, false, []).value.ready, false);
+    assert.equal(viewCall("loadPlan", scene, null, false, false, ["background.main"]).ok, false);
     const invalid = [["background.main", ["../title.png"]]];
     assert.equal(viewCall("loadPlan", scene, null, false, false, invalid).ok, false);
     const ready = [["background.main", ["./assets/title.png", "./assets/title.png"]]];
