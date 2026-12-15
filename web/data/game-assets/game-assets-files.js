@@ -140,7 +140,8 @@ export function readStagedEntry(wasm, stage, entry, files, checkLocalScene) {
   return readVerifiedEntry(wasm, entry, files, () => readDirectoryFile(stage, entry.sha256), checkLocalScene);
 }
 
-export async function collectSavedEntries(wasm, stage, entries, {unavailable, materialized, clientBuildId}, onProgress) {
+export async function collectSavedEntries(wasm, stage, entries, {unavailable, materialized, clientBuildId}, onProgress, signal) {
+  signal?.throwIfAborted();
   if (!Array.isArray(unavailable) || (unavailable.length > 0 && !assetPolicy("validCatalogUnavailableEntries",
     entries.map(entry => [entry.path, entry.kind]), unavailable).value))
     return corruptData("game_assets", MANIFEST, "invalid_local_marker");
@@ -151,6 +152,7 @@ export async function collectSavedEntries(wasm, stage, entries, {unavailable, ma
   onProgress("保存済みゲームデータを検証中", 0, total);
   let completed = 0;
   for (const entry of entries) {
+    signal?.throwIfAborted();
     if (skipped.has(entry.path)) {
       failures.push(missingData("game_assets", entry.path, "missing_saved_file"));
       continue;
@@ -160,6 +162,7 @@ export async function collectSavedEntries(wasm, stage, entries, {unavailable, ma
       : materialized
       ? await readInstalledEntry(wasm, entry, files)
       : await readStagedEntry(wasm, stage, entry, files);
+    signal?.throwIfAborted();
     if (!checked.ok) {
       if (isRequiredEntryFailure(entry, checked)) return checked;
       failures.push(checked);

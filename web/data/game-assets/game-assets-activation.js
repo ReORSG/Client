@@ -32,7 +32,7 @@ export async function activateStagedRevision(context, onProgress, signal) {
   const marker = {source, revision, build:context.build, unavailable:[]};
   const candidate = new context.wasm.GameAssetsCore();
   try {
-    const validated = await context.readStage(marker, onProgress, candidate);
+    const validated = await context.readStage(marker, onProgress, candidate, signal);
     if (!validated.ok) return validated;
     if (validated.failures?.length) return {...validated.failures[0], failures:validated.failures};
     const ready = JSON.parse(candidate.revision_feature_status());

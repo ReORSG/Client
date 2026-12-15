@@ -371,7 +371,7 @@ export class GameAssets {
       const {text} = parsed.value;
       // Fixed Build Scene files are verified and repaired through the Scene loader.
       const entries = parsed.value.files.filter(entry => entry.kind !== "scene_json");
-      const saved = await collectSavedEntries(this.#wasm, null, entries, marker, onProgress);
+      const saved = await collectSavedEntries(this.#wasm, null, entries, marker, onProgress, signal);
       if (!saved.ok) return saved;
       const {files} = saved.value;
       const failures = saved.value.failures.map(failure => this.#unreadableFixedFeatures.get(failure.path) ?? failure);
@@ -405,7 +405,7 @@ export class GameAssets {
   }
   async #prepare(redownload, onProgress, signal) {
     signal?.throwIfAborted();
-    const saved = !redownload || !this.#published ? await this.#local(onProgress) : null;
+    const saved = !redownload || !this.#published ? await this.#local(onProgress, signal) : null;
     const activated = await this.#activateStagedRevision(onProgress, signal);
     if (activated) return activated;
     if (!redownload) {
@@ -459,7 +459,7 @@ export class GameAssets {
       throw error;
     }
   }
-  async #local(onProgress) {
+  async #local(onProgress, signal) {
     onProgress("保存済みゲームデータの目録を確認中", 0, null);
     let marker;
     try {
@@ -474,17 +474,19 @@ export class GameAssets {
     }
     if (!assetPolicy("revision", marker?.revision).ok) return corruptData("game_assets", MANIFEST, "invalid_revision");
     if (!assetPolicy("source", marker?.source).ok) return corruptData("game_assets", MANIFEST, "invalid_source");
-    const saved = await boundary(() => this.#readStage(marker, onProgress));
+    const saved = await boundary(() => this.#readStage(marker, onProgress, undefined, signal));
+    signal?.throwIfAborted();
     return saved.ok ? saved.value : corruptData("game_assets", MANIFEST, "missing_file_or_invalid_encoding");
   }
-  async #readStage({source, revision, build, unavailable = [], materialized = false}, onProgress, candidate) {
+  async #readStage({source, revision, build, unavailable = [], materialized = false}, onProgress, candidate, signal) {
     const stage = await opfsDirectory(stagePath(source, revision));
     const raw = await readFile(stage, MANIFEST);
     if (await digest(raw) !== revision) return corruptData("game_assets", MANIFEST, "hash_mismatch");
     const parsed = parseGameAssetsManifest(this.#wasm, raw);
     if (!parsed.ok) return parsed;
     const {text, files: entries} = parsed.value;
-    const saved = await collectSavedEntries(this.#wasm, stage, entries, {unavailable, materialized}, onProgress);
+    const saved = await collectSavedEntries(this.#wasm, stage, entries, {unavailable, materialized}, onProgress, signal);
+    signal?.throwIfAborted();
     if (!saved.ok) return saved;
     const {files, failures} = saved.value;
     return this.#validate(text, files, failures, {source, revision, build, unavailable, materialized}, entries.length, candidate);
