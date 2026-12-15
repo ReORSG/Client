@@ -1,4 +1,4 @@
-import {assetPolicy, digest, fail, fetchBytes, ok, readOpfsFileIfPresent} from "../../../shared/io.js";
+import {assetPolicy, boundary, digest, fail, fetchBytes, ok, readOpfsFileIfPresent} from "../../../shared/io.js";
 import {assetMatches} from "../../storage/asset-blob.js";
 import {matchingPackage, readPackageEntry, withFixedPackage} from "../../distribution/packages/fixed-package-source.js";
 import {verifyCachedStaticFile} from "../../distribution/distribution-files.js";
@@ -35,13 +35,18 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
   async function prepareGroup(descriptor, entries) {
     if (repairActive && await copyVerified(entries, candidate.id, true)) return ok(null);
     const marker = new URL(`__verified_package/${descriptor.path}`, scope);
-    const reference = await cache.match(marker);
-    if (reference && (await reference.text()) === descriptor.sha256 &&
+    const reference = await boundary(async () => (await cache.match(marker))?.text());
+    signal?.throwIfAborted();
+    if (reference.ok && reference.value === descriptor.sha256 &&
         await copyVerified(entries, candidate.id)) return ok(null);
-    if (active && matchingPackage(await (previous ??= readVerifiedManifest(active)), descriptor, entries) &&
-        await copyVerified(entries, active.id)) {
-      await cache.put(marker, new Response(descriptor.sha256));
-      return ok(null);
+    if (active) {
+      const priorManifest = await (previous ??= boundary(() => readVerifiedManifest(active)));
+      signal?.throwIfAborted();
+      if (priorManifest.ok && matchingPackage(priorManifest.value, descriptor, entries) &&
+          await copyVerified(entries, active.id)) {
+        await cache.put(marker, new Response(descriptor.sha256));
+        return ok(null);
+      }
     }
     const result = await withFixedPackage({
       scope, prefix:`builds/${candidate.id}/`, descriptor, files:entries, revision:candidate.manifestHash, signal,
@@ -59,11 +64,18 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
     const verified = [];
     for (const entry of entries) {
       signal?.throwIfAborted();
-      if (reuseCache && (await verifyCachedStaticFile(cache, new URL(entry.path, scope), entry, "static")).ok)
-        continue;
-      const file = await readOpfsFileIfPresent(buildStorageParts(buildId, entry.path.slice(2)));
-      if (!file || !await assetMatches(file, entry.size_bytes, entry.sha256, signal)) return false;
-      verified.push({entry, file});
+      if (reuseCache) {
+        const cached = await boundary(() => verifyCachedStaticFile(cache, new URL(entry.path, scope), entry, "static"));
+        signal?.throwIfAborted();
+        if (cached.ok && cached.value.ok) continue;
+      }
+      const stored = await boundary(async () => {
+        const file = await readOpfsFileIfPresent(buildStorageParts(buildId, entry.path.slice(2)));
+        return file && await assetMatches(file, entry.size_bytes, entry.sha256, signal) ? file : null;
+      });
+      signal?.throwIfAborted();
+      if (!stored.ok || !stored.value) return false;
+      verified.push({entry, file:stored.value});
     }
     for (const {entry, file} of verified) {
       signal?.throwIfAborted();
