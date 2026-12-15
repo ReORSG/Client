@@ -1200,12 +1200,15 @@ async function fetchDistributionFile(request, event) {
   if (!manifest && url.pathname === manifestLocation.pathname) return Response.error();
   if (url.pathname === manifestLocation.pathname && restoredManifest)
     return restoredManifest.response;
-  const saved = await cache.match(url.href);
   const managed = manifest?.files.find(entry => {
     const expected = new URL(entry.path, manifestLocation);
     return expected.origin === url.origin && expected.pathname === url.pathname;
   });
   if (fixed && !managed && url.pathname !== manifestLocation.pathname) return Response.error();
+  const saved = await cache.match(url.href).catch(error => {
+    if (!fixed || !managed || url.search) throw error;
+    return null;
+  });
   if (saved) {
     if (!fixed || !managed || !FIXED_BUILD_EXECUTABLE_TYPES.has(managed.kind)) return saved;
     const verified = await verifiedCachedBootResponse(saved, managed);
