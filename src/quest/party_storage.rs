@@ -55,6 +55,35 @@ pub struct ProjectedQuestMember {
     pub follower_character_ids: [u32; game_logic::follower::FOLLOWER_SLOT_COUNT],
 }
 
+impl ProjectedQuestMember {
+    pub fn battle_stats(
+        &self,
+        sources: &Sources,
+    ) -> Result<game_logic::model::PartyCharacterStatus, String> {
+        const FOLLOWER_STAT_RATE: f32 = 0.1;
+        let body = sources
+            .characters
+            .get(&self.body.character_id)
+            .ok_or("Unknown Quest Character")?;
+        let mut stats = body.battle_stats().map_err(|error| error.to_string())?;
+        // Each final stat = body + follower[0] * 0.1 + follower[1] * 0.1 in f32 slot order.
+        for id in self
+            .follower_character_ids
+            .into_iter()
+            .filter(|&id| id != 0)
+        {
+            let follower = sources
+                .characters
+                .get(&id)
+                .ok_or("Unknown fixed Quest follower")?;
+            stats.max_hp += follower.hp as f32 * FOLLOWER_STAT_RATE;
+            stats.attack += f32::from(follower.attack) * FOLLOWER_STAT_RATE;
+            stats.defense += f32::from(follower.defense) * FOLLOWER_STAT_RATE;
+        }
+        Ok(stats)
+    }
+}
+
 impl SavedPlacementCollection {
     pub fn parse(text: &str) -> Result<Self, String> {
         let value = crate::serialization::json::parse_value(text)?;

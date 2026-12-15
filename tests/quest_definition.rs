@@ -99,6 +99,17 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .unwrap();
     assert_eq!(projected.members[1].body.character_id, 1003);
     assert_eq!(projected.members[1].follower_character_ids, [0, 1001]);
+    let stats = projected.members[1].battle_stats(&initial_sources).unwrap();
+    assert_eq!(stats.max_hp, 110.0);
+    assert_eq!(stats.attack, 1.1);
+    assert_eq!(stats.defense, 1.1);
+    assert_eq!(
+        stats.speed,
+        initial_sources.characters[&1003]
+            .battle_stats()
+            .unwrap()
+            .speed
+    );
     fitted["owned_unit_settings"]["2"]["follower_owned_instance_ids"] = json!([2, 0]);
     assert!(
         placement
