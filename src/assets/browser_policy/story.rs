@@ -125,10 +125,27 @@ impl<'a> VerifiedStoryAsset<'a> {
 
 /// A name index for one extension in the Active dictionary generation.
 pub struct StoryAssetIndex {
+    generation: Option<u64>,
     entries: BTreeMap<String, Vec<StoryAssetGroup>>,
 }
 
 impl StoryAssetIndex {
+    pub fn from_active_dictionary(
+        text: &str,
+        extension: &str,
+        generation: u64,
+        is_story_path: impl Fn(&str) -> bool,
+    ) -> Result<Self, &'static str> {
+        use crate::serialization::value::MAX_SAFE_INTEGER;
+
+        if !(1..=MAX_SAFE_INTEGER).contains(&generation) {
+            return Err("invalid_story_dictionary_generation");
+        }
+        let mut index = Self::from_dictionary(text, extension, is_story_path)?;
+        index.generation = Some(generation);
+        Ok(index)
+    }
+
     /// The trusted caller supplies the confirmed story paths for this source.
     /// A dictionary entry alone does not authorize a path for story use.
     pub fn from_dictionary(
@@ -185,7 +202,10 @@ impl StoryAssetIndex {
                 index.insert(dictionary_name_key(name).into_owned(), groups);
             }
         }
-        Ok(Self { entries: index })
+        Ok(Self {
+            generation: None,
+            entries: index,
+        })
     }
 
     /// Accept only the basename extracted by a confirmed reference parser.
@@ -212,6 +232,12 @@ impl StoryAssetIndex {
         revision: StoryAssetRevision,
         local_digest: impl FnMut(&str) -> Result<Option<[u8; 32]>, &'static str>,
     ) -> Result<VerifiedStoryAsset<'_>, &'static str> {
+        if self.generation != Some(revision.dictionary_generation) {
+            return Err("stale_story_dictionary");
+        }
+        if revision.local_change_revision > crate::serialization::value::MAX_SAFE_INTEGER {
+            return Err("invalid_story_storage_revision");
+        }
         let (path, digest) = self.resolve_candidate(basename, local_digest)?;
         Ok(VerifiedStoryAsset {
             path,
