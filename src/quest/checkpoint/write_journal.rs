@@ -1,3 +1,4 @@
+use crate::quest::party_storage::SAVED_PARTY_COUNT;
 use crate::serialization::valid_sha256;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -11,7 +12,7 @@ struct CheckpointWrite<'a> {
     previous_sha256: &'a Value,
     next_sha256: &'a Value,
     #[serde(skip_serializing_if = "Option::is_none")]
-    party_id: Option<u64>,
+    party_id: Option<u32>,
 }
 
 fn hash(value: &Value) -> bool {
@@ -22,8 +23,13 @@ fn optional_hash(value: &Value) -> bool {
     value.is_null() || hash(value)
 }
 
+fn saved_party_id(value: &Value) -> Option<u32> {
+    let id = u32::try_from(value.as_u64()?).ok()?;
+    (1..=SAVED_PARTY_COUNT).contains(&id).then_some(id)
+}
+
 pub(crate) fn create(previous: &Value, next: &Value, party: &Value) -> Result<Value, &'static str> {
-    let party_id = party.as_u64().filter(|id| (1..=8).contains(id));
+    let party_id = saved_party_id(party);
     if !optional_hash(previous)
         || !hash(next)
         || !party.is_null() && (party_id.is_none() || !previous.is_null())
@@ -53,9 +59,7 @@ pub(crate) fn recover(text: &str, current: &Value) -> Result<Value, &'static str
     if record
         .as_object()
         .is_none_or(|record| record.len() != 3 + usize::from(party.is_some()))
-        || party.is_some_and(|id| {
-            !previous.is_null() || !id.as_u64().is_some_and(|id| (1..=8).contains(&id))
-        })
+        || party.is_some_and(|id| !previous.is_null() || saved_party_id(id).is_none())
         || record["schema_version"].as_u64() != Some(SCHEMA_VERSION)
         || !hash(next)
         || !optional_hash(current)
