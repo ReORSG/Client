@@ -48,8 +48,14 @@ export async function readDistributionManifest({
   let savedManifestHash;
   let cacheToRestore;
   if (reuseActive) {
-    const activeCache = await caches.open(activeName);
-    const saved = await activeCache.match(manifestUrl);
+    const activeCache = await caches.open(activeName).catch(error => {
+      if (!activeBuild || networkOnly) throw error;
+      return null;
+    });
+    const saved = activeCache && await activeCache.match(manifestUrl).catch(error => {
+      if (!activeBuild || networkOnly) throw error;
+      return null;
+    });
     savedManifestHash = saved?.headers.get(manifestHashHeader);
     downloaded = saved ? await readBoundedBody(saved, limit) : null;
     if (activeBuild && (!downloaded?.ok || savedManifestHash !== activeBuild.manifestHash ||
@@ -116,13 +122,16 @@ export async function readDistributionManifest({
   if (planned.value.invalid_path) return corrupt("unmanaged_asset_path", "plan_manifest_paths", measured, planned.value.invalid_path);
   signal?.throwIfAborted();
   if (cacheToRestore) {
-    await cacheDistributionManifest(cacheToRestore, manifestUrl, downloaded.value, manifestHash);
-    const restored = await cacheToRestore.match(manifestUrl);
+    const attempt = await boundary(async () => {
+      await cacheDistributionManifest(cacheToRestore, manifestUrl, downloaded.value, manifestHash);
+      return cacheToRestore.match(manifestUrl);
+    });
+    const restored = attempt.ok ? attempt.value : null;
     const readback = restored && await readBoundedBody(restored, limit);
     signal?.throwIfAborted();
-    if (!readback?.ok || readback.value.byteLength !== downloaded.value.byteLength ||
+    if (networkOnly && (!readback?.ok || readback.value.byteLength !== downloaded.value.byteLength ||
         restored.headers.get(manifestHashHeader) !== manifestHash ||
-        await digest(readback.value) !== manifestHash)
+        await digest(readback.value) !== manifestHash))
       return corrupt("manifest_cache_readback_failed", "verify_restored_manifest", {expected_sha256:manifestHash});
   }
   return ok({bytes: downloaded.value, manifestHash, identity: identity.value, manifest, planned: planned.value, files, versioned});

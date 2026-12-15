@@ -8,6 +8,7 @@ import {staticPrefix} from "./distribution-cache-names.js";
 import {buildStorageParts, isActiveBuildWritable} from "../client-build/client-build-storage.js";
 import {distributionSceneInventory} from "./distribution-plan.js";
 import {readFixedBuildEntry} from "../client-build/staging/build-packages.js";
+import {readVerifiedFixedDistributionFile} from "./distribution-downloads.js";
 
 export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl, control, activeUrl, activeBuild = null}) {
   const unavailable = new Map();
@@ -16,8 +17,20 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
   const sceneFiles = new Map(scenes.map(index => [files[index].path, files[index]]));
   const repairableScenes = new Map(repairable.map(index => [files[index].path, index]));
   const scenePaths = new Set(repairableScenes.keys());
-  const readScene = (name, signal) => unavailable.get(sceneDistributionPath(name))
-    ?? readVerifiedScene(cache, sceneFiles, baseUrl, name, signal);
+  const readStoredScene = async (name, signal) => {
+    const path = sceneDistributionPath(name);
+    const entry = activeBuild && sceneFiles.get(path);
+    if (!entry) return readVerifiedScene(cache, sceneFiles, baseUrl, name, signal);
+    if (cache) {
+      const cached = await boundary(() => readVerifiedScene(cache, sceneFiles, baseUrl, name, signal));
+      if (cached.ok && cached.value.ok) return cached.value;
+    }
+    signal?.throwIfAborted();
+    const stored = await readVerifiedFixedDistributionFile(activeBuild, entry, "scene");
+    signal?.throwIfAborted();
+    return stored;
+  };
+  const readScene = (name, signal) => unavailable.get(sceneDistributionPath(name)) ?? readStoredScene(name, signal);
   async function currentDistribution() {
     if (!activeBuild) return await readActiveCacheName(control, activeUrl) === staticPrefix + manifest.version;
     return activeBuild.manifestHash === manifest.version && await isActiveBuildWritable(activeBuild);
@@ -54,8 +67,8 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
       const saved = await trackDestinationWrites(operationId, ["./" + parts.join("/")], () =>
         storeStaticFile(parts, bytes.value, entry, "scene"));
       if (!saved.ok) return saved;
-      await cacheStaticFile(cache, new URL("./" + path, baseUrl), saved.value, "application/json");
-      const ready = await readVerifiedScene(cache, sceneFiles, baseUrl, name);
+      if (cache) await cacheStaticFile(cache, new URL("./" + path, baseUrl), saved.value, "application/json");
+      const ready = await readStoredScene(name);
       if (!ready.ok) return ready;
       unavailable.delete(path);
       return ok(null);

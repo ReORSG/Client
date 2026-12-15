@@ -83,7 +83,10 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       return corruptData("manifest", manifestPath, "client_build_id_mismatch");
     if (!activeBuild && !stageRevision && activeName !== null && activeName !== staticPrefix + manifest.version)
       return fail("異なるVersionへの更新は未対応です。現在の保存データを保持しました。");
-    const cache = await caches.open(activeBuild?.cacheName ?? staticPrefix + manifest.version);
+    const cache = await caches.open(activeBuild?.cacheName ?? staticPrefix + manifest.version).catch(error => {
+      if (!activeBuild || networkOnly) throw error;
+      return null;
+    });
     const {unavailable, scenePaths, readScene, repairScene} = createDistributionScenes({
       cache, manifest, plannedFiles: planned.files, baseUrl, control, activeUrl, activeBuild,
     });

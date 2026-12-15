@@ -1,4 +1,4 @@
-import {fetchBytes, ok, readOpfsFileIfPresent} from "../../shared/io.js";
+import {boundary, fetchBytes, ok, readOpfsFileIfPresent} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
 import {corruptData, missingData} from "./distribution-errors.js";
 import {isCatalogFeatureKind} from "../game-assets/game-assets-files.js";
@@ -17,6 +17,7 @@ export async function restoreActiveManifestFile(build, path, bytes, signal) {
 
 export async function verifyActiveDistribution(build, entries, cache, baseUrl, signal, onProgress) {
   signal?.throwIfAborted();
+  if (!cache) return missingData("static", entries[0].path, "missing_cached_file");
   const task = "保存済みの配布ファイルを再検証中";
   onProgress?.(task, 0, entries.length);
   let verified = 0;
@@ -87,8 +88,8 @@ async function acquireDistributionFile(entry, {
 }) {
   const url = new URL("./" + entry.path, baseUrl);
   if (reuseActive) {
-    const cached = await verifyCachedStaticFile(cache, url, entry, "static");
-    return activeBuild ? reconcileActiveFile(activeBuild, entry, cache, url, contentType, cached) : cached;
+    if (activeBuild) return reconcileActiveFile(activeBuild, entry, cache, url, contentType, networkOnly);
+    return verifyCachedStaticFile(cache, url, entry, "static");
   }
   if (!networkOnly || stageRevision) {
     const verified = await verifyCachedStaticFile(stagingCache, url, entry, "static");
@@ -101,14 +102,25 @@ async function acquireDistributionFile(entry, {
   return acquired;
 }
 
-async function reconcileActiveFile(build, entry, cache, url, contentType, cached) {
+export async function readVerifiedFixedDistributionFile(build, entry, kind) {
+  const file = await readOpfsFileIfPresent(buildStorageParts(build.id, entry.path));
+  return file ? verifiedBytes(file, entry, kind) : missingData(kind, entry.path, "missing_saved_file");
+}
+
+async function reconcileActiveFile(build, entry, cache, url, contentType, requireCache) {
   const parts = buildStorageParts(build.id, entry.path);
-  const file = await readOpfsFileIfPresent(parts);
-  const stored = file && await verifiedBytes(file, entry, "static");
-  if (cached.ok) return stored?.ok ? cached : storeStaticFile(parts, cached.value, entry, "static");
-  if (!stored?.ok) return cached.kind === "missing" && stored ? stored : cached;
-  await cacheStaticFile(cache, url, stored.value, contentType);
-  return verifyCachedStaticFile(cache, url, entry, "static");
+  const stored = await readVerifiedFixedDistributionFile(build, entry, "static");
+  if (!cache) return stored;
+  const checked = await boundary(() => verifyCachedStaticFile(cache, url, entry, "static"));
+  if (!checked.ok) return !requireCache && stored.ok ? stored : checked;
+  const cached = checked.value;
+  if (cached.ok) return stored.ok ? cached : storeStaticFile(parts, cached.value, entry, "static");
+  if (!stored.ok) return cached.kind === "missing" && stored.kind !== "missing" ? stored : cached;
+  const restored = await boundary(async () => {
+    await cacheStaticFile(cache, url, stored.value, contentType);
+    return verifyCachedStaticFile(cache, url, entry, "static");
+  });
+  return requireCache ? (restored.ok ? restored.value : restored) : stored;
 }
 
 async function fetchVerifiedDistributionFile(entry, {networkOnly, signal, onBytes}) {
