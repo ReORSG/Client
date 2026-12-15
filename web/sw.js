@@ -726,7 +726,8 @@ async function readActiveBootstrapFile(path, navigation = false, styleHash) {
     if (!entry && name === BOOTSTRAP_STYLE && path !== name) continue;
     if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) return null;
     if (styleHash && entry.sha256 !== styleHash) return null;
-    const cachedResponse = cache && await verifiedCachedBootResponse(await cache.match(bootstrapUrl(relative)), entry);
+    const cachedFile = cache && await cache.match(bootstrapUrl(relative)).catch(() => null);
+    const cachedResponse = await verifiedCachedBootResponse(cachedFile, entry);
     let response = cachedResponse ?? await restoreFixedEntry(cache, active.id, entry, false);
     if (name === BOOTSTRAP_STYLE) response = await verifiedBootstrapStyle(manifest, response);
     if (!response) return null;
