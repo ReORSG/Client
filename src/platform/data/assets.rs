@@ -29,8 +29,15 @@ pub fn local_asset_path(path: &str) -> bool {
     crate::assets::browser_policy::local_path(path)
 }
 #[wasm_bindgen]
-pub fn safe_scene_asset(path: &str) -> bool {
-    crate::assets::browser_policy::safe_asset(path)
+pub fn scene_asset_reference(path: &str) -> Result<Vec<String>, JsValue> {
+    use scene_logic::asset::{AssetPath, PathUse};
+    let path = AssetPath::new(path, PathUse::Runtime)
+        .map_err(|_| JsValue::from_str("Unsafe Scene asset path"))?;
+    Ok(vec![
+        path.relative().to_owned(),
+        path.key().into_owned(),
+        path.extension().unwrap_or_default().to_ascii_lowercase(),
+    ])
 }
 #[wasm_bindgen]
 pub fn asset_policy(method: &str, input: &str) -> String {

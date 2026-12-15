@@ -1553,6 +1553,10 @@ test("Scene dictionaries use the published lowercase directory and allow empty o
   readsForScene.finish();
   await assert.rejects(assets.file("./assets/images/sample  image.png"), /not allowed by dictionary/);
   await assert.rejects(assets.file("./assets/Images/sample image.png"), /not allowed by dictionary/);
+  assert.deepEqual(core.scene_asset_reference("./assets/Images/Sample  Image.PNG"),
+    ["Images/Sample  Image.PNG", "Images/sample  image.png", "png"]);
+  await assert.rejects(assets.file("./assets/Images/.scene_generated/sample.png"), /Unsafe Scene asset path/);
+  await assert.rejects(assets.file("./assets/.versions/client/sample.png"), /Unsafe Scene asset path/);
   const failedRead = assets.trackAssetReads();
   assets.readFile = async () => { throw new Error("synthetic storage failure"); };
   await assert.rejects(assets.file(trackedPath, {signal:failedRead.signal}), /synthetic storage failure/);

@@ -20,11 +20,13 @@ const PARSER_CONTRACT = Object.freeze({scene_image:1, scene_animation:1, sprite_
 const canonicalPathIndexes = new WeakMap();
 const ownedCardPathIndexes = new WeakMap();
 function pathKey(path) {
-  const result = assetPolicy("assetPathKey", path);
-  if (!result.ok) throw new Error(result.error);
-  return result.value;
+  return sceneAssetReference("./assets/" + path)[1];
 }
-function safeAsset(path) { return typeof path === "string" && rustCore().safe_scene_asset(path); }
+function sceneAssetReference(file) {
+  if (typeof file !== "string") throw new Error("Unsafe Scene asset path");
+  try { return rustCore().scene_asset_reference(file); }
+  catch (error) { throw new Error(String(error)); }
+}
 export function dictionaryPaths(data, extension) {
   const result = assetPolicy("dictionary", data, extension);
   if (!result.ok) throw new Error(result.error);
@@ -250,10 +252,9 @@ export class SceneAssets {
   }
   async #readSceneAsset(file, signal) {
     signal?.throwIfAborted();
-    if(typeof file!=="string"||!file.startsWith("./assets/")||!safeAsset(file.slice(9)))throw new Error("Unsafe Scene asset path");
-    const requested=file.slice(9), extension=extensionOf(requested);
+    const [requested, key, extension] = sceneAssetReference(file);
     if(!RUNTIME_DICTIONARY_EXTENSIONS.includes(extension))throw new Error("Unsupported asset extension: "+extension);
-    const path = await this.canonicalAssetPath(requested, extension);
+    const path = await this.canonicalAssetPath(requested, extension, false, key);
     if(!path)throw new Error("Asset path is not allowed by dictionary: "+file);
     const reads = this.#assetReads.get(signal);
     const canonical = "./assets/" + path;
@@ -290,9 +291,9 @@ export class SceneAssets {
       throw error;
     }
   }
-  async canonicalAssetPath(requested, extension, optional = false) {
+  async canonicalAssetPath(requested, extension, optional = false, key = pathKey(requested)) {
     const index = await this.#canonicalPathIndex(extension, optional);
-    return index.get(pathKey(requested));
+    return index.get(key);
   }
   async ownedCharacterCard(characterId) {
     if (!Number.isInteger(characterId) || characterId < 1 || characterId >= 0xffffffff) return null;
