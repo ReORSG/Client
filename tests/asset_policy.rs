@@ -68,6 +68,26 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
         &json!([scene.to_string(), "title"]),
     )
     .unwrap();
+    assert!(refs["unresolved_se"].is_null());
+    let mut audio = scene.clone();
+    audio["assets"]["animation"]["spark"]["se"] = json!("spark_effect");
+    let audio_refs = |scene: &serde_json::Value| {
+        dispatch(
+            "initialSceneResourceReferences",
+            &json!([scene.to_string(), "title"]),
+        )
+        .unwrap()
+    };
+    assert_eq!(audio_refs(&audio)["unresolved_se"], "spark_effect");
+    audio["assets"]["se"]["spark_effect"] = json!({"file":"./assets/audio/spark.hca"});
+    let audio_refs = audio_refs(&audio);
+    assert!(audio_refs["unresolved_se"].is_null());
+    assert!(
+        audio_refs["files"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("./assets/audio/spark.hca"))
+    );
     assert_eq!(
         refs["animations"],
         json!([scene["assets"]["animation"]["spark"]])

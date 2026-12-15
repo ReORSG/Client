@@ -198,6 +198,23 @@ impl Scene {
         Ok(sources)
     }
 
+    pub fn first_unresolved_sound_effect(&self) -> Result<Option<String>, &'static str> {
+        let mut unresolved = None;
+        self.visit_resource_entries(|entry, _| {
+            if unresolved.is_some() {
+                return;
+            }
+            if let Some(reference) = entry.get("se") {
+                unresolved = match reference.as_str() {
+                    Some(name) if self.assets.se.contains_key(name) => None,
+                    Some(name) => Some(name.to_owned()),
+                    None => Some(reference.to_string()),
+                };
+            }
+        })?;
+        Ok(unresolved)
+    }
+
     fn visit_resource_entries<'a>(
         &'a self,
         mut visit: impl FnMut(&'a Value, bool),

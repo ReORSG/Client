@@ -1,4 +1,4 @@
-import {assetPolicy, boundary, ok} from "../../shared/io.js";
+import {assetPolicy, boundary, fail, ok} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {confirmPlistSpriteFiles} from "../../graphics/atlas/plist-sprite.js";
 import {confirmAnimationFiles} from "../../graphics/animation-assets.js";
@@ -23,6 +23,8 @@ export async function checkInitialSceneResourceFiles(sceneIndex, readScene, asse
       if (!loaded.ok) return {...loaded, scene, path:loaded.path ?? scenePath};
       const references = assetPolicy("initialSceneResourceReferences", decoder.decode(loaded.value), scene);
       if (!references.ok) return {...references, scene, path:scenePath};
+      if (references.value.unresolved_se !== null)
+        return {...fail("効果音の登録を解決できません。"), scene, path:scenePath, reference:references.value.unresolved_se};
       for (const reference of references.value.files) {
         signal?.throwIfAborted();
         const resolved = await boundary(async () => {
