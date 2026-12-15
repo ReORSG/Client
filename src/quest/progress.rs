@@ -244,12 +244,21 @@ pub fn clear_acknowledged_story_recovery(economy: &mut Value, generation: u64) -
     let Some(results) = economy["results"].as_object_mut() else {
         return false;
     };
-    for result in results.values_mut().filter(|result| {
-        result["result_finalized"] == true
-            && result["outcome"] != "defeat"
-            && result["reward_applied"] == true
-            && result["reward_receipt_acknowledged"] == true
-    }) {
+    for (key, result) in results {
+        let Ok(context) = StoryQuestReturn::deserialize(&result["return_context"]) else {
+            continue;
+        };
+        if context.generation != generation
+            || *key != context.run_id.to_string()
+            || result["quest_run_id"] != context.run_id
+            || result["quest_id"] != context.quest_id
+            || result["result_finalized"] != true
+            || result["outcome"] == "defeat"
+            || result["reward_applied"] != true
+            || result["reward_receipt_acknowledged"] != true
+        {
+            continue;
+        }
         if let Some(fields) = result.as_object_mut() {
             changed |= fields.remove("return_context").is_some();
         }
