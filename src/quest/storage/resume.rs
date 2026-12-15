@@ -103,11 +103,14 @@ fn check_checkpoint_successor(
 pub(super) fn recovery(state: &Value, a: &Value) -> Result<Value, String> {
     let snapshot = parse_checkpoint(&a[0])?;
     let run = issued_checkpoint_run(state, &snapshot)?;
-    let result = &state["results"][run.to_string()];
-    if result.is_null() && applied(state, run)? {
+    let result = super::results(state)?.get(&run.to_string());
+    if result.is_none() && applied(state, run)? {
         return Err("Deleted completed Quest cannot resume".into());
     }
-    let answer = if result["result_finalized"] == true {
+    let answer = if let Some(result) = result {
+        if result["result_finalized"] != true {
+            return Err("Quest結果の確定状態が不正です。保存データを保持しました。".into());
+        }
         if result["quest_run_id"].as_u64() != Some(run) {
             return Err("確定した結果と再開データのQuestRunIDが一致しません。".into());
         }
@@ -155,7 +158,7 @@ pub(super) fn can_save(state: &Value, a: &Value) -> Result<Value, String> {
     let run = issued_checkpoint_run(state, &snapshot)?;
     if pending(state)?
         || applied(state, run)?
-        || state["results"][run.to_string()]["result_finalized"] == true
+        || super::results(state)?.contains_key(&run.to_string())
     {
         return Err("確定したQuest結果があるため戦闘データを更新できません".into());
     }
