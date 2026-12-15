@@ -183,7 +183,7 @@ test("Quest admission verifies selected models for future Waves and shares inspe
   const calls = [];
   let settingsCheck;
   let characterSettings = {selections:[]};
-  const model = {file:"./assets/shared.ExportJson", fingerprint:"hash", structureSha256:"structure",
+  const model = {file:"./assets/shared.ExportJson", fingerprint:"a".repeat(64), structureSha256:"b".repeat(64),
     armatureName:"model", structureRef:7};
   const result = await prepareQuestDisplayModels({
     quest_id:() => 18,

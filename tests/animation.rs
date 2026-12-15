@@ -7,17 +7,17 @@ use serde_json::{Value, json};
 
 #[test]
 fn display_model_checks_fingerprints_before_reporting_an_armature_mismatch() {
-    let saved =
-        json!({"fingerprint":"model", "structureSha256":"dependencies", "armatureName":"idle"});
-    let mut inspected =
-        json!({"fingerprint":"model", "structureSha256":"dependencies", "armatures":["idle"]});
+    let saved = json!({"fingerprint":"a".repeat(64), "structureSha256":"b".repeat(64), "armatureName":"idle"});
+    let mut inspected = json!({"fingerprint":"a".repeat(64), "structureSha256":"b".repeat(64), "armatures":["idle"]});
     let check = |inspected: &Value| {
         animation_assets("displayModelCompatibility", &json!([saved, inspected])).unwrap()
     };
     assert!(check(&inspected).is_null());
     inspected["armatures"] = json!(["run"]);
     assert_eq!(check(&inspected), "display_model_armature_missing");
-    inspected["structureSha256"] = json!("different dependencies");
+    inspected["structureSha256"] = json!("c".repeat(64));
+    assert_eq!(check(&inspected), "display_model_fingerprint_changed");
+    inspected["structureSha256"] = json!("malformed");
     assert_eq!(check(&inspected), "display_model_fingerprint_changed");
 }
 
