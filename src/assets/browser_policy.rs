@@ -147,10 +147,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
                 a[1].as_str().ok_or("invalid_scene_name")?,
             )
             .map_err(|_| "invalid_scene")?;
-            Ok(
-                json!({"files":scene.dictionary_asset_paths()?, "atlases":scene.atlas_sources()?,
-                "animations":scene.animation_sources()?,"unresolved_se":scene.first_unresolved_sound_effect()?}),
-            )
+            scene.startup_resource_references()
         }
         "sceneDictionaryPaths" | "sceneRuntimeDictionaryPaths" | "sceneDictionaryCompatibility" => {
             dictionary::scene_paths(

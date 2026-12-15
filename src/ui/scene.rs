@@ -13,7 +13,6 @@ use std::ops::{Deref, DerefMut};
 
 pub const SCENE_VERSION: u32 = scene_logic::migration::CURRENT_SCENE_VERSION;
 pub use scene_logic::index::MAX_SCENE_ID;
-const MAX_ASSET_DEPTH: usize = 8;
 
 pub fn valid_name(name: &str) -> bool {
     SceneName::new(name).is_some()
@@ -182,11 +181,7 @@ impl Scene {
     pub fn atlas_sources(&self) -> Result<Vec<&Value>, &'static str> {
         let mut sources = Vec::new();
         self.visit_resource_entries(|entry, _| {
-            for part in placed_image_parts(entry) {
-                if part["source"]["plist"].is_string() {
-                    sources.push(&part["source"]);
-                }
-            }
+            sources.extend(placed_atlas_sources(entry));
         })?;
         Ok(sources)
     }
@@ -207,33 +202,47 @@ impl Scene {
             if unresolved.is_some() {
                 return;
             }
-            if let Some(reference) = entry.get("se") {
-                unresolved = match reference.as_str() {
-                    Some(name) if self.assets.se.contains_key(name) => None,
-                    Some(name) => Some(name.to_owned()),
-                    None => Some(reference.to_string()),
-                };
-            }
+            unresolved = self.unresolved_sound_effect(entry);
         })?;
         Ok(unresolved)
+    }
+
+    pub(crate) fn startup_resource_references(&self) -> Result<Value, &'static str> {
+        let mut files = BTreeSet::new();
+        let mut atlases = Vec::new();
+        let mut animations = Vec::new();
+        let mut unresolved_se = None;
+        self.visit_resource_entries(|entry, is_animation| {
+            collect_placed_dictionary_paths(entry, &mut files);
+            atlases.extend(placed_atlas_sources(entry));
+            if is_animation {
+                animations.push(entry);
+            }
+            if unresolved_se.is_none() {
+                unresolved_se = self.unresolved_sound_effect(entry);
+            }
+        })?;
+        Ok(serde_json::json!({
+            "files": files, "atlases": atlases, "animations": animations, "unresolved_se": unresolved_se,
+        }))
+    }
+
+    fn unresolved_sound_effect(&self, entry: &Value) -> Option<String> {
+        let reference = entry.get("se")?;
+        match reference.as_str() {
+            Some(name) if self.assets.se.contains_key(name) => None,
+            Some(name) => Some(name.to_owned()),
+            None => Some(reference.to_string()),
+        }
     }
 
     fn visit_resource_entries<'a>(
         &'a self,
         mut visit: impl FnMut(&'a Value, bool),
     ) -> Result<(), &'static str> {
-        let entries = self.entries();
-        for (name, entry) in entries {
-            visit_resource_entry(entry, name.starts_with("animation."), &mut visit, 0)?;
-        }
-        for entry in self
-            .assets
-            .background
-            .values()
-            .chain(self.assets.bgm.values())
-            .chain(self.assets.se.values())
-        {
-            visit_resource_entry(entry, false, &mut visit, 0)?;
+        let layout = self.layout().map_err(|_| "Invalid Scene resource layout")?;
+        for (reference, node) in &layout.nodes {
+            visit(node.data, reference.parts().0 == Kind::Animation);
         }
         Ok(())
     }
@@ -427,15 +436,6 @@ fn validate_button_appearance(button: &Value) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn shown_assets(entry: &Value) -> impl Iterator<Item = &Value> {
-    entry["events"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|event| event["type"] == "show")
-        .map(|event| &event["asset"])
-}
-
 fn insert_dictionary_asset_path<'a>(entry: &'a Value, paths: &mut BTreeSet<&'a str>) {
     for path in [entry["file"].as_str(), entry["source"]["plist"].as_str()]
         .into_iter()
@@ -468,25 +468,10 @@ fn collect_placed_dictionary_paths<'a>(entry: &'a Value, paths: &mut BTreeSet<&'
     }
 }
 
-fn visit_resource_entry<'a>(
-    entry: &'a Value,
-    is_animation: bool,
-    visit: &mut impl FnMut(&'a Value, bool),
-    depth: usize,
-) -> Result<(), &'static str> {
-    if depth > MAX_ASSET_DEPTH {
-        return Err("Invalid nested asset reference");
-    }
-    visit(entry, is_animation);
-    for asset in shown_assets(entry) {
-        visit_resource_entry(
-            &asset["data"],
-            asset["group"] == "animation",
-            visit,
-            depth + 1,
-        )?;
-    }
-    Ok(())
+fn placed_atlas_sources(entry: &Value) -> impl Iterator<Item = &Value> {
+    placed_image_parts(entry)
+        .map(|part| &part["source"])
+        .filter(|source| source["plist"].is_string())
 }
 
 pub fn select_bgm(registry: &Value, requested: Option<&str>) -> Result<Value, &'static str> {
