@@ -102,10 +102,18 @@ export async function repairSavedDictionaryRelease({
     signal?.throwIfAborted();
     const manifestEntry = {path:manifestName, size_bytes:release.bytes.byteLength, sha256:hash};
     if (!await readMatchingDictionary(parts, manifestEntry, signal)) {
-      const root = await opfsDirectory(parts);
-      await writeFile(root, manifestName, release.bytes, () => signal?.throwIfAborted());
-      if (await digest(await (await readDirectoryFile(root, manifestName)).arrayBuffer()) !== hash)
-        return {...fail("保存した辞書目録の読戻しに失敗しました。"), diagnostic:"dictionary_manifest_readback_failed"};
+      const saved = await boundary(async () => {
+        const root = await opfsDirectory(parts);
+        await writeFile(root, manifestName, release.bytes, () => signal?.throwIfAborted());
+        signal?.throwIfAborted();
+        return verifiedBytes(await readDirectoryFile(root, manifestName), manifestEntry, "dictionary");
+      });
+      signal?.throwIfAborted();
+      const checked = saved.ok ? saved.value : saved;
+      if (!checked.ok)
+        return {...checked, ...fail("使用中の辞書目録を修復できませんでした。"),
+          exception:checked.exception, path:prefix + manifestName,
+          diagnostic:saved.ok ? "dictionary_manifest_readback_failed" : "dictionary_manifest_repair_failed"};
     }
     signal?.throwIfAborted();
     if (expectedBuild) await syncDictionaryPointer(await readActive());
