@@ -119,18 +119,20 @@ pub(super) fn apply_economy(
         }
     }
     if selected.contains("history") {
-        let mut ids = applied(state)?;
-        for result in state["results"]
+        let ids = applied(state)?;
+        for (key, result) in state["results"]
             .as_object()
             .ok_or("Invalid reward history")?
-            .values()
         {
             if result["reward_applied"] != true || result["reward_receipt_acknowledged"] != true {
                 return Err("Unconfirmed reward history");
             }
-            ids.insert(positive_safe_u64(&result["quest_run_id"]).ok_or("Invalid result Run ID")?);
+            let run = positive_safe_u64(&result["quest_run_id"]).ok_or("Invalid result Run ID")?;
+            if *key != run.to_string() || result["result_finalized"] != true || !ids.contains(&run)
+            {
+                return Err("Quest result does not match the applied Run ledger");
+            }
         }
-        state["applied_runs"] = json!(ids);
         state["results"] = json!({});
     }
     Ok(())
