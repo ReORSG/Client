@@ -234,6 +234,24 @@ test("Rust plist adapters decode binary and XML values and atlas geometry", () =
   assert.equal(parsed.value[0][1].oy, 2);
 });
 
+test("embedded plist textures cross WASM as raw bytes", () => {
+  const element = (tag, text) => ({tag,text,children:[]});
+  const dict = fields => ({tag:"dict",children:Object.entries(fields).flatMap(([key,value]) =>
+    [element("key",key), value])});
+  const tree = dict({
+    frames:dict({hero:dict({frame:element("string","{2,3,4,8}")})}),
+    metadata:dict({textureImageData:element("data","AAEC/w==")}),
+  });
+  const source = {type:"plist_sprite",plist:"./assets/ui/hero.plist",sprite:"hero",texture:"embedded"};
+  const [metadata, bytes] = core.read_xml_plist_atlas(JSON.stringify(tree), JSON.stringify(source));
+  assert.deepEqual(bytes, Uint8Array.of(0,1,2,255));
+  const plan = JSON.parse(metadata).value;
+  assert.deepEqual(plan.extent,[6,11]);
+  assert.deepEqual(plan.texture,{embedded:null});
+  const [mismatch] = core.read_xml_plist_atlas(JSON.stringify(tree), JSON.stringify({...source,texture:"external"}));
+  assert.equal(JSON.parse(mismatch).error,"Atlas storage disagrees with explicit external source");
+});
+
 test("shared atlas restoration drives canvas copies and rejects sprites outside the texture", async () => {
   const calls=[];
   const originalCanvas=globalThis.OffscreenCanvas, originalBitmap=globalThis.createImageBitmap;

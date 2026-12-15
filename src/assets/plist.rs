@@ -70,7 +70,7 @@ pub fn binary(data: &[u8]) -> Result<Value, &'static str> {
     json_value(&value, &mut remaining, 0, |integer| json!(integer))
 }
 
-fn json_value(
+pub(crate) fn json_value(
     value: &scene_logic::plist::Value,
     remaining: &mut usize,
     depth: usize,

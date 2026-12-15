@@ -22,8 +22,8 @@ async function atlasSource(selected, assets) {
   }
   return {file:plan("select_external",candidates)};
 }
-async function readAtlas(source, assets, {bytes}, options) {
-  const parsed = parsePlistAtlas(bytes, source, options);
+async function readAtlas(source, assets, {bytes}) {
+  const parsed = parsePlistAtlas(bytes, source, {typedImage:true});
   return {...parsed, frames:new Map(parsed.frames), structureBytes:bytes, texture:await atlasSource(parsed.texture, assets)};
 }
 export async function inspectPlistAtlas(source, assets, signal) {
@@ -50,7 +50,7 @@ export async function loadPlistAtlas(source,assets,signal) {
 }
 
 async function prepareAtlas(source, assets, signal, loaded) {
-  const {frames, structureBytes, texture, extent} = await readAtlas(source, assets, loaded, {typedImage:true});
+  const {frames, structureBytes, texture, extent} = await readAtlas(source, assets, loaded);
   signal?.throwIfAborted();
   const image = texture.file ? await assets.image(texture, {signal}) : await embeddedImage(texture.embedded);
   try{
