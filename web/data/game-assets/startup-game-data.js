@@ -1,14 +1,16 @@
 import {assetPolicy, boundary, ok} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
+import {confirmPlistSpriteFiles} from "../../graphics/atlas/plist-sprite.js";
 import {confirmCriticalSceneBindings} from "../../scene/startup/critical-assets.js";
 import {decodeCriticalSceneBindings} from "../../scene/scene-schema.js";
 import {CHARACTER_FALLBACK} from "./asset-source.js";
 
-export async function checkInitialSceneDirectFiles(sceneIndex, readScene, assets, signal, onProgress) {
+export async function checkInitialSceneFilesAndAtlases(sceneIndex, readScene, assets, signal, onProgress) {
   const names = assetPolicy("initialSceneNames", JSON.stringify(sceneIndex));
   if (!names.ok) return {...names, path:"./assets/scene/scene_index.json"};
   const decoder = new TextDecoder("utf-8", {fatal:true});
   const verifiedFiles = new Set();
+  const verifiedAtlases = new Set();
   let completed = 0;
   onProgress?.(completed, names.value.length);
   for (const scene of names.value) {
@@ -17,9 +19,9 @@ export async function checkInitialSceneDirectFiles(sceneIndex, readScene, assets
     const check = await boundary(async () => {
       const loaded = await readScene(scene, signal);
       if (!loaded.ok) return {...loaded, scene, path:loaded.path ?? scenePath};
-      const references = assetPolicy("sceneDictionaryPaths", decoder.decode(loaded.value), scene);
+      const references = assetPolicy("initialSceneResourceReferences", decoder.decode(loaded.value), scene);
       if (!references.ok) return {...references, scene, path:scenePath};
-      for (const reference of references.value) {
+      for (const reference of references.value.files) {
         signal?.throwIfAborted();
         const resolved = await boundary(async () => {
           const [requested, key, extension] = rustCore().scene_asset_reference(reference);
@@ -31,6 +33,15 @@ export async function checkInitialSceneDirectFiles(sceneIndex, readScene, assets
         });
         signal?.throwIfAborted();
         if (!resolved.ok) return {...resolved, scene, path:reference};
+      }
+      for (const source of references.value.atlases) {
+        signal?.throwIfAborted();
+        const key = JSON.stringify(source);
+        if (verifiedAtlases.has(key)) continue;
+        const checked = await boundary(() => confirmPlistSpriteFiles(source, assets, signal));
+        signal?.throwIfAborted();
+        if (!checked.ok) return {...checked, scene, path:checked.exception?.assetPath ?? source.plist};
+        verifiedAtlases.add(key);
       }
       return ok(null);
     });

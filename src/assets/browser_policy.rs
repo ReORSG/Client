@@ -137,6 +137,14 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "initialSceneNames" => {
             dictionary::initial_scene_names(a[0].as_str().ok_or("Invalid initial Scene index")?)
         }
+        "initialSceneResourceReferences" => {
+            let scene = crate::ui::scene::Scene::parse(
+                a[0].as_str().ok_or("invalid_scene")?,
+                a[1].as_str().ok_or("invalid_scene_name")?,
+            )
+            .map_err(|_| "invalid_scene")?;
+            Ok(json!({"files":scene.dictionary_asset_paths()?, "atlases":scene.atlas_sources()?}))
+        }
         "sceneDictionaryPaths" | "sceneRuntimeDictionaryPaths" | "sceneDictionaryCompatibility" => {
             dictionary::scene_paths(
                 method,

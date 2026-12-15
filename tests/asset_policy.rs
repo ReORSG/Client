@@ -63,8 +63,17 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
         },
         "asset_order":["animation.spark","ui.image.brand","ui.toggle button.toggle"], "critical":[], "prefetch":[]
     });
+    let refs = dispatch(
+        "initialSceneResourceReferences",
+        &json!([scene.to_string(), "title"]),
+    )
+    .unwrap();
     assert_eq!(
-        dispatch("sceneDictionaryPaths", &json!([scene.to_string(), "title"])).unwrap(),
+        refs["atlases"],
+        json!([{"plist":"./assets/ui/brand.plist","sprite":"unused.png"}])
+    );
+    assert_eq!(
+        refs["files"],
         json!([
             "./assets/audio/theme.hca",
             "./assets/effects/spark.ExportJson",

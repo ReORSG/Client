@@ -172,6 +172,26 @@ impl Scene {
 
     pub fn dictionary_asset_paths(&self) -> Result<BTreeSet<&str>, &'static str> {
         let mut paths = BTreeSet::new();
+        self.visit_resource_entries(|entry| collect_placed_dictionary_paths(entry, &mut paths))?;
+        Ok(paths)
+    }
+
+    pub fn atlas_sources(&self) -> Result<Vec<&Value>, &'static str> {
+        let mut sources = Vec::new();
+        self.visit_resource_entries(|entry| {
+            for part in placed_image_parts(entry) {
+                if part["source"]["plist"].is_string() {
+                    sources.push(&part["source"]);
+                }
+            }
+        })?;
+        Ok(sources)
+    }
+
+    fn visit_resource_entries<'a>(
+        &'a self,
+        mut visit: impl FnMut(&'a Value),
+    ) -> Result<(), &'static str> {
         let entries = self.entries();
         for entry in entries
             .values()
@@ -180,9 +200,9 @@ impl Scene {
             .chain(self.assets.bgm.values())
             .chain(self.assets.se.values())
         {
-            collect_dictionary_asset_paths(entry, &mut paths, 0)?;
+            visit_resource_entry(entry, &mut visit, 0)?;
         }
-        Ok(paths)
+        Ok(())
     }
     fn validate_references(&self) -> Result<(), String> {
         for (name, entry) in &self.assets.bgm {
@@ -487,14 +507,19 @@ fn insert_dictionary_asset_path<'a>(entry: &'a Value, paths: &mut BTreeSet<&'a s
     }
 }
 
+fn placed_image_parts(entry: &Value) -> impl Iterator<Item = &Value> {
+    std::iter::once(entry).chain(
+        entry["state"]
+            .as_object()
+            .into_iter()
+            .flat_map(|states| states.values())
+            .flat_map(|state| [state, &state["repeat"], &state["edge_layout"]["right"]]),
+    )
+}
+
 pub(super) fn collect_placed_dictionary_paths<'a>(entry: &'a Value, paths: &mut BTreeSet<&'a str>) {
-    insert_dictionary_asset_path(entry, paths);
-    if let Some(states) = entry["state"].as_object() {
-        for state in states.values() {
-            insert_dictionary_asset_path(state, paths);
-            insert_dictionary_asset_path(&state["repeat"], paths);
-            insert_dictionary_asset_path(&state["edge_layout"]["right"], paths);
-        }
+    for part in placed_image_parts(entry) {
+        insert_dictionary_asset_path(part, paths);
     }
     if let Some(textures) = entry["embedded_textures"].as_array() {
         paths.extend(
@@ -505,17 +530,17 @@ pub(super) fn collect_placed_dictionary_paths<'a>(entry: &'a Value, paths: &mut 
     }
 }
 
-fn collect_dictionary_asset_paths<'a>(
+fn visit_resource_entry<'a>(
     entry: &'a Value,
-    paths: &mut BTreeSet<&'a str>,
+    visit: &mut impl FnMut(&'a Value),
     depth: usize,
 ) -> Result<(), &'static str> {
     if depth > MAX_ASSET_DEPTH {
         return Err("Invalid nested asset reference");
     }
-    collect_placed_dictionary_paths(entry, paths);
+    visit(entry);
     for asset in shown_assets(entry) {
-        collect_dictionary_asset_paths(&asset["data"], paths, depth + 1)?;
+        visit_resource_entry(&asset["data"], visit, depth + 1)?;
     }
     Ok(())
 }
