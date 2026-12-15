@@ -414,7 +414,7 @@ pub fn finish_story_quest_return(
     remove_context || remove_journal || remove_pending
 }
 
-pub(crate) fn clear_defeated_story_return_for_history(
+pub(crate) fn clear_story_recovery_for_history(
     economy: &mut Value,
     generation: u64,
 ) -> Result<(), &'static str> {
@@ -433,6 +433,12 @@ pub(crate) fn clear_defeated_story_return_for_history(
         && !finish_story_quest_return(economy, generation, run_id, journal.target.quest_id)
     {
         return Err(UNRESOLVED);
+    }
+    if acknowledged_story_viewing_run(economy, generation).is_some() {
+        economy[STORY_JOURNAL] = Value::Null;
+    }
+    if acknowledged_pending_story_return(economy, generation).is_some() {
+        economy[QUEST_RETURN_PENDING] = Value::Null;
     }
     Ok(())
 }

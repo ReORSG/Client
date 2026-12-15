@@ -188,7 +188,7 @@ pub fn prepare(
     let mut preview = state.clone();
     if selected.contains("history") {
         require_defeat_history_ready(state, selection)?;
-        super::progress::clear_defeated_story_return_for_history(&mut preview, generation)?;
+        super::progress::clear_story_recovery_for_history(&mut preview, generation)?;
     }
     let items = selected_items(state, &selected, &selection["masterItemIds"])?;
     if economic {
@@ -271,7 +271,7 @@ pub fn commit(
     if !state.is_null() {
         if selected.contains("history") {
             require_defeat_history_ready(&state, &confirmed["selection"])?;
-            super::progress::clear_defeated_story_return_for_history(&mut state, generation)?;
+            super::progress::clear_story_recovery_for_history(&mut state, generation)?;
         }
         let items = selected_items(&state, &selected, &confirmed["selection"]["masterItemIds"])?;
         super::progress::advance_story_recovery_generation(&mut state, generation, next_generation);
