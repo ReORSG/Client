@@ -534,7 +534,20 @@ pub(super) fn is_unacknowledged(result: &Value) -> bool {
 }
 
 pub(super) fn pending_reward(state: &Value) -> Result<Value, &'static str> {
-    let pending = results(state)?
+    let results = results(state)?;
+    let ledger = state["applied_runs"]
+        .as_array()
+        .ok_or("Invalid applied Run ledger")?;
+    for run in ledger {
+        let id = count(run).ok_or("Invalid applied Run ledger")?;
+        if results
+            .get(&id.to_string())
+            .is_some_and(|result| result["outcome"] == "defeat")
+        {
+            return Err("確定した敗北結果が報酬適用台帳と一致しません。保存データを保持しました。");
+        }
+    }
+    let pending = results
         .iter()
         .filter(|(_, result)| is_unacknowledged(result))
         .min_by_key(|(_, result)| integer(&result["quest_run_id"]).unwrap_or(MAX_SAFE));
