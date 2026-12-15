@@ -217,7 +217,13 @@ fn acknowledged_story_viewing(economy: &Value, generation: u64) -> bool {
     let result = &economy["results"][run_id.to_string()];
     let quest_id = journal.target.quest_id;
     journal.target.generation == generation
-        && result["quest_run_id"] == run_id
+        && acknowledged_quest_result(economy, result, run_id, quest_id)
+        && super::storage::story_read_flags(economy)
+            .is_ok_and(|flags| flags.contains_key(&journal.target.sid.to_string()))
+}
+
+fn acknowledged_quest_result(economy: &Value, result: &Value, run_id: u64, quest_id: u32) -> bool {
+    result["quest_run_id"] == run_id
         && result["quest_id"] == quest_id
         && result["outcome"] != "defeat"
         && result["result_finalized"] == true
@@ -229,8 +235,6 @@ fn acknowledged_story_viewing(economy: &Value, generation: u64) -> bool {
         })
         && super::storage::quest_clear_flags(economy)
             .is_ok_and(|flags| flags.contains_key(&format!("{quest_id}.json")))
-        && super::storage::story_read_flags(economy)
-            .is_ok_and(|flags| flags.contains_key(&journal.target.sid.to_string()))
 }
 
 pub fn clear_acknowledged_story_recovery(economy: &mut Value, generation: u64) -> bool {
@@ -241,25 +245,21 @@ pub fn clear_acknowledged_story_recovery(economy: &mut Value, generation: u64) -
     if changed {
         economy[STORY_JOURNAL] = Value::Null;
     }
-    let Some(results) = economy["results"].as_object_mut() else {
+    let Some(results) = economy["results"].as_object() else {
         return false;
     };
-    for (key, result) in results {
-        let Ok(context) = StoryQuestReturn::deserialize(&result["return_context"]) else {
-            continue;
-        };
-        if context.generation != generation
-            || *key != context.run_id.to_string()
-            || result["quest_run_id"] != context.run_id
-            || result["quest_id"] != context.quest_id
-            || result["result_finalized"] != true
-            || result["outcome"] == "defeat"
-            || result["reward_applied"] != true
-            || result["reward_receipt_acknowledged"] != true
-        {
-            continue;
-        }
-        if let Some(fields) = result.as_object_mut() {
+    let acknowledged_keys: Vec<_> = results
+        .iter()
+        .filter_map(|(key, result)| {
+            let context = StoryQuestReturn::deserialize(&result["return_context"]).ok()?;
+            (context.generation == generation
+                && *key == context.run_id.to_string()
+                && acknowledged_quest_result(economy, result, context.run_id, context.quest_id))
+            .then(|| key.clone())
+        })
+        .collect();
+    for key in acknowledged_keys {
+        if let Some(fields) = economy["results"][&key].as_object_mut() {
             changed |= fields.remove("return_context").is_some();
         }
     }
