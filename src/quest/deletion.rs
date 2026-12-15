@@ -270,6 +270,10 @@ pub fn commit(
     if !state.is_null() {
         if selected.contains("history") {
             require_defeat_history_ready(&state, &confirmed["selection"])?;
+            super::progress::clear_defeated_story_return_for_history(
+                &mut state,
+                counter(&control["generation"])?,
+            );
         }
         let items = selected_items(&state, &selected, &confirmed["selection"]["masterItemIds"])?;
         apply_economy(&mut state, &selected, &items)?;

@@ -323,6 +323,15 @@ pub fn finish_story_quest_return(
     true
 }
 
+pub(crate) fn clear_defeated_story_return_for_history(economy: &mut Value, generation: u64) {
+    let Ok(context) = StoryQuestReturn::deserialize(&economy[QUEST_RETURN_PENDING]) else {
+        return;
+    };
+    if economy["results"][context.run_id.to_string()]["outcome"] == "defeat" {
+        finish_story_quest_return(economy, generation, context.run_id, context.quest_id);
+    }
+}
+
 /// An existing viewing request must finish or be resolved before unrelated admission.
 pub fn check_story_quest_admission(economy: &Value, quest_id: &Value) -> Result<(), &'static str> {
     if economy[STORY_JOURNAL].is_null() {
