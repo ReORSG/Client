@@ -3,28 +3,11 @@ use super::{
     prepare::{report_readiness, visible_references},
 };
 use crate::serialization::value::Outcome;
+use scene_logic::document::scroll_commands;
 use scene_logic::loading::{Priority, Stage};
-use scene_logic::scroll::{GroupCommand, apply_group_commands};
+use scene_logic::scroll::apply_group_commands;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-
-fn scroll_commands(events: &Value) -> Result<Vec<(&str, GroupCommand)>, &'static str> {
-    events
-        .as_array()
-        .ok_or("Invalid scroll events")?
-        .iter()
-        .map(|event| {
-            let group = event["group"].as_str().ok_or("Invalid scroll event")?;
-            let command = match event["type"].as_str() {
-                Some("show_scroll_group") => GroupCommand::Show,
-                Some("hide_scroll_group") => GroupCommand::Hide,
-                Some("toggle_scroll_group") => GroupCommand::Toggle,
-                _ => return Err("Unsupported button event"),
-            };
-            Ok((group, command))
-        })
-        .collect()
-}
 
 impl View {
     pub(super) fn validate_events(&self, scene: &Value) -> Result<(), &'static str> {
@@ -42,7 +25,7 @@ impl View {
             }
             if let Some(events) = model["data"]["events"].as_array() {
                 if model["kind"] == "button" {
-                    let commands = scroll_commands(&model["data"]["events"])
+                    let commands = scroll_commands(&model["data"])
                         .map_err(|_| "Invalid button scroll event")?;
                     apply_group_commands(
                         &groups,
@@ -103,7 +86,9 @@ impl View {
             .map(|(name, visible)| (name.as_str(), *visible))
             .collect();
         let mut pending = BTreeMap::new();
-        apply_group_commands(&groups, &mut pending, None, &scroll_commands(events)?)
+        let button = json!({"events": events});
+        let commands = scroll_commands(&button).map_err(|_| "Invalid scroll event")?;
+        apply_group_commands(&groups, &mut pending, None, &commands)
             .map_err(|_| "Invalid scroll event")?;
         self.overrides.extend(
             pending
