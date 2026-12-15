@@ -108,10 +108,13 @@ fn uv_rect(uv: Option<&Value>) -> Result<UvRect, &'static str> {
 }
 
 fn image(image: &Value, data: &Value) -> Outcome {
-    let [u0, v0, u1, v1] = uv_rect(data.get("uv").filter(|uv| !uv.is_null()))?.edges();
-    // Selected image extent = texture dimensions * normalized UV span.
-    let width = num(&image["width"])? * (u1 - u0);
-    let height = num(&image["height"])? * (v1 - v0);
+    let uv = uv_rect(data.get("uv").filter(|uv| !uv.is_null()))?;
+    let invalid_size = "scene_definition_error: invalid image size";
+    let width = pixel_dimension(&image["width"]).map_err(|_| invalid_size)?;
+    let height = pixel_dimension(&image["height"]).map_err(|_| invalid_size)?;
+    let texture = TextureSize::new(width, height).ok_or(invalid_size)?;
+    let [width, height] = uv.continuous_extent(texture);
+    let [u0, v0, u1, v1] = uv.edges();
     Ok(
         json!({"width":width,"height":height,"patches":[{"x":0,"y":0,"width":width,"height":height,"u0":u0,"v0":v0,"u1":u1,"v1":v1}]}),
     )
