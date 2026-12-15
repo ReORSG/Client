@@ -112,6 +112,9 @@ impl RestoredWave {
             json!({
                 "instance_id": placed.instance_id, "id": battle.actor.id,
                 "hp":battle.actor.hp.current_hp, "max_hp":battle.actor.hp.max_hp,
+                "critical_hp":crate::presentation::quest_hud::critical_hp(battle.actor.hp.current_hp, battle.actor.hp.max_hp),
+                "normal_reserved":occupied,
+                "wait_number":crate::presentation::quest_hud::wait_number(f64::from(battle.timing.remaining)),
                 "remaining_wait_seconds":battle.timing.remaining,
                 "remaining_wait_max_seconds":battle.timing.maximum,
                 "normal_ready":self.normal_ready(placed, occupied),
@@ -128,6 +131,8 @@ impl RestoredWave {
                 json!({
                     "instance_id":placed.instance_id,"id":actor.id,
                     "hp":actor.hp.current_hp,"max_hp":actor.hp.max_hp,
+                    "critical_hp":crate::presentation::quest_hud::critical_hp(actor.hp.current_hp, actor.hp.max_hp),
+                    "wait_number":crate::presentation::quest_hud::wait_number(f64::from(placed.battle.timing.remaining)),
                     "retired":self.is_retired(placed.instance_id),
                     "remaining_wait_seconds":placed.battle.timing.remaining,
                     "remaining_wait_max_seconds":placed.battle.timing.maximum,

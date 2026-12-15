@@ -21,13 +21,7 @@ impl Conditions {
         if self.defense_wait || (ride && !self.dead() && !self.statuses.contains(&coma)) {
             return "def_wait";
         }
-        // Near death uses f32 HP/maxHP <= 0.2 with an epsilon equality comparison.
-        let ratio = if self.max_hp > 0.0 {
-            self.hp / self.max_hp
-        } else {
-            100.0
-        };
-        if !self.statuses.is_empty() || ratio < 0.2 || (ratio - 0.2).abs() < f32::EPSILON {
+        if !self.statuses.is_empty() || super::quest_hud::critical_hp(self.hp, self.max_hp) {
             "flatline"
         } else {
             "wait"

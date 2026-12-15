@@ -28,7 +28,7 @@ pub fn number_glyphs(font: NumberFont, amount: f64, hit_flags: u32) -> Option<Ve
     }
     let digits = (amount.trunc() as u64).to_string();
     if font == NumberFont::Damage && hit_flags & (1 << 2) != 0
-        || font == NumberFont::Wait && !matches!(digits.as_str(), "1" | "2" | "3" | "4" | "5")
+        || font == NumberFont::Wait && wait_number(amount).is_none()
     {
         return Some(Vec::new());
     }
@@ -157,11 +157,26 @@ pub fn ally_hp_fill(current: u32, maximum: u32) -> Option<(f64, bool)> {
     if maximum == 0 || current > maximum {
         return None;
     }
-    // Fill = current HP / maximum HP. Critical HP is at or below one fifth.
+    // Fill = current HP / maximum HP.
     Some((
         f64::from(current) / f64::from(maximum),
-        u64::from(current) * 5 <= u64::from(maximum),
+        critical_hp(current as f32, maximum as f32),
     ))
+}
+
+pub(crate) fn critical_hp(current: f32, maximum: f32) -> bool {
+    if maximum <= 0.0 {
+        return false;
+    }
+    // Critical HP uses the f32 ratio HP / maximum HP with epsilon equality at 0.2.
+    let ratio = current / maximum;
+    ratio < 0.2 || (ratio - 0.2).abs() < f32::EPSILON
+}
+
+pub(crate) fn wait_number(remaining: f64) -> Option<u8> {
+    // Countdown digits use seconds truncated toward zero, with only 1–5 visible.
+    let seconds = remaining.trunc();
+    (1.0..=5.0).contains(&seconds).then_some(seconds as u8)
 }
 
 pub fn wait_mask_position(remaining: f64, maximum: f64, width: f64) -> Option<f64> {

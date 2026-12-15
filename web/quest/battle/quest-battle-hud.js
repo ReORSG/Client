@@ -6,9 +6,15 @@ const skillDragMargin = 24;
 const portraitPixels = 96;
 
 function renderWait(label, actor) {
-  const remaining = actor.remaining_wait_seconds.toFixed(2);
-  const maximum = actor.remaining_wait_max_seconds.toFixed(2);
-  label.textContent = `行動待ち ${remaining} / ${maximum} 秒`;
+  const defeated = actor.hp <= 0;
+  label.textContent = defeated ? "戦闘不能" : actor.normal_reserved ? "予約済み" : String(actor.wait_number ?? "");
+  label.hidden = label.textContent === "";
+}
+
+function showHp(control, actor, value) {
+  control.max = actor.max_hp || 1;
+  control.value = value;
+  control.setAttribute("data-critical", String(actor.critical_hp === true));
 }
 
 function allyControls(document, id, submit, hasSkill) {
@@ -193,8 +199,7 @@ export class QuestBattleHud {
       }
       controls.label.textContent = `Enemy #${enemy.id}`;
       controls.hp.setAttribute("aria-label", `Enemy #${enemy.id} の HP`);
-      controls.hp.max = enemy.max_hp || 1;
-      controls.hp.value = this.#deferredHp.get(enemy.instance_id) ?? enemy.hp;
+      showHp(controls.hp, enemy, this.#deferredHp.get(enemy.instance_id) ?? enemy.hp);
       controls.hp.hidden = controls.status.hidden = enemy.retired === true;
       controls.status.textContent = enemy.statuses.map(id => statusNames[id]).join("・");
       renderWait(controls.wait, enemy);
@@ -224,8 +229,7 @@ export class QuestBattleHud {
         controls.skill.disabled = !acceptsInput || !ally.skill_ready;
         if (controls.skill.disabled) controls.cancel();
       }
-      controls.hp.max = ally.max_hp || 1;
-      controls.hp.value = this.#deferredHp.get(ally.instance_id) ?? ally.hp;
+      showHp(controls.hp, ally, this.#deferredHp.get(ally.instance_id) ?? ally.hp);
       controls.gauge.max = ally.skill_gauge_max || 1;
       controls.gauge.value = ally.skill_gauge_max > 0 ? ally.skill_gauge : 0;
       renderWait(controls.wait, ally);

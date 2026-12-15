@@ -108,6 +108,8 @@ button, .recovery-action-link { font: inherit; color: inherit; background: #3048
 #quest-battle-allies li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px; padding-inline-start: 24px; }
 #quest-battle-allies progress, #quest-battle-allies button:not(.quest-skill-drag) { grid-column: 2; }
 #quest-battle-allies progress { width: 100%; }
+#quest-battle-hud progress[data-critical] { accent-color: #7fff7f; }
+#quest-battle-hud progress[data-critical="true"] { accent-color: #ffff00; }
 #quest-battle-allies .quest-ally-attack { display: grid; justify-items: center; gap: 4px; }
 #quest-battle-allies .quest-ally-portrait { width: 48px; height: 48px; object-fit: contain; }
 #quest-battle-allies .quest-ally-portrait[hidden] { display: none; }

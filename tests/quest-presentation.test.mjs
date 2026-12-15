@@ -490,7 +490,7 @@ test("Quest HUD draws prepared ally portraits and tracks one enemy row per insta
     return bitmap;
   });
   const first = {instance_id:2,id:7,hp:6,max_hp:10,statuses:[0],
-    remaining_wait_seconds:1.25,remaining_wait_max_seconds:2};
+    remaining_wait_seconds:1.25,remaining_wait_max_seconds:2,wait_number:1};
   const second = {...first,instance_id:3,statuses:[]};
   let quest_run_id = 1;
   const render = (wave_index, enemies, inputAvailable = true) => hud.render(JSON.stringify({
@@ -543,12 +543,12 @@ test("Quest HUD draws prepared ally portraits and tracks one enemy row per insta
   assert.equal(controls.get("#quest-battle-drops").textContent, "ドロップ 2");
   const [row] = list.children;
   assert.equal(row.children[2].textContent,"毒");
-  assert.equal(row.children[3].textContent,"行動待ち 1.25 / 2.00 秒");
-  render(1,[{...first,hp:2,statuses:[],remaining_wait_seconds:0},second]);
+  assert.equal(row.children[3].textContent,"1");
+  render(1,[{...first,hp:2,statuses:[],remaining_wait_seconds:0,wait_number:null},second]);
   assert.equal(list.children[0],row);
   assert.equal(row.children[1].value,2);
   assert.equal(row.children[2].textContent,"");
-  assert.equal(row.children[3].textContent,"行動待ち 0.00 / 2.00 秒");
+  assert.equal(row.children[3].hidden,true);
   hud.deferRevivalHp({instance_id:2,previous_hp:0});
   render(1,[{...first,hp:3,statuses:[]},second]);
   assert.equal(row.children[1].value,0);
