@@ -1,8 +1,8 @@
+use scene_logic::audio::{MAX_SIMULTANEOUS_EFFECTS, Volume};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 const MAX_JS_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
-const MAX_ACTIVE_SE: usize = 5;
 
 fn next_generation(current: u64, error: &'static str) -> Result<u64, &'static str> {
     current
@@ -67,7 +67,8 @@ impl Mixer {
         if !running {
             return Ok(json!({"permission_pending":true,"pending":kind=="bgm","stop":stop}));
         }
-        if kind == "se" && self.active.values().filter(|p| p.kind == "se").count() >= MAX_ACTIVE_SE
+        if kind == "se"
+            && self.active.values().filter(|p| p.kind == "se").count() >= MAX_SIMULTANEOUS_EFFECTS
         {
             return Ok(json!({"dropped":true}));
         }
@@ -114,10 +115,10 @@ impl Mixer {
             "volume" | "volumePercent" => {
                 let kind = a[0].as_str().ok_or("Invalid audio volume")?;
                 let volume = if method == "volumePercent" {
-                    // Web Audio gain = volume percentage / 100.
                     a[1].as_u64()
-                        .filter(|value| *value <= 100)
-                        .map(|value| value as f64 / 100.0)
+                        .and_then(|value| u8::try_from(value).ok())
+                        .and_then(Volume::percent)
+                        .map(Volume::gain)
                 } else {
                     a[1].as_f64().filter(|value| (0.0..=1.0).contains(value))
                 }
