@@ -3107,6 +3107,24 @@ test("A newer Scene BGM request cancels preparation and keeps the current track 
   assert.equal(latest.error, "PCM unavailable");
   assert.equal(state.bgmReference, "bgm.current");
   assert.deepEqual(plays, []);
+
+  let finishPreparation;
+  const decoding = new Promise(resolve => {
+    view.audio.prepareBgmPlayback = () => new Promise(finish => {
+      finishPreparation = finish;
+      resolve();
+    });
+  });
+  const invalidated = switchSceneBgm(view, "older");
+  await decoding;
+  state.audio.delete("bgm.older");
+  await prepareSceneAudio(state, "bgm.older");
+  let disposed = false;
+  finishPreparation({dispose() { disposed = true; }});
+  assert.equal((await invalidated).error, "Scene BGM request is stale");
+  assert.equal(disposed, true);
+  assert.equal(state.bgmReference, "bgm.current");
+  assert.deepEqual(plays, []);
 });
 
 test("Scene audio uses explicit BGM selection and invalidates old effects after commit", async () => {

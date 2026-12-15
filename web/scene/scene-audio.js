@@ -27,7 +27,10 @@ export function activateSceneAudio(view, state, pendingEffects) {
   if (state.selectedBgm) {
     const prepared = state.preparedBgm;
     state.preparedBgm = null;
-    const isCurrent = () => view.current === state && !state.disposed;
+    const reference = state.bgmReference;
+    const pending = state.audio.get(reference);
+    const isCurrent = () => view.current === state && !state.disposed &&
+      state.bgmReference === reference && state.audio.get(reference) === pending;
     view.audio?.play(state.selectedBgm, "bgm", prepared, isCurrent).catch(error => {
       if (isCurrent()) view.onError(error.message, error.supportCode ?? "AUDIO_PLAYBACK_FAILED");
     });
@@ -48,10 +51,13 @@ export async function switchSceneBgm(view, name, signal) {
   const cancel = () => request.abort(signal.reason);
   signal?.addEventListener("abort", cancel, {once:true});
   state.pendingBgmReference = selected.value;
+  let pending;
   const isCurrent = () => view.current === state && !state.disposed &&
-    state.bgmRequest === request && !request.signal.aborted && !signal?.aborted;
+    state.bgmRequest === request && !request.signal.aborted && !signal?.aborted &&
+    state.audio.get(selected.value) === pending;
   try {
-    const resource = await prepareSceneAudio(state, selected.value);
+    pending = prepareSceneAudio(state, selected.value);
+    const resource = await pending;
     if (!isCurrent()) return fail("Scene BGM request is stale");
     if (!resource) return fail(state.audioErrors?.get(selected.value)?.message ?? "Scene BGM is unavailable");
     const prepared = await view.audio?.prepareBgmPlayback?.(resource, request.signal);
@@ -60,7 +66,8 @@ export async function switchSceneBgm(view, name, signal) {
       return fail("Scene BGM request is stale");
     }
     const playing = await view.audio?.play(resource, "bgm", prepared, isCurrent) ?? ok(null);
-    if (isCurrent() && (playing.ok || playing.error === "permission_pending")) state.bgmReference = selected.value;
+    if (!isCurrent()) return fail("Scene BGM request is stale");
+    if (playing.ok || playing.error === "permission_pending") state.bgmReference = selected.value;
     return playing;
   } catch (error) {
     return fail(isCurrent() ? error.message ?? error : "Scene BGM request is stale");
