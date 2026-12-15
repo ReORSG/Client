@@ -3,7 +3,7 @@ import {rustCore} from "../../shared/rust-core.js";
 import {projectBuildMetadata} from "../distribution/distribution-manifest-projection.js";
 import {isCatalogFeatureKind} from "../game-assets/game-assets-files.js";
 import {validateStaticSources} from "../distribution/static-source-validation.js";
-import {cacheDistributionManifest, manifestPlacementInput, storeStaticFile} from "../distribution/distribution-files.js";
+import {cacheDistributionManifest, manifestPlacementInput, storeStaticFile, verifyCachedStaticFile} from "../distribution/distribution-files.js";
 import {checkPublishedClientBuild} from "./client-build-manifests.js";
 import {buildCandidatePrefix, staticManifestPath} from "../distribution/distribution-cache-names.js";
 import {buildStorageParts, matchesClientBuild, selectedClientBuild} from "./client-build-storage.js";
@@ -79,11 +79,14 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   const manifestMatches = existing && await digest(await existing.arrayBuffer()) === candidate.manifestHash;
   if (!repairActive && existing && !manifestMatches)
     return {...fail("同じBuild IDに異なる配布目録が保存されています。"), diagnostic:"client_build_manifest_conflict"};
+  const manifestEntry = {path:staticManifestPath, size_bytes:candidate.bytes.byteLength, sha256:candidate.manifestHash};
   signal?.throwIfAborted();
   await cacheDistributionManifest(cache, manifestUrl, candidate.bytes, candidate.manifestHash);
+  const cachedManifest = await verifyCachedStaticFile(cache, manifestUrl, manifestEntry, "manifest");
+  if (!cachedManifest.ok) return cachedManifest;
+  signal?.throwIfAborted();
   if (!manifestMatches) {
-    const savedManifest = await storeStaticFile(manifestParts, candidate.bytes,
-      {path:staticManifestPath, size_bytes:candidate.bytes.byteLength, sha256:candidate.manifestHash}, "manifest", signal);
+    const savedManifest = await storeStaticFile(manifestParts, candidate.bytes, manifestEntry, "manifest", signal);
     if (!savedManifest.ok) return savedManifest;
   }
   const contents = new Map();
