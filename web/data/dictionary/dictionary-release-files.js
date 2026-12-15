@@ -46,9 +46,10 @@ export async function readMatchingDictionary(parts, entry, signal) {
   return read.ok && read.value?.ok ? read.value : null;
 }
 
-export async function acquireReleaseFiles(release, signal, progress, localParts = null, initialStage = null) {
+export async function acquireReleaseFiles(release, signal, progress, localParts = null, initialStage = null,
+  {repairActive = false} = {}) {
   if (release.manifest.schema_version === 2)
-    return acquirePackagedDictionaries(release, signal, progress, localParts, initialStage);
+    return acquirePackagedDictionaries(release, signal, progress, localParts, initialStage, repairActive);
   const sizes = assetPolicy("dictionaryTransferSize", release.manifest.files);
   if (!sizes.ok) return sizes;
   const {oversized, limit, total:totalBytes} = sizes.value;
@@ -103,11 +104,11 @@ export async function acquireReleaseFiles(release, signal, progress, localParts 
   return ok(files);
 }
 
-async function acquirePackagedDictionaries(release, signal, progress, localParts, initialStage) {
+async function acquirePackagedDictionaries(release, signal, progress, localParts, initialStage, repairActive) {
   const {manifest, prefix} = release;
   const scope = initialStage?.scope ?? (await navigator.serviceWorker.getRegistration())?.scope;
   if (!scope) return invalidPublishedData("dictionary", prefix, "distribution_scope_unavailable");
-  const priorRead = await boundary(() => readPreviousDictionaryManifest(release, localParts));
+  const priorRead = repairActive ? ok(manifest) : await boundary(() => readPreviousDictionaryManifest(release, localParts));
   signal?.throwIfAborted();
   const previous = priorRead.ok ? priorRead.value : null;
   const descriptors = new Map(manifest.packages.map(item => [item.path, item]));
@@ -119,7 +120,7 @@ async function acquirePackagedDictionaries(release, signal, progress, localParts
     const descriptor = descriptors.get(entry.package);
     const path = prefix + entry.path;
     const stagedUrl = initialStage && new URL(path, scope);
-    let verified = matchingPackage(previous, descriptor, [entry]) &&
+    let verified = localParts && (repairActive || matchingPackage(previous, descriptor, [entry])) &&
       await readMatchingDictionary(localParts, entry, signal);
     if (!verified && stagedUrl) {
       const cached = await cachedDictionaryBytes(initialStage.cache, stagedUrl, entry.size_bytes, signal);

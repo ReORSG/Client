@@ -75,7 +75,7 @@ export async function repairSavedDictionaryRelease({
   if (parsed.value.dictionary_version !== active.dictionary_version || parsed.value.source_commit_sha !== active.commit_sha)
     return {...fail("保存した辞書世代と固定目録の識別情報が異なります。"), diagnostic:"dictionary_identity_conflict"};
   const release = {manifest:parsed.value, prefix, hash, bytes:bytes.value};
-  const acquired = await acquireReleaseFiles(release, signal, onProgress, parts);
+  const acquired = await acquireReleaseFiles(release, signal, onProgress, parts, null, {repairActive:true});
   if (!acquired.ok) return checkReplacementDictionary(acquired, active, signal, onProgress);
   return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     await requireSettledAssetOperations();
