@@ -1,6 +1,6 @@
 use super::Outcome;
 use crate::serialization::value::number;
-use scene_logic::export::{ExportError, Kind, classify};
+use scene_logic::export::{ExportDocument, ExportDocumentError, ExportError, Kind};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -209,19 +209,28 @@ fn unique(values: &[Value]) -> Result<(), &'static str> {
     Ok(())
 }
 pub fn parse(bytes: &[u8]) -> Outcome {
-    let text = std::str::from_utf8(bytes).map_err(|_| "Invalid ExportJson encoding")?;
-    let root: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|_| "Invalid ExportJson")?;
-    object(&root)?;
-    let raw_armatures = root["armature_data"].as_array();
-    let widget_tree = &root["widgetTree"];
-    match classify(raw_armatures.is_some(), widget_tree.is_object()) {
-        Ok(Kind::Widget) => return Ok(json!({"kind":"widget","raw":root})),
-        Ok(Kind::Armature) => (),
-        Err(ExportError::AmbiguousKind) => return Err("Ambiguous ExportJson structure"),
-        Err(_) => return Err("Unsupported ExportJson structure"),
+    let document = ExportDocument::parse(bytes, bytes.len()).map_err(|error| match error {
+        ExportDocumentError::Encoding => "Invalid ExportJson encoding",
+        ExportDocumentError::Structure(ExportError::AmbiguousKind) => {
+            "Ambiguous ExportJson structure"
+        }
+        ExportDocumentError::Structure(_) => "Unsupported ExportJson structure",
+        _ => "Invalid ExportJson",
+    })?;
+    let root = document.raw();
+    if document.kind() == Kind::Widget {
+        if !root["widgetTree"].is_object() {
+            return Err("Unsupported ExportJson structure");
+        }
+        return Ok(json!({"kind":"widget","raw":root}));
     }
-    let raw_armatures = raw_armatures.ok_or("Unsupported ExportJson structure")?;
+    document.armature_motions().map_err(|error| match error {
+        ExportDocumentError::UnknownArmature(_) => "Unknown animation armature",
+        ExportDocumentError::Field("name") => "Missing animation name",
+        ExportDocumentError::Field(_) => "Invalid collection",
+        _ => "Duplicate animation reference",
+    })?;
+    let raw_armatures = list(&root["armature_data"])?;
     num(root.get("content_scale"), 0.0)?;
     let mut armatures = Vec::new();
     for a in raw_armatures {
@@ -240,9 +249,7 @@ pub fn parse(bytes: &[u8]) -> Outcome {
         armatures
             .push(json!({"name":name(&a["name"])?,"bones":bones,"order":order,"movements":[]}));
     }
-    unique(&armatures)?;
     let animations = list(&root["animation_data"])?;
-    unique(animations)?;
     for a in animations {
         let armature = armatures
             .iter_mut()
@@ -255,7 +262,6 @@ pub fn parse(bytes: &[u8]) -> Outcome {
             .iter()
             .map(|m| movement(m, bones))
             .collect::<Result<Vec<_>, _>>()?;
-        unique(&movements)?;
         armature["movements"] = json!(movements);
     }
     let mut textures = Vec::new();
