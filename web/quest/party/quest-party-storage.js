@@ -6,7 +6,6 @@ import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, deletionPolicy, generation,
   offlineTransaction, withLocks} from "../../data/storage/offline-store.js";
 
 const FILE = "quest_party.json";
-const COLLECTION_SCHEMA = 5;
 
 // The caller holds the economy and party locks until it clears the initialization journal.
 export async function synchronizeInitialQuestParties(payload) {
@@ -122,7 +121,8 @@ export class QuestPartyStorage {
       } else if (expectedRevision !== 0) return conflict();
       const validate = candidate => this.#validateCollectionChanges(
         replacementToken === null ? text : null, candidate, state);
-      const proposed = validate(JSON.stringify({schema_version:COLLECTION_SCHEMA, revision:expectedRevision + 1, parties}));
+      const schema = rustCore().quest_party_collection_schema_version();
+      const proposed = validate(JSON.stringify({schema_version:schema, revision:expectedRevision + 1, parties}));
       if (!proposed.ok) return proposed;
       const saved = await this.#commit(proposed.value, previous.value, currentEdit, validate);
       if (saved.ok && replacementToken !== null) this.#replacement = null;

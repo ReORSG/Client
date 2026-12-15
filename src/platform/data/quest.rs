@@ -30,3 +30,8 @@ pub fn validate_quest_party(
         serde_json::to_value(party).map_err(|e| e.to_string())
     })())
 }
+
+#[wasm_bindgen]
+pub fn quest_party_collection_schema_version() -> u32 {
+    crate::quest::party_storage::PLACEMENT_SCHEMA_VERSION
+}
