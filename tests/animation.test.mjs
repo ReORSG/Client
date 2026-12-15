@@ -320,10 +320,14 @@ test("asset adapters expose validated paths and resolve texture dependencies", a
   assert.deepEqual([...dictionaryPaths({"hero.png":{path:"character/hero.png",paths:{}}},"png")],["character/hero.png"]);
   assert.throws(() => dictionaryPaths({"hero.png":{path:"scene/hero.png",paths:{}}},"png"), /Invalid/);
   const deps = new AnimationDependencies("./assets/unit/animation/unit.ExportJson",{
-    async paths(ext) { return ext === "png" ? ["unit/textures/hero.png"] : []; },
+    async paths(ext) {
+      return ext === "png" ? ["unit/animation/Hero.PNG", "unit/textures/hero.png"] : [];
+    },
   });
   await deps.initialize();
-  assert.equal(deps.resolve("hero.png"),"./assets/unit/textures/hero.png");
+  assert.equal(deps.resolve("hero.png"),"./assets/unit/animation/Hero.PNG");
+  assert.deepEqual(deps.resolveBatch(["textures/hero.png","absent.png"]),
+    [{ok:true,value:"./assets/unit/textures/hero.png"},{ok:true,value:null}]);
   deps.dispose();
 });
 

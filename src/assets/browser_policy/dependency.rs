@@ -1,53 +1,10 @@
-use super::{asset_path_key, local_path};
+use super::local_path;
+use scene_logic::{
+    asset::{AssetPath, PathUse},
+    export::{Catalog, ExportError},
+};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
-use std::ops::Bound::{Included, Unbounded};
-
-fn dependency_search_folders(base: &str, paths: &BTreeSet<&str>) -> BTreeSet<String> {
-    let directory = &base[..base.rfind('/').map_or(0, |i| i + 1)];
-    let mut folders = BTreeSet::from([directory.to_owned()]);
-    let children = |root: &str, folders: &mut BTreeSet<String>| {
-        // A shared prefix occupies a contiguous range in the path index.
-        for path in paths.range::<str, _>((Included(root), Unbounded)) {
-            let Some(rest) = path.strip_prefix(root) else {
-                break;
-            };
-            if let Some(slash) = rest.find('/') {
-                folders.insert(format!("{root}{}", &rest[..slash + 1]));
-            }
-        }
-    };
-    children(directory, &mut folders);
-    if let Some((parent, leaf)) = directory.trim_end_matches('/').rsplit_once('/')
-        && parent.contains('/')
-        && [
-            "export",
-            "exportjson",
-            "json",
-            "armature",
-            "armatures",
-            "animation",
-            "animations",
-            "res",
-            "resources",
-            "texture",
-            "textures",
-            "atlas",
-            "atlases",
-            "image",
-            "images",
-            "sprites",
-            "assets",
-        ]
-        .iter()
-        .any(|name| name.eq_ignore_ascii_case(leaf))
-    {
-        let parent = format!("{parent}/");
-        folders.insert(parent.clone());
-        children(&parent, &mut folders);
-    }
-    folders
-}
+use std::collections::{BTreeSet, HashMap};
 
 pub fn resolve(reference: &str, base: &str, paths: &[Value]) -> Result<Value, &'static str> {
     let reference = checked_reference(reference)?;
@@ -67,25 +24,28 @@ fn checked_reference(reference: &str) -> Result<String, &'static str> {
 }
 
 pub(crate) struct DependencyResolver {
-    canonical: BTreeMap<String, String>,
-    folders: BTreeSet<String>,
+    base: String,
+    by_filename: HashMap<String, Vec<String>>,
 }
 
 impl DependencyResolver {
     pub(crate) fn new(base: &str, paths: BTreeSet<&str>) -> Result<Self, &'static str> {
-        let mut canonical = BTreeMap::new();
-        for path in &paths {
-            if canonical
-                .insert(asset_path_key(path).into_owned(), (*path).to_owned())
-                .is_some()
-            {
+        let base = scoped_path(asset_path(base)?);
+        let mut seen = BTreeSet::new();
+        let mut by_filename = HashMap::<String, Vec<String>>::new();
+        for path in paths {
+            let asset = asset_path(path)?;
+            let key = asset.key().into_owned();
+            let filename = key.rsplit('/').next().unwrap_or_default().to_owned();
+            if !seen.insert(key) {
                 return Err("Ambiguous animation dependency");
             }
+            by_filename
+                .entry(filename)
+                .or_default()
+                .push(scoped_path(asset));
         }
-        Ok(Self {
-            canonical,
-            folders: dependency_search_folders(base, &paths),
-        })
+        Ok(Self { base, by_filename })
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -101,18 +61,47 @@ impl DependencyResolver {
     }
 
     fn resolve_checked(&self, reference: &str) -> Result<Value, &'static str> {
-        for part in [reference, reference.rsplit('/').next().unwrap_or_default()] {
-            let mut matches = self.folders.iter().filter_map(|folder| {
-                self.canonical
-                    .get(asset_path_key(&format!("{folder}{part}")).as_ref())
-            });
-            if let Some(path) = matches.next() {
-                if matches.next().is_some() {
-                    return Err("Ambiguous animation dependency");
-                }
-                return Ok(json!(path));
+        // Both exact and basename lookup end in the same filename. Keep its
+        // candidates indexed between browser calls and let SceneLogic rank them.
+        let filename = reference
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let paths = self
+            .by_filename
+            .get(&filename)
+            .into_iter()
+            .flatten()
+            .map(|path| asset_path(path))
+            .collect::<Result<Vec<_>, _>>()?;
+        let catalog = Catalog::new(asset_path(&self.base)?, paths).map_err(dependency_error)?;
+        match catalog.resolve(reference).map_err(dependency_error)? {
+            Some(path) => {
+                let relative = path
+                    .relative()
+                    .strip_prefix("workspace/")
+                    .ok_or("Invalid dependency path")?;
+                Ok(json!(format!("./assets/{relative}")))
             }
+            None => Ok(Value::Null),
         }
-        Ok(Value::Null)
+    }
+}
+
+fn scoped_path(path: AssetPath<'_>) -> String {
+    // Represent the Client asset root as a catalog folder so a first-level
+    // resource collection can resolve siblings without leaving that root.
+    format!("./assets/workspace/{}", path.relative())
+}
+
+fn asset_path(path: &str) -> Result<AssetPath<'_>, &'static str> {
+    AssetPath::new(path, PathUse::Authoring).map_err(|_| "Invalid dependency path")
+}
+
+fn dependency_error(error: ExportError) -> &'static str {
+    match error {
+        ExportError::AmbiguousDependency => "Ambiguous animation dependency",
+        _ => "Unsafe dependency reference",
     }
 }

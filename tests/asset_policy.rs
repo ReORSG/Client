@@ -320,6 +320,20 @@ fn dependency_resolution_rejects_ambiguous_neighbor_folders() {
         .unwrap(),
         json!("./assets/unit/textures/hero.png")
     );
+    let paths = json!([
+        "./assets/unit/animation/hero.png",
+        "./assets/unit/animation/sub/hero.png",
+        "./assets/unit/textures/hero.png",
+    ]);
+    let base = "./assets/unit/animation/unit.ExportJson";
+    assert_eq!(
+        resolve("HERO.PNG", base, paths.as_array().unwrap()).unwrap(),
+        json!("./assets/unit/animation/hero.png")
+    );
+    assert_eq!(
+        resolve("textures/hero.png", base, paths.as_array().unwrap()).unwrap(),
+        json!("./assets/unit/textures/hero.png")
+    );
 }
 #[test]
 fn distribution_plan_separates_game_files_from_managed_assets() {
