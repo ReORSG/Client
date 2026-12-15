@@ -18,7 +18,7 @@ mod story;
 
 pub use story::{
     STORY_ENTRY_FILENAME, STORY_INDEX, StoryAssetGroup, StoryAssetIndex, StoryAssetRevision,
-    StoryLaunch, VerifiedStoryAsset,
+    StoryLaunch, VerifiedStoryAsset, supported_story_extension,
 };
 
 #[cfg(target_arch = "wasm32")]

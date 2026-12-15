@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 pub const STORY_ENTRY_FILENAME: &str = "AdvRedirectPage.html";
 pub const STORY_INDEX: u8 = 0;
 
-fn supported_story_extension(extension: &str) -> bool {
+pub fn supported_story_extension(extension: &str) -> bool {
     matches!(extension, "html" | "json" | "js" | "css")
         || runtime_dictionary_extension(extension) == Some(extension)
 }

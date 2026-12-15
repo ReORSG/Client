@@ -57,6 +57,10 @@ type StoryAssetDigests = std::collections::BTreeMap<String, [u8; 32]>;
 
 #[wasm_bindgen]
 impl StoryDictionary {
+    pub fn supports_extension(extension: &str) -> bool {
+        crate::assets::browser_policy::supported_story_extension(extension)
+    }
+
     #[wasm_bindgen(constructor)]
     pub fn new(
         dictionary: &[u8],
