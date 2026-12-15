@@ -353,7 +353,7 @@ fn receive_with_reductions(
         .filter_map(|(id, amount)| (integer(amount).unwrap_or(0) > 0).then_some(id.as_str()))
         .collect();
     // A display-only participant list must not stop receipt of the finalized awards.
-    let display_issue = match result.get("episode_participants") {
+    let mut display_issue = match result.get("episode_participants") {
         None => Some("missing_participants"),
         Some(saved) => match saved.as_array() {
             None => Some("invalid_participants"),
@@ -378,6 +378,10 @@ fn receive_with_reductions(
         },
     };
     let mut episode_summary = Map::new();
+    if !participants.is_empty() && state.get("episode_pt_by_character_id").is_none() {
+        display_issue = Some("missing_episode_totals");
+        participants.clear();
+    }
     for id in participants {
         let before = saved_episode_points(state, id);
         episode_summary.insert(

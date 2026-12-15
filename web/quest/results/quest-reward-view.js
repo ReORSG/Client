@@ -136,6 +136,8 @@ export class QuestRewardView {
       items.push("参加者の保存情報がないため、確定したEpisode Ptのみ表示します。");
     if (result.episode_display_issue === "invalid_participants")
       items.push("参加者の保存情報に不正な値があるため、確認できたEpisode Ptのみ表示します。");
+    if (result.episode_display_issue === "missing_episode_totals")
+      items.push("累計の保存情報がないため、Episode PtとEpLvを表示できません。");
     renderLines(this.items, items);
     const reductions = result.reward_applied === true ? result.recovery_reductions : null;
     const changes = [
