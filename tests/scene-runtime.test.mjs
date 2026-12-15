@@ -699,19 +699,26 @@ test("fixed Build Scene repair requires the durable Active reference and request
     return {
       getDirectoryHandle:async part => directory([...parts, part]),
       getFileHandle:async name => {
-        assert.deepEqual([...parts, name], ["game", "versions", String(id), "static_manifest.json"]);
+        assert.deepEqual(parts.slice(0, 3), ["game", "versions", String(id)]);
+        if (parts.length !== 3 || name !== "static_manifest.json")
+          throw new DOMException("Fixture file absent", "NotFoundError");
         return {getFile:async () => new Blob([fixedManifest])};
       },
     };
   }
   Object.defineProperty(globalThis, "navigator", {configurable:true,
     value:{locks:{request:(_name, _options, work) => work({})}, storage:{getDirectory:async () => directory()}}});
+  const cached = new Map();
   Object.defineProperty(globalThis, "caches", {configurable:true, value:{open:async name => {
     assert.equal(name, build.cacheName, "Fixed startup must not read the obsolete Active pointer");
-    return {match:async () => undefined};
+    return {
+      match:async url => cached.get(String(url))?.clone(),
+      put:async (url, response) => { cached.set(String(url), response.clone()); },
+    };
   }}});
   const startup = await prepareDistribution({activeBuild:build, clientBuildId:String(build.id)});
-  assert.equal(startup.diagnostic,"missing_cached_file");
+  assert.equal(startup.diagnostic,"missing_cached_file", startup.error);
+  assert.equal(await cached.get(new URL("static_manifest.json", baseUrl).href)?.text(), fixedManifest);
   let fetched;
   let sceneResponse = () => new Response(null, {status:404});
   Object.defineProperty(globalThis, "fetch", {configurable:true,
