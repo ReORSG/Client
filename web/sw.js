@@ -203,8 +203,8 @@ async function fixedBuildShellFailure(cache, manifest) {
   for (const entry of manifest.files) {
     if (!FIXED_BUILD_EXECUTABLE_TYPES.has(entry.kind)) continue;
     const cached = await bootEntryVerified(cache, entry);
-    if (!cached && !await restoreFixedEntry(cache, manifest.client_build_id, entry))
-      return {reason:"shell_file_unverified", path:entry.path};
+    const stored = await restoreFixedEntry(cache, manifest.client_build_id, entry, !cached);
+    if (!stored) return {reason:cached ? "opfs_shell_file_unverified" : "shell_file_unverified", path:entry.path};
   }
   return null;
 }
@@ -303,11 +303,14 @@ async function readBootstrapState() {
   const cache = await caches.open(active.cacheName).catch(() => null);
   if (!cache) return {ok:true, ready:false, hasActive:true, pending:false, reason:"storage_unavailable"};
   const cached = await cachedManifest(cache, active.manifestHash);
-  const manifest = cached ?? await restoreFixedManifest(cache, active);
+  const stored = await restoreFixedManifest(cache, active, !cached);
+  const manifest = cached ?? stored;
   const legacy = manifest?.schema_version === 2 && manifest.client_build_id === active.id;
-  const failure = isFixedManifest(manifest) && manifest.client_build_id === active.id
-    ? await fixedBuildShellFailure(cache, manifest)
-    : {reason:legacy ? "legacy_build_requires_recovery" : "active_manifest_unverified", path:MANIFEST};
+  let failure;
+  if (!isFixedManifest(manifest) || manifest.client_build_id !== active.id)
+    failure = {reason:legacy ? "legacy_build_requires_recovery" : "active_manifest_unverified", path:MANIFEST};
+  else if (!stored) failure = {reason:"opfs_manifest_unverified", path:MANIFEST};
+  else failure = await fixedBuildShellFailure(cache, manifest);
   const latest = await self.reorsgClientBuildState();
   if (latest.pending || latest.active?.id !== active.id || latest.active.manifestHash !== active.manifestHash ||
       latest.active.cacheName !== active.cacheName || latest.active.active_revision !== active.active_revision)
