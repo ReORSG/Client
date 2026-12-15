@@ -75,6 +75,15 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert!(prepared.verify_party_readback(&duplicate_revision).is_err());
     let economy = prepared.economy;
+    let empty_settings = json!({
+        "quest_arena_ability_ids":[0,0],
+        "guild_battle_ability_ids":[0,0],
+        "follower_owned_instance_ids":[0,0],
+    });
+    assert_eq!(
+        economy["owned_unit_settings"],
+        json!({"1":empty_settings,"2":empty_settings,"3":empty_settings})
+    );
     let initial = prepared.party_payload;
     assert_eq!(initial["schema_version"], 6);
     assert_eq!(initial["revision"], 1);

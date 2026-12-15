@@ -10,6 +10,7 @@ const INITIAL_MEMBER_COUNT: usize = 3;
 const SAVED_PARTY_COUNT: u32 = 8;
 const PLACEMENT_SCHEMA_VERSION: u32 = 6;
 const INITIAL_PARTY_REVISION: u64 = 1;
+const EQUIPMENT_SLOT_COUNT: usize = 2;
 
 /// Both values must be journaled together before the party payload is copied to OPFS.
 pub struct InitialQuestEconomy {
@@ -31,8 +32,23 @@ pub fn prepare_initial_quest_economy(
     sources: &Sources,
     ownership: super::storage::InitialOwnership<'_>,
 ) -> Result<InitialQuestEconomy, String> {
-    let economy = super::storage::initial_state_for(sources, ownership)?;
+    let mut economy = super::storage::initial_state_for(sources, ownership)?;
     let party_payload = initial_quest_parties(sources, &economy, INITIAL_PARTY_REVISION)?;
+    let inventory = super::storage::owned_inventory(&economy)?
+        .as_array()
+        .ok_or("Invalid Quest inventory")?;
+    let empty_slots = [0; EQUIPMENT_SLOT_COUNT];
+    let unequipped = json!({
+        "quest_arena_ability_ids": empty_slots,
+        "guild_battle_ability_ids": empty_slots,
+        "follower_owned_instance_ids": empty_slots,
+    });
+    let settings = inventory
+        .iter()
+        .filter_map(|slot| slot["owned_instance_id"].as_u64().filter(|&id| id > 0))
+        .map(|id| (id.to_string(), unequipped.clone()))
+        .collect::<serde_json::Map<_, _>>();
+    economy["owned_unit_settings"] = Value::Object(settings);
     Ok(InitialQuestEconomy {
         economy,
         party_payload,
