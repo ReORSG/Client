@@ -224,16 +224,14 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
       if (placeholder.length !== 0)
         throw new Error("未確定の書込みジャーナルを確認できませんでした。");
       await directory.removeEntry(checkpointWriteJournal);
+      if (await optionalCheckpointBytes(directory, checkpointWriteJournal) !== null)
+        throw new Error("未確定の書込みジャーナルが残っています。");
     });
     return stopped.ok ? cancelBeforeJournal()
       : checkpointRecoveryFailure(stopped, "cancel_checkpoint_journal", checkpointWriteJournal);
   }
   if (!journalWrite.ok) return checkpointRecoveryFailure(journalWrite, "write_checkpoint_journal", checkpointWriteJournal);
-  if (current && !current()) {
-    const finished = await boundary(() => finishCheckpointWrite(directory, previousBytes !== null));
-    return finished.ok ? fail(expiredCheckpointWrite)
-      : checkpointRecoveryFailure(finished, "clean_checkpoint_journal", checkpointWriteJournal);
-  }
+  if (current && !current()) return cancelCheckpointClose(directory, previousBytes);
   // createWritable keeps the prior committed file until close succeeds.
   const written = await boundary(() => writeFile(directory, checkpointName, text, requireCurrent));
   if (written.exception === cancellation) return cancelCheckpointClose(directory, previousBytes);
