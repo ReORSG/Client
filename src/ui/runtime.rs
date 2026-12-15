@@ -94,6 +94,7 @@ impl Runtime {
             }
             "index" => Ok(json!(self.index.iter().collect::<Vec<_>>())),
             "setIndex" => self.set_index(&a[0]),
+            "questRouteIssue" => super::bindings::quest_route_issue(&a[0], &a[1]),
             "transitionIssue" => {
                 let scene = serde_json::from_value(a[0].clone())
                     .map_err(|_| "Invalid Scene routes input")?;

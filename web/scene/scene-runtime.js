@@ -275,6 +275,16 @@ export class SceneRuntime {
     const path = "assets/scene/" + name + ".json";
     if (!result.ok) return {...result, code:"SCENE_DATA_INVALID", path};
     const scene = result.value;
+    if (name === "quest_select" && this.gameAssets) {
+      const questRoutes = this.gameAssets.questRoutes();
+      if (!questRoutes.ok) return questRoutes;
+      const checked = this.#call("questRouteIssue", scene, questRoutes.value);
+      if (!checked.ok || checked.value) {
+        const issue = checked.value;
+        return {...fail(issue ? `${issue.name}: Quest 遷移ボタンを一意に解決できません (${issue.reason})`
+          : checked.error), code:"SCENE_DATA_INVALID", path, diagnostic:"quest_route_binding_invalid"};
+      }
+    }
     if (name === "gacha") {
       const invalid = [...this.#gachaButtons].find(button => scene.assets.ui.button[button]?.transition);
       if (invalid) return {...fail(`ui.button.${invalid}: ガチャボタンにScene遷移は設定できません。`),

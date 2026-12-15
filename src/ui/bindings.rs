@@ -98,6 +98,28 @@ fn scope(value: &Value) -> Option<Vec<SceneName<'_>>> {
     Some(names.filter_map(SceneName::new).collect())
 }
 
+pub(super) fn quest_route_issue(scene: &Value, routes: &Value) -> Result<Value, &'static str> {
+    let document: SceneDocument =
+        serde_json::from_value(scene.clone()).map_err(|_| "Invalid Quest selection Scene")?;
+    if document.scene != "quest_select" {
+        return Err("Invalid Quest selection Scene");
+    }
+    let controls = document
+        .control_index()
+        .map_err(|_| "Invalid Quest selection controls")?;
+    let rows = routes.as_object().ok_or("Invalid Quest routes")?;
+    // The active GameAssets catalog already checks each ID against its Quest files.
+    match controls.external_mapping(rows.iter().map(|(key, id)| (key.as_str(), id)), |id| {
+        id.as_u64()
+            .is_some_and(|id| u32::try_from(id).is_ok() && id != 0)
+    }) {
+        Ok(_) => Ok(Value::Null),
+        Err(BindingError::MissingControl(name)) => Ok(json!({"name":name,"reason":"missing"})),
+        Err(BindingError::AmbiguousControl(name)) => Ok(json!({"name":name,"reason":"ambiguous"})),
+        Err(_) => Err("Invalid Quest route binding"),
+    }
+}
+
 fn binding_error(error: BindingError<'_>) -> &'static str {
     match error {
         BindingError::WrongScope(_) => "Actionの実行先Sceneと登録先Sceneが一致しません。",

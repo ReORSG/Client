@@ -2723,6 +2723,12 @@ test("late Button events cannot invoke a business Action after the originating S
     asset_order:scene === "quest_select" ? ["ui.button.start"] : [],critical:[],prefetch:[],
   }))}));
   assert.equal(runtime.setIndex({scenes:index}).ok,true);
+  runtime.gameAssets = {questRoutes:() => ({ok:true,value:{Start:1}})};
+  const invalidRoute = await runtime.transition("quest_select","version",1);
+  assert.equal(invalidRoute.ok,false);
+  assert.equal(invalidRoute.diagnostic,"quest_route_binding_invalid");
+  assert.equal(runtime.active,null);
+  runtime.gameAssets = {questRoutes:() => ({ok:true,value:{start:1}})};
   assert.equal((await runtime.transition("quest_select","version",1)).ok,true);
   let actions = 0;
   assert.equal(runtime.registerBinding(runtime.active,"ui.button.start", () => {
