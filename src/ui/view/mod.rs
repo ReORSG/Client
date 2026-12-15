@@ -150,6 +150,7 @@ impl View {
             "spriteNode" => self.sprite_node(reference, &a[1], &a[2]),
             "spriteNodes" => self.sprite_nodes(&a[0], &a[1]),
             "animationTime" => self.animation_time(reference, &a[1]),
+            "animationForeground" => self.animation_foreground(&a[0], &a[1]),
             "scrollNode" => self.scroll_node(reference, &a[1]),
             "scrollNodes" => self.scroll_nodes(reference, &a[1]),
             _ => Err("Unknown Scene view operation"),

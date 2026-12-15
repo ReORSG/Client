@@ -13,6 +13,8 @@ export const TITLE_FADE_IN_DURATION_MS = 500;
 export class SceneView {
   #destroyed = false;
   #titleFadeAnimation;
+  #animationLifecycle = new AbortController();
+  #pagePresent = true;
 
   constructor(renderer, assets, {
     setLoading = () => {},
@@ -67,6 +69,35 @@ export class SceneView {
       });
     };
     this.assets.assetEvents?.addEventListener("asset_invalidated", this.onAssetInvalidated);
+    const {signal} = this.#animationLifecycle;
+    const update = () => this.#updateAnimationForeground();
+    globalThis.document?.addEventListener?.("visibilitychange", update, {signal});
+    globalThis.window?.addEventListener?.("pagehide", () => {
+      this.#pagePresent = false;
+      update();
+    }, {signal});
+    globalThis.window?.addEventListener?.("pageshow", () => {
+      this.#pagePresent = true;
+      update();
+    }, {signal});
+  }
+
+  #animationForeground() { return this.#pagePresent && !globalThis.document?.hidden; }
+
+  #updateAnimationForeground() {
+    const state = this.current;
+    if (!state || state.disposed) return;
+    const foreground = this.#animationForeground();
+    try {
+      this.logic(state, "animationForeground", foreground, performance.now());
+      if (foreground) this.refresh();
+      else if (this.animationFrame != null) {
+        cancelAnimationFrame(this.animationFrame);
+        this.animationFrame = null;
+      }
+    } catch (error) {
+      this.onError(error.message, "SCENE_ANIMATION_FAILED");
+    }
   }
 
   refreshInvalidatedAssets(state, path) {
@@ -181,7 +212,7 @@ export class SceneView {
     for(const [ref,item] of this.dynamic){nodes.splice(Math.min(item.layer,nodes.length),0,{...item.node,ref});}
     if (this.questField) nodes.splice(this.questField.layer, 0, ...this.questField.nodes);
     this.renderer.setNodes(nodes);
-    if(running&&!this.animationFrame)this.animationFrame=requestAnimationFrame(()=>{this.animationFrame=null;try{this.refresh();}catch(error){this.onError(error.message,"SCENE_ANIMATION_FAILED");}});
+    if(running&&this.#animationForeground()&&!this.animationFrame)this.animationFrame=requestAnimationFrame(()=>{this.animationFrame=null;try{this.refresh();}catch(error){this.onError(error.message,"SCENE_ANIMATION_FAILED");}});
     if (pointer && pressedReference !== "start_game" &&
         !nodes.some(node => node.ref === pressedReference && node.interactive)) this.cancelPointer();
   }
@@ -191,6 +222,7 @@ export class SceneView {
     const pendingEffects = [];
     this.cancelPointer();this.current=state;this.dynamic=new Map();this.questField=state.questField ?? null;
     try {
+      if (!this.#animationForeground()) this.logic(state, "animationForeground", false, performance.now());
       this.refresh(pendingEffects);
       if (drawCurrent && !drawCurrent()) throw new Error("Scene準備要求が失効しました");
     } catch (error) {
@@ -304,6 +336,7 @@ export class SceneView {
   destroy() {
     if (this.#destroyed) return;
     this.#destroyed = true;
+    this.#animationLifecycle.abort();
     this.#titleFadeAnimation?.cancel();
     this.assets.assetEvents?.removeEventListener("asset_invalidated", this.onAssetInvalidated);
     if (this.animationFrame != null) cancelAnimationFrame(this.animationFrame);

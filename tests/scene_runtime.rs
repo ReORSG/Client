@@ -28,6 +28,20 @@ fn scene_animation_clock_retains_each_assets_activation_time() {
             .unwrap(),
         json!({"first":false,"seconds":0.25})
     );
+    view.call("animationForeground", &json!([false, 650]))
+        .unwrap();
+    assert_eq!(
+        view.call("animationTime", &json!(["animation.a", 1600]))
+            .unwrap(),
+        json!({"first":false,"seconds":0.55})
+    );
+    view.call("animationForeground", &json!([true, 1650]))
+        .unwrap();
+    assert_eq!(
+        view.call("animationTime", &json!(["animation.b", 1700]))
+            .unwrap(),
+        json!({"first":false,"seconds":0.35})
+    );
 }
 
 #[test]

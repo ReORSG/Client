@@ -61,6 +61,18 @@ impl View {
         Ok(json!({"first":time.first,"seconds":time.seconds}))
     }
 
+    pub(super) fn animation_foreground(&mut self, foreground: &Value, now: &Value) -> Outcome {
+        let foreground = foreground
+            .as_bool()
+            .ok_or("Invalid animation foreground state")?;
+        let now = number(now).ok_or("Invalid animation clock")?;
+        self.animation_clock
+            .get_or_insert_with(|| AnimationClock::new(HiddenPlayback::Continue))
+            .set_foreground(foreground, now)
+            .map_err(|_| "Invalid animation clock")?;
+        Ok(Value::Null)
+    }
+
     pub(super) fn sprite_node(&self, reference: &str, pressed: &Value, matrix: &Value) -> Outcome {
         let sprite = self.sprite(reference, pressed)?;
         let mut node = self.scroll_node(reference, &json!({"matrix": matrix}))?;
