@@ -150,15 +150,20 @@ impl View {
         // The browser prepares a model or an audio recording as a unit. Its
         // adapter resolves that binding's physical files and decoded handles.
         let scene = SceneName::new(&self.scene_name).ok_or("Invalid Scene name")?;
-        let ticket = Controller::default()
-            .begin(
-                scene,
-                Identity {
-                    build: "Client preparation",
-                    dictionary_generation: 0,
-                },
-            )
-            .map_err(|_| "Invalid Scene preparation")?;
+        let ticket = if let Some(ticket) = &self.preparation_ticket {
+            ticket.clone()
+        } else {
+            // Standalone startup probes and contract tests have no runtime transition.
+            Controller::default()
+                .begin(
+                    scene,
+                    Identity {
+                        build: "Client preparation",
+                        dictionary_generation: 0,
+                    },
+                )
+                .map_err(|_| "Invalid Scene preparation")?
+        };
         let entries: Vec<_> = priorities
             .into_iter()
             .map(|(reference, priority)| {

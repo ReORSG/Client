@@ -209,7 +209,7 @@ impl Runtime {
             _ => Err("Unknown Scene runtime operation"),
         }
     }
-    fn pending_ticket(&self, value: &Value) -> Result<&Ticket, &'static str> {
+    pub(crate) fn pending_ticket(&self, value: &Value) -> Result<&Ticket, &'static str> {
         self.transition
             .pending()
             .filter(|ticket| ticket_value(ticket) == *value)

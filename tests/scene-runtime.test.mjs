@@ -2440,6 +2440,34 @@ test("Stopping a Scene runtime disposes a late preparation without publishing it
   assert.deepEqual(loading, [true]);
 });
 
+test("Scene preparation can bind only the current transition ticket for its scene", () => {
+  const runtime = new core.SceneRuntimeCore();
+  const view = new core.SceneViewCore();
+  const runtimeCall = (method, ...args) => JSON.parse(runtime.call(method, JSON.stringify(args)));
+  const viewCall = (method, ...args) => JSON.parse(view.call(method, JSON.stringify(args)));
+  const scene = {version:2, scene:"title", assets:{bgm:{}, se:{}, background:{}, animation:{},
+    ui:{image:{}, button:{}, "toggle button":{}, window:{}}}, asset_order:[], critical:[], prefetch:[]};
+  const scenes = ["title", "home"].map(scene_name => ({scene_name,
+    scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16)}));
+  try {
+    assert.equal(runtimeCall("setIndex", {scenes}).ok, true);
+    const first = runtimeCall("beginTransition", "title", "build", 3).value;
+    assert.equal(runtimeCall("finishTransition", first, false).ok, true);
+    const second = runtimeCall("beginTransition", "home", "build", 3).value;
+    assert.equal(viewCall("initialize", scene).ok, true);
+    assert.throws(() => runtime.bind_preparation(view, JSON.stringify(first)));
+    assert.throws(() => runtime.bind_preparation(view, JSON.stringify(second)));
+    assert.equal(runtimeCall("finishTransition", second, false).ok, true);
+    const current = runtimeCall("beginTransition", "title", "build", 3).value;
+    runtime.bind_preparation(view, JSON.stringify(current));
+    assert.throws(() => runtime.bind_preparation(view, JSON.stringify(current)));
+    assert.equal(viewCall("loadPlan", scene, null, false, false, []).value.ready, true);
+  } finally {
+    runtime.free();
+    view.free();
+  }
+});
+
 test("Rust Scene state releases failed transitions and validates binding identity", async () => {
   const needsCrypto = !globalThis.crypto;
   const previous = Object.getOwnPropertyDescriptor(globalThis, "crypto");

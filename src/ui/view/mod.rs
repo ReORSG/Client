@@ -5,6 +5,7 @@ mod prepare;
 use crate::serialization::value::{Outcome, number};
 use scene_logic::animation::AnimationClock;
 use scene_logic::scroll::ScrollViewport;
+use scene_logic::transition::Ticket;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,8 +25,17 @@ pub struct View {
     overrides: BTreeMap<String, bool>,
     order: Vec<String>,
     animation_clock: Option<AnimationClock>,
+    preparation_ticket: Option<Ticket>,
 }
 impl View {
+    pub(crate) fn bind_ticket(&mut self, ticket: &Ticket) -> Result<(), &'static str> {
+        if self.preparation_ticket.is_some() || self.scene_name != ticket.scene().as_str() {
+            return Err("Invalid Scene preparation ticket");
+        }
+        self.preparation_ticket = Some(ticket.clone());
+        Ok(())
+    }
+
     pub fn validate_definition(scene: &Value) -> Result<(), &'static str> {
         Self::prepare(scene).map(drop)
     }

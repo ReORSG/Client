@@ -43,6 +43,12 @@ impl SceneRuntimeCore {
     pub fn new() -> Self {
         Self::default()
     }
+    pub fn bind_preparation(&self, view: &mut SceneViewCore, input: &str) -> Result<(), JsValue> {
+        let value = serde_json::from_str(input)
+            .map_err(|_| JsValue::from_str("Invalid Scene preparation ticket"))?;
+        let ticket = self.0.pending_ticket(&value).map_err(JsValue::from_str)?;
+        view.0.bind_ticket(ticket).map_err(JsValue::from_str)
+    }
     pub fn call(&mut self, method: &str, input: &str) -> String {
         let result = serde_json::from_str(input)
             .map_err(|_| "Invalid Scene runtime arguments")

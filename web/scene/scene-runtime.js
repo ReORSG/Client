@@ -307,7 +307,12 @@ export class SceneRuntime {
     const bgm = this.#bgmSelector?.(scene, this.#active);
     if (bgm != null && typeof bgm !== "string") return fail("Invalid Scene BGM selection");
     signal?.throwIfAborted();
-    const prepared = await this.#adapters.prepare(scene, ticket, {bgm, signal});
+    const bindPreparation = core => {
+      signal?.throwIfAborted();
+      if (!this.#core || !beforeDeadline()) throw new Error("stale Scene completion");
+      this.#core.bind_preparation(core, JSON.stringify(ticket));
+    };
+    const prepared = await this.#adapters.prepare(scene, ticket, {bgm, signal, bindPreparation});
     if (!prepared.ok) return prepared;
     const current = () => !!this.#core && !signal?.aborted && beforeDeadline() &&
       this.#flag("isPending", ticket) && this.#adapters.isCurrent(ticket);
