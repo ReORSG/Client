@@ -1,4 +1,4 @@
-import {fetchBytes, readOpfsFileIfPresent} from "../../../shared/io.js";
+import {boundary, fetchBytes, readOpfsFileIfPresent} from "../../../shared/io.js";
 import {corruptData} from "../../distribution/distribution-errors.js";
 import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "../../distribution/distribution-files.js";
 import {buildStorageParts} from "../client-build-storage.js";
@@ -7,9 +7,15 @@ export async function prepareFile(cache, candidate, entry, scope, contentType, {
   signal?.throwIfAborted();
   const url = new URL(entry.path, scope);
   const parts = buildStorageParts(candidate.id, entry.path);
-  const stored = reuseStored && await readOpfsFileIfPresent(parts);
-  const verifiedStored = stored && await verifiedBytes(stored, entry, "static");
-  let collected = await verifyCachedStaticFile(cache, url, entry, "static");
+  const stored = reuseStored && await boundary(async () => {
+    const file = await readOpfsFileIfPresent(parts);
+    return file ? verifiedBytes(file, entry, "static") : null;
+  });
+  signal?.throwIfAborted();
+  const verifiedStored = stored?.ok ? stored.value : null;
+  const cached = await boundary(() => verifyCachedStaticFile(cache, url, entry, "static"));
+  signal?.throwIfAborted();
+  let collected = cached.ok ? cached.value : cached;
   if (!collected.ok) {
     if (verifiedStored?.ok) collected = verifiedStored;
     else {
