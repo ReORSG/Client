@@ -62,6 +62,9 @@ pub(super) fn pending_entry(state: &Value) -> Result<Option<&Value>, &'static st
             INVALID_ENTRY
         }
     })?;
+    if !has_supported_quest_id_format(quest_id) {
+        return Err(INVALID_ENTRY);
+    }
     Ok(Some(journal))
 }
 
