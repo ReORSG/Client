@@ -1,26 +1,32 @@
 use super::Outcome;
+use scene_logic::fingerprint::{FingerprintError, write_structure};
 use serde_json::{Value, json};
+#[cfg(target_arch = "wasm32")]
 use std::collections::BTreeSet;
 
 pub fn preimage(adapter: &str, inputs: &[(String, Vec<u8>)]) -> Result<Vec<u8>, &'static str> {
     let mut bytes = Vec::new();
-    frame(
-        adapter,
-        inputs
-            .iter()
-            .map(|(label, raw)| (label.as_str(), raw.len(), raw.as_slice())),
-        |part| match part {
-            FramePart::Header(field) | FramePart::Payload(field) => bytes.extend_from_slice(field),
-        },
-    )?;
+    let borrowed: Vec<_> = inputs
+        .iter()
+        .map(|(label, raw)| (label.as_str(), raw.as_slice()))
+        .collect();
+    write_structure(adapter, &borrowed, |part| bytes.extend_from_slice(part)).map_err(|error| {
+        match error {
+            FingerprintError::MissingInput => "Missing structure adapter or inputs",
+            FingerprintError::InvalidLabel => "Invalid or duplicate structure input label",
+            FingerprintError::TooLarge => "Too many structure inputs",
+        }
+    })?;
     Ok(bytes)
 }
 
+#[cfg(target_arch = "wasm32")]
 pub(crate) enum FramePart<'a, B> {
     Header(&'a [u8]),
     Payload(B),
 }
 
+#[cfg(target_arch = "wasm32")]
 const FORMAT_TAG: &[u8] = b"structure-model-v1";
 
 #[cfg(target_arch = "wasm32")]
@@ -45,6 +51,7 @@ pub(crate) fn framed_size(
         .ok_or("Structure fingerprint input is too large")
 }
 
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn frame<'a, B>(
     adapter: &str,
     inputs: impl ExactSizeIterator<Item = (&'a str, usize, B)>,
@@ -70,6 +77,7 @@ pub(crate) fn frame<'a, B>(
     Ok(())
 }
 
+#[cfg(target_arch = "wasm32")]
 fn append<B>(write: &mut impl FnMut(FramePart<'_, B>), field: &[u8]) {
     write(FramePart::Header(&(field.len() as u64).to_be_bytes()));
     write(FramePart::Header(field));
