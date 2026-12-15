@@ -173,6 +173,11 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
       startInitialAcquisition();
       return;
     }
+    if (!navigator.serviceWorker.controller) {
+      status.textContent = "Service Worker の制御を有効にするため、接続した状態でページを再読み込みしてください。";
+      retry.hidden = false;
+      return;
+    }
     const entry = `./builds/${state.fixedBuildId}/index.html`;
     const target = new URL(entry, parent);
     if (firstAcquisition) target.hash = "initial-preparation";
