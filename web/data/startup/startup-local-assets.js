@@ -6,6 +6,17 @@ import {beginAssetWriterRecovery} from "../storage/asset-writer-state.js";
 import {pendingRecoveryImports, recoverInterruptedImports} from "../storage/recovery-import-journal.js";
 import {clearAcknowledgedStoryRecovery, observeSavedKuuAccess, recoverInitialOwnership} from "../../economy/offline-economy.js";
 
+async function observeKuuAccess() {
+  const kuuAccess = await observeSavedKuuAccess();
+  if (!kuuAccess.ok) reportError("KUU_ACCESS_OBSERVATION_FAILED", {
+    component:"quest", operation:"observe_saved_kuu_access", exception:kuuAccess.exception,
+  });
+}
+
+function observeKuuAccessOnForeground() {
+  if (document.visibilityState === "visible") void observeKuuAccess();
+}
+
 export async function prepareStartupLocalAssets() {
   const checked = await boundary(async () => {
     await navigator.storage.getDirectory();
@@ -25,10 +36,8 @@ export async function prepareStartupLocalAssets() {
   if (!economy.ok) return {...economy,
     startupCode:"INITIAL_OWNERSHIP_RECOVERY_FAILED",
     startupMessage:"初回配布の保存を復旧できませんでした。ページを再読み込みしてください。"};
-  const kuuAccess = await observeSavedKuuAccess();
-  if (!kuuAccess.ok) reportError("KUU_ACCESS_OBSERVATION_FAILED", {
-    component:"quest", operation:"observe_saved_kuu_access", exception:kuuAccess.exception,
-  });
+  document.addEventListener("visibilitychange", observeKuuAccessOnForeground);
+  await observeKuuAccess();
   const story = await clearAcknowledgedStoryRecovery();
   if (!story.ok) reportError("STORY_RECOVERY_CLEANUP_FAILED", {
     component:"quest", operation:"clear_acknowledged_story_recovery",
