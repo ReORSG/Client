@@ -2,6 +2,7 @@ import {assetPolicy, digest, fail, fetchBytes, ok, readOpfsFileIfPresent} from "
 import {assetMatches} from "../../storage/asset-blob.js";
 import {matchingPackage, readPackageEntry, withFixedPackage} from "../../distribution/packages/fixed-package-source.js";
 import {verifyCachedStaticFile} from "../../distribution/distribution-files.js";
+import {readFixedClientBuild} from "../client-build-manifests.js";
 import {buildStorageParts, selectedClientBuild} from "../client-build-storage.js";
 
 export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBytes, onProgress, prior, repairActive}) {
@@ -87,9 +88,13 @@ async function readVerifiedManifest(active) {
   return manifest.ok ? manifest.value : null;
 }
 
-export async function readFixedBuildEntry(build, entry, signal) {
+export async function readFixedBuildEntry(build, entry, signal, cachedManifestScope) {
   const path = entry.path.replace(/^\.\//, "");
-  const manifest = await readVerifiedManifest(build);
+  let manifest = await readVerifiedManifest(build);
+  if (!manifest && cachedManifestScope) {
+    const cached = await readFixedClientBuild(build, signal, cachedManifestScope);
+    if (cached.ok) manifest = cached.value.generation;
+  }
   const file = manifest?.files.find(item => item.path === "./" + path);
   if (!file) return {...fail("固定 Build の対象ファイルを確認できません。"), path, diagnostic:"missing_fixed_manifest_entry"};
   if (file.size_bytes !== entry.size_bytes || file.sha256 !== entry.sha256)

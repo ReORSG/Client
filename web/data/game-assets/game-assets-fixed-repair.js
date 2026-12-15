@@ -53,7 +53,7 @@ export async function repairFixedFeatureFiles(wasm, build, {
       const cached = await verifyCachedStaticFile(cache, url, entry, "game_assets");
       let verified = cached;
       if (!cached.ok) {
-        const received = await readFixedBuildEntry(build, entry, signal);
+        const received = await readFixedBuildEntry(build, entry, signal, baseUrl);
         if (received.diagnostic === "size_mismatch")
           return {...corruptData("game_assets", entry.path, received.diagnostic), logContext:{
             stage:"read_file", expected_size:entry.size_bytes, actual_size:received.actualSize,
