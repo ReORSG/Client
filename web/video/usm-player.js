@@ -13,29 +13,41 @@ export class UsmPlayer {
     const epoch = this.epoch;
     const info = await this.#openWorker(epoch, blob, keyHex, trustedKeys);
     if(epoch!==this.epoch)throw new Error("USM request cancelled");
-    this.audioResource=null;this.audioStatus="absent";
+    let resource = null;
+    let status = "absent";
+    let failure;
     if(info.audio) {
       try {
         const codec=playbackPolicy("audioCodec",info.audio.codec);
         const bytes=await info.audio.blob.arrayBuffer();
-        this.audioResource=await this.audio.prepareBytes(bytes,await digest(bytes),"usm-audio",codec);try{playbackPolicy("audioMetadata",this.audioResource.sampleRate,this.audioResource.channels,info.audio.sampleRate,info.audio.channels);}catch(error){
-          this.audioResource.dispose();this.audioResource=null;throw error;
-        }
-        this.audioStatus="ready";
+        const hash = await digest(bytes);
+        if (epoch !== this.epoch) throw new Error("USM request cancelled");
+        resource = await this.audio.prepareBytes(bytes,hash,"usm-audio",codec);
+        playbackPolicy("audioMetadata",resource.sampleRate,resource.channels,info.audio.sampleRate,info.audio.channels);
+        status = "ready";
       }catch(error){
-        if(epoch===this.epoch)reportError("USM_AUDIO_PREPARATION_FAILED", {
-          component:"usm_player",operation:"prepare_audio",exception:error,occurrence:error,
-        });
-        this.audioStatus="failed";this.onStatus({audio:"failed",reason:error.message});
+        resource?.dispose();
+        resource = null;
+        status = "failed";
+        failure = error;
       }
     }
-    if(epoch!==this.epoch){this.audioResource?.dispose();throw new Error("USM request cancelled");}
+    if(epoch!==this.epoch){resource?.dispose();throw new Error("USM request cancelled");}
+    this.audioResource = resource;
+    this.audioStatus = status;
+    if (failure) {
+      reportError("USM_AUDIO_PREPARATION_FAILED", {
+        component:"usm_player",operation:"prepare_audio",exception:failure,occurrence:failure,
+      });
+      this.onStatus({audio:status,reason:failure.message});
+    }
     this.onStatus({audio:this.audioStatus,ignored:info.ignored});return info;
   }
   #openWorker(epoch, blob, keyHex, trustedKeys) {
     this.worker = new Worker(new URL("./usm-worker.js", import.meta.url), {type: "module"});
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
+        if (epoch !== this.epoch) return;
         reject(new Error("USM preparation timeout"));
         this.stop();
       }, PREPARATION_TIMEOUT_MS);
@@ -60,10 +72,13 @@ export class UsmPlayer {
         }
       };
       this.worker.onerror = () => {
+        if (epoch !== this.epoch) return;
         reject(new Error("USM worker failed"));
         this.fail("USM worker failed");
       };
-      this.worker.onmessageerror = () => this.fail("Invalid USM worker message");
+      this.worker.onmessageerror = () => {
+        if (epoch === this.epoch) this.fail("Invalid USM worker message");
+      };
       this.worker.postMessage({id: 1, type: "open", blob, keyHex, trustedKeys});
     });
   }
@@ -78,17 +93,30 @@ export class UsmPlayer {
     }
   }
   async play() {
-    if(!this.worker)throw new Error("USM not prepared");const epoch=this.epoch;
+    const worker = this.worker;
+    if (!worker) throw new Error("USM not prepared");
+    const epoch = this.epoch;
+    const resource = this.audioResource;
     let clock=()=>performance.now()/1000;
-    if(this.audioResource){
-      try {await this.audio.unlock();const playback=await this.audio.play(this.audioResource,"video");
+    if(resource){
+      try {
+        await this.audio.unlock();
+        if (epoch !== this.epoch) return;
+        const playback = await this.audio.play(resource,"video",null,() => epoch === this.epoch);
+        if (epoch !== this.epoch) {
+          playback.playback?.stop();
+          return;
+        }
         if(playback.ok){this.audioPlayback=playback.playback;clock=()=>this.audio.context.currentTime;this.audioStatus="playing";}
         else throw new Error(playback.error);
-      }catch(error){this.audioStatus="failed";this.onStatus({audio:"failed",reason:error.message});}
+      }catch(error){
+        if (epoch !== this.epoch) return;
+        this.audioStatus="failed";this.onStatus({audio:"failed",reason:error.message});
+      }
     }
-    if(epoch!==this.epoch){this.audioPlayback?.stop();return;}
+    if(epoch!==this.epoch)return;
     const origin = this.audioPlayback?.startedAt ?? clock();
-    this.worker.postMessage({type: "start"});
+    worker.postMessage({type: "start"});
     this.#startFrameLoop(epoch, origin, clock);
   }
   #startFrameLoop(epoch, origin, clock) {

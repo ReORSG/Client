@@ -5,6 +5,74 @@ import {demuxUsm, utfTable} from "../web/video/usm-demux.js";
 import {vp9Frames, h264Packet, inspectVideoPacket} from "../web/video/usm-video-codec.js";
 import {unmaskVideo} from "../web/video/usm-video-mask.js";
 import {createUsmPacketReader} from "../web/video/usm-packet-reader.js";
+import {UsmPlayer} from "../web/video/usm-player.js";
+
+test("late USM audio results only release resources from their own playback", async t => {
+  const workers = [];
+  let player;
+  t.after(() => player?.stop());
+  const mocks = {
+    Worker:class {
+      constructor() { workers.push(this); this.starts = 0; }
+      postMessage(message) { if (message.type === "start") this.starts++; }
+      terminate() {}
+    },
+    requestAnimationFrame:() => 1,
+    cancelAnimationFrame:() => {},
+  };
+  for (const [name, value] of Object.entries(mocks)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, {value, configurable:true});
+    t.after(() => previous ? Object.defineProperty(globalThis, name, previous) : delete globalThis[name]);
+  }
+  const blob = new Blob([new Uint8Array([1])]);
+  const makeResource = () => ({sampleRate:48000, channels:2, disposed:0, dispose() { this.disposed++; }});
+  const audioInfo = {blob, codec:2, sampleRate:48000, channels:2};
+  const oldResource = makeResource(), currentResource = makeResource(), abandoned = makeResource();
+  let completePlay, completePrepare, audioPlayStarted, audioPrepareStarted;
+  const playStarted = new Promise(resolve => { audioPlayStarted = resolve; });
+  const prepareStarted = new Promise(resolve => { audioPrepareStarted = resolve; });
+  let preparations = 0;
+  const audio = {
+    context:{currentTime:0}, unlock:async () => {},
+    prepareBytes:async () => {
+      switch (++preparations) {
+        case 1: return oldResource;
+        case 2: return new Promise(resolve => { completePrepare = resolve; audioPrepareStarted(); });
+        default: return currentResource;
+      }
+    },
+    play:async resource => {
+      if (resource === oldResource)
+        return new Promise(resolve => { completePlay = resolve; audioPlayStarted(); });
+      return {ok:true, playback:currentPlayback};
+    },
+  };
+  const currentPlayback = {stops:0, stop() { this.stops++; }};
+  const oldPlayback = {stops:0, stop() { this.stops++; }};
+  player = new UsmPlayer(audio, {});
+  const open = () => {
+    const pending = player.prepare(blob);
+    workers.at(-1).onmessage({data:{id:1, ok:true, value:{audio:audioInfo}}});
+    return pending;
+  };
+  await open();
+  const oldPlay = player.play();
+  await playStarted;
+  const oldPrepare = assert.rejects(open(), /cancelled/);
+  await prepareStarted;
+  await open();
+  await player.play();
+
+  completePrepare(abandoned);
+  completePlay({ok:true, playback:oldPlayback});
+  await Promise.all([oldPrepare, oldPlay]);
+  assert.equal(oldPlayback.stops, 1);
+  assert.equal(abandoned.disposed, 1);
+  assert.equal(currentPlayback.stops, 0);
+  assert.equal(currentResource.disposed, 0);
+  assert.deepEqual(workers.map(worker => worker.starts), [0, 0, 1]);
+});
 
 function table(fields) {
   const entries = Object.entries(fields), strings = new TextEncoder().encode(entries.map(([name]) => name + "\0").join(""));
