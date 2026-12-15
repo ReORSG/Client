@@ -535,6 +535,7 @@ pub(super) fn is_unacknowledged(result: &Value) -> bool {
 }
 
 fn validated_applied_runs(state: &Value) -> Result<BTreeSet<u64>, &'static str> {
+    let results = results(state)?;
     let ledger = state["applied_runs"]
         .as_array()
         .ok_or("Invalid applied Run ledger")?;
@@ -545,14 +546,6 @@ fn validated_applied_runs(state: &Value) -> Result<BTreeSet<u64>, &'static str> 
         if !applied_runs.insert(id) {
             return Err("Duplicate Run ID in applied reward ledger");
         }
-    }
-    Ok(applied_runs)
-}
-
-pub(super) fn pending_reward(state: &Value) -> Result<Value, &'static str> {
-    let results = results(state)?;
-    let applied_runs = validated_applied_runs(state)?;
-    for id in &applied_runs {
         if results
             .get(&id.to_string())
             .is_some_and(|result| result["outcome"] == "defeat")
@@ -560,6 +553,12 @@ pub(super) fn pending_reward(state: &Value) -> Result<Value, &'static str> {
             return Err("確定した敗北結果が報酬適用台帳と一致しません。保存データを保持しました。");
         }
     }
+    Ok(applied_runs)
+}
+
+pub(super) fn pending_reward(state: &Value) -> Result<Value, &'static str> {
+    let results = results(state)?;
+    let applied_runs = validated_applied_runs(state)?;
     let pending = results
         .iter()
         .filter(|(_, result)| is_unacknowledged(result))
