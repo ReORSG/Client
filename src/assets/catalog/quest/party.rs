@@ -141,7 +141,8 @@ impl Catalog {
             .iter()
             .map(|(id, formation)| {
                 json!({"formation_id":id,"name":formation.name,
-                    "positions":formation.positions.keys().copied().collect::<Vec<_>>()})
+                    "positions":formation.positions.keys().copied().collect::<Vec<_>>(),
+                    "position_effects":formation.positions})
             })
             .collect::<Vec<_>>();
         Ok(json!({"characters":characters,"abilities":abilities,"formations":formations}))

@@ -43,6 +43,10 @@ export class QuestPartyView {
     this.slot = panel.querySelector("[data-party-slot]");
     this.name = panel.querySelector("[data-party-name]");
     this.formation = panel.querySelector("select");
+    this.formationPicker = panel.querySelector("[data-party-formation-picker]");
+    this.picker = panel.querySelector("[data-party-picker]");
+    this.pickerOptions = panel.querySelector("[data-party-picker-options]");
+    this.formationPicker.onclick = () => this.#openFormations();
     this.members = panel.querySelector("[data-party-members]");
     this.status = panel.querySelector("[role=status]");
     this.save = panel.querySelector("[data-party-save]");
@@ -112,6 +116,8 @@ export class QuestPartyView {
     this.#edit = edit;
     this.panel.hidden = false;
     this.formation.disabled = this.save.disabled = true;
+    this.formationPicker.hidden = true;
+    if (this.formation.parentElement) this.formation.parentElement.hidden = false;
     this.slot.hidden = this.name.hidden = true;
     this.replace.hidden = true;
     this.discard.hidden = true;
@@ -138,6 +144,8 @@ export class QuestPartyView {
         party.party_id, party.party_name || `パーティ${party.party_id}`,
       ]), edit.collection.parties[0].party_id, {value:"",label:"パーティを選択"});
       this.slot.hidden = this.name.hidden = false;
+      this.formationPicker.hidden = false;
+      this.formation.parentElement.hidden = true;
       this.#selectParty(edit.collection.parties[0]);
       return opened;
     }
@@ -162,6 +170,35 @@ export class QuestPartyView {
       party.formation_id, {value:"",label:"陣形を選択"});
     this.formation.disabled = false;
     this.#renderRows();
+  }
+
+  #pick(choices, apply) {
+    const edit = this.#edit;
+    if (!edit?.collection || edit.saving || edit.conflict || this.picker.open) return;
+    this.pickerOptions.replaceChildren(...choices.map(({id, title, detail}) => {
+      const button = this.pickerOptions.ownerDocument.createElement("button");
+      button.type = "button";
+      button.textContent = detail ? `${title} — ${detail}` : title;
+      button.onclick = () => {
+        this.picker.close();
+        if (this.#edit === edit) apply(id);
+      };
+      return button;
+    }));
+    this.picker.showModal();
+  }
+
+  #openFormations() {
+    const stats = {Attack:"攻撃", Defense:"防御", Speed:"速度", SkillRate:"Skill 発動率", SkillPower:"Skill 威力"};
+    const formations = this.#edit?.formations ?? [];
+    this.#pick(formations.map(formation => ({
+      id:formation.formation_id, title:formation.name,
+      detail:formation.positions.map(position => {
+        const effect = formation.position_effects?.[position];
+        const items = effect?.items.map(({stat, up, level}) => `${stats[stat]} ${up ? "+" : "−"} Lv ${level}`) ?? [];
+        return `位置 ${position} ${items.join("、")}`.trim();
+      }).join(" ／ "),
+    })), id => this.#apply({type:"formation", id}));
   }
 
   #apply(action) {
@@ -229,9 +266,19 @@ export class QuestPartyView {
           item.allowed_attributes.includes(actor.attribute)).map(item => [
           item.ability_id, item.description ? `${item.name} — ${item.description}` : item.name,
         ]);
-        const select = field(`Ability ${slot + 1}`);
-        options(select, compatible, ability, {value:0,label:"未装備"});
-        select.onchange = () => this.#apply({type:"equip", position:positionNo, slot, ability:Number(select.value)});
+        const equip = id => this.#apply({type:"equip", position:positionNo, slot, ability:id});
+        if (this.#edit.collection) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = abilities.find(item => item.ability_id === ability)?.name ?? "未装備";
+          button.setAttribute("aria-label", `Ability ${slot + 1} ${button.textContent}`);
+          button.onclick = () => this.#pick([{id:0,title:"解除"}, ...compatible.map(([id,title]) => ({id,title}))], equip);
+          row.append(button);
+        } else {
+          const select = field(`Ability ${slot + 1}`);
+          options(select, compatible, ability, {value:0,label:"未装備"});
+          select.onchange = () => equip(Number(select.value));
+        }
       });
       if (available) {
         const move = field("移動・入替");
@@ -249,6 +296,8 @@ export class QuestPartyView {
       return row;
     });
     this.members.replaceChildren(...rows);
+    const formation = formations.find(item => item.formation_id === draft.formation_id);
+    this.formationPicker.textContent = formation ? `陣形 ${formation.name}` : "陣形を選択";
     if (this.summarize) {
       const summary = this.summarize(draft.members);
       this.summary.textContent = summary.ok
@@ -319,6 +368,7 @@ export class QuestPartyView {
   }
 
   close() {
+    if (this.picker.open) this.picker.close();
     this.#edit = null;
     this.panel.hidden = true;
     this.members.disabled = false;

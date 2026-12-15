@@ -160,10 +160,15 @@
 <section id="offline-quest-party" aria-labelledby="offline-quest-party-title" hidden>
 <h3 id="offline-quest-party-title">クエスト編成</h3>
 <label>陣形 <select></select></label>
+<button data-party-formation-picker type="button" hidden>陣形を変更</button>
 <select data-party-slot aria-label="パーティ" hidden></select>
 <textarea data-party-name aria-label="パーティ名" rows="1" hidden></textarea>
 <fieldset data-party-members aria-label="配置と装備"></fieldset>
 <p data-party-summary></p>
+<dialog data-party-picker aria-label="編成の選択">
+<div data-party-picker-options></div>
+<form method="dialog"><button>閉じる</button></form>
+</dialog>
 <p role="status"></p>
 <button data-party-save type="button">編成を保存</button>
 <button data-party-replace type="button" hidden>旧編成を引き継がずに再編集</button>
