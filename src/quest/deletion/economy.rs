@@ -128,7 +128,11 @@ pub(super) fn apply_economy(
                 return Err("Unconfirmed reward history");
             }
             let run = positive_safe_u64(&result["quest_run_id"]).ok_or("Invalid result Run ID")?;
-            if *key != run.to_string() || result["result_finalized"] != true || !ids.contains(&run)
+            if *key != run.to_string()
+                || result
+                    .get("result_finalized")
+                    .is_some_and(|value| *value != true)
+                || !ids.contains(&run)
             {
                 return Err("Quest result does not match the applied Run ledger");
             }
