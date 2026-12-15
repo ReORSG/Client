@@ -204,23 +204,29 @@ struct StoryQuestReturn {
     selection: serde_json::Map<String, Value>,
 }
 
+impl StoryQuestReturn {
+    fn is_valid(&self, next_run: u64) -> bool {
+        (1..next_run).contains(&self.run_id)
+            && self.generation <= crate::serialization::value::MAX_SAFE_INTEGER
+            && super::categories::StoryPart::has_quest_id_format(self.quest_id)
+    }
+}
+
 /// Keep durable Run return records usable after deletion invalidates old callers.
 pub(crate) fn advance_story_return_generation(economy: &mut Value, generation: u64, next: u64) {
     let Some(next_run) = positive_safe_u64(&economy["next_run_id"]) else {
         return;
     };
-    if StoryQuestReturn::deserialize(&economy[QUEST_RETURN_PENDING]).is_ok_and(|context| {
-        context.generation == generation
-            && (1..next_run).contains(&context.run_id)
-            && super::categories::StoryPart::has_quest_id_format(context.quest_id)
-    }) {
+    if StoryQuestReturn::deserialize(&economy[QUEST_RETURN_PENDING])
+        .is_ok_and(|context| context.generation == generation && context.is_valid(next_run))
+    {
         economy[QUEST_RETURN_PENDING]["generation"] = Value::from(next);
     }
     if let Some(results) = economy["results"].as_object_mut() {
         for (key, result) in results {
             if StoryQuestReturn::deserialize(&result["return_context"]).is_ok_and(|context| {
                 context.generation == generation
-                    && (1..next_run).contains(&context.run_id)
+                    && context.is_valid(next_run)
                     && *key == context.run_id.to_string()
                     && result["quest_run_id"] == context.run_id
                     && result["quest_id"] == context.quest_id
@@ -236,6 +242,11 @@ pub fn carry_story_quest_return_on_continue(economy: &mut Value) {
     let Ok(context) = StoryQuestReturn::deserialize(&economy[QUEST_RETURN_PENDING]) else {
         return;
     };
+    if !positive_safe_u64(&economy["next_run_id"])
+        .is_some_and(|next_run| context.is_valid(next_run))
+    {
+        return;
+    }
     let entry = &economy["quest_entry_pending"];
     let Some(new_run_id) = positive_safe_u64(&entry["new_run_id"]) else {
         return;
@@ -261,7 +272,9 @@ pub(crate) fn take_story_quest_return(
 pub fn story_quest_return(economy: &Value, run_id: u64, quest: &Value) -> Option<Value> {
     let saved = &economy[QUEST_RETURN_PENDING];
     let context = StoryQuestReturn::deserialize(saved).ok()?;
-    (context.run_id == run_id && *quest == context.quest_id).then(|| saved.clone())
+    let next_run = positive_safe_u64(&economy["next_run_id"])?;
+    (context.is_valid(next_run) && context.run_id == run_id && *quest == context.quest_id)
+        .then(|| saved.clone())
 }
 
 fn acknowledged_story_viewing_run(economy: &Value, generation: u64) -> Option<u64> {
