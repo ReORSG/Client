@@ -200,6 +200,7 @@ function sortieSession({runtime, valid, selectionScene, ids, storage, startQuest
   let closed = false;
   let homeOffered = false;
   let startupRecoveryOffered = false;
+  let expiredAdmission = null;
   const close = () => { closed = true; onClosed(); };
   const releaseStorage = () => releasing ??= storage.release().then(() => { close(); return ok(null); })
     .finally(() => { releasing = null; });
@@ -207,11 +208,20 @@ function sortieSession({runtime, valid, selectionScene, ids, storage, startQuest
     async start(partyId, continueTransition) {
       if (closed || starting || cancelling || releasing || homeOffered || !valid() || runtime.active !== selectionScene || !ids.has(partyId))
         return invalidSortie();
-      starting = startQuest(questId, catalog, continueTransition,
-        {partyId, generation, revisions, storage, current:() => !closed && valid()});
+      if (expiredAdmission) return expiredAdmission;
+      starting = boundary(async () => {
+        const permitted = await storage.checkNewAdmission(questId, partyId);
+        if (!valid() || runtime.active !== selectionScene) return invalidSortie();
+        if (!permitted.ok) return permitted;
+        return startQuest(questId, catalog, continueTransition,
+          {partyId, generation, revisions, storage, current:() => !closed && valid()});
+      }).then(result => result.ok ? result.value : result);
       try {
         const result = await starting;
         if ((result.ok && result.value != null) || (!result.ok && result.savedWaveIndex !== undefined)) close();
+        else if (result.code === "QUEST_DAILY_UNAVAILABLE")
+          expiredAdmission = {...result, userMessage:`${result.error} 戻る操作でクエストを選び直してください。`};
+        if (expiredAdmission) return expiredAdmission;
         return result;
       } finally {
         starting = null;

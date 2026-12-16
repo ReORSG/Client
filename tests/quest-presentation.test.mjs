@@ -1691,8 +1691,10 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   const select = {scene:"quest_select"};
   runtime.active = select;
   const events = [];
+  let weekdayAvailable = true;
   const storage = {recoveryState:async () => ({ok:true,value:{kind:"home"}}),
-    checkNewAdmission:async () => ({ok:true,value:4}),
+    checkNewAdmission:async () => weekdayAvailable ? ({ok:true,value:4})
+      : ({ok:false,code:"QUEST_DAILY_UNAVAILABLE",error:"Wrong weekday"}),
     release:async () => { events.push("released"); }};
   const revision = 7;
   const settingsRevision = 3;
@@ -1786,6 +1788,18 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   assert.equal((await startupFallback.value.openStartupRecovery()).ok,true);
   assert.deepEqual(events.splice(fallbackEventStart),["leased","collection checked","selection opened","released","startup recovery"]);
   runtime.active = select;
+  const expiredDay = await runtime.prepareOfflineQuestSortie("exact route",open);
+  weekdayAvailable = false;
+  const blockedDay = await expiredDay.value.start(4);
+  assert.equal(blockedDay.code,"QUEST_DAILY_UNAVAILABLE");
+  assert.ok(blockedDay.userMessage.includes(blockedDay.error));
+  weekdayAvailable = true;
+  assert.deepEqual(await expiredDay.value.start(4),blockedDay);
+  assert.equal((await expiredDay.value.cancel(async () => {
+    runtime.active = select;
+    return {ok:true,value:{}};
+  })).ok,true);
+  assert.deepEqual(events.splice(fallbackEventStart),["leased","collection checked","selection opened","released"]);
   const selected = await runtime.prepareOfflineQuestSortie("exact route",open);
   assert.equal(selected.ok,true);
   assert.equal((await selected.value.start(9)).ok,false);
