@@ -927,7 +927,12 @@ async function readActiveBootstrapFile(path, navigation = false, fileHash) {
     if (name === path) selected = response;
     else void response.body?.cancel().catch(() => {});
   }
-  return navigation && path === "index.html" ? bindBootstrapResources(selected, manifest) : selected;
+  const response = navigation && path === "index.html" ? await bindBootstrapResources(selected, manifest) : selected;
+  const {active:latest} = await self.reorsgClientBuildState();
+  if (latest?.id === active.id && latest.manifestHash === active.manifestHash &&
+      latest.cacheName === active.cacheName) return response;
+  void response?.body?.cancel().catch(() => {});
+  return null;
 }
 
 function initialBuildOptionalEntry(entry) {
