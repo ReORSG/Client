@@ -1,0 +1,2 @@
+ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,GridID4,Effect,GridID5,Effect
+1,Fixture編成,HP補正なし,1,BATTLE_ALL_ATKUP10|DEFUP10|SPDUP2|SKILLPOWERUP10,2,NONE,,,,,,

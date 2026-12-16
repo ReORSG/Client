@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "files": [
+    {
+      "path": "./assets/data/character/character_master.csv",
+      "kind": "character_csv",
+      "size_bytes": 192,
+      "sha256": "226ced23e347711875a2d4a5aea08ada6813d8d6df4c8b8a92545907b64424fe"
+    },
+    {
+      "path": "./assets/data/formation/formation.csv",
+      "kind": "formation_csv",
+      "size_bytes": 190,
+      "sha256": "c42b407e8ff14628fa52d9566a3e8f19f4fcac2c235dc170c106622bbaec3736"
+    },
+    {
+      "path": "./assets/data/item/fixture_offline_item.csv",
+      "kind": "offline_item_csv",
+      "size_bytes": 90,
+      "sha256": "7e7f8a94d7993320081c16011b038cca1f85e208acdaf16b556c279c712e637c"
+    },
+    {
+      "path": "./assets/data/quest_metadata/10.json",
+      "kind": "quest_metadata_json",
+      "size_bytes": 283,
+      "sha256": "b4864c8796d92e8b1a585297d50d217a6f357ba48e04ef212f0f3d268b4f92bb"
+    },
+    {
+      "path": "./assets/data/quest_metadata/11.json",
+      "kind": "quest_metadata_json",
+      "size_bytes": 283,
+      "sha256": "aab635bf36d71fecda937bcf66a8d5bf0c531f55ebaa169a505dd34525e62f5a"
+    },
+    {
+      "path": "./assets/data/quest_rewards/fixture_rewards_10.json",
+      "kind": "quest_rewards_json",
+      "size_bytes": 105,
+      "sha256": "e75005bc340e0110f0688a1bb2d4e1aa2261bda2c56d94b532e558d119dc464f"
+    },
+    {
+      "path": "./assets/data/quest_rewards/fixture_rewards_11.json",
+      "kind": "quest_rewards_json",
+      "size_bytes": 42,
+      "sha256": "fc596f6c1f18e9eb3386e7e4fb59fcb1319e80aa52b2b659d520de230373e608"
+    },
+    {
+      "path": "./assets/data/skill/skill_master.csv",
+      "kind": "skill_csv",
+      "size_bytes": 212,
+      "sha256": "d1443566ab66c21759863dadcff08bbd10a676f41e2e24a98c2d9dceecd55b1e"
+    },
+    {
+      "path": "./assets/fallback_assets/character.png",
+      "kind": "fallback_asset",
+      "size_bytes": 227,
+      "sha256": "636bae7c7aa609373b3b1054aa09613e4cc5f4a719652355f0bc0164c4691793"
+    },
+    {
+      "path": "./assets/quest/10.json",
+      "kind": "quest_json",
+      "size_bytes": 390,
+      "sha256": "1eddb2752db0dd1f9a9189097581b5275bd32dc954ea0ba343c545367d584baf"
+    },
+    {
+      "path": "./assets/quest/11.json",
+      "kind": "quest_json",
+      "size_bytes": 389,
+      "sha256": "aed2dbd38c75da57b12eb205e79e61ffd971ca8b265a06ce335bd73b4d14c0ea"
+    }
+  ]
+}
