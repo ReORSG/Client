@@ -2653,7 +2653,7 @@ test("Scene preparation can bind only the current transition ticket for its scen
     assert.equal(viewCall("loadPlan", scene, null, false, false, invalid).ok, false);
     const unfinished = [["background.main", ["./assets/title.png"], [], true]];
     assert.deepEqual(viewCall("loadPlan", scene, null, false, false, unfinished).value,
-      {ready:false, missing:"background.main"});
+      {ready:false, missing:"background.main", missingPath:"./assets/title.png"});
     const ready = [["background.main", ["./assets/title.png", "./assets/title.png"]]];
     assert.equal(viewCall("loadPlan", scene, null, false, false, ready).value.ready, true);
     const verify = (name, resources, identity = current) =>
@@ -3430,6 +3430,7 @@ test("Scene invalidation reloads only visuals that read the affected asset", asy
     const incomplete = await view.prepare(scene,{});
     assert.equal(incomplete.ok,false);
     assert.equal(incomplete.reference,refs[0]);
+    assert.equal(incomplete.path,pressedPath);
     assert.ok(decoded.every(entry => entry.image.closed));
     decoded.length = 0;
     unfinished = false;

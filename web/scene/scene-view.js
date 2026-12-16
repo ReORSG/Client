@@ -227,7 +227,8 @@ export class SceneView {
         const failure = model?.loadFailure;
         await this.dispose(state);
         return {...fail(ref + ": " + detail), scene:scene.scene, reference:ref,
-          path:failure?.path ?? audioError?.assetPath ?? audioPath, exception:failure?.exception ?? audioError,
+          path:failure?.path ?? audioError?.assetPath ?? readiness.missingPath ?? audioPath,
+          exception:failure?.exception ?? audioError,
           code:failure?.supportCode ?? audioError?.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
       }
       if (!criticalOnly && selected.value !== null) {

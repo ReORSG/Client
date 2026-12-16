@@ -6,7 +6,7 @@ use scene_logic::{
     document::{DocumentLayoutError, SceneDocument, ScrollGroupError, button_appearance},
     edit::{AssetRef, Kind},
     layout::{LayoutError, Node, SceneLayout},
-    loading::{Binding, Dependency, Plan, Priority, Role, Stage},
+    loading::{Binding, Dependency, Plan, Priority, Readiness, Role, Stage},
     scroll::membership_index,
     transition::{Controller, Identity, SceneName, Ticket},
 };
@@ -104,8 +104,19 @@ pub(super) fn report_readiness<'a>(
         .iter()
         .copied()
         .find(|reference| pending.contains(reference));
-    Ok(json!({"ready": plan.critical_ready(),
-        "missing": missing}))
+    let mut result = json!({"ready": plan.critical_ready(), "missing": missing});
+    if let Some(reference) = missing
+        && let Some((&path, _)) = plan.resources().iter().find(|(path, resource)| {
+            **path != reference
+                && resource.readiness != Readiness::Ready
+                && resource.uses.iter().any(|usage| {
+                    usage.reference == reference && usage.priority == Priority::Required
+                })
+        })
+    {
+        result["missingPath"] = json!(path);
+    }
+    Ok(result)
 }
 
 fn physical_dependency<'a>(
