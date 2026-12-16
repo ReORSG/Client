@@ -1,10 +1,11 @@
-import {assetPolicy, digest, fail, ok, readOpfsFileIfPresent} from "../../shared/io.js";
+import {assetPolicy, boundary, digest, fail, ok, readOpfsFileIfPresent} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {projectBuildMetadata} from "../distribution/distribution-manifest-projection.js";
 import {GAME_ASSETS_MANIFEST_PATH} from "../game-assets/asset-source.js";
 import {isCatalogFeatureKind} from "../game-assets/game-assets-files.js";
 import {validateStaticSources} from "../distribution/static-source-validation.js";
-import {cacheDistributionManifest, manifestPlacementInput, storeStaticFile, verifyCachedStaticFile} from "../distribution/distribution-files.js";
+import {cacheDistributionManifest, manifestHashHeader, manifestPlacementInput, storeStaticFile, verifiedBytes,
+  verifyCachedStaticFile} from "../distribution/distribution-files.js";
 import {restoreActiveManifestFile} from "../distribution/distribution-downloads.js";
 import {checkPublishedClientBuild} from "./client-build-manifests.js";
 import {buildCandidatePrefix, staticManifestPath} from "../distribution/distribution-cache-names.js";
@@ -14,6 +15,22 @@ import {prepareFile} from "./staging/build-file.js";
 import {prepareManagedAssets} from "./staging/managed-assets.js";
 import {buildPackageStaging} from "./staging/build-packages.js";
 import {assetMatches} from "../storage/asset-blob.js";
+
+async function retainOrCacheManifest(cache, url, candidate, entry, repairActive, signal) {
+  if (repairActive) {
+    const existing = await boundary(async () => {
+      const response = await cache.match(url);
+      if (!response?.ok || response.headers.get(manifestHashHeader) !== entry.sha256 ||
+          response.headers.get("Content-Type") !== "application/json")
+        return null;
+      return verifiedBytes(await response.blob(), entry, "manifest");
+    });
+    signal?.throwIfAborted();
+    if (existing.ok && existing.value?.ok) return existing.value;
+  }
+  await cacheDistributionManifest(cache, url, candidate.bytes, entry.sha256);
+  return verifyCachedStaticFile(cache, url, entry, "manifest");
+}
 
 function validateBuildMarkers(candidate, contents) {
   const decoder = new TextDecoder("utf-8", {fatal:true});
@@ -93,8 +110,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   if (existing && !manifestMatches)
     return {...fail("同じBuild IDに異なる配布目録が保存されています。"), diagnostic:"client_build_manifest_conflict"};
   signal?.throwIfAborted();
-  await cacheDistributionManifest(cache, manifestUrl, candidate.bytes, candidate.manifestHash);
-  const cachedManifest = await verifyCachedStaticFile(cache, manifestUrl, manifestEntry, "manifest");
+  const cachedManifest = await retainOrCacheManifest(cache, manifestUrl, candidate, manifestEntry, repairActive, signal);
   if (!cachedManifest.ok) return cachedManifest;
   signal?.throwIfAborted();
   if (!manifestMatches) {
