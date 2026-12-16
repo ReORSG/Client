@@ -139,8 +139,8 @@ export class CatalogQuestSession {
   advanceQuestWave(wave, storage, onRetired, current) {
     return advanceQuestWave(this.#questStorageContext(), wave, storage, onRetired, current);
   }
-  finalizeQuest(wave, storage, onRetired) {
-    return finalizeQuest(this.#questStorageContext(), wave, storage, onRetired);
+  finalizeQuest(wave, storage) {
+    return finalizeQuest(this.#questStorageContext(), wave, storage);
   }
   finalizeQuestDefeat(wave, storage) {
     return finalizeQuestDefeat(this.#questStorageContext(), wave, storage);

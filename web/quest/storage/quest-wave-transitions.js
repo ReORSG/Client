@@ -1,5 +1,5 @@
 import {boundary, fail} from "../../shared/io.js";
-import {presentQuestRetirement} from "../battle/quest-retirement.js";
+import {prepareQuestRetirement, presentQuestRetirement} from "../battle/quest-retirement.js";
 import {QUEST_DATA_CHANGED} from "./catalog-quest-inputs.js";
 
 export async function advanceQuestWave(context, wave, storage, onRetired, current = () => true) {
@@ -24,13 +24,13 @@ export async function advanceQuestWave(context, wave, storage, onRetired, curren
     context.savingWaves.delete(wave);
   }
 }
-export async function finalizeQuest(context, wave, storage, onRetired) {
+export async function finalizeQuest(context, wave, storage) {
   const input = context.readWaveInput(wave);
   if (!input) return fail(QUEST_DATA_CHANGED);
   if (context.savingWaves.has(wave)) return fail("Questの終了処理を実行中です。");
   context.savingWaves.add(wave);
   try {
-    const retired = await presentQuestRetirement(context.retirements, wave, true, onRetired);
+    const retired = prepareQuestRetirement(context.retirements, wave, true);
     if (!retired.ok) return retired;
     if (input.marker !== context.readCatalog().marker) return fail(QUEST_DATA_CHANGED);
     const run = JSON.parse(wave.quest_run_id());
@@ -47,7 +47,8 @@ export async function finalizeQuest(context, wave, storage, onRetired) {
     if (saved.ok) {
       context.detachClock(wave);
       await storage.release();
-      return saved;
+      context.retirements.delete(wave);
+      return {...saved, retiredObjects:retired.value};
     }
     return saved;
   } finally {

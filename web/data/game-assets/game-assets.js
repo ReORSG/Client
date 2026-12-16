@@ -281,8 +281,8 @@ export class GameAssets {
   advanceQuestWave(wave, storage, onRetired, current) {
     return this.#questSession.advanceQuestWave(wave, storage, onRetired, current);
   }
-  finalizeQuest(wave, storage, onRetired) {
-    return this.#questSession.finalizeQuest(wave, storage, onRetired);
+  finalizeQuest(wave, storage) {
+    return this.#questSession.finalizeQuest(wave, storage);
   }
   finalizeQuestDefeat(wave, storage) {
     return this.#questSession.finalizeQuestDefeat(wave, storage);

@@ -31,6 +31,7 @@ export class QuestBattleController {
   #waveTimeoutDraining = false;
   #wavePreparation = null;
   #finalReward = null;
+  #finalRetirements = [];
   #defeatSaved = false;
   #defeatShown = false;
   #savedWaveIndex;
@@ -363,21 +364,18 @@ export class QuestBattleController {
       }
       await this.#display.waitForForeground(this.signal);
       this.signal.throwIfAborted();
-      const retire = objects => {
-        this.signal.throwIfAborted();
-        return this.#display.retire(objects);
-      };
       if (this.#finalReward === null) {
-        const saved = await this.#assets.finalizeQuest(this.#wave, this.#storage, retire);
+        const saved = await this.#assets.finalizeQuest(this.#wave, this.#storage);
         if (!saved.ok) return saved;
         this.#finalReward = saved.value;
+        this.#finalRetirements = saved.retiredObjects ?? [];
       }
       if (this.#results?.receive && this.#finalReward.reward_applied !== true) {
         const received = await this.#results.receive(this.#finalReward, () => !this.signal.aborted);
         if (!received.ok) return received;
         this.#finalReward = received.value;
       }
-      const presentation = await this.#showClear();
+      const presentation = await this.#showFinalClear();
       if (!presentation.ok) return {...presentation, kind:"reward_scene_pending"};
       await this.#waitForPresentation();
       const shown = await this.#results?.clear?.(this.#finalReward);
@@ -391,6 +389,17 @@ export class QuestBattleController {
       return ok({kind: "quest_clear", reward: this.#finalReward});
     });
     return result.ok ? result.value : result;
+  }
+
+  async #showFinalClear() {
+    if (this.#finalRetirements.length) {
+      this.signal.throwIfAborted();
+      const attempt = await boundary(() => this.#display.retire([...this.#finalRetirements]));
+      const retired = attempt.ok ? attempt.value : attempt;
+      if (retired?.ok === false) return retired;
+      this.#finalRetirements = [];
+    }
+    return this.#showClear();
   }
 
   async #showClear() {
