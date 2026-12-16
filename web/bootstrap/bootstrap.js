@@ -303,6 +303,8 @@ function bootstrapPreparationFailure(prepared) {
     client_build_id_mismatch:"配布目録のBuild IDが検証結果と一致しません。",
     invalid_initial_stage:"中断した初回取得の記録が不正です。",
     active_build_changed:"修復の準備中に使用中のBuildが変更されました。保存状態を確認し直してください。",
+    insufficient_storage:"端末の空き容量が不足しています。空き容量を確保してから再試行してください。",
+    storage_unavailable:"端末の保存領域を利用できません。このサイトのデータ保存を許可してから再試行してください。",
     startup_manifest_response_timeout:"配布先から応答がありませんでした。接続を確認して再試行してください。",
   };
   return {ok:false, path:prepared?.path ?? "static_manifest.json",

@@ -54,6 +54,13 @@ function isFixedManifest(manifest) {
   return manifest?.schema_version === 3 || manifest?.schema_version === 4;
 }
 
+function bootstrapFailureReason(error) {
+  if (error.name === "QuotaExceededError") return "insufficient_storage";
+  if (["NotAllowedError", "NotReadableError", "SecurityError"].includes(error.name))
+    return "storage_unavailable";
+  return error.name;
+}
+
 function manifestUrl() {
   return new URL("./" + MANIFEST, self.location);
 }
@@ -259,7 +266,8 @@ self.addEventListener("message", event => {
       ? stage => port?.postMessage({type:"bootstrap-manifest-boundary", stage}) : undefined;
     event.waitUntil(prepareBootstrapInstall(event.source?.id, event.data.type, controller?.signal, onManifestBoundary).then(
       result => port?.postMessage(result),
-      error => port?.postMessage(error.bootstrapFailure ?? {ok:false, reason:error.name})).finally(() => port?.close?.()));
+      error => port?.postMessage(error.bootstrapFailure ?? {ok:false, reason:bootstrapFailureReason(error)}))
+      .finally(() => port?.close?.()));
     return;
   }
   if (event.data?.type === "bootstrap-state") {
@@ -269,9 +277,10 @@ self.addEventListener("message", event => {
     }
     event.waitUntil(readBootstrapState().then(result => {
       event.ports[0]?.postMessage(result);
-      return rememberBootstrap().catch(error => console.warn("BOOTSTRAP_CACHE_UNAVAILABLE", error.name, error.path));
+      if (result.ok)
+        return rememberBootstrap().catch(error => console.warn("BOOTSTRAP_CACHE_UNAVAILABLE", error.name, error.path));
     }, error => event.ports[0]?.postMessage({ok:false,
-      reason:error.name === "QuotaExceededError" ? "insufficient_storage" : error.name})));
+      reason:bootstrapFailureReason(error)})));
     return;
   }
   if (event.data?.type === "distribution-build") {
