@@ -1,5 +1,6 @@
 import {boundary, fail, ok} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
+import {finishStoryQuestReturn} from "../../economy/offline-economy.js";
 import {readQuestContinueQuote} from "../storage/quest-storage.js";
 import {waitForQuestAdmissionStage} from "../admission/quest-admission-loading.js";
 import {QuestDefeatView} from "./quest-defeat-view.js";
@@ -16,13 +17,23 @@ export function mountQuestResultViews(runtime, {
         if (restored && current()) await refreshGameData();
       }
       return returnToQuestSelect();
-    }, () => runtime.gameAssets.characterChoices(), returnHome);
+    }, () => runtime.gameAssets.characterChoices(), returnHome, clearReturnedStory);
   const defeatView = new QuestDefeatView(document.querySelector("#offline-quest-defeat"), returnToQuestSelect,
     () => window.confirm("撤退すると、このクエストの未受取報酬と再開データを失います。撤退しますか？"), returnHome);
   const isEnteringDefeatRetry = installQuestResults(runtime, {
     enterQuestScene, questSceneTransition, defeatView, rewardView, runAdmission,
   });
   return {rewardView, defeatView, isEnteringDefeatRetry};
+}
+
+async function clearReturnedStory(reward) {
+  const generation = reward.return_context?.generation;
+  if (!Number.isSafeInteger(generation) || generation < 0) return;
+  const cleared = await finishStoryQuestReturn(generation, reward.quest_run_id, reward.quest_id);
+  if (!cleared.ok) reportError("STORY_RETURN_RECOVERY_FAILED", {
+    component:"quest", operation:"clear_acknowledged_story_return",
+    detail:{diagnostic:cleared.code ?? cleared.reason}, exception:cleared.exception,
+  });
 }
 
 export function installQuestResults(runtime, {enterQuestScene, questSceneTransition, defeatView, rewardView, runAdmission}) {

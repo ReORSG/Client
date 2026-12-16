@@ -16,12 +16,13 @@ export class QuestRewardView {
   #result = null;
   #action = null;
   #labelsRequest = null;
-  constructor(panel, itemLabel, onAcknowledged, characterChoices, returnHome) {
+  constructor(panel, itemLabel, onAcknowledged, characterChoices, returnHome, onReturned) {
     this.panel = panel;
     this.itemLabel = itemLabel;
     this.onAcknowledged = onAcknowledged;
     this.characterChoices = characterChoices;
     this.returnHome = returnHome;
+    this.onReturned = onReturned;
     this.title = panel.querySelector("#offline-quest-reward-title");
     this.status = panel.querySelector("#offline-quest-reward-status");
     this.items = panel.querySelector("#offline-quest-reward-items");
@@ -98,9 +99,11 @@ export class QuestRewardView {
   }
 
   async #leaveAcknowledged(current, transition) {
+    const result = this.#result;
     const left = await boundary(() => transition
       ? transition(["quest_select"]) : this.onAcknowledged());
     const outcome = left.ok ? left.value : left;
+    if (outcome.ok && outcome.value != null) await this.onReturned?.(result);
     if (!current()) return outcome;
     if (outcome.ok) {
       if (!transition || outcome.value !== null) this.show(null);
@@ -119,9 +122,11 @@ export class QuestRewardView {
 
   async #leaveForHome(current) {
     if (!current() || this.button.disabled) return;
+    const result = this.#result;
     this.button.disabled = this.home.disabled = true;
     const returned = await boundary(() => this.returnHome());
     const outcome = returned.ok ? returned.value : returned;
+    if (outcome.ok && outcome.value != null) await this.onReturned?.(result);
     if (!current()) return;
     if (outcome.ok) this.show(null);
     else {
