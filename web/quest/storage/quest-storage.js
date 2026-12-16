@@ -206,22 +206,35 @@ class QuestStorage {
   #economy;
   #party;
   #pending;
+  #releasePromise;
   #closing = false;
   constructor(lease, epoch, economy = null, party = null) {
     this.#lease = lease; this.#generation = epoch; this.#economy = economy; this.#party = party;
   }
   #generation;
   async finishSelection() {
-    await this.#party?.release();
-    this.#party = null;
+    try {
+      await this.#party?.release();
+    } finally {
+      this.#party = null;
+    }
   }
-  async release() {
+  release() {
     this.#closing = true;
+    return this.#releasePromise ??= this.#release();
+  }
+  async #release() {
     await this.#pending;
-    await this.finishSelection();
-    await this.#economy?.release();
-    this.#economy = null;
-    return this.#lease.release();
+    try {
+      await this.finishSelection();
+    } finally {
+      try {
+        await this.#economy?.release();
+      } finally {
+        this.#economy = null;
+        await this.#lease.release();
+      }
+    }
   }
   async #exclusive(work) {
     if (this.#closing || this.#pending) return fail("Questの保存処理中です");
