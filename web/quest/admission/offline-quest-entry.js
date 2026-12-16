@@ -183,12 +183,16 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
 
 function sortieSession({runtime, valid, selectionScene, ids, storage, startQuest, questId, catalog, partyRevision, onClosed}) {
   let starting = null;
+  let cancelling = null;
   let releasing = null;
   let closed = false;
   const close = () => { closed = true; onClosed(); };
+  const releaseStorage = () => releasing ??= storage.release().then(() => { close(); return ok(null); })
+    .finally(() => { releasing = null; });
   return {
     async start(partyId, continueTransition) {
-      if (closed || starting || releasing || !valid() || runtime.active !== selectionScene || !ids.has(partyId)) return invalidSortie();
+      if (closed || starting || cancelling || releasing || !valid() || runtime.active !== selectionScene || !ids.has(partyId))
+        return invalidSortie();
       starting = startQuest(questId, catalog, continueTransition,
         {partyId, partyRevision, storage, current:() => !closed && valid()});
       try {
@@ -199,13 +203,30 @@ function sortieSession({runtime, valid, selectionScene, ids, storage, startQuest
         starting = null;
       }
     },
+    async cancel(returnToOrigin) {
+      if (closed || starting || cancelling || releasing || runtime.active !== selectionScene ||
+          typeof returnToOrigin !== "function") return invalidSortie();
+      cancelling = boundary(async () => {
+        const returned = await returnToOrigin();
+        if (returned.ok && returned.value != null) {
+          if (runtime.active === selectionScene) return invalidSortie();
+          await releaseStorage();
+        }
+        return returned;
+      });
+      try {
+        const outcome = await cancelling;
+        return outcome.ok ? outcome.value : outcome;
+      } finally {
+        cancelling = null;
+      }
+    },
     async release(wait = false) {
-      if (starting && !wait) return fail("クエストの開始処理が終わるまでお待ちください。");
+      if ((starting || cancelling) && !wait) return fail("クエストの出撃操作が終わるまでお待ちください。");
       if (starting) await boundary(() => starting);
+      if (cancelling) await cancelling;
       if (closed) return ok(null);
-      releasing ??= storage.release().then(() => { close(); return ok(null); })
-        .finally(() => { releasing = null; });
-      return releasing;
+      return releaseStorage();
     },
   };
 }
