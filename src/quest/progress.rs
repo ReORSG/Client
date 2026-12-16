@@ -104,6 +104,7 @@ pub fn enable_story_unlock_all(
     }
     if has_active_quest
         || !economy["quest_entry_pending"].is_null()
+        || !economy[STORY_JOURNAL].is_null()
         || super::storage::pending(economy)?
     {
         return Err("未完了のQuestがあります");
