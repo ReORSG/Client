@@ -187,12 +187,15 @@ export class GameAssets {
     const economy = JSON.stringify(state);
     const ids = JSON.parse(core.saved_quest_follower_rank_ids(text, economy, partyId));
     if (!ids.ok) return ids;
-    const ranks = ids.value.length ? await readCharacterRarities(this.#characterAssets, ids.value, {storageLocked}) : [];
+    const ranks = await boundary(() => ids.value.length
+      ? readCharacterRarities(this.#characterAssets, ids.value, {storageLocked, propagateDictionaryReadFailure:true})
+      : []);
     if (core !== this.#core || marker !== this.#published) return fail("編成の検証中にゲームデータが変更されました。");
+    if (!ranks.ok) return ranks;
     if (questId !== undefined) return JSON.parse(core.project_sortie_placement(text, economy, partyId,
-      JSON.stringify(Object.fromEntries(ranks)), JSON.stringify(expectedRevisions), questId));
+      JSON.stringify(Object.fromEntries(ranks.value)), JSON.stringify(expectedRevisions), questId));
     return JSON.parse(core.project_saved_quest_placement(text, economy, partyId,
-      JSON.stringify(Object.fromEntries(ranks)), JSON.stringify(expectedRevisions)));
+      JSON.stringify(Object.fromEntries(ranks.value)), JSON.stringify(expectedRevisions)));
   }
   initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
   prepareInitialOwnership(mode, {storageLocked = false} = {}) {

@@ -20,7 +20,9 @@ async function activeCollectionPaths(sceneAssets) {
   const cached = collectionPaths.get(sceneAssets);
   if (cached?.generation === generation) return cached.paths;
   const dictionary = await sceneAssets.importDictionary("json");
-  if (dictionary?.generationId !== generation) return null;
+  if (dictionary?.generationId !== generation)
+    throw Object.assign(new Error("キャラクター情報の読み込み中に素材辞書が変更されました。"),
+      {supportCode:"CHARACTER_COLLECTION_DICTIONARY_CHANGED"});
   const paths = assetPolicy("dictionaryReleasePathEntries", dictionary.text, "json");
   if (!paths.ok) throw new Error(paths.error);
   const index = new Map(paths.value);
