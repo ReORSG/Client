@@ -90,21 +90,32 @@ export class QuestPartyStorage {
     return this.#validateCollection(saved.value, state, partyId);
   }
 
+  async readPlacementAvailability() {
+    const result = await boundary(async () => {
+      const epoch = await generation();
+      return this.#locked(() => this.#readPlacement(epoch), epoch);
+    });
+    return result.ok ? result.value : result;
+  }
+
   // The owning sortie request keeps the economy and party leases while this reads the fixed inputs.
   async readPlacementForSortie(expectedGeneration, partyId, expectedRevisions) {
     if (!this.#projectPlacement || !Number.isSafeInteger(expectedGeneration) || expectedGeneration < 0)
       return conflict();
     if (partyId != null && expectedRevisions == null) return conflict();
-    const projected = await boundary(() => withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
-      const saved = await readText();
-      if (!saved.ok || saved.value === null) return saved;
-      const state = await offlineTransaction((state, control) => {
-        deletionPolicy("guard", control, expectedGeneration);
-        return {answer:state};
-      }, false, {existingOnly:true});
-      return this.#projectPlacement(saved.value, state, partyId, {storageLocked:true, expectedRevisions});
-    }));
+    const projected = await boundary(() => withLocks(ASSET_STORAGE_WRITE_LOCKS,
+      () => this.#readPlacement(expectedGeneration, partyId, expectedRevisions)));
     return projected.ok ? projected.value : projected;
+  }
+
+  async #readPlacement(expectedGeneration, partyId, expectedRevisions) {
+    const saved = await readText();
+    if (!saved.ok || saved.value === null) return saved;
+    const state = await offlineTransaction((state, control) => {
+      deletionPolicy("guard", control, expectedGeneration);
+      return {answer:state};
+    }, false, {existingOnly:true});
+    return this.#projectPlacement(saved.value, state, partyId, {storageLocked:true, expectedRevisions});
   }
 
   async saveCollection(parties, expectedRevision, replacementToken = null, editToken = null) {

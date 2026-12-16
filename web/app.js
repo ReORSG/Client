@@ -383,7 +383,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     if (name !== "quest_select") return ready;
     const routes = runtime.gameAssets.questRoutes();
     if (!routes.ok) return routes;
-    const saved = await runtime.questParty.read();
+    const saved = await runtime.questParty.readPlacementAvailability();
     signal?.throwIfAborted();
     if (!saved.ok) return saved;
     return saved.value?.available_ids.length ? ready :
