@@ -289,17 +289,22 @@ export async function clearAcknowledgedStoryRecovery() {
 export function observeSavedKuuAccess() {
   return boundary(async () => {
     const canObserve = (state, control) => state?.kuu_access != null &&
-      state.quest_entry_pending == null && control.pending == null;
-    const active = await offlineTransaction((state, control) => ({answer:canObserve(state, control)}),
+      state.quest_entry_pending == null && state.story_defeat_decline_pending == null &&
+      state.quest_party_edit_pending == null && control.pending == null;
+    const ready = () => offlineTransaction((state, control) => ({answer:canObserve(state, control)}),
       false, {existingOnly:true});
-    if (!active) return;
-    await withLocks(["offline-economy-write"], () => offlineTransaction((state, control) => {
-      if (!canObserve(state, control)) return {};
-      const wall = Date.now();
-      const monotonic = Math.floor(performance.timeOrigin + performance.now());
-      const {state:observed} = economyOperation(state, "observeKuuAccess", wall, monotonic);
-      return observed.kuu_access.last_observed_ms === state.kuu_access.last_observed_ms ? {} : {state:observed};
-    }, true));
+    if (!await ready()) return;
+    await withLocks(["offline-economy-write"], async () => {
+      // A recovery journal may have been committed before this request acquired the lock.
+      if (!await ready()) return;
+      await offlineTransaction((state, control) => {
+        if (!canObserve(state, control)) return {};
+        const wall = Date.now();
+        const monotonic = Math.floor(performance.timeOrigin + performance.now());
+        const {state:observed} = economyOperation(state, "observeKuuAccess", wall, monotonic);
+        return observed.kuu_access.last_observed_ms === state.kuu_access.last_observed_ms ? {} : {state:observed};
+      }, true);
+    });
   });
 }
 
