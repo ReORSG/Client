@@ -102,6 +102,8 @@ export function sceneDistributionPath(name) {
 export async function verifyCachedStaticFile(cache, url, entry, kind, missing = "missing_cached_file") {
   const response = await cache.match(url);
   if (!response) return missingData(kind, entry.path, missing);
+  if (!response.ok) return {...corruptData(kind, entry.path, "cached_http_error"),
+    logContext:{stage:"read_cached_file", source:"cache", http_status:response.status}};
   return verifiedBytes(await response.blob(), entry, kind);
 }
 
