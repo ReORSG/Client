@@ -6,7 +6,7 @@ use scene_logic::{
     document::{DocumentLayoutError, SceneDocument, ScrollGroupError},
     edit::{AssetRef, Kind},
     layout::{LayoutError, Node, SceneLayout},
-    loading::{Binding, Dependency, Plan, Priority, Role, Stage},
+    loading::{Binding, Dependency, Plan, Priority, Readiness, Role, Stage},
     scroll::membership_index,
     transition::{Controller, Identity, SceneName, Ticket},
 };
@@ -43,33 +43,74 @@ pub(super) fn report_readiness<'a>(
     for entry in entries {
         let pair = entry
             .as_array()
-            .filter(|fields| fields.len() == 2)
+            .filter(|fields| matches!(fields.len(), 2 | 4))
             .ok_or("Invalid Scene readiness binding")?;
         let reference = pair[0].as_str().ok_or("Invalid Scene readiness binding")?;
         let files = pair[1].as_array().ok_or("Invalid Scene readiness files")?;
-        if ready.insert(reference, files).is_some() {
+        let (completed, prepared) = if let [_, _, completed, prepared] = pair.as_slice() {
+            (
+                completed
+                    .as_array()
+                    .ok_or("Invalid Scene readiness files")?,
+                prepared
+                    .as_bool()
+                    .ok_or("Invalid Scene readiness binding")?,
+            )
+        } else {
+            (files, true)
+        };
+        if ready
+            .insert(reference, (files, completed, prepared))
+            .is_some()
+        {
             return Err("Duplicate Scene readiness binding");
         }
     }
     let mut completed_files = BTreeSet::new();
+    let mut prepared_bindings = Vec::new();
     for &reference in required {
-        let Some(files) = ready.get(reference) else {
+        let Some(&(files, completed, prepared)) = ready.get(reference) else {
             continue;
         };
         let files = files
             .iter()
             .map(|entry| physical_dependency(entry, reference))
             .collect::<Result<Vec<_>, _>>()?;
-        plan.complete(&ticket, reference, Ok(&files))
+        plan.discover(&ticket, reference, &files)
             .map_err(|_| "Invalid Scene readiness binding")?;
-        completed_files.extend(files.into_iter().map(|dependency| dependency.path));
+        let paths: BTreeSet<_> = files.iter().map(|file| file.path).collect();
+        let completed = completed
+            .iter()
+            .map(|file| physical_dependency(file, reference).map(|file| file.path))
+            .collect::<Result<BTreeSet<_>, _>>()?;
+        if !completed.is_subset(&paths) {
+            return Err("Invalid Scene readiness file");
+        }
+        if prepared {
+            prepared_bindings.push(reference);
+        }
+        completed_files.extend(completed);
     }
     for file in completed_files {
-        plan.complete(&ticket, file, Ok(&[]))
+        plan.finish(&ticket, file, Ok(()))
             .map_err(|_| "Invalid Scene readiness file")?;
     }
+    for reference in prepared_bindings {
+        plan.finish(&ticket, reference, Ok(()))
+            .map_err(|_| "Invalid Scene readiness binding")?;
+    }
+    let pending: BTreeSet<_> = plan
+        .resources()
+        .values()
+        .filter(|resource| resource.readiness != Readiness::Ready)
+        .flat_map(|resource| resource.uses.iter().map(|usage| usage.reference))
+        .collect();
+    let missing = required
+        .iter()
+        .copied()
+        .find(|reference| pending.contains(reference));
     Ok(json!({"ready": plan.critical_ready(),
-        "missing": required.iter().copied().find(|name| !ready.contains_key(name))}))
+        "missing": missing}))
 }
 
 fn physical_dependency<'a>(

@@ -227,6 +227,22 @@ fn scene_load_plan_keeps_prefetch_separate_from_first_display_requirements() {
             json!({"ready":missing.is_none(),"missing":missing})
         );
     }
+    let dependencies = ["./assets/ui/sheet.plist", "./assets/ui/texture.png"];
+    for (completed, prepared, expected) in [
+        (&dependencies[..1], false, false),
+        (&dependencies[..], false, false),
+        (&dependencies[..1], true, false),
+        (&dependencies[..], true, true),
+    ] {
+        let report = json!([[a, dependencies, completed, prepared]]);
+        let readiness = state
+            .call("loadPlan", &json!([input, bgm, false, false, report]))
+            .unwrap();
+        assert_eq!(
+            readiness,
+            json!({"ready":expected,"missing":(!expected).then_some(a)})
+        );
+    }
 }
 
 #[test]

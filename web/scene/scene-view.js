@@ -167,10 +167,13 @@ export class SceneView {
     state.overrides = new Map(Object.entries(snapshot.overrides));
     state.order = snapshot.order.map(ref => state.models.get(ref));
   }
-  readiness(state) {
-    return [...state.ready].map(reference => {
+  readiness(state, references) {
+    return references.map(reference => {
       const reads = state.models.get(reference)?.assetReads ?? state.audioReads?.get(reference);
-      return [reference, [...(reads?.completed ?? [])]];
+      const prepared = state.ready.has(reference);
+      const completed = [...(reads?.completed ?? [])];
+      const files = prepared ? completed : [...(reads?.paths ?? reads?.completed ?? [])];
+      return [reference, files, completed, prepared];
     });
   }
   async validateCritical(scene, assets, {signal} = {}) {
@@ -213,7 +216,7 @@ export class SceneView {
         signal?.throwIfAborted();
         if (!state.ready.has(ref)) break;
       }
-      const readiness = this.logic(state, "loadPlan", ...planArguments, this.readiness(state));
+      const readiness = this.logic(state, "loadPlan", ...planArguments, this.readiness(state, plan.required));
       if (!readiness.ready) {
         const ref = readiness.missing;
         const audioError = state.audioErrors?.get(ref);
@@ -377,7 +380,7 @@ export class SceneView {
           ...child.loadFailure, reference, scene:state.scene.scene};
       }
       if (!current()) return fail("Stale toggle activation");
-      const changed=this.command(state,"toggle",ref,this.readiness(state));if(!changed.ok)return changed;
+      const changed=this.command(state,"toggle",ref,this.readiness(state,plan.value));if(!changed.ok)return changed;
       this.sync(state);this.cancelPointer();this.refresh();return changed;
     }finally{this.toggleBusy=false;}
   }
