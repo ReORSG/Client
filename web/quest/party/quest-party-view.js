@@ -1,17 +1,10 @@
 import {boundary, fail} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
+import {validPartyName} from "./quest-party-storage.js";
 
 function draftIdentity({formation_id, members, party_name}) {
   return JSON.stringify([formation_id, party_name, members.map(member =>
     [member.owned_instance_id, member.character_id, member.position_no, member.ability_ids])]);
-}
-
-function validPartyName(name) {
-  const characters = [...name];
-  return characters.length <= 8 && characters.every(character =>
-    /^[\x20-\x7e\n\u3000]$/.test(character) ||
-    (/^[\p{L}\p{M}\p{N}\p{P}\p{S}]$/u.test(character) &&
-      !/[\p{Emoji}\u200d\ufe0e\ufe0f\u20e3]/u.test(character)));
 }
 
 function options(select, choices, selected, empty) {

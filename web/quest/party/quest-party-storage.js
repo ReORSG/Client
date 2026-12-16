@@ -115,7 +115,10 @@ export class QuestPartyStorage {
       deletionPolicy("guard", control, expectedGeneration);
       return {answer:state};
     }, false, {existingOnly:true});
-    return this.#projectPlacement(saved.value, state, partyId, {storageLocked:true, expectedRevisions});
+    const projected = await this.#projectPlacement(saved.value, state, partyId, {storageLocked:true, expectedRevisions});
+    if (projected.ok && projected.value?.collection?.parties.some(party => !validPartyName(party.party_name)))
+      return fail("保存済みの編成名に使用できない文字が含まれています。元の編成は保持されます。");
+    return projected;
   }
 
   async saveCollection(parties, expectedRevision, replacementToken = null, editToken = null) {
@@ -368,4 +371,14 @@ export class QuestPartyStorage {
     }
     throw new Error("前回の編成が復元されたことを確認できませんでした。");
   }
+}
+
+const MAX_PARTY_NAME_SCALARS = 8;
+
+export function validPartyName(name) {
+  const characters = [...name];
+  return characters.length <= MAX_PARTY_NAME_SCALARS && characters.every(character =>
+    /^[\x20-\x7e\n\u3000]$/.test(character) ||
+    (/^[\p{L}\p{M}\p{N}\p{P}\p{S}]$/u.test(character) &&
+      !/[\p{Emoji}\u200d\ufe0e\ufe0f\u20e3]/u.test(character)));
 }

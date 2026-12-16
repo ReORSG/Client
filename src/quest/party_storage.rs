@@ -12,6 +12,7 @@ pub(super) const INITIAL_MEMBER_COUNT: usize = 3;
 pub(super) const SAVED_PARTY_COUNT: u32 = 8;
 pub(crate) const PLACEMENT_SCHEMA_VERSION: u32 = 6;
 const INITIAL_PARTY_REVISION: u64 = 1;
+const MAX_PARTY_NAME_SCALARS: usize = 8;
 const EQUIPMENT_SLOT_COUNT: usize = 2;
 const INITIAL_UNIT_SETTINGS_REVISION: u64 = 1;
 pub(super) const UNIT_SETTINGS_REVISION: &str = "owned_unit_settings_revision";
@@ -274,6 +275,11 @@ impl SavedPlacementCollection {
             let mut slots = super::placement::OccupiedSlots::default();
             let mut instances = BTreeSet::new();
             if party.party_id != expected_id
+                || party
+                    .party_name
+                    .chars()
+                    .nth(MAX_PARTY_NAME_SCALARS)
+                    .is_some()
                 || party.members.len() > game_logic::formation::MAX_PARTY_SIZE
                 || party.members.iter().any(|member| {
                     !(1..=MAX_SAFE_INTEGER).contains(&member.owned_instance_id)
