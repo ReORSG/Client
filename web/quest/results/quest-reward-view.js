@@ -53,7 +53,8 @@ export class QuestRewardView {
     this.button.textContent = "閉じる";
     if (result.checkpointCleanupError) {
       this.status.textContent = userError("QUEST_REWARD_CHECKPOINT_CLEANUP_FAILED",
-        "報酬は受取済みです。再開データを削除できませんでした。", result.checkpointCleanupError);
+        "報酬は受取済みです。再開データを削除できませんでした。", result.checkpointCleanupError,
+        {record:result.checkpointCleanupReported !== true});
     }
     this.refreshItems();
     let acknowledged = false;

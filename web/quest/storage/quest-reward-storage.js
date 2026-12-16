@@ -46,5 +46,6 @@ async function updateWhileLocked(storage, runId, acknowledge, confirmedRecovery,
   if (!updated.ok) return updated;
   const checked = await storage.recoveryState();
   const checkpointCleanupError = checked.ok ? checked.value?.result?.checkpointCleanupError : checked.error;
-  return checkpointCleanupError ? ok({...updated.value, checkpointCleanupError}) : updated;
+  return checkpointCleanupError ? ok({...updated.value, checkpointCleanupError,
+    checkpointCleanupReported:checked.ok && checked.value?.result?.checkpointCleanupReported === true}) : updated;
 }

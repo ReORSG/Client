@@ -1,4 +1,5 @@
 import {boundary, digest, fail, ok, opfsDirectory} from "../../shared/io.js";
+import {reportError} from "../../shared/error-log.js";
 
 import {rustCore} from "../../shared/rust-core.js";
 import {assetHash} from "../../data/storage/asset-blob.js";
@@ -344,8 +345,18 @@ class QuestStorage {
       if (pending.value !== null) {
         const result = pending.value.result;
         if (result.reward_applied === true) {
-          const cleaned = await boundary(() => this.#clearReceivedCheckpoint(state.value, result));
-          if (!cleaned.ok) result.checkpointCleanupError = cleaned.error;
+          const attempt = await boundary(() => this.#clearReceivedCheckpoint(state.value, result));
+          const cleaned = attempt.ok ? attempt.value : attempt;
+          if (!cleaned.ok) {
+            result.checkpointCleanupError = cleaned.error;
+            result.checkpointCleanupReported = true;
+            reportError("QUEST_REWARD_CHECKPOINT_CLEANUP_FAILED", {
+              component:"quest", operation:"clear_received_checkpoint", exception:cleaned.exception,
+              detail:{...cleaned.logContext, diagnostic:cleaned.diagnostic ?? cleaned.code,
+                path:cleaned.path ?? "./.cache/" + checkpointName, quest_id:result.quest_id,
+                run_id:result.quest_run_id},
+            });
+          }
         }
         return pending;
       }
@@ -423,10 +434,10 @@ class QuestStorage {
     try {
       directory = await opfsDirectory([".cache"]);
       const restored = await recoverCheckpointWrite(directory);
-      if (!restored.ok) throw new Error(restored.error);
+      if (!restored.ok) return restored;
       file = await (await directory.getFileHandle("quest.json")).getFile();
     } catch (error) {
-      if (error.name === "NotFoundError") return;
+      if (error.name === "NotFoundError") return ok(null);
       throw error;
     }
     const checked = reduce(state, "recovery", await readCheckpointText(file));
@@ -435,6 +446,7 @@ class QuestStorage {
         checked.value.result.quest_run_id !== result.quest_run_id)
       throw new Error("受取済みの報酬と再開データが一致しません。");
     await directory.removeEntry("quest.json");
+    return ok(null);
   }
   async savePreparedWave(wave, waveDigest, validate, current, newQuestId, partyId, checkProgress) {
     const encoded = await boundary(() => wave.encode_checkpoint(waveDigest));
