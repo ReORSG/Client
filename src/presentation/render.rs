@@ -107,6 +107,9 @@ fn draw(
     size: Size,
     canvas: FramebufferSize,
 ) -> Result<Option<DrawPlan>, &'static str> {
+    if node["visible"] == false {
+        return Ok(None);
+    }
     let scroll_clip = scene_clip(node)?;
     let viewport = view.viewport();
     let Some(clip) = viewport.surface_clip(scroll_clip) else {
@@ -141,17 +144,7 @@ fn draw(
         .iter()
         .map(|patch| scene_patch(patch, width, height))
         .collect::<Result<Vec<_>, _>>()?;
-    let placement = Placement {
-        draw,
-        input,
-        local_bounds: SceneRect {
-            origin: [-width / 2.0, -height / 2.0],
-            size: [width, height],
-        },
-        scroll_clip,
-        visible: true,
-        enabled: true,
-    };
+    let placement = sprite_placement(draw, input, [width, height], scroll_clip);
     Ok(placement
         .draw_plan(viewport, surface, &patches)
         .map(|plan| DrawPlan {
@@ -216,23 +209,37 @@ fn hit_placement(node: &Value) -> Result<Option<Placement>, &'static str> {
     if node["visible"] == false {
         return Ok(None);
     }
-    let [width, height] = [
+    let size = [
         n(&node["geometry"]["width"])?,
         n(&node["geometry"]["height"])?,
     ];
     let matrix = Affine(parse(&node["matrix"])?);
-    Ok(Some(Placement {
-        draw: matrix,
-        input: matrix,
+    Ok(Some(sprite_placement(
+        matrix,
+        matrix,
+        size,
+        scene_clip(node)?,
+    )))
+}
+
+fn sprite_placement(
+    draw: Affine,
+    input: Affine,
+    size: [f64; 2],
+    scroll_clip: Option<SceneRect>,
+) -> Placement {
+    Placement {
+        draw,
+        input,
         local_bounds: SceneRect {
             // The local rectangle is centered on the sprite origin.
-            origin: [-width / 2.0, -height / 2.0],
-            size: [width, height],
+            origin: size.map(|extent| -extent / 2.0),
+            size,
         },
-        scroll_clip: scene_clip(node)?,
+        scroll_clip,
         visible: true,
         enabled: true,
-    }))
+    }
 }
 
 fn hit_path(a: &Value) -> Outcome {

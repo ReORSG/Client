@@ -132,11 +132,11 @@ export class WebGLRenderer {
     }
   }
   drawSprites() {
-    const sprites = this.nodes.filter(node => node.visible !== false)
-      .flatMap(node => node.layers ? node.layers.map(layer => ({...node, ...layer})) : [node]);
+    const sprites = this.nodes.flatMap(node => node.layers
+      ? node.layers.map(layer => ({...node, ...layer, visible:node.visible})) : [node]);
     if (!sprites.length) return;
     const records = sprites.map(node => ({matrix:node.matrix, drawMatrix:node.drawMatrix,
-      geometry:node.geometry, clip:node.clip}));
+      geometry:node.geometry, clip:node.clip, visible:node.visible}));
     const plans = renderDrawGeometryBatch(records, this.view, {width:this.rect.width,height:this.rect.height},
       {width:this.canvas.width,height:this.canvas.height});
     for (const [index, plan] of plans.entries()) {

@@ -3526,6 +3526,7 @@ test("Scene drawing keeps animated parts between their neighboring sprite layers
     webgl.view = {left:0, top:0, width:1280, height:720, cx:640, cy:360, scale:1};
     const [below, partA, partB, above] = renderer.nodes;
     webgl.nodes = [below, {...below, clip:{...below.clip, x:1000}},
+      {visible:false, layers:[{...partA, visible:true, geometry:null}]},
       {layers:[{...partA, geometry:below.geometry}, {...partB, geometry:below.geometry}]}, above];
     const uploaded = [];
     let imageName, vertices, blend, tint;
