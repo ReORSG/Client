@@ -357,13 +357,10 @@ export class QuestBattleController {
       }
       if (this.#outcome !== "next_wave" && this.#outcome !== "quest_clear")
         return fail("Questの終了種別が不正です。");
-      if (!this.#clearShown) {
-        const shown = await this.#display.clear(this.#outcome);
-        if (shown?.ok === false) return shown;
-        this.signal.throwIfAborted();
-        this.#clearShown = true;
+      if (this.#outcome === "next_wave") {
+        const shown = await this.#showClear();
+        return shown.ok ? this.#switchWave() : shown;
       }
-      if (this.#outcome === "next_wave") return this.#switchWave();
       await this.#display.waitForForeground(this.signal);
       this.signal.throwIfAborted();
       const retire = objects => {
@@ -380,6 +377,8 @@ export class QuestBattleController {
         if (!received.ok) return received;
         this.#finalReward = received.value;
       }
+      const presentation = await this.#showClear();
+      if (!presentation.ok) return {...presentation, kind:"reward_scene_pending"};
       await this.#waitForPresentation();
       const shown = await this.#results?.clear?.(this.#finalReward);
       if (shown?.ok !== true) {
@@ -392,6 +391,16 @@ export class QuestBattleController {
       return ok({kind: "quest_clear", reward: this.#finalReward});
     });
     return result.ok ? result.value : result;
+  }
+
+  async #showClear() {
+    if (this.#clearShown) return ok(null);
+    const attempt = await boundary(() => this.#display.clear(this.#outcome));
+    const shown = attempt.ok ? attempt.value : attempt;
+    if (shown?.ok === false) return shown;
+    this.signal.throwIfAborted();
+    this.#clearShown = true;
+    return ok(null);
   }
 
   async #switchWave() {
