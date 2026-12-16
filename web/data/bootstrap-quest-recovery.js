@@ -220,7 +220,8 @@ async function verifyStoryRecoveryParty(catalog, active, target, parties, econom
   }
   const projection = JSON.parse(catalog.project_sortie_placement(
     parties, economy, selection, JSON.stringify(Object.fromEntries(ranks)), undefined, questId));
-  if (!projection.ok) return completed ? projection : ok({partyNeedsReview:true, hasPartyAlternatives:false});
+  if (!projection.ok) return {...projection,
+    diagnostic:projection.diagnostic ?? projection.code ?? "story_recovery_party_projection_failed"};
   if (completed) {
     const {eligible_ids:eligible} = projection.value;
     return ok({partyNeedsReview:!eligible.includes(partyId), hasPartyAlternatives:eligible.some(id => id !== partyId)});
