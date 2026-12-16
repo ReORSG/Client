@@ -1,15 +1,8 @@
 use super::{Outcome, animation_source::list};
 use scene_logic::export::{ExportDocument, WidgetSourceError};
+use scene_logic::widget::Keyframe;
 use serde_json::{Value, json};
 
-pub const FIELDS: [(&str, &str); 6] = [
-    ("positionx", "x"),
-    ("positiony", "y"),
-    ("scalex", "sx"),
-    ("scaley", "sy"),
-    ("rotation", "rotation"),
-    ("opacity", "opacity"),
-];
 fn authored_nodes(root: &Value) -> Vec<(&Value, Option<usize>)> {
     let mut pending = vec![(root, None)];
     let mut authored = Vec::new();
@@ -23,33 +16,24 @@ fn authored_nodes(root: &Value) -> Vec<(&Value, Option<usize>)> {
     authored
 }
 
-fn frames(track: &Value) -> Result<Vec<Value>, &'static str> {
-    let mut frames = Vec::new();
-    for raw in list(&track["actionframelist"])? {
-        let frame = raw["frameid"].as_f64().unwrap_or(0.0);
-        let mut value =
-            json!({"frameid":frame,"tweenType":raw["tweenType"].as_f64().unwrap_or(0.0)});
-        for (key, _) in FIELDS {
-            if let Some(field) = raw.get(key) {
-                value[key] = field.clone();
-            }
+fn frame_value(key: &Keyframe, tween_type: f64) -> Value {
+    let mut value = json!({"frameid":key.frame,"tweenType":tween_type});
+    for (name, field) in [
+        ("positionx", key.position[0]),
+        ("positiony", key.position[1]),
+        ("scalex", key.scale[0]),
+        ("scaley", key.scale[1]),
+        ("rotation", key.rotation_degrees),
+        ("opacity", key.opacity),
+    ] {
+        if let Some(number) = field {
+            value[name] = json!(number);
         }
-        if let Some(visible) = raw.get("visible") {
-            value["visible"] = json!(
-                visible == true
-                    || visible == 1
-                    || matches!(visible.as_str(), Some("True" | "true" | "1"))
-            );
-        }
-        frames.push(value);
     }
-    frames.sort_by(|a, b| {
-        a["frameid"]
-            .as_f64()
-            .unwrap_or_default()
-            .total_cmp(&b["frameid"].as_f64().unwrap_or_default())
-    });
-    Ok(frames)
+    if let Some(visible) = key.visible {
+        value["visible"] = json!(visible);
+    }
+    value
 }
 
 fn action_error(error: WidgetSourceError) -> &'static str {
@@ -106,12 +90,17 @@ pub fn parse(root: &Value) -> Outcome {
             .as_str()
             .ok_or("Missing or duplicate UI action")?;
         let action = model.action(&document, name).map_err(action_error)?;
-        let raw_tracks = list(&raw["actionnodelist"])?;
         let tracks = action
             .track_indices()
             .iter()
-            .zip(raw_tracks)
-            .map(|(node, track)| Ok(json!([node, frames(track)?])))
+            .map(|&node| {
+                let frames = action
+                    .track_frames(node)
+                    .ok_or("Missing widget track")?
+                    .map(|(key, tween)| frame_value(key, tween))
+                    .collect::<Vec<_>>();
+                Ok(json!([node, frames]))
+            })
             .collect::<Result<Vec<_>, &'static str>>()?;
         actions.push(json!([name,{"duration":action.duration,"unit":action.unit,
             "loop":action.looping,"tracks":tracks}]));
