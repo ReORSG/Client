@@ -177,10 +177,17 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   });
 
   async function check(manual = false, startup = null) {
-    if (applying || peerStopped || peerStopFailed || (!manual && !activeBuild)) return;
-    if (!manual && !await automaticUpdatesEnabled()) return;
+    if (applying || peerStopped || peerStopFailed ||
+        (!manual && (!activeBuild || !await automaticUpdatesEnabled()))) {
+      abandonStartupCheck(startup);
+      return;
+    }
+    if (startup?.signal.aborted) {
+      abandonStartupCheck(startup);
+      return;
+    }
     if (checking) {
-      if (startup) deferredStartupCheck = {build:activeBuild, discovery:startup};
+      if (startup) deferredStartupCheck = {build:activeBuild, request:startup};
       else if (!manual) foregroundCheckPending = true;
       return;
     }
@@ -192,11 +199,12 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     for (const button of buttons) button.disabled = true;
     if (manual) show("Clientの更新を確認中…");
     try {
-      const startupChecks = startup ? await startup : null;
-      if (activeBuild !== expected || startupChecks?.every(result => result === null)) return;
+      if (startup && (await startup.ready).status !== "response") return;
       await navigator.locks.request("reorsg-client-build-check", {ifAvailable:!manual}, async lock => {
-        if (lock && activeBuild === expected)
-          await inspect(manual, expected, startupChecks, candidate => { release = candidate; }, controller.signal);
+        if (!lock || activeBuild !== expected || startup?.signal.aborted) return;
+        const startupChecks = startup ? await discoverStartupUpdates(expected, startup) : null;
+        if (activeBuild !== expected || startupChecks?.every(result => result === null)) return;
+        await inspect(manual, expected, startupChecks, candidate => { release = candidate; }, controller.signal);
       });
     } catch (exception) {
       if (activeBuild === expected && !controller.signal.aborted) {
@@ -204,6 +212,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
         logFailure({exception}, "check_lock", expected);
       }
     } finally {
+      abandonStartupCheck(startup);
       checking = false;
       if (automaticRequest === controller) automaticRequest = undefined;
       for (const button of buttons) button.disabled = false;
@@ -212,12 +221,18 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       const deferred = deferredStartupCheck;
       deferredStartupCheck = null;
       if (deferred?.build === activeBuild) {
-        void check(false, deferred.discovery);
+        void check(false, deferred.request);
       } else if (foregroundCheckPending) {
         foregroundCheckPending = false;
         void check();
       }
     }
+  }
+
+  function abandonStartupCheck(request) {
+    if (!request) return;
+    request.cancel();
+    if (startupRequest === request) startupRequest = undefined;
   }
 
   async function applyPrepared() {
@@ -320,10 +335,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
         if (status === "response" && activeBuild === expected && !request.signal.aborted)
           show("更新確認データ取得中…");
       });
-      const discovery = discoverStartupUpdates(activeBuild, request).finally(() => {
-        if (startupRequest === request) startupRequest = undefined;
-      });
-      void check(false, discovery);
+      void check(false, request);
     }
   };
 }
