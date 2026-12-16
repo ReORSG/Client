@@ -64,11 +64,14 @@ export function installQuestResults(runtime, {enterQuestScene, questSceneTransit
         scene?.scene === "quest_battle" && battle?.hasSavedResult("defeat");
       if (!current())
         return fail("確定済みの敗北結果を確認できません。");
-      const quote = await boundary(() => readQuestContinueQuote(null, questId));
+      const attempt = await boundary(() => readQuestContinueQuote(null, questId));
       if (!current()) return fail("確定済みの敗北結果を確認できません。");
-      if (!quote.ok) return quote;
-      if (!quote.value.ok) return quote.value;
-      defeatView.show(choices, quote.value.value);
+      const quote = attempt.ok ? attempt.value : attempt;
+      if (!quote.ok) reportError("QUEST_CONTINUE_QUOTE_FAILED", {
+        component:"quest", operation:"read_continue_quote", exception:quote.exception,
+        detail:{quest_id:questId, diagnostic:quote.code ?? quote.error},
+      });
+      defeatView.show(choices, quote.ok ? quote.value : {unavailable_reason:"コンティニューに必要な聖王石の残高を確認できません。"});
       return ok(null);
     },
     async clear(reward, recoveryCurrent) {
