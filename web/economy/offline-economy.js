@@ -174,13 +174,16 @@ export function cancelStoryViewing(runLease, economyLease, target, isCurrentStor
 }
 
 function writeStoryViewing(runLease, economyLease, target, isCurrentStory, prepare) {
+  const request = JSON.stringify(target);
+  const expectedGeneration = target.generation;
   return runLease.perform(() => economyLease.perform(() => boundary(() =>
     withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
       const reduce = await prepare();
       return offlineTransaction((state, control) => {
-        deletionPolicy("guard", control, target.generation);
-        if (!isCurrentStory(target)) throw new Error("ストーリーの閲覧操作が更新されました。");
-        const result = JSON.parse(reduce(JSON.stringify(state ?? null), JSON.stringify(target)));
+        deletionPolicy("guard", control, expectedGeneration);
+        if (!isCurrentStory(target) || JSON.stringify(target) !== request)
+          throw new Error("ストーリーの閲覧操作が更新されました。");
+        const result = JSON.parse(reduce(JSON.stringify(state ?? null), request));
         if (!result.ok) throw new Error(result.error);
         return {state:result.value, answer:true};
       }, true);
@@ -188,14 +191,17 @@ function writeStoryViewing(runLease, economyLease, target, isCurrentStory, prepa
 }
 
 export function renewStoryViewing(runLease, economyLease, previous, target, isCurrentStory) {
+  const request = JSON.stringify(target);
+  const expectedGeneration = target.generation;
   return runLease.perform(() => economyLease.perform(() => boundary(() =>
     withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
       if (await hasActiveQuestCheckpoint()) throw new Error("クエストの保存を先に復旧してください。");
       return offlineTransaction((state, control) => {
-        deletionPolicy("guard", control, target.generation);
-        if (!isCurrentStory(target)) throw new Error("ストーリーの再開操作が更新されました。");
+        deletionPolicy("guard", control, expectedGeneration);
+        if (!isCurrentStory(target) || JSON.stringify(target) !== request)
+          throw new Error("ストーリーの再開操作が更新されました。");
         const result = JSON.parse(rustCore().renew_offline_story_viewing(
-          JSON.stringify(state ?? null), previous, JSON.stringify(target)));
+          JSON.stringify(state ?? null), previous, request));
         if (!result.ok) throw new Error(result.error);
         return {state:result.value.state, answer:result.value.completed};
       }, true);
