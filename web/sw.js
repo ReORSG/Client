@@ -318,12 +318,15 @@ async function readBootstrapState() {
   if (observed) {
     const expired = trialClock() >= observed.expiresAt;
     const alive = !expired && await self.clients.get(observed.bootClient ?? observed.owner);
-    if (!alive) {
+    if (!alive || trialClock() >= observed.expiresAt) {
       let peers;
       state = await self.reorsgClientBuildState(current => {
-        if (current.pending?.id !== observed.id || current.pending?.bootClient !== observed.bootClient) return;
+        const pending = current.pending;
+        if (!pending || pending.id !== observed.id) return;
+        const timedOut = trialClock() >= pending.expiresAt;
+        if (!timedOut && (alive || pending.bootClient !== observed.bootClient)) return;
         peers = current.preparing?.peers;
-        return interruptedTrial(current, observed, expired ? "candidate_startup_timeout" : "candidate_startup_interrupted");
+        return interruptedTrial(current, pending, timedOut ? "candidate_startup_timeout" : "candidate_startup_interrupted");
       });
       if (!state.pending) trialWatchdogs.get(observed.id)?.();
       if (peers) await notifyBuildPeers(peers, "client-build-reload");
