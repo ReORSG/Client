@@ -6,10 +6,12 @@ use super::{
 use crate::quest::data::MAX_DROP_SLOTS;
 use crate::quest::reward_totals::{GOLD_ITEM_ID, checked_reward_sum};
 use crate::serialization::value::incrementable_safe_u64;
+use game_logic::formation::MAX_PARTY_SIZE;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 type ItemTotals = BTreeMap<u64, u64>;
+const EPISODE_PARTICIPANT_LIMIT_ISSUE: &str = "episode_participant_limit_exceeded";
 
 struct RecoveryPlan {
     reductions: Value,
@@ -375,7 +377,10 @@ fn receive_with_reductions(
         },
     };
     let mut episode_summary = Map::new();
-    if !participants.is_empty() && state.get("episode_pt_by_character_id").is_none() {
+    if participants.len() > MAX_PARTY_SIZE {
+        display_issue = Some(EPISODE_PARTICIPANT_LIMIT_ISSUE);
+        participants.clear();
+    } else if !participants.is_empty() && state.get("episode_pt_by_character_id").is_none() {
         display_issue = Some("missing_episode_totals");
         participants.clear();
     }
@@ -552,6 +557,8 @@ fn verified_applied_reward<'a>(
 }
 
 fn applied_reward_display(mut result: Value) -> Value {
+    let participant_limit_reported =
+        result["episode_display_issue"] == EPISODE_PARTICIPANT_LIMIT_ISSUE;
     let awards = result.get("episode_pt_by_character_id").cloned();
     let fixed_participants = result["episode_points_at_finalization"]
         .as_object()
@@ -567,6 +574,13 @@ fn applied_reward_display(mut result: Value) -> Value {
         return result;
     };
     let entries = summary.len();
+    if entries > MAX_PARTY_SIZE || (entries == 0 && participant_limit_reported) {
+        if let Some(fields) = result.as_object_mut() {
+            fields.remove("episode_summary");
+        }
+        result["episode_display_issue"] = json!(EPISODE_PARTICIPANT_LIMIT_ISSUE);
+        return result;
+    }
     let mut invalid_previous = false;
     summary.retain(|id, row| {
         let Some(points) = integer(&row["points"]) else {
