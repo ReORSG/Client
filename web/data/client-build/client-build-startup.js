@@ -8,6 +8,15 @@ import {reportError, setErrorLogClientIdentity} from "../../shared/error-log.js"
 import {verifyBuildDictionary} from "./client-build-dictionary-journal.js";
 import {matchesClientBuild} from "./client-build-storage.js";
 
+async function readStartupBuildState() {
+  const result = await boundary(() => reorsgClientBuildState());
+  if (result.ok) return result;
+  return {...result, exception:result.exception,
+    startupCode:"CLIENT_BUILD_CONTROL_UNAVAILABLE", diagnostic:"client_build_state_read_failed",
+    startupMessage:"端末に保存したClient Buildを確認できません。保存領域を確認してからページを開き直してください。",
+    logContext:{stage:"read_saved_client_build", api:"indexed_db"}};
+}
+
 export async function resolveStartupBuild(pageId) {
   const controller = navigator.serviceWorker?.controller;
   if (!controller)
@@ -18,7 +27,9 @@ export async function resolveStartupBuild(pageId) {
     return {...fail("保存済みのClient Buildを確認できません。"),
       startupCode:"CLIENT_BUILD_CONTROL_UNAVAILABLE",
       startupMessage:"保存済みのClient Buildを確認できません。ページを開き直してください。"};
-  const state = await reorsgClientBuildState();
+  const saved = await readStartupBuildState();
+  if (!saved.ok) return saved;
+  const state = saved.value;
   const trialId = new URL(location.href).searchParams.get("client_trial");
   const trial = trialId && state.pending?.id === trialId ? state.pending : null;
   if (trialId && !trial) {
@@ -42,7 +53,9 @@ export async function resolveStartupBuild(pageId) {
         "service_worker_status_no_response" : "service_worker_status_request_failed",
       logContext:{stage:"read_client_build_status", api:"service_worker", expected_build_id:expected.id}};
   const running = resolved?.active;
-  const latest = await reorsgClientBuildState();
+  const rechecked = await readStartupBuildState();
+  if (!rechecked.ok) return rechecked;
+  const latest = rechecked.value;
   const sameTrial = trial ? latest.pending?.id === trial.id &&
     latest.pending.previousRevision === trial.previousRevision : !latest.pending;
   const current = trial ? latest.pending?.candidate : latest.active;
