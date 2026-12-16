@@ -3,19 +3,31 @@ use crate::assets::game_assets::Sources;
 use serde_json::{Value, json};
 
 fn story_quest_unlock(
-    sources: &Sources,
     flags: &serde_json::Map<String, Value>,
     quest_id: u32,
+    verified_episode: impl Fn(u32) -> bool,
 ) -> Option<bool> {
     use crate::quest::categories::StoryPart;
+    if !StoryPart::has_quest_id_format(quest_id) || !verified_episode(quest_id) {
+        return None;
+    }
     let cleared = |id| flags.contains_key(&format!("{id}.json"));
-    if StoryPart::has_quest_id_format(quest_id) && cleared(quest_id) {
+    if cleared(quest_id) {
         return Some(true);
     }
-    StoryPart::known_main_story_predecessor(quest_id, |episode| {
-        sources.quest_waves.contains_key(&episode)
-    })
-    .map(cleared)
+    StoryPart::known_main_story_predecessor(quest_id, verified_episode).map(cleared)
+}
+
+fn quest_definition_verified(
+    sources: &Sources,
+    failures: &std::collections::BTreeMap<&str, &Value>,
+    id: u32,
+) -> bool {
+    sources.quest_waves.contains_key(&id)
+        && sources
+            .quest_paths
+            .get(&id)
+            .is_some_and(|path| !failures.contains_key(path.as_str()))
 }
 
 mod battle;
@@ -177,18 +189,17 @@ impl Catalog {
             .as_ref()
             .ok_or("Quest遷移辞書を確認できません。")?;
         let failures = self.quest_file_failures();
+        let verified_episode = |id| quest_definition_verified(sources, &failures, id);
         let entries: serde_json::Map<_, _> = routes
             .iter()
             .map(|(key, &quest_id)| {
                 let id = quest_id.to_string();
                 let cleared = flags.contains_key(&format!("{id}.json"));
                 let received_icon = cleared || progress.first_reward_eligibility_lost;
-                let failure = sources.quest_paths.get(&quest_id)
-                    .and_then(|path| failures.get(path.as_str()).copied());
-                let definition_verified = failure.is_none() && sources.quest_waves.contains_key(&quest_id);
+                let definition_verified = verified_episode(quest_id);
                 let rewards = if definition_verified { sources.rewards.get(&id) } else { None };
                 let first_rewards_available = !received_icon && rewards.is_some_and(|rows| !rows.is_empty());
-                let story_quest_unlocked = story_quest_unlock(sources, flags, quest_id);
+                let story_quest_unlocked = story_quest_unlock(flags, quest_id, verified_episode);
                 let number = NormalQuestNumber::from_id(quest_id);
                 let weekday_available = number
                     .filter(|number| number.kind == NormalQuestKind::Daily)
@@ -220,7 +231,10 @@ impl Catalog {
         }
         let sources = self.verified_quest_sources()?;
         let flags = crate::quest::storage::quest_clear_flags(economy)?;
-        Ok(story_quest_unlock(sources, flags, quest_id))
+        let failures = self.quest_file_failures();
+        Ok(story_quest_unlock(flags, quest_id, |id| {
+            quest_definition_verified(sources, &failures, id)
+        }))
     }
 
     pub fn story_quest_viewing_unlocked(
