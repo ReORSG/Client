@@ -91,7 +91,7 @@ export async function withVerifiedStoryEntry({part, questId, verifiedQuestIds, .
 
 // Prepare the reference under the read lock and publish the result only after revalidation.
 export async function withVerifiedStoryAsset({basename, extension, approvedPaths, localRevision, verifyFile, signal}, useAsset) {
-  const attempt = await boundary(() => navigator.locks.request("asset-storage-io", {mode:"shared", signal}, async () => {
+  const prepare = async () => {
     signal?.throwIfAborted();
     await requireSettledAssetOperations();
     signal?.throwIfAborted();
@@ -134,6 +134,10 @@ export async function withVerifiedStoryAsset({basename, extension, approvedPaths
     } finally {
       dictionary.free();
     }
-  }));
+  };
+  const readLock = {mode:"shared", signal};
+  // Import workers can hold the I/O lock in shared mode while their owner writes.
+  const attempt = await boundary(() => navigator.locks.request("asset-storage-owner", readLock, () =>
+    navigator.locks.request("asset-storage-io", readLock, prepare)));
   return attempt.ok ? attempt.value : attempt;
 }
