@@ -212,6 +212,9 @@ function sortieSession({runtime, valid, selectionScene, ids, storage, startQuest
     async cancel(returnToOrigin) {
       if (closed || starting || cancelling || releasing || runtime.active !== selectionScene ||
           typeof returnToOrigin !== "function") return invalidSortie();
+      const checkReturnPlacement = () => !closed && valid() && runtime.active === selectionScene
+        ? runtime.questParty.readPlacementForSortie(generation) : invalidSortie();
+      runtime.readSortieReturnPlacement = checkReturnPlacement;
       cancelling = boundary(async () => {
         const returned = await returnToOrigin();
         if (returned.ok && returned.value != null) {
@@ -224,6 +227,7 @@ function sortieSession({runtime, valid, selectionScene, ids, storage, startQuest
         const outcome = await cancelling;
         return outcome.ok ? outcome.value : outcome;
       } finally {
+        if (runtime.readSortieReturnPlacement === checkReturnPlacement) delete runtime.readSortieReturnPlacement;
         cancelling = null;
       }
     },

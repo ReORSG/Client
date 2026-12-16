@@ -1699,12 +1699,13 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   let currentSettingsRevision = settingsRevision;
   runtime.questParty.readPlacementForSortie = async (generation, id, expected, options) => {
     assert.equal(generation,1);
-    assert.equal(options.questId,9);
     if (id === undefined) {
-      events.push("collection checked");
+      assert.equal(options?.questId,options === undefined ? undefined : 9);
+      events.push(options === undefined ? "return checked with held lease" : "collection checked");
       return {ok:true,value:{collection:{revision,parties:[validParty,{party_id:9}]},available_ids:[4,9],eligible_ids:[4],
         owned_unit_settings_revision:settingsRevision,sortie_parties:sortieParties}};
     }
+    assert.equal(options.questId,9);
     events.push(options.assetStorageLocked ? "party rechecked with asset lock" : "party rechecked");
     assert.equal(id,4);
     assert.deepEqual(expected,{party_revision:revision,owned_unit_settings_revision:settingsRevision});
@@ -1743,6 +1744,20 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   };
   assert.equal((await runtime.prepareOfflineQuestSortie("exact",open)).ok,false);
   assert.equal((await runtime.prepareOfflineQuestSortie("exact route", async () => ({ok:false,error:"Scene unavailable"}))).ok,false);
+  const cancelled = await runtime.prepareOfflineQuestSortie("exact route",open);
+  assert.equal(cancelled.ok,true);
+  assert.equal((await cancelled.value.cancel(async () => {
+    assert.equal((await runtime.readSortieReturnPlacement()).ok,true);
+    assert.equal(events.includes("released",3),false);
+    return {ok:false,error:"Return failed"};
+  })).ok,false);
+  assert.equal(runtime.readSortieReturnPlacement,undefined);
+  assert.equal((await cancelled.value.cancel(async () => {
+    assert.equal((await runtime.readSortieReturnPlacement()).ok,true);
+    runtime.active = select;
+    return {ok:true,value:{}};
+  })).ok,true);
+  assert.equal(runtime.readSortieReturnPlacement,undefined);
   const selected = await runtime.prepareOfflineQuestSortie("exact route",open);
   assert.equal(selected.ok,true);
   assert.equal((await selected.value.start(9)).ok,false);
@@ -1752,7 +1767,8 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   assert.equal((await selected.value.start(4)).ok,true);
   assert.equal((await selected.value.start(4)).ok,false);
   await runtime.disposeOfflineQuestSortie();
-  assert.deepEqual(events,["leased","collection checked","released","leased","collection checked",
+  assert.deepEqual(events,["leased","collection checked","released","leased","collection checked","selection opened",
+    "return checked with held lease","return checked with held lease","released","leased","collection checked",
     "selection opened","party rechecked","party rechecked","party rechecked with asset lock","battle got lease"]);
 });
 
