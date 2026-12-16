@@ -172,7 +172,7 @@ export class SceneView {
       const reads = state.models.get(reference)?.assetReads ?? state.audioReads?.get(reference);
       const prepared = state.ready.has(reference);
       const completed = [...(reads?.completed ?? [])];
-      const files = prepared ? completed : [...(reads?.paths ?? reads?.completed ?? [])];
+      const files = [...(reads?.paths ?? reads?.completed ?? [])];
       return [reference, files, completed, prepared];
     });
   }

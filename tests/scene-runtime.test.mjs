@@ -3398,16 +3398,20 @@ test("Scene invalidation reloads only visuals that read the affected asset", asy
   const otherPath = "./assets/ui/retained.png";
   const readPaths = new WeakMap();
   const decoded = [];
+  let unfinished = true;
   const assets = {
     assetEvents:new EventTarget(),
     trackAssetReads() {
       const controller = new AbortController();
       const paths = new Set();
-      readPaths.set(controller.signal, paths);
-      return {signal:controller.signal, paths, completed:paths, finish() {}, cancel:() => controller.abort()};
+      const completed = new Set();
+      readPaths.set(controller.signal, {paths, completed});
+      return {signal:controller.signal, paths, completed, finish() {}, cancel:() => controller.abort()};
     },
     async image(data, {signal}) {
-      readPaths.get(signal).add(data.file);
+      const {paths, completed} = readPaths.get(signal);
+      paths.add(data.file);
+      if (!unfinished || data.file !== pressedPath) completed.add(data.file);
       const image = {width:16,height:16,closed:false,close() { this.closed = true; }};
       decoded.push({path:data.file,image});
       return image;
@@ -3423,6 +3427,12 @@ test("Scene invalidation reloads only visuals that read the affected asset", asy
     button:{changed:button(path,pressedPath),retained:button(otherPath)}},
     animation:{},background:{},bgm:{},se:{}},asset_order:refs,critical:refs,prefetch:[]};
   try {
+    const incomplete = await view.prepare(scene,{});
+    assert.equal(incomplete.ok,false);
+    assert.equal(incomplete.reference,refs[0]);
+    assert.ok(decoded.every(entry => entry.image.closed));
+    decoded.length = 0;
+    unfinished = false;
     const candidate = await view.prepare(scene,{});
     assert.equal(candidate.ok,true);
     const invalidation = new Event("asset_invalidated");
