@@ -456,19 +456,44 @@ test("shared atlas restoration drives canvas copies and rejects sprites outside 
   const calls=[];
   const originalCanvas=globalThis.OffscreenCanvas, originalBitmap=globalThis.createImageBitmap;
   globalThis.OffscreenCanvas=class {
-    constructor(width,height){calls.push(["size",width,height]);}
-    getContext(){return Object.fromEntries(["translate","rotate","drawImage"].map(key=>[key,(...args)=>calls.push([key,...args])]));}
+    constructor(width,height){calls.push(["size",width,height]);this.pixels=new Map();}
+    getContext(){
+      let tx=0,ty=0,angle=0;
+      return {
+        translate:(x,y)=>{calls.push(["translate",x,y]);tx=x;ty=y;},
+        rotate:r=>{calls.push(["rotate",r]);angle=r;},
+        drawImage:(image,x,y,w,h,dx,dy,dw,dh)=>{
+          calls.push(["drawImage",image,x,y,w,h,dx,dy,dw,dh]);
+          const cosine=Math.round(Math.cos(angle)),sine=Math.round(Math.sin(angle));
+          // Transform each destination pixel center by translation plus rotation.
+          for(let row=0;row<dh;row++)for(let column=0;column<dw;column++){
+            const localX=dx+column+0.5,localY=dy+row+0.5;
+            const outputX=Math.floor(tx+cosine*localX-sine*localY);
+            const outputY=Math.floor(ty+sine*localX+cosine*localY);
+            this.pixels.set(`${outputX},${outputY}`,image.pixel(x+column,y+row));
+          }
+        },
+      };
+    }
   };
   globalThis.createImageBitmap=async canvas=>canvas;
   try {
-    const image={width:32,height:24};
+    const image={width:32,height:24,pixel:(x,y)=>[x,y,17,191]};
     const frame={x:4,y:3,sw:6,sh:4,width:12,height:14,ox:2,oy:3,rotated:true};
-    await restoreSprite(image,frame);
+    const rotated=await restoreSprite(image,frame);
     assert.deepEqual(calls, [["size",12,14],["translate",2,9],["rotate",-Math.PI/2],
       ["drawImage",image,4,3,6,4,0,0,6,4]]);
+    assert.deepEqual(["2,3","5,3","2,8","5,8"].map(point=>rotated.pixels.get(point)),
+      [image.pixel(9,3),image.pixel(9,6),image.pixel(4,3),image.pixel(4,6)]);
+    assert.equal(rotated.pixels.size,24);
+    assert.equal(rotated.pixels.has("1,3"),false);
     calls.length=0;
-    await restoreSprite(image,{...frame,rotated:false});
+    const straight=await restoreSprite(image,{...frame,rotated:false});
     assert.deepEqual(calls, [["size",12,14],["drawImage",image,4,3,6,4,2,3,6,4]]);
+    assert.deepEqual([straight.pixels.get("2,3"),straight.pixels.get("7,6")],
+      [image.pixel(4,3),image.pixel(9,6)]);
+    assert.equal(straight.pixels.size,24);
+    assert.equal(straight.pixels.has("2,2"),false);
     calls.length=0;
     await assert.rejects(restoreSprite(image,{...frame,x:30}), /packed atlas frame bounds/);
     assert.deepEqual(calls,[]);
