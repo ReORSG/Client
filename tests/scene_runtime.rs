@@ -536,6 +536,16 @@ fn hidden_event_buttons_require_valid_scene_routes_before_they_are_shown() {
         )
         .unwrap();
     assert!(Scene::parse(&scene.to_string(), "title").is_ok());
+    let mut unsupported = scene.clone();
+    unsupported["version"] = json!(1);
+    assert_eq!(
+        state.call("transitionIssue", &json!([unsupported, ["ready"]])),
+        Err("Invalid Scene routes input")
+    );
+    assert_eq!(
+        state.call("transitionIssue", &json!([scene, ["ready", false]])),
+        Err("Invalid Scene condition registry")
+    );
     let issue = state.call("transitionIssue", &json!([scene, []])).unwrap();
     assert_eq!(issue["reference"], "ui.button.revealed");
     assert_eq!(issue["missingCondition"], true);

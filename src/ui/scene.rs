@@ -119,7 +119,7 @@ impl Scene {
     }
 
     pub(crate) fn from_json_value(value: Value, expected_name: &str) -> Result<Self, String> {
-        let mut scene = Self(SceneDocument::from_value(value, Some(expected_name))?);
+        let mut scene = Self::decode_value(value, Some(expected_name))?;
         let layout = scene.validated_layout()?;
         if scene.scene == "title" {
             scene.remove_title_gameplay_buttons(layout.layers);
@@ -131,6 +131,10 @@ impl Scene {
             Self::validate_attached_text(&layout)?;
         }
         Ok(scene)
+    }
+
+    pub(crate) fn decode_value(value: Value, expected_name: Option<&str>) -> Result<Self, String> {
+        SceneDocument::from_value(value, expected_name).map(Self)
     }
 
     fn validate_attached_text(layout: &SceneLayout<'_, Value>) -> Result<(), String> {

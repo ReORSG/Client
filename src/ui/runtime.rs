@@ -85,14 +85,19 @@ impl Runtime {
             "setIndex" => self.set_index(&a[0]),
             "questRouteIssue" => super::bindings::quest_route_issue(&a[0], &a[1]),
             "transitionIssue" => {
-                let scene = serde_json::from_value(a[0].clone())
+                let scene = Scene::decode_value(a[0].clone(), None)
                     .map_err(|_| "Invalid Scene routes input")?;
                 let conditions: BTreeSet<_> = a[1]
                     .as_array()
                     .ok_or("Invalid Scene condition registry")?
                     .iter()
-                    .filter_map(Value::as_str)
-                    .collect();
+                    .map(|condition| {
+                        condition
+                            .as_str()
+                            .filter(|name| valid_condition_name(name))
+                            .ok_or("Invalid Scene condition registry")
+                    })
+                    .collect::<Result<_, _>>()?;
                 self.transition_issue(&scene, Some(&conditions))
                     .map_err(|_| "Invalid Scene routes")
             }
