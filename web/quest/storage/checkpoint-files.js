@@ -220,9 +220,15 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
     if (!bound.ok) return rejectBeforeJournal(bound);
   }
   if (previousBytes !== null) {
-    await writeFile(directory, checkpointBackup, previousBytes);
-    if (!await checkpointBytesMatch(directory, checkpointBackup, previousBytes))
-      return fail("更新前の再開データを退避できませんでした");
+    const backup = await boundary(async () => {
+      await writeFile(directory, checkpointBackup, previousBytes);
+      if (!await checkpointBytesMatch(directory, checkpointBackup, previousBytes))
+        throw new Error("更新前の再開データの退避を検証できませんでした。");
+    });
+    if (!backup.ok) {
+      const failure = checkpointRecoveryFailure(backup, "stage_checkpoint_backup", checkpointBackup);
+      return backup.exception?.ioStopUnconfirmed ? failure : rejectBeforeJournal(failure);
+    }
   }
   if (current && !current()) return cancelBeforeJournal();
   const journal = new TextEncoder().encode(record.value);
