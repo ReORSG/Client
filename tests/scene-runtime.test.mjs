@@ -3619,7 +3619,8 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   assert.deepEqual(revealNode.matrix,[2,0,0,0.5,80,0]);
   assert.equal(revealNode.hitGeometry.width,64);
   assert.equal(revealNode.layers.length,3);
-  assert.equal(reads.filter(path => path === "./assets/ui/right.png").length,2);
+  const repeatParts = ["edge", "tile", "right"].map(name => `./assets/ui/${name}.png`);
+  assert.deepEqual(reads.filter(path => repeatParts.includes(path)), [...repeatParts, ...repeatParts]);
   const [pressed] = view.logic(view.current,"spriteNodes",[[revealed,revealNode.matrix]],revealed);
   assert.equal(pressed.sprite.key,"idle");
   assert.deepEqual(pressed.node.drawMatrix,[1,0,0,0.25,80,0]);
