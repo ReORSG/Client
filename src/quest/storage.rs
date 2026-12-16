@@ -389,6 +389,12 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
     story_read_flags(&state)?;
     results(&state)?;
     let journal = entry::pending_entry(&state)?;
+    if !state[super::progress::STORY_DEFEAT_DECLINE].is_null()
+        && (matches!(operation, "retryCheckpoint" | "commitRetryCheckpoint")
+            || (journal.is_some() && matches!(operation, "pendingQuestEntry" | "finishQuestEntry")))
+    {
+        return Err("クエスト入場と撤退が競合しています。保存データは保持されています。".into());
+    }
     if journal.is_some()
         && !matches!(
             operation,
