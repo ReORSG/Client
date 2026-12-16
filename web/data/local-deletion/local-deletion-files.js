@@ -1,8 +1,10 @@
-import {opfsDirectory, readOpfsFileIfPresent, writeFile} from "../../shared/io.js";
-import {assetHash} from "../storage/asset-blob.js";
+import {digest, opfsDirectory, readOpfsFileIfPresent, writeFile} from "../../shared/io.js";
+import {assetHash, assetMatches} from "../storage/asset-blob.js";
 import {deletionPolicy} from "../storage/offline-store.js";
+import {synchronizeInitialQuestParties} from "../../quest/party/quest-party-storage.js";
 
 export const INVENTORY = "settings/gacha/owned_characters.json";
+export const QUEST_PARTY = "settings/quest_party.json";
 
 export async function file(path) {
   return readOpfsFileIfPresent(path.split("/"));
@@ -51,8 +53,22 @@ export async function removeConfirmedFile(item) {
   if(await file(item.path))throw new Error("削除後もファイルが存在します。");
 }
 
-export async function syncClearedInventory(state) {
-  const expected=JSON.stringify(deletionPolicy("clearedInventory",state));
+export async function syncDeletionInventory(state, control, reset) {
+  const expected=JSON.stringify(reset ? deletionPolicy("resetInventory",state,control)
+    : deletionPolicy("clearedInventory",state));
   await writeFile(await opfsDirectory(["settings","gacha"],true),"owned_characters.json",expected);
   if(await(await file(INVENTORY)).text()!==expected)throw new Error("所持コピーの読戻しが一致しません。");
+}
+
+export async function syncResetParties(item, payload) {
+  const current = await file(item.path);
+  if (current) {
+    const replacement = new TextEncoder().encode(JSON.stringify(payload));
+    if (await assetMatches(current,replacement.byteLength,await digest(replacement))) return;
+    const checked = await fingerprint(item.path, current);
+    if (checked.sha256 !== item.sha256 || checked.size !== item.size)
+      throw Object.assign(new Error("The confirmed party file fingerprint changed"),
+        {supportCode:"LOCAL_DELETION_FILE_CHANGED"});
+  }
+  await synchronizeInitialQuestParties(payload);
 }

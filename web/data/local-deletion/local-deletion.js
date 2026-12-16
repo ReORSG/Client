@@ -3,7 +3,9 @@ import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js
 import {QUEST_CHECKPOINT_WRITE_PATH} from "../../quest/storage/quest-storage.js";
 import {checkpointName, readCheckpointText} from "../../quest/storage/checkpoint-files.js";
 import {assetPolicy} from "../../shared/io.js";
-import {INVENTORY, file, inspectDeletionFiles, inspectDeletionPath, removeConfirmedFile, syncClearedInventory} from "./local-deletion-files.js";
+import {readSavedQuestPlacementText} from "../../quest/party/quest-party-storage.js";
+import {INVENTORY, QUEST_PARTY, file, inspectDeletionFiles, inspectDeletionPath, removeConfirmedFile,
+  syncDeletionInventory, syncResetParties} from "./local-deletion-files.js";
 
 const LOCKS=[QUEST_RUN_LOCK,"offline-economy-write","reorsg-quest-party",...ASSET_STORAGE_WRITE_LOCKS];
 const DELETION_ASSET_GUARD = Object.freeze({rejectPreparingBuild:true});
@@ -21,7 +23,9 @@ async function snapshot() {
   return offlineTransaction((state,control)=>({answer:{state:state??null,control}}));
 }
 export class LocalDeletion {
-  constructor(invalidate=()=>{},balanceRows=()=>[]){this.invalidate=invalidate;this.balanceRows=balanceRows;}
+  constructor(invalidate=()=>{},balanceRows=()=>[],prepareOwnershipReset=null){
+    this.invalidate=invalidate;this.balanceRows=balanceRows;this.prepareOwnershipReset=prepareOwnershipReset;
+  }
   status(){return snapshot();}
   options(){return offlineTransaction(state=>({answer:[
     ...deletionPolicy("options").filter(({id}) => !RETIRED_DELETION_CATEGORIES.includes(id)),
@@ -32,7 +36,7 @@ export class LocalDeletion {
     if(!selection.categories.some(category=>category.startsWith("currency:"))||state===undefined)return selection;
     return {...selection,masterItemIds:this.balanceRows(state).map(row=>row.item_id)};
   }
-  async #inspectSelection(selection) {
+  async #inspectSelection(selection, state) {
     requireSupportedCategories(selection.categories);
     const history = selection.categories.includes("history");
     if ((history || selection.categories.includes("checkpoint")) && await file(QUEST_CHECKPOINT_WRITE_PATH))
@@ -40,27 +44,39 @@ export class LocalDeletion {
         {supportCode:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"});
     if (selection.categories.length === 1 && selection.categories[0] === "checkpoint")
       return {files:await inspectDeletionPath(".cache/" + checkpointName), selection};
-    const files = await inspectDeletionFiles(selection.categories);
-    if (!history) return {files, selection};
+    let reset = null;
+    const categories = [...selection.categories];
+    if (categories.includes("ownership") && this.prepareOwnershipReset && state?.progress_initialized === true) {
+      const placement = await readSavedQuestPlacementText();
+      if (!placement.ok || placement.value === null)
+        throw new Error(placement.error ?? "保存済み編成の確認が必要です。");
+      const prepared = await this.prepareOwnershipReset(state, placement.value);
+      if (!prepared.ok) throw new Error(prepared.error);
+      reset = prepared.value;
+      if (!categories.includes("party")) categories.push("party");
+    }
+    const files = await inspectDeletionFiles(categories);
+    if (!history) return {files, selection, reset};
     const checkpoint = await file(".cache/" + checkpointName);
     const limit = assetPolicy("jsonByteLimit");
     if (checkpoint && (!limit.ok || checkpoint.size > limit.value))
       throw new Error("Questの再開データのサイズを確認できません。保存データは保持されています。");
     const historyCheckpoint = checkpoint === null ? null
       : deletionPolicy("historyCheckpointIdentity", await readCheckpointText(checkpoint));
-    return {files, selection:{...selection, historyCheckpoint}};
+    return {files, selection:{...selection, historyCheckpoint}, reset};
   }
   async preview(selection){return withLocks(LOCKS,async()=>{
     await requireSettledAssetOperations(null, DELETION_ASSET_GUARD);
-    const inspected = await this.#inspectSelection(selection);
     const {state,control}=await snapshot();
-    return deletionPolicy("prepare",state,control,this.#selection(inspected.selection,state),inspected.files,[]);
+    const inspected = await this.#inspectSelection(selection,state);
+    return deletionPolicy("prepare",state,control,this.#selection(inspected.selection,state),inspected.files,[],inspected.reset);
   });}
   async execute(confirmed){const result=await withLocks(LOCKS,async()=>{
     await requireSettledAssetOperations(null, DELETION_ASSET_GUARD);
-    const inspected = await this.#inspectSelection(confirmed.selection);
+    const {state: inspectedState} = await snapshot();
+    const inspected = await this.#inspectSelection(confirmed.selection,inspectedState);
     await offlineTransaction((state,control)=>{
-      const current=deletionPolicy("prepare",state??null,control,this.#selection(inspected.selection,state),inspected.files,[]);
+      const current=deletionPolicy("prepare",state??null,control,this.#selection(inspected.selection,state),inspected.files,[],inspected.reset);
       const committed=deletionPolicy("commit",state??null,control,confirmed,current);
       const result={control:committed.control,answer:null};
       if(state!==undefined)result.state=committed.state;
@@ -90,7 +106,7 @@ export class LocalDeletion {
     if(journal.inventory_synced&&journal.categories.includes("ownership"))results.push({category:"ownership",path:INVENTORY,ok:true});
     if(!journal.inventory_synced){
       try{
-        await syncClearedInventory(state);
+        await syncDeletionInventory(state,control,journal.party_reset);
         await this.#mark(INVENTORY);results.push({category:"ownership",path:INVENTORY,ok:true});
       }catch(error){results.push(deletionFailure("ownership",INVENTORY,error));}
     }
@@ -98,7 +114,8 @@ export class LocalDeletion {
     for(const item of journal.files){
       if(completed.has(item.path)){results.push({category:item.category,path:item.path,ok:true});continue;}
       try{
-        await removeConfirmedFile(item);
+        if (journal.party_reset && item.path === QUEST_PARTY) await syncResetParties(item,journal.party_reset);
+        else await removeConfirmedFile(item);
         await this.#mark(item.path);results.push({category:item.category,path:item.path,ok:true});
       }catch(error){results.push(deletionFailure(item.category,item.path,error));}
     }

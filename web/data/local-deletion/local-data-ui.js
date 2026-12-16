@@ -1,7 +1,7 @@
 import {LocalDeletion} from "./local-deletion.js";
 import {LocalDeletionUI} from "./local-deletion-ui.js";
 
-export function installLocalDataUI(view, {stopVoice, itemBalances}) {
+export function installLocalDataUI(view, {stopVoice, itemBalances, prepareOwnershipReset}) {
   const deletionChannel = new BroadcastChannel("reorsg-local-deletion");
   deletionChannel.onmessage = () => location.reload();
   const dictionaryChannel = new BroadcastChannel("reorsg-dictionary");
@@ -20,7 +20,7 @@ export function installLocalDataUI(view, {stopVoice, itemBalances}) {
     const balances=itemBalances(state);
     if(!balances.ok)throw new Error(balances.error);
     return balances.value;
-  });
+  },prepareOwnershipReset);
   const deletionUI = new LocalDeletionUI(deletion,{onOpen:()=>view.cancelPointer(),onComplete:()=>location.reload()});
   return {
     deletionUI,

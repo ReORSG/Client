@@ -18,7 +18,14 @@ pub fn guard(control: &Value, expected: &Value) -> Result<Value, &'static str> {
     }
     Ok(json!(generation))
 }
-pub fn resume(control: &Value, allowed: &Value, economy: &Value) -> Result<Value, &'static str> {
+pub fn resume(control: &Value, allowed: &Value) -> Result<Value, &'static str> {
+    resume_with_economy(control, allowed, &Value::Null)
+}
+pub fn resume_with_economy(
+    control: &Value,
+    allowed: &Value,
+    economy: &Value,
+) -> Result<Value, &'static str> {
     positive_safe_u64(&control["generation"]).ok_or("Invalid deletion counter")?;
     let next =
         positive_safe_u64(&control["next_operation_id"]).ok_or("Invalid deletion counter")?;
@@ -27,6 +34,16 @@ pub fn resume(control: &Value, allowed: &Value, economy: &Value) -> Result<Value
         .filter(|&id| id < next)
         .ok_or("Invalid deletion journal ID")?;
     let selected = categories(&journal["categories"])?;
+    let resetting_party = !journal["party_reset"].is_null();
+    if resetting_party {
+        if !selected.contains("ownership") {
+            return Err("Unconfirmed Quest party reset");
+        }
+        super::super::party_storage::verify_ownership_reset_party_journal(
+            economy,
+            &journal["party_reset"],
+        )?;
+    }
     let mut paths = BTreeSet::new();
     let mut allowlist = None;
     for item in journal["files"]
@@ -45,7 +62,7 @@ pub fn resume(control: &Value, allowed: &Value, economy: &Value) -> Result<Value
             return Err("Invalid confirmed deletion file");
         };
         if item["category"].as_str() != Some(kind)
-            || !selected.contains(kind)
+            || !(selected.contains(kind) || (resetting_party && kind == "party"))
             || !paths.insert(path)
             || !crate::assets::browser_policy::hash(&item["sha256"])
             || item["size"].as_u64().is_none()
@@ -63,7 +80,10 @@ pub fn resume(control: &Value, allowed: &Value, economy: &Value) -> Result<Value
             return Err("Invalid deletion progress");
         }
     }
-    if paths.contains(QUEST_PARTY_PATH) && !completed.contains(QUEST_PARTY_PATH) {
+    if resetting_party && !paths.contains(QUEST_PARTY_PATH) {
+        return Err("Missing confirmed Quest party file");
+    }
+    if !resetting_party && paths.contains(QUEST_PARTY_PATH) && !completed.contains(QUEST_PARTY_PATH) {
         super::require_party_reset_available(economy, &selected)?;
     }
     let synced = journal["inventory_synced"]
@@ -116,6 +136,9 @@ pub fn finish(mut control: Value) -> Result<Value, &'static str> {
         .ok_or("Invalid deletion files")?;
     if has_unfinished_files(files, done) {
         return Err("Deletion has unfinished categories");
+    }
+    if !pending["party_reset"].is_null() && !done.contains(&json!(QUEST_PARTY_PATH)) {
+        return Err("Quest party reset is incomplete");
     }
     control["pending"] = Value::Null;
     Ok(control)

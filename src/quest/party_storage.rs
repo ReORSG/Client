@@ -490,6 +490,9 @@ pub fn prepare_ownership_reset(
     use super::{gacha_storage, storage};
     use crate::serialization::value::incrementable_safe_u64;
 
+    if economy.get("initial_party_pending").is_some() {
+        return Err("初期編成の保存を復旧してから所持を初期化してください。".into());
+    }
     if ProgressStatus::from_economy(economy)?.ownership_mode.is_none() {
         return Err("Offline ownership mode is not initialized".into());
     }
@@ -655,11 +658,26 @@ pub fn initial_quest_parties(
 }
 
 pub fn verify_initial_party_journal(economy: &Value, payload: &Value) -> Result<(), &'static str> {
+    verify_default_party_journal(economy, payload, false)
+}
+
+pub(crate) fn verify_ownership_reset_party_journal(
+    economy: &Value,
+    payload: &Value,
+) -> Result<(), &'static str> {
+    verify_default_party_journal(economy, payload, true)
+}
+
+fn verify_default_party_journal(
+    economy: &Value,
+    payload: &Value,
+    ownership_reset: bool,
+) -> Result<(), &'static str> {
     const INVALID_JOURNAL: &str = "初期クエスト編成の復旧データが破損しています。";
     let progress = ProgressStatus::from_economy(economy)?;
     let settings = owned_unit_settings(economy)?;
     let default_settings = OwnedUnitSettings::default();
-    if economy[UNIT_SETTINGS_REVISION] != INITIAL_UNIT_SETTINGS_REVISION
+    if (!ownership_reset && economy[UNIT_SETTINGS_REVISION] != INITIAL_UNIT_SETTINGS_REVISION)
         || settings.values().any(|entry| *entry != default_settings)
     {
         return Err(INVALID_JOURNAL);
@@ -667,7 +685,7 @@ pub fn verify_initial_party_journal(economy: &Value, payload: &Value) -> Result<
     SavedPlacementCollection::read(payload)?;
     if payload.as_object().is_none_or(|root| root.len() != 3)
         || payload["schema_version"] != PLACEMENT_SCHEMA_VERSION
-        || payload["revision"] != INITIAL_PARTY_REVISION
+        || (!ownership_reset && payload["revision"] != INITIAL_PARTY_REVISION)
     {
         return Err(INVALID_JOURNAL);
     }
@@ -691,7 +709,7 @@ pub fn verify_initial_party_journal(economy: &Value, payload: &Value) -> Result<
     let inventory = super::storage::owned_inventory(economy)?
         .as_array()
         .ok_or(INVALID_JOURNAL)?;
-    if progress.ownership_mode == Some(OwnershipMode::Standard)
+    if (ownership_reset || progress.ownership_mode == Some(OwnershipMode::Standard))
         && inventory
             .iter()
             .filter(|slot| slot["owned_instance_id"] != 0)

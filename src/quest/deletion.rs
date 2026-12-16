@@ -9,9 +9,9 @@ mod journal;
 mod paths;
 
 use economy::{apply_economy, currency_id, selected_items};
-pub use journal::{finish, guard, initial_control, progress, resume};
+pub use journal::{finish, guard, initial_control, progress, resume, resume_with_economy};
 pub use paths::file_category;
-use paths::{category, parse_asset_allowlist, safe_deletion_path};
+use paths::{QUEST_PARTY_PATH, category, parse_asset_allowlist, safe_deletion_path};
 
 pub fn cleared_inventory(state: &Value) -> Result<Value, &'static str> {
     let inventory = super::storage::owned_inventory(state)?;
@@ -25,6 +25,14 @@ pub fn cleared_inventory(state: &Value) -> Result<Value, &'static str> {
         return Err("削除後の所持正本が不正です。");
     }
     Ok(inventory.clone())
+}
+
+pub fn reset_inventory(state: &Value, control: &Value) -> Result<Value, &'static str> {
+    super::party_storage::verify_ownership_reset_party_journal(
+        state,
+        &control["pending"]["party_reset"],
+    )?;
+    Ok(super::storage::owned_inventory(state)?.clone())
 }
 
 const CATEGORIES: [&str; 14] = [
@@ -50,7 +58,7 @@ pub fn options() -> Value {
         {"id":"currency:3","label":"騎士ポイント","after":"残高を0にする"},
         {"id":"currency:4","label":"騎士メダル","after":"残高を0にする"},
         {"id":"currency:all","label":"全オフラインItem残高","after":"全Itemの残高を0にする"},
-        {"id":"ownership","label":"ガチャ所持キャラクター","after":"全所持を消去する。再配布・返金は行わない"},
+        {"id":"ownership","label":"ガチャ所持キャラクター","after":"所持を初期化する"},
         {"id":"history","label":"確認済みQuest・報酬履歴","after":"明細を消去する。再付与防止情報は残す"},
         {"id":"episode","label":"Episode Pt","after":"累計を消去する"},
         {"id":"party","label":"Quest編成","after":"未編成にする"},
@@ -150,6 +158,17 @@ pub fn prepare(
     files: &Value,
     allowed: &Value,
 ) -> Result<Value, &'static str> {
+    prepare_with_ownership_reset(state, control, selection, files, allowed, &Value::Null)
+}
+
+pub fn prepare_with_ownership_reset(
+    state: &Value,
+    control: &Value,
+    selection: &Value,
+    files: &Value,
+    allowed: &Value,
+    reset: &Value,
+) -> Result<Value, &'static str> {
     available(state)?;
     if !control["pending"].is_null() {
         return Err("Resume the pending deletion first");
@@ -159,7 +178,7 @@ pub fn prepare(
         return Err("Invalid deletion operation ID");
     }
     let selected = categories(&selection["categories"])?;
-    require_party_reset_available(state, &selected)?;
+    let reset = ownership_reset(state, &selected, reset)?;
     let allowed = parse_asset_allowlist(allowed)?;
     let paths: BTreeSet<String> = serde_json::from_value(selection["assetPaths"].clone())
         .map_err(|_| "Invalid selected asset paths")?;
@@ -176,7 +195,7 @@ pub fn prepare(
             return Err("Unsafe or duplicate deletion path");
         }
         if let Some(kind) = category(path, &allowed)
-            && selected.contains(kind)
+            && (selected.contains(kind) || (reset.is_some() && kind == "party"))
             && (!matches!(kind, "assets" | "queued_imports") || paths.contains(path))
         {
             if !crate::assets::browser_policy::hash(&file["sha256"])
@@ -190,6 +209,9 @@ pub fn prepare(
         }
     }
     confirmed.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+    if reset.is_some() && !confirmed.iter().any(|file| file["path"] == QUEST_PARTY_PATH) {
+        return Err("保存済み編成の確認が必要です。");
+    }
     let economic = selected.iter().any(|s| {
         s.starts_with("currency:") || ["ownership", "history", "episode"].contains(&s.as_str())
     });
@@ -197,16 +219,29 @@ pub fn prepare(
         return Err("Offline economy is not initialized");
     }
     // Validate selected economic fields before showing a confirmation, without mutating the source.
-    let mut preview = state.clone();
+    let mut preview = reset.map_or(state, |value| &value["economy"]).clone();
     if selected.contains("history") {
         require_defeat_history_ready(state, selection)?;
         super::progress::clear_story_recovery_for_history(&mut preview, generation)?;
     }
     let items = selected_items(state, &selected, &selection["masterItemIds"])?;
     if economic {
-        apply_economy(&mut preview, &selected, &items)?;
+        let mut changes = selected.clone();
+        if reset.is_some() {
+            changes.remove("ownership");
+        }
+        apply_economy(&mut preview, &changes, &items)?;
     }
     let mut summary = summary(state, &selected, &confirmed);
+    if reset.is_some() {
+        for item in &mut summary {
+            match item["category"].as_str() {
+                Some("ownership") => item["after"] = json!("初期キャラクターを新規配布し、リーダーとQuest編成を初期化する"),
+                Some("party") => item["after"] = json!("初期編成に戻す"),
+                _ => (),
+            }
+        }
+    }
     if !items.is_empty() {
         summary.retain(|entry| {
             !entry["category"]
@@ -226,8 +261,43 @@ pub fn prepare(
         );
     }
     Ok(
-        json!({"generation":generation,"selection":selection,"categories":selected,"files":confirmed,"summary":summary,"state":state}),
+        json!({"generation":generation,"selection":selection,"categories":selected,"files":confirmed,"summary":summary,"state":state,"ownership_reset":reset}),
     )
+}
+
+fn ownership_reset<'a>(
+    state: &Value,
+    selected: &BTreeSet<String>,
+    reset: &'a Value,
+) -> Result<Option<&'a Value>, &'static str> {
+    if !reset.is_null()
+        && selected.contains("ownership")
+        && super::progress::has_progress_fields(state)
+    {
+        let new_economy = &reset["economy"];
+        super::party_storage::verify_ownership_reset_party_journal(
+            new_economy,
+            &reset["party_payload"],
+        )?;
+        let mut preserved = new_economy.clone();
+        for key in [
+            "owned_characters",
+            "next_owned_instance_id",
+            "inventory_revision",
+            "owned_unit_settings",
+            super::party_storage::UNIT_SETTINGS_REVISION,
+            "owned_sale_locks",
+            "leader",
+        ] {
+            preserved[key] = state[key].clone();
+        }
+        if preserved != *state {
+            return Err("Ownership reset would change unrelated saved progress");
+        }
+        return Ok(Some(reset));
+    }
+    require_party_reset_available(state, selected)?;
+    Ok(None)
 }
 fn summary(state: &Value, selected: &BTreeSet<String>, confirmed: &[Value]) -> Vec<Value> {
     options()
@@ -240,7 +310,7 @@ fn summary(state: &Value, selected: &BTreeSet<String>, confirmed: &[Value]) -> V
             let count = match kind {
                 "ownership" => state["owned_characters"]
                     .as_array()
-                    .map_or(0, |a| a.iter().filter(|v| !v.is_null()).count()),
+                    .map_or(0, |a| a.iter().filter(|v| v["owned_instance_id"] != 0).count()),
                 "history" => state["results"].as_object().map_or(0, |o| o.len()),
                 "episode" => state["episode_pt_by_character_id"].as_object().map_or(0, |o| o.len()),
                 s if s.starts_with("currency:") => 1,
@@ -274,7 +344,7 @@ pub fn commit(
         return Err("Deletion already in progress");
     }
     let selected = categories(&confirmed["categories"])?;
-    require_party_reset_available(&state, &selected)?;
+    let reset = ownership_reset(&state, &selected, &confirmed["ownership_reset"])?;
     let generation = counter(&control["generation"])?;
     let next_generation = generation + 1;
     let id = counter(&control["next_operation_id"])?;
@@ -282,16 +352,24 @@ pub fn commit(
         return Err("Invalid deletion operation ID");
     }
     if !state.is_null() {
+        let mut changes = selected.clone();
+        if let Some(reset) = reset {
+            state = reset["economy"].clone();
+            changes.remove("ownership");
+        }
         if selected.contains("history") {
             require_defeat_history_ready(&state, &confirmed["selection"])?;
             super::progress::clear_story_recovery_for_history(&mut state, generation)?;
         }
         let items = selected_items(&state, &selected, &confirmed["selection"]["masterItemIds"])?;
         super::progress::advance_story_recovery_generation(&mut state, generation, next_generation);
-        apply_economy(&mut state, &selected, &items)?;
+        apply_economy(&mut state, &changes, &items)?;
     }
     control["generation"] = json!(next_generation);
     control["next_operation_id"] = json!(id + 1);
     control["pending"] = json!({"id":id,"categories":selected,"files":confirmed["files"],"completed":[],"inventory_synced":!selected.contains("ownership")});
+    if let Some(reset) = reset {
+        control["pending"]["party_reset"] = reset["party_payload"].clone();
+    }
     Ok(json!({"state":state,"control":control}))
 }

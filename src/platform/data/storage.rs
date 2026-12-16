@@ -202,6 +202,7 @@ pub fn local_deletion(method: &str, input: &str) -> String {
                 "initial" => Ok(d::initial_control()),
                 "options" => Ok(d::options()),
                 "clearedInventory" => d::cleared_inventory(&a[0]),
+                "resetInventory" => d::reset_inventory(&a[0], &a[1]),
                 "historyCheckpointIdentity" => d::history_checkpoint_identity(
                     a[0].as_str().ok_or("Invalid history checkpoint")?,
                 ),
@@ -209,9 +210,9 @@ pub fn local_deletion(method: &str, input: &str) -> String {
                 "category" => {
                     d::file_category(a[0].as_str().ok_or("Invalid deletion path")?, &a[1])
                 }
-                "prepare" => d::prepare(&a[0], &a[1], &a[2], &a[3], &a[4]),
+                "prepare" => d::prepare_with_ownership_reset(&a[0], &a[1], &a[2], &a[3], &a[4], &a[5]),
                 "commit" => d::commit(a[0].clone(), a[1].clone(), &a[2], &a[3]),
-                "resume" => d::resume(&a[0], &a[1], &a[2]),
+                "resume" => d::resume_with_economy(&a[0], &a[1], &a[2]),
                 "progress" => {
                     d::progress(a[0].clone(), a[1].as_str().ok_or("Invalid completed path")?)
                 }
