@@ -3,7 +3,7 @@ use crate::presentation::scene_geometry;
 use crate::serialization::value::Outcome;
 use scene_logic::{
     asset::{AssetPath, PathUse},
-    document::{DocumentLayoutError, SceneDocument, ScrollGroupError},
+    document::{DocumentLayoutError, SceneDocument, ScrollGroupError, button_appearance},
     edit::{AssetRef, Kind},
     layout::{LayoutError, Node, SceneLayout},
     loading::{Binding, Dependency, Plan, Priority, Role, Stage},
@@ -440,20 +440,51 @@ impl View {
 
     fn document_critical_bindings(document: &SceneDocument) -> Outcome {
         let layout = document.layout().map_err(layout_error)?;
-        let view = Self::prepare_document(document, &layout)?;
-        let bindings = document.critical.iter().map(|reference| {
-            if let Some(model) = view.models.get(reference) {
-                return Ok(json!({
-                    "ref": reference,
-                    "model": {"kind": model["kind"], "data": model["data"], "imageStates": model["imageStates"]},
-                }));
-            }
-            let key = AssetRef::parse(reference).ok_or("Invalid Scene critical reference")?;
-            let node = layout.nodes.get(&key).ok_or("Invalid Scene critical reference")?;
-            Ok(json!({"ref": reference, "source": node.data}))
-        }).collect::<Result<_, _>>()?;
+        Self::prepare_document(document, &layout)?;
+        let bindings = document
+            .critical
+            .iter()
+            .map(|reference| {
+                let key = AssetRef::parse(reference).ok_or("Invalid Scene critical reference")?;
+                let kind = key.parts().0;
+                let node = layout
+                    .nodes
+                    .get(&key)
+                    .ok_or("Invalid Scene critical reference")?;
+                let sources = critical_sources(kind, node.data)?;
+                Ok(json!({"ref": reference, "animation": kind == Kind::Animation, "sources": sources}))
+            })
+            .collect::<Result<_, _>>()?;
         Ok(Value::Array(bindings))
     }
+}
+
+fn critical_sources(kind: Kind, data: &Value) -> Result<Vec<&Value>, &'static str> {
+    if kind == Kind::Button {
+        button_appearance(data, PathUse::Runtime).map_err(|_| "Invalid Scene button appearance")?;
+    }
+    if matches!(kind, Kind::Button | Kind::Toggle) {
+        let mut sources = Vec::new();
+        for state in image_states(if kind == Kind::Button {
+            "button"
+        } else {
+            "toggle button"
+        }) {
+            let image = &data["state"][state];
+            if kind == Kind::Toggle && image["source"].is_null() && image["uv"].is_null() {
+                return Err("Missing Scene toggle image state");
+            }
+            sources.push(image);
+            if kind == Kind::Button && data.get("repeat_width").is_some() {
+                sources.push(&image["repeat"]);
+                if image["edge_layout"]["mode"] == "separate" {
+                    sources.push(&image["edge_layout"]["right"]);
+                }
+            }
+        }
+        return Ok(sources);
+    }
+    Ok(vec![data])
 }
 
 pub(super) fn visible_references(visibility: Option<&Value>) -> BTreeSet<&str> {

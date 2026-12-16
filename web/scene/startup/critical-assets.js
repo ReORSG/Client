@@ -2,7 +2,6 @@ import {rustCore} from "../../shared/rust-core.js";
 import {fail, ok} from "../../shared/io.js";
 import {confirmPlistSpriteFiles} from "../../graphics/atlas/plist-sprite.js";
 import {confirmAnimationFiles} from "../../graphics/animation-assets.js";
-import {imageParts, validateButtonImageStates} from "../scene-image-source.js";
 
 export async function confirmCriticalSceneFiles(scene, assets, signal) {
   signal?.throwIfAborted();
@@ -19,21 +18,15 @@ export async function confirmCriticalSceneFiles(scene, assets, signal) {
 
 export async function confirmCriticalSceneBindings(bindings, assets, signal) {
   const confirmedFiles = new Set();
-  for (const {ref, model, source} of bindings) {
+  for (const {ref, animation, sources} of bindings) {
     signal?.throwIfAborted();
     try {
-      let sources = [source];
-      if (model?.kind === "animation") sources = [model.data];
-      else if (model) {
-        validateButtonImageStates(model);
-        sources = model.imageStates.flatMap(state => imageParts(model, state));
-      }
       for (const source of sources) {
         signal?.throwIfAborted();
         const path = source?.source?.plist ?? source?.file;
         if (typeof path !== "string") return {...fail(ref), code:"SCENE_REQUIRED_ASSET_UNAVAILABLE"};
         try {
-          if (model?.kind === "animation") await confirmAnimationFiles(source, assets, signal);
+          if (animation) await confirmAnimationFiles(source, assets, signal);
           else if (source.source) await confirmPlistSpriteFiles(source.source, assets, signal);
           else if (!confirmedFiles.has(path)) {
             await assets.file(path, {signal});
