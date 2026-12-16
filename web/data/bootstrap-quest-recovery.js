@@ -110,13 +110,16 @@ async function inspectOfflineRecovery(control, active) {
   const story = await readStoryViewingRecovery(quest, expectedGeneration, async (target, parties, economy) => {
     const attempt = await boundary(() => verifyStoryRecoveryTarget(active, target, parties, economy));
     const verified = attempt.ok ? attempt.value : attempt;
-    return verified.ok ? verified : {...verified, storyQuestUnverified:true,
+    return verified.ok ? verified : {...verified, exception:verified.exception,
+      questId:target.quest_id, storyQuestUnverified:true,
+      logContext:{...verified.logContext, quest_id:target.quest_id},
       diagnostic:verified.diagnostic ?? verified.code ?? "story_recovery_quest_unverified"};
   });
-  if (!story.ok) return {...story, diagnostic:story.diagnostic ?? "story_viewing_recovery_unverified"};
+  if (!story.ok) return {...story, exception:story.exception,
+    diagnostic:story.diagnostic ?? "story_viewing_recovery_unverified"};
   if (story.value.kind === "quest") return inspectQuestRecovery(expectedGeneration);
   if (story.value.kind === "none") return quest;
-  return ok({kind:"story_viewing_pending", completed:story.value.completed,
+  return ok({kind:"story_viewing_pending", questId:story.value.quest_id, completed:story.value.completed,
     partyNeedsReview:story.value.partyNeedsReview, hasPartyAlternatives:story.value.hasPartyAlternatives,
     entryIssue:story.value.entryIssue});
 }

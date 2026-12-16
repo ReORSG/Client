@@ -745,6 +745,8 @@ async function showQuestRecovery(recovery, autoReceive = true) {
   questAction.onclick = null;
   renderQuestRewards();
   const inspected = await recovery.inspect();
+  const storyQuestId = inspected.ok ? inspected.value.questId : inspected.questId;
+  const storyQuestLabel = Number.isInteger(storyQuestId) ? `Quest ID ${storyQuestId}` : "";
   if (!inspected.ok) {
     if (inspected.code !== "STORAGE_BUSY" && (inspected.exception || inspected.diagnostic || inspected.code))
       reportBootFailure("inspect_quest_recovery", {...inspected, exception:inspected.exception,
@@ -782,7 +784,8 @@ async function showQuestRecovery(recovery, autoReceive = true) {
     }
     if (retryNotice) {
       const [message, label] = retryNotice;
-      status.textContent = [message, inspected.error].filter(Boolean).join("\n");
+      status.textContent = [inspected.storyQuestUnverified ? storyQuestLabel : "", message, inspected.error]
+        .filter(Boolean).join("\n");
       questAction.textContent = label;
       questAction.hidden = false;
       questAction.onclick = () => withQuestRecoveryControls(() => showQuestRecovery(recovery, false));
@@ -847,6 +850,7 @@ async function showQuestRecovery(recovery, autoReceive = true) {
       }
       if (inspected.value.entryIssue !== undefined)
         status.textContent += " " + storyRecoveryEntryMessage(inspected.value.entryIssue);
+      if (storyQuestLabel) status.textContent = storyQuestLabel + "\n" + status.textContent;
       questAction.textContent = "保存状態の確認を再試行";
       questAction.hidden = false;
       questAction.onclick = () => withQuestRecoveryControls(() => showQuestRecovery(recovery, false));
