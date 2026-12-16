@@ -1,6 +1,8 @@
 use super::{MAX_SAFE, episode_points, episode_reward_increment, integer};
 use serde_json::{Value, json};
 
+const REQUIRED_OFFLINE_ITEM_IDS: std::ops::RangeInclusive<u64> = 1..=4;
+
 pub(super) fn amount_shortage(before: u64, increase: u64) -> u64 {
     // Required extra capacity = max(0, current amount + increase - capacity limit).
     (before + increase).saturating_sub(MAX_SAFE)
@@ -9,7 +11,7 @@ pub(super) fn amount_shortage(before: u64, increase: u64) -> u64 {
 pub(super) fn offline_balance(state: &Value, id: u64, key: &str) -> Result<u64, &'static str> {
     match state["balances"].get(key) {
         Some(value) => integer(value).ok_or("Offline balance is invalid"),
-        None if id > 4 => Ok(0),
+        None if id > *REQUIRED_OFFLINE_ITEM_IDS.end() => Ok(0),
         None => Err("Required offline balance is missing"),
     }
 }
@@ -22,6 +24,13 @@ pub(super) fn validate_saved_balances(state: &Value) -> Result<(), &'static str>
             || integer(value).is_none()
     }) {
         return Err(invalid);
+    }
+    if crate::quest::progress::has_progress_fields(state)
+        && REQUIRED_OFFLINE_ITEM_IDS
+            .into_iter()
+            .any(|id| !balances.contains_key(&id.to_string()))
+    {
+        return Err("Required offline balance is missing");
     }
     Ok(())
 }
