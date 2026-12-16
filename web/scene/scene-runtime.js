@@ -82,13 +82,14 @@ export class SceneRuntime {
   }
   async popScene(version, generation) {
     const frame = this.#sceneStack.at(-1);
-    if (!frame) return fail("復帰先の画面がありません。");
+    if (!frame) return {...fail("復帰先の画面がありません。"), code:"SCENE_RETURN_FRAME_MISSING"};
     if (frame.version !== version || frame.generation !== generation) {
-      this.clearSceneStack();
-      return fail("配布世代が変わったため復帰先を利用できません。");
+      return {...fail("配布世代が変わったため復帰先を利用できません。"), code:"SCENE_RETURN_FRAME_EXPIRED"};
     }
     const result = await this.transition(frame.name, version, generation);
-    if (!result.ok || this.#sceneStack.at(-1) !== frame || this.#active !== result.value) return result;
+    if (!result.ok) return result;
+    if (this.#sceneStack.at(-1) !== frame || this.#active !== result.value)
+      return {...fail("復帰処理中に画面が変更されました。"), code:"SCENE_RETURN_FRAME_EXPIRED"};
     this.#sceneStack.pop();
     return ok({scene:result.value, selection:frame.selection, display:frame.display});
   }
