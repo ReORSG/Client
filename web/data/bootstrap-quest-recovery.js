@@ -117,7 +117,7 @@ async function inspectOfflineRecovery(control, active) {
   if (story.value.kind === "none") return quest;
   return ok({kind:"story_viewing_pending", completed:story.value.completed,
     partyNeedsReview:story.value.partyNeedsReview, hasPartyAlternatives:story.value.hasPartyAlternatives,
-    entryUnverified:story.value.entryUnverified});
+    entryIssue:story.value.entryIssue});
 }
 
 async function inspectQuestRecovery(expectedGeneration) {
@@ -164,11 +164,12 @@ async function verifyStoryRecoveryTarget(active, target, parties, economy) {
       : await verifyStoryRecoveryParty(catalog, active, target, parties, economy);
     if (!party.ok || target.completed) return party;
     const entry = await boundary(() => verifyStoredStoryEntry(active.dictionary));
-    if (!entry.ok) reportError("STORY_RECOVERY_ENTRY_UNVERIFIED", {
+    if (entry.ok) return party;
+    reportError("STORY_RECOVERY_ENTRY_UNVERIFIED", {
       component:"quest", operation:"verify_story_recovery_entry",
       detail:{diagnostic:entry.code ?? entry.reason}, exception:entry.exception,
     });
-    return ok({...party.value, entryUnverified:!entry.ok});
+    return ok({...party.value, entryIssue:entry.code ?? entry.reason ?? entry.error});
   } finally {
     catalog.free();
   }

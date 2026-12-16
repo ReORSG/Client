@@ -698,6 +698,22 @@ function assetResultRow(entry, index, labels, choices) {
   return item;
 }
 
+function storyRecoveryEntryMessage(issue) {
+  switch (issue) {
+    case "unavailable_story_asset":
+      return "素材辞書と一致するストーリーの起動ページが保存されていません。";
+    case "ambiguous_story_asset":
+      return "異なる内容のストーリー起動ページが複数あり、使用するページを特定できません。";
+    case "ASSET_LOCAL_HASH_MISMATCH":
+      return "保存済みのストーリー起動ページが検証記録と一致しません。";
+    case "story_dictionary_manifest_mismatch":
+    case "story_dictionary_file_mismatch":
+      return "ストーリー用の素材辞書が有効な配布版の検証情報と一致しません。";
+    default:
+      return "ストーリーの起動ページを確認できません。素材の取り込み状態を確認してください。";
+  }
+}
+
 async function showQuestRecovery(recovery, autoReceive = true) {
   questAction.hidden = true;
   questAction.onclick = null;
@@ -783,8 +799,8 @@ async function showQuestRecovery(recovery, autoReceive = true) {
         status.textContent += inspected.value.hasPartyAlternatives
           ? " 保存された編成は使用できません。出撃時は別の編成を選択してください。"
           : " 保存された編成を確認してください。";
-      if (inspected.value.entryUnverified)
-        status.textContent += " ストーリーの起動ページを確認できません。素材の取り込み状態を確認してください。";
+      if (inspected.value.entryIssue !== undefined)
+        status.textContent += " " + storyRecoveryEntryMessage(inspected.value.entryIssue);
       questAction.textContent = "保存状態の確認を再試行";
       questAction.hidden = false;
       questAction.onclick = () => withQuestRecoveryControls(() => showQuestRecovery(recovery, false));
