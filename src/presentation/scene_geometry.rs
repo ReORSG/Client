@@ -1,7 +1,7 @@
 use super::Outcome;
 use crate::serialization::value::number;
 use scene_logic::asset::PathUse;
-use scene_logic::document::{VisualError, WindowBinding, button_image_states, placement};
+use scene_logic::document::{VisualError, WindowBinding, button_render_sources, placement};
 use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
 use scene_logic::uv::{TextureSize, UvRect};
 use scene_logic::window::{Fill, OutputLimits, SliceMode, Window};
@@ -64,32 +64,28 @@ pub(crate) fn image_state_sources<'a>(
     data: &'a Value,
 ) -> Result<Vec<(&'static str, Vec<&'a Value>)>, &'static str> {
     let repeated = kind == "button" && data.get("repeat_width").is_some();
-    let states = match kind {
-        "button" => {
-            button_image_states(data).map_err(|_| "expected idle and on push states")?;
-            ["idle", "on push"]
-        }
-        "toggle button" => ["off", "on"],
+    let (states, sources) = match kind {
+        "button" => (
+            ["idle", "on push"],
+            button_render_sources(data).map_err(|_| "expected idle and on push states")?,
+        ),
+        "toggle button" => (
+            ["off", "on"],
+            ["off", "on"].map(|state| [data["state"].get(state), None, None]),
+        ),
         _ => return Ok(vec![("normal", vec![data])]),
     };
     states
         .into_iter()
-        .map(|state| {
-            let image = data["state"]
-                .get(state)
+        .zip(sources)
+        .map(|(state, parts)| {
+            let image = parts[0]
                 .filter(|image| !image.is_null())
                 .ok_or("Missing Scene image state")?;
             if !repeated && image["source"].is_null() && image["uv"].is_null() {
                 return Err("Missing Scene image state");
             }
-            let mut parts = vec![image];
-            if repeated {
-                parts.push(&image["repeat"]);
-                if image["edge_layout"]["mode"] == "separate" {
-                    parts.push(&image["edge_layout"]["right"]);
-                }
-            }
-            Ok((state, parts))
+            Ok((state, parts.into_iter().flatten().collect()))
         })
         .collect()
 }
