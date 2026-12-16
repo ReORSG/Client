@@ -302,6 +302,7 @@ function bootstrapPreparationFailure(prepared) {
     invalid_static_manifest_identity:"配布目録の形式またはBuild IDが不正です。",
     client_build_id_mismatch:"配布目録のBuild IDが検証結果と一致しません。",
     invalid_initial_stage:"中断した初回取得の記録が不正です。",
+    active_build_changed:"修復の準備中に使用中のBuildが変更されました。保存状態を確認し直してください。",
     startup_manifest_response_timeout:"配布先から応答がありませんでした。接続を確認して再試行してください。",
   };
   return {ok:false, path:prepared?.path ?? "static_manifest.json",

@@ -582,6 +582,8 @@ async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare", 
   await cache.put(manifestUrl().href, new Response(release.raw, {
     headers:{"Content-Type":"application/json", "X-ReORSG-Manifest-SHA256":release.hash},
   }));
+  if (!matchesBootstrapRecoveryBuild(await self.reorsgClientBuildState(), state.active))
+    return {ok:false, reason:"active_build_changed"};
   signal?.throwIfAborted();
   bootstrapRecoveryReaders.delete(clientId);
   bootstrapInstallers.set(clientId, release.hash);
