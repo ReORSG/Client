@@ -190,13 +190,13 @@ export class QuestPartyStorage {
   }
 
   async #readPlacement(expectedGeneration, partyId, expectedRevisions, includeEquipment = false, questId) {
-    const saved = await readSavedQuestPlacementText();
-    if (!saved.ok || saved.value === null) return saved;
     const state = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, expectedGeneration);
       requireSettledQuestPartyEdit(state);
       return {answer:state};
     }, false, {existingOnly:true});
+    const saved = await readSavedQuestPlacementText();
+    if (!saved.ok || saved.value === null) return saved;
     const projected = await this.#projectPlacement(saved.value, state, partyId, {storageLocked:true, expectedRevisions, questId});
     if (!projected.ok) return classifySavedPlacementFailure(saved.value, projected);
     const names = verifySavedPlacementNames(projected.value?.collection ?? JSON.parse(saved.value));
