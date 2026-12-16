@@ -28,16 +28,20 @@ export async function prepareStartupLocalAssets() {
     });
   });
   if (!checked.ok) return {...checked,
+    exception:checked.exception,
     startupCode:"LOCAL_ASSET_RECOVERY_FAILED",
     startupMessage:"ブラウザーの保存領域を開けませんでした。ページを再読み込みしてください。"};
   const party = await recoverQuestPartyEdit();
   if (!party.ok) return {...party, startupCode:"QUEST_PARTY_EDIT_RECOVERY_FAILED",
+    exception:party.exception,
     startupMessage:"クエスト編成の保存を復旧できませんでした。"};
   const economy = await recoverInitialOwnership();
   if (["OFFLINE_PROGRESS_INCOMPATIBLE", "OFFLINE_ECONOMY_STATE_MISSING"].includes(economy.code)) return {...economy,
+    exception:economy.exception,
     startupCode:economy.code,
     startupMessage:"保存済みの進行データを確認できません。復旧可能な保存データが必要です。"};
   if (!economy.ok) return {...economy,
+    exception:economy.exception,
     startupCode:"INITIAL_OWNERSHIP_RECOVERY_FAILED",
     startupMessage:"初回配布の保存を復旧できませんでした。ページを再読み込みしてください。"};
   document.addEventListener("visibilitychange", observeKuuAccessOnForeground);
