@@ -161,7 +161,7 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
     if (!admission.ok) return admission;
     const ready = assets.questReady(questId);
     if (!ready.ok) return ready;
-    const saved = await runtime.questParty.readCollection();
+    const saved = await runtime.questParty.readPlacementForSortie(generation);
     if (!atOrigin()) return invalidSortie();
     if (!saved.ok) return saved;
     if (!saved.value?.available_ids.length) return fail("使用できる保存パーティがありません。");

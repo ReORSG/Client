@@ -1694,9 +1694,13 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
     checkNewAdmission:async () => ({ok:true,value:4}),
     release:async () => { events.push("released"); }};
   const revision = 7;
+  runtime.questParty.readPlacementForSortie = async generation => {
+    assert.equal(generation,1);
+    events.push("collection checked");
+    return {ok:true,value:{collection:{revision,parties:[validParty,{party_id:9}]},available_ids:[4]}};
+  };
   runtime.questParty.readCollection = async id => {
-    events.push(id === undefined ? "collection checked" : "party rechecked");
-    if (id === undefined) return {ok:true,value:{collection:{revision,parties:[validParty,{party_id:9}]},available_ids:[4]}};
+    events.push("party rechecked");
     assert.equal(id,4);
     return {ok:true,value:{formation_id:3,members:[],revision}};
   };
