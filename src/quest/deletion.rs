@@ -133,6 +133,16 @@ fn require_defeat_history_ready(state: &Value, selection: &Value) -> Result<(), 
     }
     Ok(())
 }
+fn require_party_reset_available(
+    state: &Value,
+    selected: &BTreeSet<String>,
+) -> Result<(), &'static str> {
+    if selected.contains("party") && super::progress::has_progress_fields(state) {
+        return Err("初期編成を再作成する処理が利用できないため、編成を削除できません。");
+    }
+    Ok(())
+}
+
 pub fn prepare(
     state: &Value,
     control: &Value,
@@ -149,6 +159,7 @@ pub fn prepare(
         return Err("Invalid deletion operation ID");
     }
     let selected = categories(&selection["categories"])?;
+    require_party_reset_available(state, &selected)?;
     let allowed = parse_asset_allowlist(allowed)?;
     let paths: BTreeSet<String> = serde_json::from_value(selection["assetPaths"].clone())
         .map_err(|_| "Invalid selected asset paths")?;
@@ -263,6 +274,7 @@ pub fn commit(
         return Err("Deletion already in progress");
     }
     let selected = categories(&confirmed["categories"])?;
+    require_party_reset_available(&state, &selected)?;
     let generation = counter(&control["generation"])?;
     let next_generation = generation + 1;
     let id = counter(&control["next_operation_id"])?;

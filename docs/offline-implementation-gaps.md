@@ -32,7 +32,7 @@
 
 ストーリー全開放は `story_unlock_all` と `first_reward_eligibility_lost` を経済正本の同一Transactionに保存します。全Questの固定初回クリア報酬はこの資格を参照し、証跡が欠落した既存レコードは既定値で補完しません。全進行初期化で閲覧設定を戻しつつ資格失効・単調採番を保持する契約は確定済みで、明示初期化とその復旧の実装が残っています。固定素材を用いた閲覧から戦闘クリアまでの動作確認も残っています。 [ローカル保存正本](../../Specifications/design/client/local_asset_storage.md#所持モードストーリー全開放の永続管理) [STORY-03](../../Specifications/design/programming/offline_remaining_issues.md)
 
-全所持削除は、正式MasterのBP0 3体を新しい個体IDで再配布し、初期リーダーと8編成も再構成する契約です。現行経済正本では、この連動処理が実装されるまで全所持削除を拒否します。所持ゼロなどの不正状態を自動で再生成する救済は採用されていません。 [ローカル保存正本](../../Specifications/design/client/local_asset_storage.md) [SPEC-01](../../Specifications/design/client/data_corruption_recovery.md#所持ゼロ回復不能とされた状態の判定spec-01)
+全所持削除は、正式MasterのBP0 3体を新しい個体IDで再配布し、初期リーダーと8編成も再構成する契約です。編成のみの削除も、現在の所持を使って初期8枠を再生成する必要があります。現行経済正本では、再生成と中断時の復旧を実装するまで両操作を拒否し、保存済みの編成を保全します。所持ゼロなどの不正状態を自動で再生成する救済は採用されていません。 [ローカル保存正本](../../Specifications/design/client/local_asset_storage.md) [SPEC-01](../../Specifications/design/client/data_corruption_recovery.md#所持ゼロ回復不能とされた状態の判定spec-01)
 
 Scene v2 のトグル表示とスライスを含む、実素材でのブラウザー描画・実機タップの照合が残っています。 [Scene JSON](../../Specifications/design/client/scene_json_schema.md)
 
