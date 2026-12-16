@@ -3,6 +3,8 @@ import {prepareQuestRetirement, presentQuestRetirement} from "../battle/quest-re
 import {QUEST_DATA_CHANGED} from "./catalog-quest-inputs.js";
 
 export async function advanceQuestWave(context, wave, storage, onRetired, current = () => true) {
+  const expired = () => fail("クエストの進行操作が更新されました。");
+  if (!current()) return expired();
   const input = context.readWaveInput(wave);
   if (!input) return fail(QUEST_DATA_CHANGED);
   if (context.savingWaves.has(wave)) return fail("QuestのWaveを切り替えています。");
@@ -13,10 +15,10 @@ export async function advanceQuestWave(context, wave, storage, onRetired, curren
         const retired = await presentQuestRetirement(context.retirements, wave, false, onRetired);
         if (!retired.ok) return retired;
         if (input.marker !== context.readCatalog().marker) return fail(QUEST_DATA_CHANGED);
-        if (!current()) return fail("クエストの進行操作が更新されました。");
+        if (!current()) return expired();
         context.readCatalog().core.prepare_next_quest_wave(wave);
       }
-      if (!current()) return fail("クエストの進行操作が更新されました。");
+      if (!current()) return expired();
       return context.saveWave(wave, storage, input, current);
     });
     return advanced.ok ? advanced.value : advanced;
