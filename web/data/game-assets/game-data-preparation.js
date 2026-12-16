@@ -28,8 +28,8 @@ export function createGameDataPreparation(runtime, {
       runtime.questPartyState = party;
       if (!party.ok) {
         const {error, code} = party;
-        if (Object.hasOwn(questPartyMessages, code)) showError(error, questPartyMessages[code], code);
-        else showError(error, "保存したクエストの編成を読み込めませんでした。", "QUEST_PARTY_READ_FAILED");
+        if (Object.hasOwn(questPartyMessages, code)) showError(error, questPartyMessages[code], code, party);
+        else showError(error, "保存したクエストの編成を読み込めませんでした。", "QUEST_PARTY_READ_FAILED", party);
       }
       return result;
     } catch (error) {
