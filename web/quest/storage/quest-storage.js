@@ -653,7 +653,7 @@ class QuestStorage {
           if (!decline.ok) return decline;
           return this.#finishDefeatCheckpointRemoval(directory, sha256, decline.value ? undefined : current);
         }
-        await removeCheckpointFileAndVerifyAbsent(directory, checkpointName);
+        await removeCheckpointFileAndVerifyAbsent(directory, checkpointName, bytes);
         return explicitlyDeclined ? this.#finishStoryDefeatDeclineIfPending() : ok(null);
       });
       return removed.ok ? removed.value : removed;
@@ -710,7 +710,7 @@ class QuestStorage {
       return checkpointRecoveryFailure(fail("撤退対象と現在の再開データが一致しません。保存データは保持されています。"),
         "verify_checkpoint_before_defeat_discard");
     if (!current()) return checkpointDiscardExpired();
-    await removeCheckpointFileAndVerifyAbsent(directory, checkpointName);
+    if (bytes !== null) await removeCheckpointFileAndVerifyAbsent(directory, checkpointName, bytes);
     return this.#finishStoryDefeatDeclineIfPending();
   }
 
@@ -749,7 +749,7 @@ class QuestStorage {
           checkpoint.value.result.quest_run_id !== pending.value.run_id ||
           checkpoint.value.result.quest_id !== pending.value.quest_id)
         return fail("撤退対象の敗北結果を照合できません。保存データは保持されています。");
-      await removeCheckpointFileAndVerifyAbsent(directory, checkpointName);
+      await removeCheckpointFileAndVerifyAbsent(directory, checkpointName, bytes);
     }
     return this.#finishStoryDefeatDeclineIfPending();
   }
