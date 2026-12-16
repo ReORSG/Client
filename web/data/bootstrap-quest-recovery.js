@@ -216,7 +216,7 @@ async function verifyStoryRecoveryParty(catalog, active, target, parties, econom
       },
       readFile:readOpfsFile,
     };
-    ranks = await readCharacterRarities(reader, ids.value, {storageLocked:true});
+    ranks = await readCharacterRarities(reader, ids.value, {storageLocked:true, propagateDictionaryReadFailure:true});
   }
   const projection = JSON.parse(catalog.project_sortie_placement(
     parties, economy, selection, JSON.stringify(Object.fromEntries(ranks)), undefined, questId));

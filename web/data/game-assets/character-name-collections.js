@@ -35,7 +35,8 @@ async function readCollection(sceneAssets, paths, relative) {
   return DECODER.decode(await file.arrayBuffer());
 }
 
-export async function readCharacterRarities(sceneAssets, characterIds, {storageLocked = false} = {}) {
+export async function readCharacterRarities(sceneAssets, characterIds,
+  {storageLocked = false, propagateDictionaryReadFailure = false} = {}) {
   if (!sceneAssets) return new Map();
   const read = async () => {
     const paths = await activeCollectionPaths(sceneAssets);
@@ -55,7 +56,9 @@ export async function readCharacterRarities(sceneAssets, characterIds, {storageL
   };
   const checked = await boundary(() => storageLocked ? read()
     : navigator.locks.request("asset-storage-io", {mode:"shared"}, read));
-  return checked.ok ? checked.value : new Map();
+  if (checked.ok) return checked.value;
+  if (propagateDictionaryReadFailure) throw checked.exception;
+  return new Map();
 }
 
 export function readInitialOwnershipCollections(sceneAssets, baseIds, {storageLocked = false} = {}) {
