@@ -380,7 +380,7 @@ class QuestStorage {
             });
           }
         }
-        return pending;
+        return {...pending, saveGeneration:this.#generation};
       }
       if (continueFromDigest !== undefined) {
         const journal = reduce(state.value, "pendingQuestEntry");

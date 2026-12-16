@@ -42,7 +42,7 @@ export function installQuestResults(runtime, {enterQuestScene, questSceneTransit
     motion.ok && motion.value ? runtime.playQuestMovement(motion.value) : motion;
   const receive = async (reward, current) => {
     if (reward.reward_applied === true) return ok(reward);
-    const attempt = await boundary(() => rewardView.apply(reward.quest_run_id, false, current));
+    const attempt = await boundary(() => rewardView.apply(reward.quest_run_id, false, current, reward.saveGeneration));
     const received = attempt.ok ? attempt.value : attempt;
     return received.ok ? received : {...received, exception:received.exception,
       kind:"reward_receive_pending", rewardFailureKind:received.kind};
@@ -78,7 +78,7 @@ export function installQuestResults(runtime, {enterQuestScene, questSceneTransit
       if (recoveryCurrent) {
         const received = await receive(reward, current);
         if (!received.ok) return received;
-        reward = received.value;
+        reward = reward.saveGeneration === undefined ? received.value : {...received.value, saveGeneration:reward.saveGeneration};
       }
       if (!current()) return fail("確定済みのクエスト結果を確認できません。");
       const entered = await enterQuestScene("result_quest", () => ({...ok(null), canCommit:current}));

@@ -29,7 +29,9 @@ export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRe
       showQuestRecovery(resumeCandidate ? null : recovery);
       return true;
     }
-    const displayed = await boundary(() => runtime.questResults.clear(recovery.value.result, stillCurrent));
+    const {result} = recovery.value;
+    const reward = recovery.saveGeneration === undefined ? result : {...result, saveGeneration:recovery.saveGeneration};
+    const displayed = await boundary(() => runtime.questResults.clear(reward, stillCurrent));
     const entered = displayed.ok ? displayed.value : displayed;
     if (!stillCurrent()) return false;
     if (entered.ok) {

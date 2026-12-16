@@ -70,7 +70,7 @@ export class QuestRewardView {
         if (acknowledged) {
           return await this.#leaveAcknowledged(current, transition);
         }
-        const saved = await boundary(() => this.apply(result.quest_run_id, true, current));
+        const saved = await boundary(() => this.apply(result.quest_run_id, true, current, result.saveGeneration));
         const outcome = saved.ok ? saved.value : saved;
         if (!current()) return outcome;
         if (outcome.kind === "read_only_recovery") {
@@ -203,8 +203,8 @@ export class QuestRewardView {
     renderLines(this.reductionList, changes);
   }
 
-  async apply(runId, received, current) {
-    const result = await updateQuestReward(runId, received, null, current);
+  async apply(runId, received, current, expectedGeneration) {
+    const result = await updateQuestReward(runId, received, null, current, expectedGeneration);
     if (!current() || result.kind !== "capacity") return result;
     const {plan} = result;
     const changes = [
@@ -217,7 +217,7 @@ export class QuestRewardView {
     const confirmation = ["次の数量を減らしてから報酬を受け取ります。この減少は元に戻せません。",
       ...changes].join("\n");
     if (!window.confirm(confirmation)) return result;
-    return updateQuestReward(runId, false, plan, current);
+    return updateQuestReward(runId, false, plan, current, expectedGeneration);
   }
 
   destroy() {
