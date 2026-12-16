@@ -31,6 +31,8 @@
 
 ## 本番データまたは受入資料で確認する事項
 
+起動時のストーリー復旧は保存記録・解放条件・編成を照合し、未完了なら起動ページも確認します。起動時の復旧画面で現在実行できる操作は保存状態の再確認です。未完了の閲覧を先頭から再開する操作、完了済みの閲覧から出撃選択に戻って編成を選び直す操作、開始未確定時の明示取消は通常起動から未接続です。保存層には新しい要求IDによる再受付と明示取消があります。起動時に復帰フレームがない場合も現行の選択画面を準備する契約のため、専用出撃Sceneの正式な登録名・操作を照合する必要があります。未完了の閲覧再開には、実HTMLによる遷移先解決と隔離再生の確認も必要です。 [ローカル保存正本](../../Specifications/design/client/local_asset_storage.md) [Quest画面正本](../../Specifications/design/client/quest_scene.md#初版の固定画面と論理action契約) [IMP-09](../../Specifications/design/programming/undecided.md)
+
 ストーリー全開放は `story_unlock_all` と `first_reward_eligibility_lost` を経済正本の同一Transactionに保存します。全Questの固定初回クリア報酬はこの資格を参照し、証跡が欠落した既存レコードは既定値で補完しません。全進行初期化で閲覧設定を戻しつつ資格失効・単調採番を保持する契約は確定済みで、明示初期化とその復旧の実装が残っています。固定素材を用いた閲覧から戦闘クリアまでの動作確認も残っています。 [ローカル保存正本](../../Specifications/design/client/local_asset_storage.md#所持モードストーリー全開放の永続管理) [STORY-03](../../Specifications/design/programming/offline_remaining_issues.md)
 
 全所持削除は、正式MasterのBP0 3体を新しい個体IDで再配布し、初期リーダーと8編成を再構成します。編成のみの削除では、現在の所持に対象の3体が一意に存在する場合に、初期8枠を同じ削除Journalで再構成します。旧編成が欠落・破損してRevisionを照合できない場合は、旧Revisionの扱いと再生成時の採番の起点の確認が必要です。所持ゼロなどの不正状態を自動で再生成する救済は採用されていません。 [ローカル保存正本](../../Specifications/design/client/local_asset_storage.md) [SPEC-01](../../Specifications/design/client/data_corruption_recovery.md#所持ゼロ回復不能とされた状態の判定spec-01)
