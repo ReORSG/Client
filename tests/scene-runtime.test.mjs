@@ -1278,7 +1278,12 @@ test("Bootstrap restores a fixed Build shell from verified OPFS without network 
   const shell = [["index.html", "html", page], ["app.js", "javascript", script],
     ["data/bootstrap-quest-recovery.js", "javascript", script],
     ["build-state.js", "javascript", script], ["pkg/reorsg_client.js", "javascript", script],
-    ["pkg/reorsg_client_bg.wasm", "wasm", "test wasm"]];
+    ["pkg/reorsg_client_bg.wasm", "wasm", "test wasm"],
+    ["assets/scene/title.json", "scene_json", "{}"],
+    ["assets/scene/scene_downloading.json", "scene_json", "{}"],
+    ["assets/scene/scene_index.json", "scene_index", "{}"],
+    ["assets/fallback_assets/character.png", "fallback_asset",
+      await readFile(new URL("./test_assets/client/assets/fallback_assets/character.png", import.meta.url))]];
   const files = shell.map(([path, kind, body]) =>
     ({path:"./" + path, kind, size_bytes:Buffer.byteLength(body), sha256:sha(body)}));
   const manifest = JSON.stringify({schema_version:3, client_build_id:7, files});
@@ -1290,8 +1295,9 @@ test("Bootstrap restores a fixed Build shell from verified OPFS without network 
     return {
       async getDirectoryHandle(part) { return directory([...parts, part]); },
       async getFileHandle(name) {
-        assert.deepEqual(parts.slice(0, 3), ["game", "versions", "7"]);
-        const path = [...parts.slice(3), name].join("/");
+        const assets = parts[0] === "assets";
+        assert.deepEqual(parts.slice(0, 3), assets ? ["assets", ".versions", "7"] : ["game", "versions", "7"]);
+        const path = [...(assets ? ["assets"] : []), ...parts.slice(3), name].join("/");
         return {getFile:async () => new Blob([stored.get(path)])};
       },
     };
