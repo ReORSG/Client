@@ -6,8 +6,6 @@ use scene_logic::{
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
 
-const CATALOG_ROOT: &str = "workspace/root/";
-
 pub fn resolve(reference: &str, base: &str, paths: &[Value]) -> Result<Value, &'static str> {
     let reference = checked_reference(reference)?;
     let paths = paths
@@ -32,11 +30,12 @@ pub(crate) struct DependencyResolver {
 
 impl DependencyResolver {
     pub(crate) fn new(base: &str, paths: BTreeSet<&str>) -> Result<Self, &'static str> {
-        let base = scoped_path(asset_path(base, PathUse::Runtime)?);
+        asset_path(base)?;
+        let base = base.to_owned();
         let mut seen = BTreeSet::new();
         let mut by_filename = HashMap::<String, Vec<String>>::new();
         for path in paths {
-            let asset = asset_path(path, PathUse::Runtime)?;
+            let asset = asset_path(path)?;
             let key = asset.key().into_owned();
             let filename = key.rsplit('/').next().unwrap_or_default().to_owned();
             if !seen.insert(key) {
@@ -45,7 +44,7 @@ impl DependencyResolver {
             by_filename
                 .entry(filename)
                 .or_default()
-                .push(scoped_path(asset));
+                .push(path.to_owned());
         }
         Ok(Self { base, by_filename })
     }
@@ -75,30 +74,18 @@ impl DependencyResolver {
             .get(&filename)
             .into_iter()
             .flatten()
-            .map(|path| asset_path(path, PathUse::Authoring))
+            .map(|path| asset_path(path))
             .collect::<Result<Vec<_>, _>>()?;
-        let catalog = Catalog::new(asset_path(&self.base, PathUse::Authoring)?, paths)
-            .map_err(dependency_error)?;
+        let catalog = Catalog::new(asset_path(&self.base)?, paths).map_err(dependency_error)?;
         match catalog.resolve(reference).map_err(dependency_error)? {
-            Some(path) => {
-                let relative = path
-                    .relative()
-                    .strip_prefix(CATALOG_ROOT)
-                    .ok_or("Invalid dependency path")?;
-                Ok(json!(format!("./assets/{relative}")))
-            }
+            Some(path) => Ok(json!(format!("./assets/{}", path.relative()))),
             None => Ok(Value::Null),
         }
     }
 }
 
-fn scoped_path(path: AssetPath<'_>) -> String {
-    // The catalog enables peer search below a two-component parent directory.
-    format!("./assets/{CATALOG_ROOT}{}", path.relative())
-}
-
-fn asset_path(path: &str, usage: PathUse) -> Result<AssetPath<'_>, &'static str> {
-    AssetPath::new(path, usage).map_err(|_| "Invalid dependency path")
+fn asset_path(path: &str) -> Result<AssetPath<'_>, &'static str> {
+    AssetPath::new(path, PathUse::Runtime).map_err(|_| "Invalid dependency path")
 }
 
 fn dependency_error(error: ExportError) -> &'static str {

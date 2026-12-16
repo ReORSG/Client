@@ -429,7 +429,7 @@ fn dependency_resolution_rejects_ambiguous_neighbor_folders() {
 }
 
 #[test]
-fn dependency_resolution_checks_runtime_paths_before_adding_the_catalog_prefix() {
+fn dependency_resolution_checks_runtime_paths_before_lookup() {
     let valid_base = "./assets/animation/unit.ExportJson";
     let reserved = json!("./assets/data/hero.png");
     assert_eq!(
