@@ -107,27 +107,23 @@ fn inspect_particle_source(
     plist: Result<Rc<Plist>, &'static str>,
     file: &str,
 ) -> Result<Option<String>, &'static str> {
-    use scene_logic::atlas::{ParticleTextureError, particle_texture};
+    use scene_logic::atlas::{
+        ParticleSourceError, ParticleTexture, ParticleTextureError, particle_texture_source,
+    };
     let plist = plist?;
-    AssetPath::new(file, PathUse::Runtime).map_err(|_| "Invalid particle plist path")?;
-    match particle_texture(&plist) {
-        Ok(bytes) => {
+    let path = AssetPath::new(file, PathUse::Runtime).map_err(|_| "Invalid particle plist path")?;
+    match particle_texture_source(&plist, path, None, PathUse::Runtime) {
+        Ok(ParticleTexture::Embedded(bytes)) => {
             super::embedded_texture::verify(&bytes)?;
-            return Ok(None);
+            Ok(None)
         }
-        Err(ParticleTextureError::MissingImage) => {}
-        Err(error) => return Err(particle_texture_error(error)),
+        Ok(ParticleTexture::External(path)) => Ok(Some(path)),
+        Err(ParticleSourceError::InvalidReference) => Err("Invalid particle textureFileName"),
+        Err(ParticleSourceError::Texture(ParticleTextureError::MissingImage)) => {
+            Err("Missing or invalid particle textureFileName")
+        }
+        Err(ParticleSourceError::Texture(error)) => Err(particle_texture_error(error)),
     }
-    let Plist::Object(fields) = plist.as_ref() else {
-        return Err("Invalid particle plist");
-    };
-    let Some(Plist::String(name)) = fields.get("textureFileName").map(AsRef::as_ref) else {
-        return Err("Missing or invalid particle textureFileName");
-    };
-    let (directory, _) = file.rsplit_once('/').ok_or("Invalid particle plist path")?;
-    let image = format!("{directory}/{name}");
-    AssetPath::new(&image, PathUse::Runtime).map_err(|_| "Invalid particle textureFileName")?;
-    Ok(Some(image))
 }
 
 fn particle_payload<'a>(
