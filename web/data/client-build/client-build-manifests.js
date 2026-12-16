@@ -103,6 +103,11 @@ async function readCachedFixedManifest(cacheName, scope, limit, signal, missingD
   const cache = await caches.open(cacheName);
   const response = await cache.match(new URL(staticManifestPath, scope));
   if (!response) return missingData("manifest", staticManifestPath, missingDiagnostic);
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => {});
+    return {...corruptData("manifest", staticManifestPath, "cached_http_error"),
+      httpStatus:response.status};
+  }
   signal?.throwIfAborted();
   return readBoundedBody(response, limit, undefined, signal);
 }
