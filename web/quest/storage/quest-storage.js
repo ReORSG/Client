@@ -614,6 +614,12 @@ class QuestStorage {
       if (!entry.ok) return entry;
       if (entry.value !== null) return fail("先に未完了のクエスト入場を復旧してください。");
       const directory = await opfsDirectory([".cache"]);
+      const journal = await boundary(() => directory.getFileHandle(checkpointWriteJournal));
+      if (journal.ok)
+        return checkpointRecoveryFailure(fail("先に中断したクエスト保存を復旧してください。"),
+          "check_checkpoint_before_discard", checkpointWriteJournal);
+      if (journal.exception?.name !== "NotFoundError")
+        return checkpointRecoveryFailure(journal, "check_checkpoint_before_discard", checkpointWriteJournal);
       const handle = await directory.getFileHandle("quest.json");
       const file = await handle.getFile();
       if (typeof expectedDigest !== "string" || await assetHash(file) !== expectedDigest)
@@ -627,8 +633,6 @@ class QuestStorage {
           return fail("保存データが更新されました。再試行して確認してください。");
         if (expectedKind === "defeat_confirmation") defeat = recovery.value.result;
       }
-      if (await optionalCheckpointBytes(directory, checkpointWriteJournal))
-        await directory.removeEntry(checkpointWriteJournal);
       if (defeat) {
         const prepared = await this.#prepareStoryDefeatDecline(defeat.quest_run_id, defeat.quest_id, expectedDigest);
         if (!prepared.ok) return prepared;
