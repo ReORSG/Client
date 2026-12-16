@@ -195,10 +195,6 @@ export function installQuestRecoveryActions(runtime, {
       return;
     }
     if (await restoreQuest()) await prepareGameData(false);
-    if (defeated && current()) {
-      const returned = await runtime.returnForQuestRecovery("quest_select");
-      if (!returned.ok) showError(returned.error, "クエスト選択に戻れませんでした。", returned.code);
-    }
   });
 
   return () => questRecoveryBusy;
