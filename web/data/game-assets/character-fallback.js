@@ -38,6 +38,8 @@ export class CharacterFallback {
     if (!this.#source) return {...fail("The fallback image release source is not configured"),
       code: "ASSET_DISTRIBUTION_UNCONFIGURED", path: CHARACTER_FALLBACK};
     const result = await boundary(async () => guardedWrite(await generation(), async () => {
+      const requireCurrent = () => signal?.throwIfAborted();
+      requireCurrent();
       const directory = await opfsDirectory(["assets", "fallback_assets"], true);
       const control = await opfsDirectory(["cache", "game_assets", String(this.#source.commit_sha)], true);
       const storedRecord = await readSavedBytes(control, recordName, redownload);
@@ -67,13 +69,15 @@ export class CharacterFallback {
       if (!checked.ok) return checked;
       const decoded = await decodeFile(this.#wasm, entry, checked.value, {});
       if (!decoded.ok) return decoded;
-      signal?.throwIfAborted();
+      requireCurrent();
       if (!image) {
-        await writeFile(directory, imageName, checked.value);
+        await writeFile(directory, imageName, checked.value, requireCurrent);
         const saved = await checkedBytes(entry, await readFile(directory, imageName));
+        requireCurrent();
         if (!saved.ok) return saved;
       }
-      if (acquiredManifest) await writeFile(control, recordName, JSON.stringify(record));
+      if (acquiredManifest) await writeFile(control, recordName, JSON.stringify(record), requireCurrent);
+      requireCurrent();
       this.#entry = entry;
       return ok(null);
     }));
@@ -81,7 +85,9 @@ export class CharacterFallback {
   }
 
   async #prepareBuildFallback(staticEntry, signal) {
+    signal?.throwIfAborted();
     const manifest = await this.#distributionManifest(signal);
+    signal?.throwIfAborted();
     if (!manifest.ok) return manifest;
     const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(DECODER.decode(manifest.value)));
     if (!parsed.ok) return corruptData("game_assets", CHARACTER_FALLBACK, parsed.error);
@@ -89,8 +95,8 @@ export class CharacterFallback {
     if (!entry || (staticEntry && (staticEntry.size_bytes !== entry.size_bytes || staticEntry.sha256 !== entry.sha256)))
       return corruptData("game_assets", CHARACTER_FALLBACK, "static_manifest_mismatch");
     const image = await this.#readBuildImage(entry);
-    if (!image.ok) return image;
     signal?.throwIfAborted();
+    if (!image.ok) return image;
     const decoded = await decodeFile(this.#wasm, entry, image.value, {});
     signal?.throwIfAborted();
     if (decoded.ok) this.#entry = entry;
