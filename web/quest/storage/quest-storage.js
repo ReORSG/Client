@@ -641,9 +641,11 @@ class QuestStorage {
         if (!matches.ok) return matches;
         if (!current()) return checkpointDiscardExpired();
         if (explicitlyDeclined && state.value.results?.[expectedRunId]?.outcome === "defeat") {
+          const sha256 = await digest(bytes);
           const decline = await this.#prepareStoryDefeatDecline(expectedRunId,
-            state.value.results[expectedRunId].quest_id, await digest(bytes), current);
+            state.value.results[expectedRunId].quest_id, sha256, current);
           if (!decline.ok) return decline;
+          return this.#finishDefeatCheckpointRemoval(directory, sha256, decline.value ? undefined : current);
         }
         await removeCheckpointFileAndVerifyAbsent(directory, checkpointName);
         return explicitlyDeclined ? this.#finishStoryDefeatDeclineIfPending() : ok(null);
@@ -688,16 +690,29 @@ class QuestStorage {
       if (defeat) {
         const prepared = await this.#prepareStoryDefeatDecline(defeat.quest_run_id, defeat.quest_id, expectedDigest, current);
         if (!prepared.ok) return prepared;
+        return this.#finishDefeatCheckpointRemoval(directory, expectedDigest, prepared.value ? undefined : current);
       }
       await removeCheckpointFileAndVerifyAbsent(directory, checkpointName);
-      return defeat ? this.#finishStoryDefeatDeclineIfPending() : ok(null);
+      return ok(null);
     });
+  }
+
+  // A durable withdrawal can finish after the originating screen closes.
+  async #finishDefeatCheckpointRemoval(directory, expectedDigest, current = () => true) {
+    const bytes = await optionalCheckpointBytes(directory, checkpointName);
+    if (bytes !== null && await digest(bytes) !== expectedDigest)
+      return checkpointRecoveryFailure(fail("撤退対象と現在の再開データが一致しません。保存データは保持されています。"),
+        "verify_checkpoint_before_defeat_discard");
+    if (!current()) return checkpointDiscardExpired();
+    await removeCheckpointFileAndVerifyAbsent(directory, checkpointName);
+    return this.#finishStoryDefeatDeclineIfPending();
   }
 
   #prepareStoryDefeatDecline(runId, questId, sha256, current = () => true) {
     return transaction(state => {
       if (!current()) return checkpointDiscardExpired();
-      return reduce(state, "prepareStoryDefeatDecline", {run_id:runId, quest_id:questId, generation:this.#generation, sha256});
+      const prepared = reduce(state, "prepareStoryDefeatDecline", {run_id:runId, quest_id:questId, generation:this.#generation, sha256});
+      return prepared.ok ? ok(state.story_defeat_decline_pending != null) : prepared;
     });
   }
 
