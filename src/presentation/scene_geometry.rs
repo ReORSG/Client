@@ -48,9 +48,6 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
         }
         "imageGeometry" => image(a, &args[1]),
         "buttonGeometry" => super::button_geometry::compose(a, &args[1], &args[2]),
-        "buttonImageStates" => button_image_states(a)
-            .map(|_| Value::Null)
-            .map_err(|_| "expected idle and on push states"),
         "imageStateSources" => Ok(json!(image_state_sources(
             a.as_str().ok_or("Invalid Scene image kind")?,
             &args[1],

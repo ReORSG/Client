@@ -517,7 +517,7 @@ test("title preflight checks only critical source files without a renderer", asy
   assert.deepEqual(sharedFiles, [image.file]);
 
   const state = {scene:invalid, ready:new Set(), images:new Set()};
-  const model = {kind:"button", ref, imageStates:["idle", "on push"], data};
+  const model = {kind:"button", ref, data};
   await loadSceneModel({renderer:{}}, state, model, {image:async () => assert.fail("Unexpected image decode")});
   assert.match(model.error, /expected idle and on push states/);
   assert.equal(state.ready.has(ref), false);
@@ -549,7 +549,7 @@ test("one Scene draw samples every ready animation at the same instant", () => {
 
 test("lazy Scene redraw reports the failed asset without rejecting its load task", async () => {
   const state = {scene:{scene:"home"}, ready:new Set(), images:new Set()};
-  const model = {kind:"image", ref:"ui.image.lazy", imageStates:["normal"], data:{file:"./assets/ui/lazy.png"}};
+  const model = {kind:"image", ref:"ui.image.lazy", data:{file:"./assets/ui/lazy.png"}};
   const exception = new Error("Redraw failed");
   const errors = [];
   await loadSceneModel({
@@ -567,7 +567,7 @@ test("cancelled battle Scene preparation releases decoded button images without 
   const released = [];
   const bitmap = {close() { released.push("closed"); }};
   const state = {signal:controller.signal, ready:new Set()};
-  const model = {kind:"button", ref:"ui.button.begin", imageStates:["idle", "on push"], data:{state:{
+  const model = {kind:"button", ref:"ui.button.begin", data:{state:{
     idle:{file:"./assets/ui/idle.png", uv:{}},
     "on push":{file:"./assets/ui/push.png", uv:{}},
   }}};

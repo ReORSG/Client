@@ -17,15 +17,6 @@ fn button_visual(model: &Value, pressed: bool) -> ButtonVisual {
     ButtonVisual::select(pressed, number(&model["data"]["press_scale"]))
 }
 
-pub(super) fn image_states(kind: &str) -> &'static [&'static str] {
-    match kind {
-        "button" => &[IDLE, PRESSED],
-        "toggle button" => &[OFF, ON],
-        "animation" => &[],
-        _ => &[NORMAL],
-    }
-}
-
 impl View {
     pub(super) fn effect_reference(&self, reference: &str) -> Option<AssetRef> {
         let model = self.models.get(reference)?;

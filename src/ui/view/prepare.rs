@@ -1,4 +1,4 @@
-use super::{SceneScrollGroup, View, drawing::image_states};
+use super::{SceneScrollGroup, View};
 use crate::presentation::scene_geometry;
 use crate::serialization::value::Outcome;
 use scene_logic::{
@@ -327,8 +327,7 @@ impl View {
         let reference = reference.as_str();
         let data = node.data;
         let parent = node.owner.as_ref().map(AssetRef::as_str);
-        let mut model = json!({"ref":reference,"kind":kind,"data":data,"parent":parent,
-            "imageStates":image_states(kind)});
+        let mut model = json!({"ref":reference,"kind":kind,"data":data,"parent":parent});
         if parent.is_some() {
             model["layer"] = json!(layer);
             model["critical"] = json!(node.loading.critical);
