@@ -227,20 +227,29 @@ export async function readStoryViewingRecovery(questRecovery, expectedGeneration
       return {answer:{story, economy}};
     }, false, {existingOnly:true});
     if (!story.ok || story.value.kind !== "story") return story;
-    const parties = await readSavedQuestPlacementText();
-    if (!parties.ok) return parties;
-    const inputs = parties.value === null ? ok(false) : JSON.parse(rustCore().check_story_recovery_party_inputs(
-      parties.value, story.value.party_id, economy));
-    if (!inputs.ok) return inputs;
-    if (parties.value !== null) {
-      const names = verifySavedPlacementNames(JSON.parse(parties.value));
-      if (!names.ok) return names;
-    }
-    const partyText = inputs.value || story.value.completed ? parties.value : null;
-    const verified = await verifyTarget(story.value, partyText, economy);
-    return verified.ok ? ok({...story.value, ...verified.value}) : verified;
+    const target = story.value;
+    const attempt = await boundary(() => checkStoryViewingInputs(target, economy, verifyTarget));
+    const verified = attempt.ok ? attempt.value : attempt;
+    if (verified.ok) return ok({...target, ...verified.value});
+    return {...verified, exception:verified.exception, questId:target.quest_id, storyQuestUnverified:true,
+      logContext:{...verified.logContext, quest_id:target.quest_id},
+      diagnostic:verified.diagnostic ?? verified.code ?? "story_recovery_quest_unverified"};
   }));
   return result.ok ? result.value : result;
+}
+
+async function checkStoryViewingInputs(target, economy, verifyTarget) {
+  const parties = await readSavedQuestPlacementText();
+  if (!parties.ok) return parties;
+  const inputs = parties.value === null ? ok(false) : JSON.parse(rustCore().check_story_recovery_party_inputs(
+    parties.value, target.party_id, economy));
+  if (!inputs.ok) return inputs;
+  if (parties.value !== null) {
+    const names = verifySavedPlacementNames(JSON.parse(parties.value));
+    if (!names.ok) return names;
+  }
+  const partyText = inputs.value || target.completed ? parties.value : null;
+  return verifyTarget(target, partyText, economy);
 }
 
 export function finishStoryQuestReturn(generation, runId, questId) {

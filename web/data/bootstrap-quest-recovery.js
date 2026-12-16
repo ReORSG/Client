@@ -107,14 +107,8 @@ async function inspectOfflineRecovery(control, active) {
   // Quest recovery may have just removed the checkpoint for an acknowledged reward.
   const cleaned = await clearAcknowledgedStoryRecovery();
   if (!cleaned.ok) return {...cleaned, exception:cleaned.exception, diagnostic:"story_viewing_recovery_unverified"};
-  const story = await readStoryViewingRecovery(quest, expectedGeneration, async (target, parties, economy) => {
-    const attempt = await boundary(() => verifyStoryRecoveryTarget(active, target, parties, economy));
-    const verified = attempt.ok ? attempt.value : attempt;
-    return verified.ok ? verified : {...verified, exception:verified.exception,
-      questId:target.quest_id, storyQuestUnverified:true,
-      logContext:{...verified.logContext, quest_id:target.quest_id},
-      diagnostic:verified.diagnostic ?? verified.code ?? "story_recovery_quest_unverified"};
-  });
+  const story = await readStoryViewingRecovery(quest, expectedGeneration, (target, parties, economy) =>
+    verifyStoryRecoveryTarget(active, target, parties, economy));
   if (!story.ok) return {...story, exception:story.exception,
     diagnostic:story.diagnostic ?? "story_viewing_recovery_unverified"};
   if (story.value.kind === "quest") return inspectQuestRecovery(expectedGeneration);
