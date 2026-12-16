@@ -929,7 +929,8 @@ async function showQuestRecovery(recovery, autoReceive = true) {
       }
       if (completed.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED")
         offerQuestInspectionRetry(recovery, "クエスト保存の復旧を再試行");
-    } else if (kind === "reward" && completed.value?.questCleanupError) {
+    } else if (kind === "reward" && (completed.value?.questCleanupError ||
+        (completed.value?.reward_receipt_acknowledged && completed.value.checkpointCleanupError))) {
       questAction.hidden = true;
       questAction.onclick = null;
       showQuestRewardCleanupPending(recovery, completed.value);
@@ -940,7 +941,9 @@ async function showQuestRecovery(recovery, autoReceive = true) {
 
 function showQuestRewardCleanupPending(recovery, result) {
   const saved = result.reward_receipt_acknowledged ? "報酬の受取確認は保存済みです。" : "報酬は受け取り済みです。";
-  status.textContent = saved + "保存処理の終了を確認できませんでした。保存状態を再確認してください。";
+  const cleanup = result.checkpointCleanupError ? "再開データの削除を完了できませんでした。"
+    : "保存処理の終了を確認できませんでした。";
+  status.textContent = saved + cleanup + "保存状態を再確認してください。";
   renderQuestRewards(result.reward_receipt_acknowledged ? null : result);
   offerQuestInspectionRetry(recovery, "保存状態を再確認");
 }
