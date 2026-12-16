@@ -95,9 +95,11 @@ export async function checkInitialSceneResourceFiles(sceneIndex, files, readScen
 }
 
 function incompleteInitialDistribution(publication, failures = []) {
-  const cause = failures.find(failure => failure.reason === "writer_stop_unconfirmed") ?? failures[0];
+  const cause = failures.find(failure => failure.reason === "writer_stop_unconfirmed") ??
+    failures.find(failure => failure.kind === "storage_full") ?? failures[0];
   const message = "初回準備に必要な配布ファイルの保存が完了していません。";
   return {...(cause ?? fail(message)), exception:cause?.exception, setup:true, publication, failures,
+    ...(cause?.kind === "storage_full" ? {diagnostic:"insufficient_storage"} : {}),
     startupCode:"INITIAL_GAME_DATA_INCOMPLETE", startupMessage:message};
 }
 

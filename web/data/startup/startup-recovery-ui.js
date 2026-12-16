@@ -47,8 +47,10 @@ export function showStartupDistributionStatus(outcome) {
   distributionStatus.hidden = !outcome.publication;
   if (outcome.publication) {
     const {stored, total} = outcome.publication;
+    const remainder = outcome.kind === "storage_full" ? "。空き容量を確保すると保存を再試行できます。"
+      : "。残りの配布ファイルを取得すると準備が完了します。";
     distributionStatus.textContent = "配布ファイルの保存 " + stored + "/" + total + " 件" +
-      (stored < total ? "。残りの配布ファイルを取得すると準備が完了します。" : "。");
+      (stored < total ? remainder : "。");
   }
   showMasterDiagnostics(document.querySelector("#startup-master-diagnostics"), outcome);
 }
@@ -63,7 +65,7 @@ export function showStartupRecovery(outcome, {
   recoveryDescription.textContent = outcome.setup
     ? "初回準備が完了するとタイトルが開きます。以下の案内を確認してください。"
     : "タイトルを準備できませんでした。";
-  message.textContent = outcome.setup && !outcome.error
+  message.textContent = outcome.setup && !outcome.error && !outcome.kind
     ? "初回の準備"
     : cancelled
     ? "ダウンロードを中止しました。再試行すると保存済みのファイルを確認して再開します。"
@@ -87,7 +89,7 @@ export function showStartupRecovery(outcome, {
   }
   redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
   if (outcome.kind === "invalid_published_data") redownload.textContent = "修正版を確認";
-  if (outcome.code === "ASSET_LOCAL_MISSING" || outcome.startupCode === "ASSET_LOCAL_MISSING")
+  if (outcome.kind === "storage_full" || outcome.code === "ASSET_LOCAL_MISSING" || outcome.startupCode === "ASSET_LOCAL_MISSING")
     redownload.hidden = true;
   if (outcome.reason === "writer_stop_unconfirmed") {
     retry.textContent = "復旧を再試行";
