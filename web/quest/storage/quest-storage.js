@@ -574,6 +574,9 @@ class QuestStorage {
         const saved = await writeCheckpoint(directory, journal.snapshot, () => ok(null), previous, null);
         if (!saved.ok) return saved;
       }
+      const committed = await optionalCheckpointBytes(directory, checkpointName);
+      if (committed === null || await digest(committed) !== journal.snapshot_sha256)
+        return fail("確定したクエスト入場と再開データが一致しません。入場記録は保持されています。");
       return transaction(state => reduce(state, "finishQuestEntry", journal.snapshot_sha256),
         "readwrite", {questEntryRecovery:true});
     });
