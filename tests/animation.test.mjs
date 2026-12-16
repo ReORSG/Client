@@ -48,6 +48,12 @@ test("plist startup preflight checks the canonical external texture before decod
   assert.deepEqual(lookups, ["atlas/Texture.PNG"]);
   const opened = [];
   const path = "./assets/atlas/texture.png";
+  await assert.rejects(decodePlistSprite(source, {...assets,
+    async image(texture) {
+      assert.equal(texture.file, path);
+      throw new Error("texture decode failed");
+    },
+  }), {message:"texture decode failed", assetPath:path});
   const confirm = createCriticalSceneFileCheck({...assets, async file(file) { opened.push(file); }});
   assert.equal((await confirm([{ref:"ui.image.portrait", sources:[{source}]}])).ok, true);
   assert.equal((await confirm([{ref:"ui.image.texture", sources:[{file:path}]}])).ok, true);

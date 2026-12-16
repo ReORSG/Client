@@ -62,7 +62,14 @@ export async function loadPlistAtlas(source,assets,signal) {
 async function prepareAtlas(source, assets, signal, loaded) {
   const {frames, structureBytes, texture, extent} = await readAtlas(source, assets, loaded, signal);
   signal?.throwIfAborted();
-  const image = texture.file ? await assets.image(texture, {signal}) : await embeddedImage(texture.embedded);
+  let image;
+  try {
+    image = texture.file ? await assets.image(texture, {signal}) : await embeddedImage(texture.embedded);
+  } catch (error) {
+    if (texture.file && error instanceof Error && error.assetPath === undefined)
+      error.assetPath = texture.file;
+    throw error;
+  }
   try{
     signal?.throwIfAborted();
     plan("check_extent",extent,image.width,image.height);
