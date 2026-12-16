@@ -382,6 +382,11 @@ export class SceneView {
       }
       if (!current()) return fail("Stale toggle activation");
       const changed=this.command(state,"toggle",ref,this.readiness(state,plan.value));if(!changed.ok)return changed;
+      if(changed.value?.ready===false){
+        const {missing:reference,missingPath:path}=changed.value;
+        return {...fail(reference + ": resource unavailable"), code:"SCENE_ASSET_LOAD_FAILED",
+          reference,path,scene:state.scene.scene};
+      }
       this.sync(state);this.cancelPointer();this.refresh();return changed;
     }finally{this.toggleBusy=false;}
   }

@@ -201,7 +201,7 @@ impl View {
     pub(super) fn toggle(&mut self, reference: &str, ready: &Value) -> Outcome {
         let plan = self.proposed_toggle(reference, Some(ready))?;
         if plan.output["ready"] != true {
-            return Err("Stale toggle activation");
+            return Ok(plan.output);
         }
         for (name, on) in plan.changes {
             self.models.get_mut(&name).expect("existing toggle")["on"] = json!(on);
