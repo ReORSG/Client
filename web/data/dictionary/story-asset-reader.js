@@ -1,4 +1,4 @@
-import {assetPolicy, boundary, fail, ok, readOpfsFile, readOpfsFileIfPresent} from "../../shared/io.js";
+import {assetPolicy, boundary, fail, ok, readOpfsFileIfPresent} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {assetHash} from "../storage/asset-blob.js";
 import {verifyStoredAsset} from "../storage/asset-verification.js";
@@ -9,10 +9,14 @@ import {manifestName} from "./dictionary-release.js";
 
 async function readDictionaryBytes(parts, signal) {
   signal?.throwIfAborted();
-  const file = await readOpfsFile(parts);
+  const file = await readOpfsFileIfPresent(parts);
   signal?.throwIfAborted();
+  if (!file) throw Object.assign(new Error("ストーリー用の素材辞書のファイルが保存されていません。"),
+    {supportCode:"STORY_DICTIONARY_FILE_MISSING"});
   const limit = assetPolicy("jsonByteLimit");
-  if (!limit.ok || file.size > limit.value) throw new Error("ストーリー用の素材辞書がサイズ上限を超えています。");
+  if (!limit.ok) throw new Error(limit.error);
+  if (file.size > limit.value) throw Object.assign(new Error("ストーリー用の素材辞書がサイズ上限を超えています。"),
+    {supportCode:"STORY_DICTIONARY_FILE_TOO_LARGE"});
   const bytes = await file.arrayBuffer();
   signal?.throwIfAborted();
   return new Uint8Array(bytes);

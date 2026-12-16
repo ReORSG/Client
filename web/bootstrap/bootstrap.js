@@ -710,6 +710,10 @@ function storyRecoveryEntryMessage(issue) {
       return "保存済みのストーリー起動ページが検証記録と一致しません。";
     case "invalid_story_asset_path":
       return "素材辞書に登録されたストーリーの起動ページの保存先を使用できません。";
+    case "STORY_DICTIONARY_FILE_MISSING":
+      return "ストーリー用の素材辞書のファイルが保存されていません。";
+    case "STORY_DICTIONARY_FILE_TOO_LARGE":
+      return "ストーリー用の素材辞書がサイズ上限を超えています。";
     case "story_dictionary_manifest_mismatch":
     case "story_dictionary_file_mismatch":
       return "ストーリー用の素材辞書が有効な配布版の検証情報と一致しません。";
