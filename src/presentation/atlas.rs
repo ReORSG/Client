@@ -42,10 +42,8 @@ pub fn restore(frame: &Value, width: &Value, height: &Value) -> Outcome {
     let copy = plan.copy.ok_or("Empty atlas frame")?;
     let [x, y] = copy.packed.origin();
     let [width, height] = copy.packed.size();
-    Ok(
-        json!({"size":plan.output,"source":[x,y,width,height],"origin":copy.origin,
-        "rotated":copy.rotation == Rotation::Clockwise}),
-    )
+    Ok(json!({"size":plan.output,"source":[x,y,width,height],
+        "transform":copy.upright_transform().0}))
 }
 
 fn n(v: &Value) -> Result<f64, &'static str> {
