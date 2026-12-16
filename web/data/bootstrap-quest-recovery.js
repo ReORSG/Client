@@ -109,7 +109,12 @@ async function inspectOfflineRecovery(control, active) {
   if (!cleaned.ok) return {...cleaned, exception:cleaned.exception, diagnostic:"story_viewing_recovery_unverified"};
   const story = await readStoryViewingRecovery(quest, expectedGeneration, (target, parties, economy) =>
     verifyStoryRecoveryTarget(active, target, parties, economy));
-  if (story.ok && story.value.kind === "quest") return inspectQuestRecovery(expectedGeneration);
+  if (story.ok && story.value.kind === "quest") {
+    const next = await inspectQuestRecovery(expectedGeneration);
+    if (next.ok && next.value.kind === "home")
+      return {...fail(CHECKPOINT_REVIEW_REQUIRED), code:"QUEST_RECOVERY_SAVE_CHANGED"};
+    return next;
+  }
   if (story.code !== "STORAGE_BUSY") {
     const current = await verifyRecoveryGeneration(expectedGeneration);
     // A failed generation read cannot replace an earlier failure that exposed no Quest details.
