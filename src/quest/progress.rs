@@ -472,6 +472,21 @@ pub fn check_story_quest_admission(economy: &Value, quest_id: &Value) -> Result<
     Ok(())
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn check_story_sortie_party(
+    economy: &Value,
+    party_id: &Value,
+) -> Result<(), &'static str> {
+    if economy[STORY_JOURNAL].is_null() {
+        return Ok(());
+    }
+    let journal = StoryViewingJournal::read(economy)?;
+    if party_id.as_u64() != Some(journal.target.party_id) {
+        return Err("ストーリー閲覧に対応する保存パーティを確認してください。");
+    }
+    Ok(())
+}
+
 /// Read after the caller has ruled out a recoverable Quest snapshot.
 pub fn story_viewing_recovery(economy: &Value, generation: u64) -> Result<Value, String> {
     serde_json::to_value(recoverable_story_viewing(economy, generation)?)

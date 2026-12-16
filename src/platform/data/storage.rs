@@ -233,6 +233,9 @@ pub fn quest_storage(state: &str, operation: &str, args: &str) -> String {
         .and_then(|(state, args)| {
             if operation == "questAdmissionRestriction" {
                 crate::quest::progress::check_story_quest_admission(&state, &args[0])?;
+                if let Some(party_id) = args.get(2) {
+                    crate::quest::progress::check_story_sortie_party(&state, party_id)?;
+                }
             }
             let mut result = crate::quest::storage::apply(state, operation, &args)?;
             if operation == "commitRetryCheckpoint"
