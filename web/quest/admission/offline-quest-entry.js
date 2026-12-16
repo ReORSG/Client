@@ -60,6 +60,10 @@ export function installOfflineQuestEntry(runtime, {
         selection.revisions, {assetStorageLocked, questId});
       if (!projected.ok) return projected;
       if (projected.value?.revision !== selection.revisions.party_revision || !selected()) return invalidSortie();
+      if (assetStorageLocked) {
+        const route = selection.checkRoute();
+        if (!route.ok) return route;
+      }
       return projected;
     };
     const checked = await boundary(async () => {
@@ -97,6 +101,7 @@ export function installOfflineQuestEntry(runtime, {
         : started.dataType === "game_assets" || Object.hasOwn(sceneErrors, started.code) ||
           ["QUEST_START_REWARD_CAPACITY", "QUEST_DATA_MISSING", "QUEST_DATA_UNAVAILABLE",
             "QUEST_PUBLISHED_DATA_INVALID", "QUEST_BATTLE_SCENE_NOT_CONFIGURED", "QUEST_SKILL_BLOCKED_SPEC",
+            "QUEST_SORTIE_CHANGED", "QUEST_ROUTE_DICTIONARY_UNAVAILABLE",
             "QUEST_DAILY_UNAVAILABLE", "QUEST_GRAND_FLOOR_LOCKED", "QUEST_GRAND_KEY_UNAVAILABLE",
             "QUEST_STORY_VIEWING_REQUIRED", "QUEST_STORY_PREDECESSOR_UNCLEARED", "QUEST_PARTY_EDIT_RECOVERY_REQUIRED"].includes(started.code)
           ? started.error : "クエストを開始できませんでした。");
@@ -150,6 +155,12 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
   if (!current() || origin?.scene !== "quest_select" || typeof routeKey !== "string" ||
       !Object.hasOwn(routes.value, routeKey) || typeof openSelection !== "function") return invalidSortie();
   const questId = routes.value[routeKey];
+  const checkRoute = () => {
+    const latest = assets.questRoutes();
+    if (!latest.ok) return latest;
+    return Object.hasOwn(latest.value, routeKey) && latest.value[routeKey] === questId
+      ? ok(null) : invalidSortie();
+  };
   const valid = () => current() && runtime.gameAssets === assets && assets.questCatalogRevision === catalog &&
     getGeneration() === generation;
   const atOrigin = () => valid() && runtime.active === origin;
@@ -171,6 +182,8 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
     const saved = await runtime.questParty.readPlacementForSortie(generation, undefined, undefined, {questId});
     if (!atOrigin()) return invalidSortie();
     if (!saved.ok) return saved;
+    const checkedRoute = checkRoute();
+    if (!checkedRoute.ok) return checkedRoute;
     if (!saved.value?.available_ids.length) return fail("使用できる保存パーティがありません。");
     const {collection, eligible_ids, owned_unit_settings_revision, sortie_parties} = saved.value;
     const revisions = {party_revision:collection.revision, owned_unit_settings_revision};
@@ -180,7 +193,7 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
     if (!opened.ok) return opened;
     const selectionScene = runtime.active;
     if (!valid() || !selectionScene || selectionScene === origin) return invalidSortie();
-    const session = sortieSession({runtime, valid, selectionScene, ids, storage, startQuest,
+    const session = sortieSession({runtime, valid, checkRoute, selectionScene, ids, storage, startQuest,
       questId, catalog, generation, revisions, current, returnSortieHome, openQuestStartupRecovery, onClosed});
     retained = true;
     return ok(session);
@@ -192,7 +205,7 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
 const SORTIE_RETURN_INVALID = new Set(["SCENE_RETURN_FRAME_MISSING", "SCENE_RETURN_FRAME_EXPIRED",
   "QUEST_PARTY_NOT_CONFIGURED", "QUEST_ROUTE_DICTIONARY_UNAVAILABLE", "QUEST_SORTIE_CHANGED"]);
 
-function sortieSession({runtime, valid, selectionScene, ids, storage, startQuest, questId, catalog, generation, revisions,
+function sortieSession({runtime, valid, checkRoute, selectionScene, ids, storage, startQuest, questId, catalog, generation, revisions,
   current, returnSortieHome, openQuestStartupRecovery, onClosed}) {
   let starting = null;
   let cancelling = null;
@@ -214,8 +227,10 @@ function sortieSession({runtime, valid, selectionScene, ids, storage, startQuest
           state => runtime.gameAssets.checkStoryQuestProgress(state, questId));
         if (!valid() || runtime.active !== selectionScene) return invalidSortie();
         if (!permitted.ok) return permitted;
+        const checkedRoute = checkRoute();
+        if (!checkedRoute.ok) return checkedRoute;
         return startQuest(questId, catalog, continueTransition,
-          {partyId, generation, revisions, storage, current:() => !closed && valid()});
+          {partyId, generation, revisions, storage, checkRoute, current:() => !closed && valid()});
       }).then(result => result.ok ? result.value : result);
       try {
         const result = await starting;
