@@ -233,7 +233,7 @@ pub(super) fn validate_history_reward(result: &Value) -> Result<(), &'static str
     if acknowledged && !applied {
         return Err(invalid);
     }
-    finalized_reward_totals(result)?;
+    let totals = finalized_reward_totals(result)?;
     validate_gold_breakdown(result.get("gold_breakdown"))?;
     if let Some(points) = result.get("episode_pt_by_character_id") {
         episode_points(points)?;
@@ -241,6 +241,14 @@ pub(super) fn validate_history_reward(result: &Value) -> Result<(), &'static str
     if let Some(reductions) = result.get("recovery_reductions") {
         if !applied || reductions["quest_run_id"] != result["quest_run_id"] {
             return Err(invalid);
+        }
+        let recorded_revision = reductions.get("offline_balance_revision");
+        if let Some(revision) = recorded_revision {
+            // The receipt revision is the confirmed recovery plan's revision plus one.
+            let next = incrementable_safe_u64(revision).ok_or(invalid)? + 1;
+            if integer(&result["offline_balance_revision"]) != Some(next) {
+                return Err(invalid);
+            }
         }
         for (field, key) in [("items", "item_id"), ("episode", "character_id")] {
             let mut reduced_ids = BTreeSet::new();
@@ -252,9 +260,20 @@ pub(super) fn validate_history_reward(result: &Value) -> Result<(), &'static str
                     return Err(invalid);
                 }
                 let before = integer(&entry["before"]).ok_or(invalid)?;
-                count(&entry["reduction"])
+                let reduction = count(&entry["reduction"])
                     .filter(|reduction| *reduction <= before)
                     .ok_or(invalid)?;
+                if recorded_revision.is_some() {
+                    let award = if field == "items" {
+                        totals.get(&u64::from(id)).copied()
+                    } else {
+                        integer(&result["episode_pt_by_character_id"][id.to_string()])
+                    }
+                    .ok_or(invalid)?;
+                    if reduction != amount_shortage(before, award) {
+                        return Err(invalid);
+                    }
+                }
             }
         }
     }
