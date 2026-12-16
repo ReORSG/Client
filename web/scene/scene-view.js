@@ -182,6 +182,7 @@ export class SceneView {
   async prepare(scene,ticket,{assets=this.assets,criticalOnly=false,bgm,signal,bindPreparation}={}) {
     const state={scene,ticket,assets,signal,core:new (rustCore().SceneViewCore)(),models:new Map(),ready:new Set(),images:new Set(),animations:new Set(),audio:new Map(),disposed:false,groups:new Map(),overrides:new Map(),plannedReferences:new Set()};
     try {
+      signal?.throwIfAborted();
       const selected = this.selectBgm(scene, bgm);
       if (!selected.ok) {
         await this.dispose(state);
@@ -189,6 +190,7 @@ export class SceneView {
       }
       this.sync(state, this.logic(state, "initialize", scene));
       bindPreparation?.(state.core);
+      signal?.throwIfAborted();
       const planArguments = [{critical:scene.critical, prefetch:scene.prefetch},
         selected.value, criticalOnly, this.requireVisibleAssets];
       const plan = this.logic(state, "loadPlan", ...planArguments);

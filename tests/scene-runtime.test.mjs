@@ -3438,7 +3438,15 @@ test("Scene invalidation reloads only visuals that read the affected asset", asy
     assert.deepEqual(decoded.slice(beforeRollback).map(entry => entry.path),[path,pressedPath]);
     assert.ok(view.buttonData(refs[0]));
     const beforeOptional = decoded.length;
-    const optional = await view.prepare({...scene,critical:[refs[1]],prefetch:[refs[0]]},{});
+    const withPrefetch = {...scene,critical:[refs[1]],prefetch:[refs[0]]};
+    const controller = new AbortController();
+    const cancelled = await view.prepare(withPrefetch, {}, {
+      signal:controller.signal,
+      bindPreparation:() => controller.abort(),
+    });
+    assert.equal(cancelled.ok, false);
+    assert.equal(decoded.length, beforeOptional);
+    const optional = await view.prepare(withPrefetch,{});
     assert.equal(optional.ok,true);
     await optional.value.models.get(refs[0]).pending;
     assert.deepEqual(decoded.slice(beforeOptional).map(entry => entry.path),
