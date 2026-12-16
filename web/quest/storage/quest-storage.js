@@ -12,6 +12,7 @@ import {checkpointDecoder, checkpointName, checkpointWriteJournal, checkpointRec
   writeCheckpoint} from "./checkpoint-files.js";
 
 import {acquireQuestRunLock} from "./quest-run-lock.js";
+import {requireSettledQuestPartyEdit} from "../party/quest-party-storage.js";
 
 export {QUEST_CHECKPOINT_WRITE_PATH} from "./checkpoint-files.js";
 
@@ -529,8 +530,10 @@ class QuestStorage {
   async #recoverEntry() {
     const result = await boundary(async () => {
       const pending = await transaction(state => {
-        if (state.quest_entry_pending != null && state.story_defeat_decline_pending != null)
-          return ok({conflictingStoryDecline:true});
+        if (state.quest_entry_pending != null) {
+          if (state.story_defeat_decline_pending != null) return ok({conflictingStoryDecline:true});
+          requireSettledQuestPartyEdit(state);
+        }
         return reduce(state, "pendingQuestEntry");
       }, "readonly");
       if (!pending.ok || pending.value === null) return pending;
@@ -677,6 +680,7 @@ class QuestStorage {
   }
 
   async #recoverStoryDefeatDecline(state) {
+    requireSettledQuestPartyEdit(state);
     const pending = reduce(state, "inspectStoryDefeatDecline", this.#generation);
     if (!pending.ok) return pending;
     let directory;
