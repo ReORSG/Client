@@ -58,6 +58,25 @@ function showAcquisitionFailure(failure, build) {
   retry.hidden = false;
 }
 
+async function waitForBootstrapWorker(registration) {
+  if (registration.active) return registration;
+  let timer;
+  try {
+    return await Promise.race([navigator.serviceWorker.ready, new Promise(resolve => {
+      timer = setTimeout(() => resolve(null), BOOTSTRAP_RECOVERY_TIMEOUT_MS);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function offerBootstrapReload() {
+  status.textContent = "Service Worker の制御を有効にするため、接続した状態でページを再読み込みしてください。";
+  retryRequiresReload = true;
+  retry.textContent = "再読み込み";
+  retry.hidden = false;
+}
+
 function requestBootstrap(worker, type, timeout = BOOTSTRAP_RECOVERY_TIMEOUT_MS, signal, onManifestBoundary) {
   return new Promise(resolve => {
     const channel = new MessageChannel();
@@ -135,7 +154,8 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
     const installed = await navigator.serviceWorker.getRegistration(parent.href);
     const registration = installed?.scope === parent.href ? installed
       : await navigator.serviceWorker.register("./sw.js", {scope:"./", updateViaCache:"none"});
-    const activeRegistration = registration.active ? registration : await navigator.serviceWorker.ready;
+    const activeRegistration = await waitForBootstrapWorker(registration);
+    if (!activeRegistration?.active) return offerBootstrapReload();
     if (activeRegistration.scope !== parent.href)
       throw new Error("起動用の Service Worker の範囲が一致しません。");
     const state = await requestBootstrap(activeRegistration.active, "bootstrap-state", BOOTSTRAP_RECOVERY_TIMEOUT_MS);
@@ -187,13 +207,7 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
       startInitialAcquisition();
       return;
     }
-    if (!navigator.serviceWorker.controller) {
-      status.textContent = "Service Worker の制御を有効にするため、接続した状態でページを再読み込みしてください。";
-      retryRequiresReload = true;
-      retry.textContent = "再読み込み";
-      retry.hidden = false;
-      return;
-    }
+    if (!navigator.serviceWorker.controller) return offerBootstrapReload();
     const entry = `./builds/${state.fixedBuildId}/index.html`;
     const target = new URL(entry, parent);
     if (firstAcquisition) target.hash = "initial-preparation";
