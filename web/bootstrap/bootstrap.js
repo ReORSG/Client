@@ -19,6 +19,7 @@ let retryRequiresReload = false;
 let initialAcquisitionPending = true;
 let initialDownload = null;
 let initialPrepared = null;
+let questInspection = null;
 const errorLog = import("./shared/error-log.js").then(log => {
   log.startErrorLog();
   document.querySelector("[data-error-log-download]").hidden = false;
@@ -134,6 +135,7 @@ function requestBootstrap(worker, type, timeout = BOOTSTRAP_RECOVERY_TIMEOUT_MS,
 }
 
 async function boot(forceRecovery = ["build", "quest", "assets"].includes(requestedRecovery), firstAcquisition = false) {
+  questInspection = null;
   retryRequiresReload = false;
   retry.hidden = true;
   retry.textContent = "再試行";
@@ -235,6 +237,7 @@ function startInitialAcquisition() {
 
 async function acquire(repairing, allowPartial = false, startupCheck = false) {
   if (install.disabled) return;
+  questInspection = null;
   initialAcquisitionPending = false;
   const download = new AbortController();
   initialDownload = download;
@@ -761,12 +764,15 @@ function storyRecoveryEntryMessage(issue) {
 }
 
 async function showQuestRecovery(recovery, autoReceive = true) {
+  const inspection = questInspection = Symbol();
+  const stillCurrent = () => questInspection === inspection;
   questAction.hidden = true;
   questRetry.hidden = true;
   questRetry.onclick = null;
   questAction.onclick = null;
   renderQuestRewards();
   const inspected = await recovery.inspect();
+  if (!stillCurrent()) return;
   const storyQuestId = inspected.ok ? inspected.value.questId : inspected.questId;
   const storyQuestLabel = Number.isInteger(storyQuestId) ? `Quest ID ${storyQuestId}` : "";
   if (!inspected.ok) {
@@ -848,7 +854,8 @@ async function showQuestRecovery(recovery, autoReceive = true) {
     const received = result.reward_applied === true;
     if (!received && autoReceive) {
       const completed = await recovery.reward(result.quest_run_id, false, null,
-        () => questAction.hidden && questAction.onclick === null, saveGeneration);
+        () => stillCurrent() && questAction.hidden && questAction.onclick === null, saveGeneration);
+      if (!stillCurrent()) return;
       if (completed.ok) {
         if (completed.value?.questCleanupError) return showQuestRewardCleanupPending(recovery, completed.value);
         return showQuestRecovery(recovery, false);
@@ -894,7 +901,7 @@ async function showQuestRecovery(recovery, autoReceive = true) {
     if (receiveFailure.kind === "read_only_recovery") return;
   }
   questAction.hidden = false;
-  const current = () => questAction.onclick === submit && !questAction.hidden;
+  const current = () => stillCurrent() && questAction.onclick === submit && !questAction.hidden;
   const submit = () => withQuestRecoveryControls(async () => {
     if (!current()) return;
     if (confirmation && !window.confirm(confirmation)) return;
