@@ -208,16 +208,6 @@ function hasFixedBuildShell(manifest) {
   return missingFixedEntry(manifest, FIXED_BUILD_SHELL) === undefined;
 }
 
-async function writeStartupCache(cache, url, response) {
-  try {
-    await cache.put(url, response);
-    return true;
-  } catch (error) {
-    if (["NotAllowedError", "NotReadableError", "SecurityError"].includes(error.name)) return false;
-    throw error;
-  }
-}
-
 async function fixedBuildShellFailure(cache, manifest) {
   const required = [...FIXED_BUILD_SHELL, ...FIXED_BUILD_STARTUP_SCENES, FIXED_BUILD_CHARACTER_FALLBACK];
   const missing = missingFixedEntry(manifest, required);
@@ -229,8 +219,8 @@ async function fixedBuildShellFailure(cache, manifest) {
     const stored = await restoreFixedEntry(null, manifest.client_build_id, entry, false);
     if (!stored) return {reason:cached ? "opfs_shell_file_unverified" : "download_required", path:entry.path};
     if (!cached) {
-      if (!await writeStartupCache(cache, bootstrapUrl(entry.path), stored) ||
-          !await bootEntryVerified(cache, entry))
+      await cache.put(bootstrapUrl(entry.path), stored);
+      if (!await bootEntryVerified(cache, entry))
         return {reason:"shell_cache_write_unverified", path:entry.path};
     }
   }
@@ -356,8 +346,8 @@ async function readBootstrapState() {
   else {
     const hashHeader = "X-ReORSG-Manifest-SHA256";
     if (cached?.response.headers.get(hashHeader) !== active.manifestHash) {
-      cached = await writeStartupCache(cache, manifestUrl().href, stored.response)
-        ? await readCachedManifest(cache, active.manifestHash) : null;
+      await cache.put(manifestUrl().href, stored.response);
+      cached = await readCachedManifest(cache, active.manifestHash);
       if (cached?.response.headers.get(hashHeader) !== active.manifestHash)
         failure = {reason:"manifest_cache_write_unverified", path:MANIFEST};
     }
