@@ -899,7 +899,9 @@ function renderQuestRewards(result) {
     ...(result.recovery_reductions?.episode ?? []).map(({character_id, reduction}) =>
       `容量調整済み Character ID ${character_id} の Episode Pt −${reduction}`),
   ];
-  for (const text of lines.length ? lines : ["報酬明細はありません。"]) {
+  if (!lines.length) lines.push("報酬明細はありません。");
+  if (Number.isInteger(result.quest_id)) lines.unshift(`Quest ID ${result.quest_id}`);
+  for (const text of lines) {
     const item = document.createElement("li");
     item.textContent = text;
     questRewards.append(item);
