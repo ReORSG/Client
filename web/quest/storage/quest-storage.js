@@ -163,24 +163,19 @@ export function readQuestContinueQuote(expectedGeneration = null, questId) {
 export async function readQuestRecovery() {
   const acquired = await acquireQuestLease();
   if (!acquired.ok) return acquired;
-  try {
+  const storage = acquired.value;
+  const attempt = await boundary(async () => {
     // A concurrent sortie can create both the economy state and the checkpoint.
-    const existing = await boundary(() => offlineTransaction((state, _control, initialized) => {
+    const existing = await offlineTransaction((state, _control, initialized) => {
       if (state === undefined && initialized !== undefined)
         throw Object.assign(new Error("経済正本が見つかりません。保存データを復旧してください。"),
           {supportCode:"QUEST_RECOVERY_ECONOMY_MISSING"});
       return {answer:state !== undefined};
-    }));
-    if (!existing.ok) return existing;
-    if (!existing.value) {
-      const checkpoint = await boundary(hasQuestCheckpoint);
-      if (!checkpoint.ok) return checkpoint;
-      if (!checkpoint.value) return ok({kind: "home"});
-    }
-    return await acquired.value.recoveryState();
-  } finally {
-    await acquired.value.release();
-  }
+    });
+    if (!existing && !await hasQuestCheckpoint()) return ok({kind:"home"});
+    return storage.recoveryState();
+  });
+  return closeQuestRecoveryLease(storage, attempt.ok ? attempt.value : attempt);
 }
 
 export async function resumeQuestCheckpoint(expectedDigest, restore, current = () => true, expectedGeneration) {
@@ -212,11 +207,14 @@ export async function discardUnavailableCheckpoint(expectedDigest, expectedKind,
   const storage = acquired.value;
   const attempt = await boundary(() =>
     storage.discardUnavailableCheckpoint(expectedDigest, expectedKind, current, expectedGeneration));
-  const removed = attempt.ok ? attempt.value : attempt;
+  return closeQuestRecoveryLease(storage, attempt.ok ? attempt.value : attempt);
+}
+
+async function closeQuestRecoveryLease(storage, result) {
   const released = await boundary(() => storage.release());
-  if (released.ok) return removed;
-  if (!removed.ok)
-    return {...removed, exception:removed.exception, questCleanupError:released.error};
+  if (released.ok) return result;
+  if (!result.ok)
+    return {...result, exception:result.exception, questCleanupError:released.error};
   return {...released, exception:released.exception, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED",
     questCleanupError:released.error};
 }
