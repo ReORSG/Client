@@ -109,11 +109,13 @@ async function inspectOfflineRecovery(control, active) {
   if (!cleaned.ok) return {...cleaned, exception:cleaned.exception, diagnostic:"story_viewing_recovery_unverified"};
   const story = await readStoryViewingRecovery(quest, expectedGeneration, (target, parties, economy) =>
     verifyStoryRecoveryTarget(active, target, parties, economy));
+  if (story.ok && story.value.kind === "quest") return inspectQuestRecovery(expectedGeneration);
+  if (story.ok || story.storyQuestUnverified) {
+    const current = await verifyRecoveryGeneration(expectedGeneration);
+    if (!current.ok) return current;
+  }
   if (!story.ok) return {...story, exception:story.exception,
     diagnostic:story.diagnostic ?? "story_viewing_recovery_unverified"};
-  if (story.value.kind === "quest") return inspectQuestRecovery(expectedGeneration);
-  const current = await verifyRecoveryGeneration(expectedGeneration);
-  if (!current.ok) return current;
   if (story.value.kind === "none") return quest;
   return ok({kind:"story_viewing_pending", questId:story.value.quest_id, completed:story.value.completed,
     partyNeedsReview:story.value.partyNeedsReview, hasPartyAlternatives:story.value.hasPartyAlternatives,
