@@ -1,9 +1,55 @@
 use scene_logic::{
     animation::particle::{GravityEmitter, ParticleError, owner_tint_bytes},
+    atlas::ParticleTexture,
     geometry::Affine,
     plist::Value,
 };
 use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub struct ParticleAsset {
+    texture: BitmapSource,
+    emitter: Option<ParticleEmitter>,
+}
+
+enum BitmapSource {
+    Embedded(js_sys::Uint8Array),
+    External(String),
+}
+
+impl ParticleAsset {
+    pub(super) fn new(plist: &Value, texture: ParticleTexture<'_>) -> Result<Self, JsValue> {
+        let emitter = ParticleEmitter::read(plist)?;
+        let texture = match texture {
+            ParticleTexture::Embedded(bytes) => {
+                BitmapSource::Embedded(js_sys::Uint8Array::from(bytes.as_ref()))
+            }
+            ParticleTexture::External(path) => BitmapSource::External(path),
+        };
+        Ok(Self { texture, emitter })
+    }
+}
+
+#[wasm_bindgen]
+impl ParticleAsset {
+    pub fn external_path(&self) -> Option<String> {
+        match &self.texture {
+            BitmapSource::External(path) => Some(path.clone()),
+            BitmapSource::Embedded(_) => None,
+        }
+    }
+
+    pub fn embedded_bytes(&self) -> Option<js_sys::Uint8Array> {
+        match &self.texture {
+            BitmapSource::Embedded(bytes) => Some(bytes.clone()),
+            BitmapSource::External(_) => None,
+        }
+    }
+
+    pub fn take_emitter(&mut self) -> Option<ParticleEmitter> {
+        self.emitter.take()
+    }
+}
 
 #[wasm_bindgen]
 pub struct ParticleEmitter(GravityEmitter);

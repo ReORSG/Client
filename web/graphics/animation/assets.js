@@ -4,7 +4,7 @@ import {decodeAssetBytes, digest} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {plan, planValue} from "./asset-policy.js";
 import {AnimationDependencies} from "./dependencies.js";
-import {inspectParticleSource, readParticleEmitter, readParticleTexture, verifyParticleTexture} from "../atlas/plist.js";
+import {inspectParticleSource, prepareParticleAsset, verifyParticleTexture} from "../atlas/plist.js";
 import {embeddedImage} from "../atlas/bitmap.js";
 
 async function loadParticleFile(file, deps, loaded, embedded = false) {
@@ -16,18 +16,20 @@ async function loadParticleFile(file, deps, loaded, embedded = false) {
     signal?.throwIfAborted();
     const canonical = path === undefined ? file : "./assets/" + path;
     if (!loaded.has(canonical)) {
-      const external = embedded ? undefined : inspectParticleSource(bytes, canonical);
       let particle = null;
       if (deps.inspect) {
-        if (external) await deps.confirmFile(external);
         if (embedded) verifyParticleTexture(bytes, canonical);
+        else {
+          const external = inspectParticleSource(bytes, canonical);
+          if (external) await deps.confirmFile(external);
+        }
       } else {
-        const emitter = readParticleEmitter(bytes);
+        const {external, bytes:embeddedBytes, emitter} = prepareParticleAsset(bytes, canonical, embedded);
         if (emitter) deps.particleEmitters.add(emitter);
         const key = external ?? "particle:" + canonical;
         if (!deps.images.has(key)) {
           const image = external ? await deps.assets.image({file:external}, {signal})
-            : await embeddedImage(readParticleTexture(bytes, canonical));
+            : await embeddedImage(embeddedBytes);
           if (signal?.aborted) {
             image.close();
             signal.throwIfAborted();

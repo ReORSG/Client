@@ -1,7 +1,10 @@
-use super::particle::ParticleEmitter;
+use super::particle::ParticleAsset;
 use scene_logic::{
     asset::{AssetPath, PathUse, TextureStorage},
-    atlas::{AtlasTexture, ExternalTextures, TextureError, plist_texture},
+    atlas::{
+        AtlasTexture, ExternalTextures, ParticleSourceError, ParticleTexture, ParticleTextureError,
+        TextureError, particle_texture_source, plist_texture,
+    },
     plist::{Value as Plist, binary, xml_tree},
 };
 use serde_json::{Value, json};
@@ -44,19 +47,6 @@ pub fn verify_binary_particle_texture(bytes: &[u8], file: &str) -> Result<(), Js
 }
 
 #[wasm_bindgen]
-pub fn read_binary_particle_texture(
-    bytes: &[u8],
-    file: &str,
-) -> Result<js_sys::Uint8Array, JsValue> {
-    read_particle_texture(binary(bytes), file)
-}
-
-#[wasm_bindgen]
-pub fn read_xml_particle_texture(input: &str, file: &str) -> Result<js_sys::Uint8Array, JsValue> {
-    read_particle_texture(parse_particle_xml(input), file)
-}
-
-#[wasm_bindgen]
 pub fn verify_xml_particle_texture(input: &str, file: &str) -> Result<(), JsValue> {
     parse_particle_xml(input)
         .and_then(|plist| verify_particle_texture(&plist, file))
@@ -79,24 +69,36 @@ fn parse_particle_xml(input: &str) -> Result<Rc<Plist>, &'static str> {
 }
 
 #[wasm_bindgen]
-pub fn read_binary_particle_emitter(bytes: &[u8]) -> Result<Option<ParticleEmitter>, JsValue> {
-    let plist = binary(bytes).map_err(JsValue::from_str)?;
-    ParticleEmitter::read(&plist)
+pub fn prepare_binary_particle_asset(
+    bytes: &[u8],
+    file: &str,
+    embedded: bool,
+) -> Result<ParticleAsset, JsValue> {
+    prepare_particle_asset(binary(bytes), file, embedded)
 }
 
 #[wasm_bindgen]
-pub fn read_xml_particle_emitter(input: &str) -> Result<Option<ParticleEmitter>, JsValue> {
-    let plist = parse_particle_xml(input).map_err(JsValue::from_str)?;
-    ParticleEmitter::read(&plist)
+pub fn prepare_xml_particle_asset(
+    input: &str,
+    file: &str,
+    embedded: bool,
+) -> Result<ParticleAsset, JsValue> {
+    prepare_particle_asset(parse_particle_xml(input), file, embedded)
 }
 
-fn read_particle_texture(
+fn prepare_particle_asset(
     plist: Result<Rc<Plist>, &'static str>,
     file: &str,
-) -> Result<js_sys::Uint8Array, JsValue> {
+    embedded: bool,
+) -> Result<ParticleAsset, JsValue> {
     let plist = plist.map_err(JsValue::from_str)?;
-    let bytes = particle_payload(&plist, file).map_err(JsValue::from_str)?;
-    Ok(js_sys::Uint8Array::from(bytes.as_ref()))
+    let source = if embedded {
+        particle_payload(&plist, file).map(ParticleTexture::Embedded)
+    } else {
+        particle_source(&plist, file)
+    }
+    .map_err(JsValue::from_str)?;
+    ParticleAsset::new(&plist, source)
 }
 
 fn verify_particle_texture(plist: &Plist, file: &str) -> Result<(), &'static str> {
@@ -107,23 +109,25 @@ fn inspect_particle_source(
     plist: Result<Rc<Plist>, &'static str>,
     file: &str,
 ) -> Result<Option<String>, &'static str> {
-    use scene_logic::atlas::{
-        ParticleSourceError, ParticleTexture, ParticleTextureError, particle_texture_source,
-    };
     let plist = plist?;
-    let path = AssetPath::new(file, PathUse::Runtime).map_err(|_| "Invalid particle plist path")?;
-    match particle_texture_source(&plist, path, None, PathUse::Runtime) {
-        Ok(ParticleTexture::Embedded(bytes)) => {
+    match particle_source(&plist, file)? {
+        ParticleTexture::Embedded(bytes) => {
             super::embedded_texture::verify(&bytes)?;
             Ok(None)
         }
-        Ok(ParticleTexture::External(path)) => Ok(Some(path)),
-        Err(ParticleSourceError::InvalidReference) => Err("Invalid particle textureFileName"),
-        Err(ParticleSourceError::Texture(ParticleTextureError::MissingImage)) => {
-            Err("Missing or invalid particle textureFileName")
-        }
-        Err(ParticleSourceError::Texture(error)) => Err(particle_texture_error(error)),
+        ParticleTexture::External(path) => Ok(Some(path)),
     }
+}
+
+fn particle_source<'a>(plist: &'a Plist, file: &str) -> Result<ParticleTexture<'a>, &'static str> {
+    let path = AssetPath::new(file, PathUse::Runtime).map_err(|_| "Invalid particle plist path")?;
+    particle_texture_source(plist, path, None, PathUse::Runtime).map_err(|error| match error {
+        ParticleSourceError::InvalidReference => "Invalid particle textureFileName",
+        ParticleSourceError::Texture(ParticleTextureError::MissingImage) => {
+            "Missing or invalid particle textureFileName"
+        }
+        ParticleSourceError::Texture(error) => particle_texture_error(error),
+    })
 }
 
 fn particle_payload<'a>(
@@ -134,8 +138,7 @@ fn particle_payload<'a>(
     scene_logic::atlas::particle_texture(plist).map_err(particle_texture_error)
 }
 
-fn particle_texture_error(error: scene_logic::atlas::ParticleTextureError) -> &'static str {
-    use scene_logic::atlas::ParticleTextureError;
+fn particle_texture_error(error: ParticleTextureError) -> &'static str {
     match error {
         ParticleTextureError::InvalidParticle => "Invalid particle plist",
         ParticleTextureError::MissingImage => "Missing textureImageData in particle plist",

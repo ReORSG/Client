@@ -218,6 +218,9 @@ test("Armature particle displays resolve and draw using the authored plist textu
   const runtimeAssets = {...assets,
     image:async ({file}) => ({file,width:20,height:10,close(){closed.push(file);}}),
   };
+  await assert.rejects(decodeAnimation({...animation, embedded_textures:[{
+    type:"plist_embedded", plist, field:"textureImageData",
+  }]}, runtimeAssets), {assetPath:plist, message:/Missing textureImageData/});
   const prepared = await decodeAnimation(animation, runtimeAssets);
   try {
     assert.equal(prepared.evaluate(0).nodes.length, 1);
