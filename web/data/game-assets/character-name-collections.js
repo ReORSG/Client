@@ -7,6 +7,13 @@ import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js
 const collectionPaths = new WeakMap();
 const names = ["CUT", "STICK", "HIT", "SHOOT"];
 
+function withCollectionReadLocks(read) {
+  const shared = {mode:"shared"};
+  // Import workers can share the I/O lock while their owner updates the collection.
+  return navigator.locks.request("asset-storage-owner", shared, () =>
+    navigator.locks.request("asset-storage-io", shared, read));
+}
+
 async function activeCollectionPaths(sceneAssets) {
   const generation = await sceneAssets.assetImportDictionaryGeneration();
   if (generation === null) return null;
@@ -54,8 +61,7 @@ export async function readCharacterRarities(sceneAssets, characterIds,
     }
     return ranks;
   };
-  const checked = await boundary(() => storageLocked ? read()
-    : navigator.locks.request("asset-storage-io", {mode:"shared"}, read));
+  const checked = await boundary(() => storageLocked ? read() : withCollectionReadLocks(read));
   if (checked.ok) return checked.value;
   if (propagateDictionaryReadFailure) throw checked.exception;
   return new Map();
@@ -72,7 +78,7 @@ export function readInitialOwnershipCollections(sceneAssets, baseIds, {storageLo
     }
     return collections;
   };
-  return storageLocked ? read() : navigator.locks.request("asset-storage-io", {mode:"shared"}, read);
+  return storageLocked ? read() : withCollectionReadLocks(read);
 }
 
 export async function readCharacterNameCollections(sceneAssets) {
