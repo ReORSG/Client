@@ -1,4 +1,4 @@
-import {boundary, fail} from "../../shared/io.js";
+import {boundary, fail, ok} from "../../shared/io.js";
 import {storageError, userError} from "../../shared/user-error.js";
 import {reportError} from "../../shared/error-log.js";
 import {updateQuestReward} from "../storage/quest-reward-storage.js";
@@ -56,6 +56,8 @@ export class QuestRewardView {
         "報酬は受取済みです。再開データを削除できませんでした。", result.checkpointCleanupError,
         {record:result.checkpointCleanupReported !== true});
     }
+    if (result.questCleanupError)
+      this.status.textContent += " 保存処理の終了を確認できませんでした。";
     this.refreshItems();
     let acknowledged = false;
     let readOnly = false;
@@ -80,6 +82,13 @@ export class QuestRewardView {
         }
         if (outcome.ok) {
           acknowledged = true;
+          this.#result = {...result, questCleanupError:outcome.value?.questCleanupError,
+            checkpointCleanupError:outcome.value?.checkpointCleanupError};
+          if (outcome.value?.questCleanupError) {
+            this.status.textContent = "報酬の確認は保存済みです。保存処理の終了を確認できませんでした。";
+            this.button.textContent = "クエスト選択へ戻る";
+            return ok(null);
+          }
           return await this.#leaveAcknowledged(current, transition);
         }
         return outcome;
@@ -104,7 +113,8 @@ export class QuestRewardView {
     const left = await boundary(() => transition
       ? transition(["quest_select"]) : this.onAcknowledged());
     const outcome = left.ok ? left.value : left;
-    if (outcome.ok && outcome.value != null) await this.onReturned?.(result);
+    if (outcome.ok && outcome.value != null && !result.questCleanupError && !result.checkpointCleanupError)
+      await this.onReturned?.(result);
     if (!current()) return outcome;
     if (outcome.ok) {
       if (!transition || outcome.value !== null) this.show(null);
@@ -127,7 +137,8 @@ export class QuestRewardView {
     this.button.disabled = this.home.disabled = true;
     const returned = await boundary(() => this.returnHome());
     const outcome = returned.ok ? returned.value : returned;
-    if (outcome.ok && outcome.value != null) await this.onReturned?.(result);
+    if (outcome.ok && outcome.value != null && !result.questCleanupError && !result.checkpointCleanupError)
+      await this.onReturned?.(result);
     if (!current()) return;
     if (outcome.ok) this.show(null);
     else {

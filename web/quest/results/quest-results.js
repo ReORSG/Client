@@ -44,7 +44,8 @@ export function installQuestResults(runtime, {enterQuestScene, questSceneTransit
     if (reward.reward_applied === true) return ok(reward);
     const attempt = await boundary(() => rewardView.apply(reward.quest_run_id, false, current));
     const received = attempt.ok ? attempt.value : attempt;
-    return received.ok ? received : {...received, kind:"reward_receive_pending", rewardFailureKind:received.kind};
+    return received.ok ? received : {...received, exception:received.exception,
+      kind:"reward_receive_pending", rewardFailureKind:received.kind};
   };
   runtime.questResults = {
     receive,
