@@ -84,6 +84,9 @@ async function readFile() {
   });
   if (result.ok) return result;
   if (result.exception?.name === "NotFoundError") return ok(null);
+  if (result.exception?.name === "TypeMismatchError")
+    return {...fail("保存したクエスト編成の保存先がファイルまたはフォルダーの構成と一致しません。"),
+      exception:result.exception, path:PARTY_FILE_PATH, code:"QUEST_PARTY_INVALID", diagnostic:"quest_party_file_path_invalid"};
   return {...result, exception:result.exception, path:PARTY_FILE_PATH, diagnostic:"quest_party_file_unreadable"};
 }
 
