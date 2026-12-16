@@ -283,8 +283,8 @@ export class GameAssets {
   changeActiveQuestOption(option, now) {
     return this.#questSession.changeActiveQuestOption(option, now);
   }
-  async resumeQuestWave(checkpointDigest, current = () => true) {
-    return this.#questSession.resumeQuestWave(checkpointDigest, current);
+  async resumeQuestWave(checkpointDigest, current = () => true, expectedGeneration) {
+    return this.#questSession.resumeQuestWave(checkpointDigest, current, expectedGeneration);
   }
   startQuestWave(questId, readStartInputs, options) {
     return this.#questSession.startQuestWave(questId, readStartInputs, options);
@@ -325,8 +325,8 @@ export class GameAssets {
   retryQuestWave(wave, storage, current, beforeAllocation) {
     return this.#questSession.retryQuestWave(wave, storage, current, beforeAllocation);
   }
-  retrySavedQuest(expectedDigest, current, beforeAllocation) {
-    return this.#questSession.retrySavedQuest(expectedDigest, current, beforeAllocation);
+  retrySavedQuest(expectedDigest, current, beforeAllocation, expectedGeneration) {
+    return this.#questSession.retrySavedQuest(expectedDigest, current, beforeAllocation, expectedGeneration);
   }
   abandonDefeatedQuest(wave, storage) {
     return this.#questSession.abandonDefeatedQuest(wave, storage);

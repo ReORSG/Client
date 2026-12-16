@@ -56,14 +56,14 @@ export class CatalogQuestSession {
     return wave ? this.selectQuestAction(wave, manual) : ok(null);
   }
   changeActiveQuestOption(option, now) { this.#questClock.changeOption(option, now); }
-  async resumeQuestWave(checkpointDigest, current = () => true) {
+  async resumeQuestWave(checkpointDigest, current = () => true, expectedGeneration) {
     const marker = this.#readMarker();
     const active = () => current() && marker === this.#readMarker();
     const resumed = await resumeQuestCheckpoint(checkpointDigest,
       (checkpoint, storage) => this.verifyQuestCheckpoint(checkpoint, {
         restore:true, current:active, beforeRestore:(questId, party) => storage.checkRewardCapacity(
           cleared => this.#questRewardCapacity(questId, JSON.stringify(party), cleared), questId),
-      }), active);
+      }), active, expectedGeneration);
     if (!resumed.ok || active()) return resumed;
     const {wave, storage} = resumed.value;
     this.#questWaves.delete(wave);
@@ -148,8 +148,8 @@ export class CatalogQuestSession {
   retryQuestWave(wave, storage, current, beforeAllocation) {
     return retryQuestWave(this.#questStorageContext(), wave, storage, current, beforeAllocation);
   }
-  retrySavedQuest(expectedDigest, current, beforeAllocation) {
-    return retrySavedQuest(this.#questStorageContext(), expectedDigest, current, beforeAllocation);
+  retrySavedQuest(expectedDigest, current, beforeAllocation, expectedGeneration) {
+    return retrySavedQuest(this.#questStorageContext(), expectedDigest, current, beforeAllocation, expectedGeneration);
   }
   abandonDefeatedQuest(wave, storage) {
     return abandonDefeatedQuest(this.#questStorageContext(), wave, storage);

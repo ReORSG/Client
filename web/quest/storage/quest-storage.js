@@ -171,7 +171,7 @@ export async function readQuestRecovery() {
   }
 }
 
-export async function resumeQuestCheckpoint(expectedDigest, restore, current = () => true) {
+export async function resumeQuestCheckpoint(expectedDigest, restore, current = () => true, expectedGeneration) {
   if (typeof expectedDigest !== "string")
     return fail("再開するWaveの保存データを確認してください。");
   if (!current()) return fail("クエストの再開操作が更新されました。");
@@ -180,7 +180,7 @@ export async function resumeQuestCheckpoint(expectedDigest, restore, current = (
   const storage = acquired.value;
   const attempt = await boundary(async () => {
     if (!current()) return fail("クエストの再開操作が更新されました。");
-    const recovery = await storage.recoveryState();
+    const recovery = await storage.recoveryState({expectedGeneration});
     if (!recovery.ok) return recovery;
     if (recovery.value.kind !== "resume_confirmation" || recovery.checkpointDigest !== expectedDigest)
       return fail("保存データが更新されました。再試行して確認してください。");
@@ -356,8 +356,10 @@ class QuestStorage {
       return result;
     });
   }
-  recoveryState({continueFromDigest} = {}) {
+  recoveryState({continueFromDigest, expectedGeneration} = {}) {
     return this.#exclusive(async () => {
+      if (expectedGeneration !== undefined && expectedGeneration !== this.#generation)
+        return fail("保存状態が変更されました。再開データを確認し直してください。");
       const state = await transaction(value => ok(structuredClone(value)), "readonly");
       if (!state.ok) return state;
       const pending = reduce(state.value, "pendingReward");

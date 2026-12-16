@@ -2,7 +2,7 @@ import {boundary, fail, ok} from "../../shared/io.js";
 import {QUEST_DATA_CHANGED} from "./catalog-quest-inputs.js";
 import {acquireQuestLease} from "./quest-storage.js";
 
-export async function retrySavedQuest(context, expectedDigest, current = () => true, beforeAllocation) {
+export async function retrySavedQuest(context, expectedDigest, current = () => true, beforeAllocation, expectedGeneration) {
   const expired = () => fail("クエストの再挑戦操作が更新されました。");
   if (!current()) return expired();
   const marker = context.readMarker();
@@ -12,7 +12,7 @@ export async function retrySavedQuest(context, expectedDigest, current = () => t
   const attempt = await boundary(async () => {
     if (!current()) return expired();
     if (marker !== context.readMarker()) return fail(QUEST_DATA_CHANGED);
-    const saved = await storage.recoveryState({continueFromDigest:expectedDigest});
+    const saved = await storage.recoveryState({continueFromDigest:expectedDigest, expectedGeneration});
     if (!current()) return expired();
     if (marker !== context.readMarker()) return fail(QUEST_DATA_CHANGED);
     if (!saved.ok) return saved;

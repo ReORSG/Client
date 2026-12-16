@@ -194,8 +194,9 @@ export function installQuestRecoveryActions(runtime, {
         cannotPayContinue(candidate)) return;
     const retry = candidate.kind === "defeat_verified";
     const resumed = await enterQuest((canEnter, _admission, beforeAllocation) => retry
-      ? runtime.gameAssets.retrySavedQuest(candidate.checkpointDigest, canEnter, beforeAllocation)
-      : runtime.gameAssets.resumeQuestWave(candidate.checkpointDigest, canEnter), visit, runtime.active, undefined, retry);
+      ? runtime.gameAssets.retrySavedQuest(candidate.checkpointDigest, canEnter, beforeAllocation, candidate.saveGeneration)
+      : runtime.gameAssets.resumeQuestWave(candidate.checkpointDigest, canEnter, candidate.saveGeneration),
+    visit, runtime.active, undefined, retry);
     if (resumed.ok || !current()) return;
     if (resumed.paidContinuePending && getHomeVisit() === visit && runtime.questRecovery === candidate) {
       showQuestRecovery({...resumed, exception:resumed.exception, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"});
