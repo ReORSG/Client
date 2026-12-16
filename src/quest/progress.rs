@@ -62,7 +62,14 @@ impl ProgressStatus {
             let inventory = super::storage::owned_inventory(economy)?
                 .as_array()
                 .ok_or(INVALID)?;
-            if leader.character_id == 0
+            let required = super::party_storage::INITIAL_MEMBER_COUNT;
+            let owned_count = inventory
+                .iter()
+                .filter(|slot| positive_safe_u64(&slot["owned_instance_id"]).is_some())
+                .take(required)
+                .count();
+            if owned_count < required
+                || leader.character_id == 0
                 || !inventory.iter().any(|slot| {
                     positive_safe_u64(&slot["owned_instance_id"]) == Some(leader.owned_instance_id)
                         && slot["character_id"].as_u64() == Some(u64::from(leader.character_id))

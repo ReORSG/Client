@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const REVISION_CONFLICT: &str = "編成の保存状態が変更されています。";
 
 const INITIAL_FORMATION_ID: u32 = 1;
-const INITIAL_MEMBER_COUNT: usize = 3;
+pub(super) const INITIAL_MEMBER_COUNT: usize = 3;
 pub(super) const SAVED_PARTY_COUNT: u32 = 8;
 pub(crate) const PLACEMENT_SCHEMA_VERSION: u32 = 6;
 const INITIAL_PARTY_REVISION: u64 = 1;
