@@ -2,6 +2,22 @@ use super::Catalog;
 use crate::assets::game_assets::Sources;
 use serde_json::{Value, json};
 
+fn story_quest_unlock(
+    sources: &Sources,
+    flags: &serde_json::Map<String, Value>,
+    quest_id: u32,
+) -> Option<bool> {
+    use crate::quest::categories::StoryPart;
+    let cleared = |id| flags.contains_key(&format!("{id}.json"));
+    if StoryPart::has_quest_id_format(quest_id) && cleared(quest_id) {
+        return Some(true);
+    }
+    StoryPart::known_main_story_predecessor(quest_id, |episode| {
+        sources.quest_waves.contains_key(&episode)
+    })
+    .map(cleared)
+}
+
 mod battle;
 mod inputs;
 mod party;
@@ -139,7 +155,7 @@ impl Catalog {
     }
 
     pub fn quest_route_progress(&self, economy: &Value, weekday: u8) -> Result<Value, String> {
-        use crate::quest::categories::{NormalQuestKind, NormalQuestNumber, StoryPart};
+        use crate::quest::categories::{NormalQuestKind, NormalQuestNumber};
         use crate::quest::{progress::ProgressStatus, storage::quest_clear_flags};
 
         const LAST_WEEKDAY_INDEX: u8 = 6;
@@ -163,12 +179,7 @@ impl Catalog {
                 let cleared = flags.contains_key(&format!("{id}.json"));
                 let received_icon = cleared || progress.first_reward_eligibility_lost;
                 let rewards = sources.rewards.get(&id);
-                let story_quest_unlocked = if cleared && StoryPart::has_quest_id_format(quest_id) {
-                    Some(true)
-                } else {
-                    StoryPart::known_main_story_predecessor(quest_id, |episode| sources.quest_waves.contains_key(&episode))
-                        .map(|previous| flags.contains_key(&format!("{previous}.json")))
-                };
+                let story_quest_unlocked = story_quest_unlock(sources, flags, quest_id);
                 let number = NormalQuestNumber::from_id(quest_id);
                 let weekday_available = number
                     .filter(|number| number.kind == NormalQuestKind::Daily)
@@ -188,6 +199,19 @@ impl Catalog {
             })
             .collect();
         Ok(Value::Object(entries))
+    }
+
+    pub fn story_quest_start_unlocked(
+        &self,
+        economy: &Value,
+        quest_id: u32,
+    ) -> Result<Option<bool>, String> {
+        if !crate::quest::categories::StoryPart::has_quest_id_format(quest_id) {
+            return Ok(None);
+        }
+        let sources = self.verified_quest_sources()?;
+        let flags = crate::quest::storage::quest_clear_flags(economy)?;
+        Ok(story_quest_unlock(sources, flags, quest_id))
     }
 
     pub fn revision_quest_status(&self) -> Value {

@@ -1,7 +1,7 @@
 import {boundary, fail, ok} from "../../shared/io.js";
 import {DECODER, readVerifiedCatalogManifest} from "../../data/game-assets/game-assets-files.js";
 import {QUEST_DATA_CHANGED, readCatalogQuestInputs} from "./catalog-quest-inputs.js";
-import {acquireQuestLease} from "./quest-storage.js";
+import {acquireQuestLease, checkStoryQuestProgress} from "./quest-storage.js";
 
 export async function startCatalogQuestWave(context, questId, readStartInputs, {current = () => true, verifyParty, verifyResources, setStage, beforeAllocation,
   selectionStorage = null,
@@ -41,12 +41,13 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
   if (!ready.ok) return ready;
   const started = await boundary(async () => {
     const active = () => marker === context.readCatalog().marker && current();
+    const checkProgress = state => checkStoryQuestProgress(context.readCatalog().core, state, questId);
     if (!active()) return fail("クエストの開始操作が更新されました。");
     const recovered = await storage.recoveryState();
     if (!recovered.ok) return recovered;
     if (recovered.value.kind !== "home") return fail("別のQuestの再開または報酬受け取りが必要です。");
     if (!active()) return fail("クエストの開始操作が更新されました。");
-    const allowed = await storage.checkNewAdmission(questId);
+    const allowed = await storage.checkNewAdmission(questId, undefined, checkProgress);
     if (!allowed.ok) return allowed;
     if (!active()) return fail("クエストの開始操作が更新されました。");
     setStage?.("配布済みのクエストデータを検証中", "quest_data_validation");
@@ -64,7 +65,7 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
     if (!inputs.ok) return inputs;
     if (!active()) return fail("クエストの開始操作が更新されました。");
     const {party_snapshot, party_revision, settings, partyId} = inputs.value;
-    const selected = await storage.checkNewAdmission(questId, partyId ?? null);
+    const selected = await storage.checkNewAdmission(questId, partyId ?? null, checkProgress);
     if (!selected.ok) return selected;
     if (!active()) return fail("クエストの開始操作が更新されました。");
     const partyText = JSON.stringify(party_snapshot);
@@ -86,7 +87,7 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
     if (!active()) return fail("クエストの開始操作が更新されました。");
     setStage?.("全 Wave の配置と開始状態を準備中", "quest_wave_preparation");
     const allocated = await storage.allocateRun(capacity, {
-      current:active, verify, questId, partyId,
+      current:active, verify, questId, partyId, checkProgress,
     });
     if (!allocated.ok) return allocated;
     if (marker !== context.readCatalog().marker) return fail(QUEST_DATA_CHANGED);

@@ -67,6 +67,13 @@ function checkNewAdmission(state, questId, weekday = questWeekday(), ...sortieSe
   return {...fail(messages[code]), code};
 }
 
+export function checkStoryQuestProgress(core, state, questId) {
+  const checked = JSON.parse(core.story_quest_start_unlocked(JSON.stringify(state), questId));
+  if (!checked.ok) return checked;
+  return checked.value === false ? {...fail("前の話をクリアしてから挑戦してください。"),
+    code:"QUEST_STORY_PREDECESSOR_UNCLEARED"} : ok(null);
+}
+
 async function transaction(change, mode = "readwrite", options) {
   const result=await boundary(()=>offlineTransaction((state,control)=>{
     deletionPolicy("guard",control,null);
@@ -75,7 +82,7 @@ async function transaction(change, mode = "readwrite", options) {
     if (["QUEST_START_REWARD_CAPACITY", "QUEST_REWARD_PLAN_CHANGED", "QUEST_REWARD_READ_ONLY_RECOVERY",
       "QUEST_REWARD_ACTION_EXPIRED", "QUEST_DAILY_UNAVAILABLE", "QUEST_GRAND_FLOOR_LOCKED",
       "QUEST_CHALLENGE_STAGE_LOCKED", "QUEST_GRAND_KEY_UNAVAILABLE", "QUEST_KUU_KEY_UNAVAILABLE",
-      "QUEST_STORY_VIEWING_REQUIRED"].includes(answer.code))
+      "QUEST_STORY_VIEWING_REQUIRED", "QUEST_STORY_PREDECESSOR_UNCLEARED"].includes(answer.code))
       return {answer};
     if(!answer.ok)throw new Error(answer.error);
     return {state,answer};
@@ -222,20 +229,24 @@ class QuestStorage {
     }
     finally { this.#pending = null; }
   }
-  allocateRun(capacity, {current = () => true, verify = () => ok(null), questId, partyId = null} = {}) {
+  allocateRun(capacity, {current = () => true, verify = () => ok(null), questId, partyId = null, checkProgress} = {}) {
     return this.#exclusive(async () => {
       const checked = await verify();
       if (!checked.ok) return checked;
       return transaction(state => {
         if (!current()) return fail("クエストの開始操作が更新されました。");
+        const progress = checkProgress?.(state);
+        if (progress && !progress.ok) return progress;
         const admission = checkNewAdmission(state, questId, undefined, partyId, this.#generation);
         return admission.ok ? withClearStatus(state, questId, capacity, bounds => reduce(state, "allocateRun", bounds))
           : admission;
       });
     });
   }
-  checkNewAdmission(questId, partyId) {
+  checkNewAdmission(questId, partyId, checkProgress) {
     return this.#exclusive(() => transaction(state => {
+      const progress = checkProgress?.(state);
+      if (progress && !progress.ok) return progress;
       const admitted = partyId === undefined ? checkNewAdmission(state, questId)
         : checkNewAdmission(state, questId, undefined, partyId, this.#generation);
       return admitted.ok ? ok(state.last_quest_party_id ?? 0) : admitted;

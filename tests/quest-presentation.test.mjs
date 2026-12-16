@@ -1692,9 +1692,14 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   runtime.active = select;
   const events = [];
   let weekdayAvailable = true;
+  let storyUnlocked = true;
   const storage = {recoveryState:async () => ({ok:true,value:{kind:"home"}}),
-    checkNewAdmission:async () => weekdayAvailable ? ({ok:true,value:4})
-      : ({ok:false,code:"QUEST_DAILY_UNAVAILABLE",error:"Wrong weekday"}),
+    checkNewAdmission:async (_questId, _partyId, checkProgress) => {
+      const progress = checkProgress?.({storyUnlocked});
+      if (progress && !progress.ok) return progress;
+      return weekdayAvailable ? {ok:true,value:4}
+        : {ok:false,code:"QUEST_DAILY_UNAVAILABLE",error:"Wrong weekday"};
+    },
     release:async () => { events.push("released"); }};
   const revision = 7;
   const settingsRevision = 3;
@@ -1716,6 +1721,8 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
     return {ok:true,value:{formation_id:3,members:[],revision}};
   };
   gameAssets.questRoutes = () => ({ok:true,value:{"exact route":9}});
+  gameAssets.checkStoryQuestProgress = state => state.storyUnlocked ? {ok:true}
+    : {ok:false,code:"QUEST_STORY_PREDECESSOR_UNCLEARED",error:"Predecessor is uncleared"};
   gameAssets.questReady = id => { assert.equal(id,9); return {ok:true}; };
   gameAssets.startQuestWave = async (id, read, options) => {
     assert.equal(id,9);
@@ -1769,6 +1776,10 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   })).ok,true);
   assert.equal(runtime.readSortieReturnPlacement,undefined);
   const fallbackEventStart = events.length;
+  storyUnlocked = false;
+  assert.equal((await runtime.prepareOfflineQuestSortie("exact route",open)).code,"QUEST_STORY_PREDECESSOR_UNCLEARED");
+  assert.deepEqual(events.splice(fallbackEventStart),["leased","released"]);
+  storyUnlocked = true;
   const invalidFrame = await runtime.prepareOfflineQuestSortie("exact route",open);
   assert.equal((await invalidFrame.value.returnHome()).ok,false);
   const expired = await invalidFrame.value.cancel(async () => ({ok:false,code:"SCENE_RETURN_FRAME_EXPIRED"}));
@@ -1803,6 +1814,9 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   const selected = await runtime.prepareOfflineQuestSortie("exact route",open);
   assert.equal(selected.ok,true);
   assert.equal((await selected.value.start(9)).ok,false);
+  storyUnlocked = false;
+  assert.equal((await selected.value.start(4)).code,"QUEST_STORY_PREDECESSOR_UNCLEARED");
+  storyUnlocked = true;
   currentSettingsRevision++;
   assert.equal((await selected.value.start(4)).ok,false);
   currentSettingsRevision = settingsRevision;

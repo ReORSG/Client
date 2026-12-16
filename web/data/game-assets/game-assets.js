@@ -4,7 +4,7 @@ import {CharacterFallback} from "./character-fallback.js";
 import {boundary, fail, ok, assetPolicy, opfsDirectory} from "../../shared/io.js";
 import {corruptData} from "../distribution/distribution-errors.js";
 import {deletionPolicy, guardedWrite, generation, offlineTransaction} from "../storage/offline-store.js";
-import {questWeekday} from "../../quest/storage/quest-storage.js";
+import {checkStoryQuestProgress, questWeekday} from "../../quest/storage/quest-storage.js";
 import {persistInitialOwnership, readOfflineHomeProgress} from "../../economy/offline-economy.js";
 import {quoteCatalogDraw, saveCatalogDraw} from "../../economy/gacha-session.js";
 import {DisplayModelSessions} from "../../quest/display-settings/display-model-sessions.js";
@@ -81,6 +81,7 @@ export class GameAssets {
       ? "QUEST_PARTY_SCHEMA_UNSUPPORTED" : "QUEST_PARTY_INVALID"};
   }
   questRoutes() { return JSON.parse(this.#core.quest_routes()); }
+  checkStoryQuestProgress(state, questId) { return checkStoryQuestProgress(this.#core, state, questId); }
   async questRouteProgress() {
     const core = this.#core;
     const marker = this.#published;
