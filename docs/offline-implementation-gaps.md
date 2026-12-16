@@ -60,6 +60,6 @@ GameAssets `4678205` で HTTPS テスト用の配布ビルドを確認しまし�
 | 固定配布と実機 | 対象Origin、Build・独立辞書とGameAssetsの固定目録、初回準備・戦闘・ガチャの実Scene、数値Master、正式な代替画像の配布バイト列と権利者表示。ローディング用スプライトの実Pathと、同梱モデルがある場合の明示登録宣言・構造入力も該当します。 [Web配布](../../Specifications/design/programming/client/web_delivery.md) [ローディング](../../Specifications/design/client/loading.md) |
 | 受入台帳 | ローカルの仕様ツリーには参照先の `design/test/offline_acceptance_matrix.md` がありません。現行の受入IDと正式な判定条件を照合できる台帳の配置先を確認する必要があります。 [テスト設計](../../Specifications/design/programming/test/test_design.md) |
 
-Clientの固定GameAssets `04830d4` には、現行仕様の `scene/quest_battle.json` と `scene/unit_enhance.json` に加え、初回準備・編成・ガチャ・所持一覧のSceneと常設ガチャの両テーブルがあります。確認範囲はGitツリー上のファイル名です。配布目録との整合性、Scene本文と遷移先、初回起動からの通しプレイは未確認です。 [GameAssets Loader](../../Specifications/design/programming/client/game_assets_loader.md)
+Clientが現在固定するGameAssetsは `99be945f` です。この作業環境ではサブモジュールのGit所有者チェックで素材一覧を確認できず、別のローカルGameAssetsリポジトリにも同コミットのオブジェクトがありません。過去の `04830d4` ではQuest戦闘・強化・初回準備・編成・ガチャ・所持一覧のSceneと常設ガチャ両テーブルのファイル名を確認しました。現行固定世代の配布目録との整合性、Scene本文、初回起動からの通しプレイには `99be945f` の正式な固定配布一式を照合できる作業環境が必要です。 [GameAssets Loader](../../Specifications/design/programming/client/game_assets_loader.md)
 
 [提供済みの部分Fixture](../tests/test_assets/README.md)を再確認しました。GameAssets目録の11ファイルのサイズ・SHA-256、6辞書のSHA-256、代替PNGの形式・寸法、WASMでのQuest ID 10・11の列挙は一致しました。WASMはAbility CSV、Tactics CSVの欠落を検出しました。6辞書は空Objectで、Scene、固定Client目録、ガチャ排出JSONも含まれないため、初回起動やQuestからガチャまでの受入確認には完全なFixtureまたは固定配布集合が必要です。
