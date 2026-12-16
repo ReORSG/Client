@@ -534,7 +534,10 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   const savedFiles = new Map(activeFiles);
   savedFiles.set("static_manifest.json", activeManifest);
   const opfs = (parts = []) => ({
-    getDirectoryHandle:async name => opfs([...parts, name]),
+    getDirectoryHandle:async name => {
+      if (parts.length === 2 && name === "125") throw new DOMException("No fixed build", "NotFoundError");
+      return opfs([...parts, name]);
+    },
     getFileHandle:async name => ({getFile:async () => {
       assert.deepEqual(parts.slice(0, 3), ["game","versions","124"]);
       const content = savedFiles.get([...parts.slice(3), name].join("/"));
@@ -572,6 +575,8 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   const oldCache = cache(active.cacheName);
   await oldCache.put(root + "static_manifest.json", new Response(oldManifest));
   await oldCache.put(root + "index.html", new Response(oldHtml));
+  assert.equal((await runInContext("readBootstrapState()", context)).reason, "storage_unavailable");
+  context.self.navigator.storage = {getDirectory:async () => opfs()};
   const legacyState = await runInContext("readBootstrapState()", context);
   assert.equal(legacyState.ready, false);
   assert.equal(legacyState.hasActive, true);
@@ -1063,7 +1068,7 @@ test("Bootstrap opens the verified local Build without putting local state behin
   const context = createContext({
     URL, MessageChannel, performance, clearTimeout, setTimeout,
     window:{isSecureContext:true}, document:{querySelector},
-    navigator:{serviceWorker:{getRegistration:async () => registration}},
+    navigator:{serviceWorker:{getRegistration:async () => registration, controller:registration.active}},
     location:{href:url,replace:path => navigations.push(path)},
   });
   runInContext(source.replace(/void boot\(\);\s*$/, ""), context);
