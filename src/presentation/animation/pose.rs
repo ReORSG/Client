@@ -131,9 +131,13 @@ fn particle_interval(
             })
         })
         .collect::<Result<Vec<_>, &'static str>>()?;
+    let display_count = bone["displays"]
+        .as_array()
+        .ok_or("Invalid bone displays")?
+        .len();
     Ok(Timeline::from_legacy_export(&keys)
         .map_err(|_| "Invalid particle display timeline")?
-        .visible_since(at, display_index(&bone["dI"]))
+        .visible_since(at, display_index(&bone["dI"]), display_count)
         .map(|start| [at, start]))
 }
 

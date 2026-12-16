@@ -187,7 +187,7 @@ test("Armature particle displays resolve and draw using the authored plist textu
   const movement = source.animation_data[0].mov_data[0];
   movement.dr = 120;
   movement.mov_bone_data.push({name:"child",frame_data:[
-    {fi:0,dI:0,color:{r:128.5},tweenFrame:false}, {fi:75,dI:-1}, {fi:90,dI:0},
+    {fi:0,dI:0,color:{r:128.5},tweenFrame:false}, {fi:75,dI:99}, {fi:90,dI:0},
   ]});
   const model = parse(source);
   assert.deepEqual(model.particleReferences, ["particle.plist"]);
