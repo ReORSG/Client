@@ -17,6 +17,7 @@ const BOOTSTRAP_STYLE = "bootstrap.css";
 const FIXED_BUILD_VERIFIED_TYPES = new Map([
   ["html", "text/html; charset=utf-8"],
   ["javascript", "text/javascript"],
+  ["service_worker", "text/javascript"],
   ["wasm", "application/wasm"],
   ["css", "text/css"],
   ["web_app_manifest", "application/manifest+json"],
