@@ -3,7 +3,7 @@ import {setRustCore} from "../shared/rust-core.js";
 import {assetPolicy, boundary, fail, ok, readOpfsFile} from "../shared/io.js";
 import {deletionPolicy, generation, offlineTransaction, withLocks} from "./storage/offline-store.js";
 import {LocalDeletion} from "./local-deletion/local-deletion.js";
-import {acquireQuestLease, readQuestRecovery} from "../quest/storage/quest-storage.js";
+import {discardUnavailableCheckpoint, readQuestRecovery} from "../quest/storage/quest-storage.js";
 import {updateQuestReward} from "../quest/storage/quest-reward-storage.js";
 import {clearAcknowledgedStoryRecovery, finishStoryQuestReturn, readStoryViewingRecovery} from "../economy/offline-economy.js";
 import {recoverQuestPartyEdit} from "../quest/party/quest-party-storage.js";
@@ -37,15 +37,7 @@ export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
     discard:(digest, kind, expectedGeneration, current) => recover(async control => {
       if (expectedGeneration !== deletionPolicy("guard", control, null))
         return fail(CHECKPOINT_REVIEW_REQUIRED);
-      const acquired = await acquireQuestLease();
-      if (!acquired.ok) return acquired;
-      try {
-        if (await generation() !== expectedGeneration)
-          return fail(CHECKPOINT_REVIEW_REQUIRED);
-        return await acquired.value.discardUnavailableCheckpoint(digest, kind, current);
-      } finally {
-        await acquired.value.release();
-      }
+      return discardUnavailableCheckpoint(digest, kind, current, expectedGeneration);
     }),
     reward:(runId, acknowledge, plan = null, current, expectedGeneration) => recover(async control => {
       if (expectedGeneration !== deletionPolicy("guard", control, null))

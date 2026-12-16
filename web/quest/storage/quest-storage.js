@@ -209,11 +209,16 @@ export async function resumeQuestCheckpoint(expectedDigest, restore, current = (
 export async function discardUnavailableCheckpoint(expectedDigest, expectedKind, current, expectedGeneration) {
   const acquired = await acquireQuestLease();
   if (!acquired.ok) return acquired;
-  try {
-    return await acquired.value.discardUnavailableCheckpoint(expectedDigest, expectedKind, current, expectedGeneration);
-  } finally {
-    await acquired.value.release();
-  }
+  const storage = acquired.value;
+  const attempt = await boundary(() =>
+    storage.discardUnavailableCheckpoint(expectedDigest, expectedKind, current, expectedGeneration));
+  const removed = attempt.ok ? attempt.value : attempt;
+  const released = await boundary(() => storage.release());
+  if (released.ok) return removed;
+  if (!removed.ok)
+    return {...removed, exception:removed.exception, questCleanupError:released.error};
+  return {...released, exception:released.exception, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED",
+    questCleanupError:released.error};
 }
 
 export function expiredRewardAction() {
