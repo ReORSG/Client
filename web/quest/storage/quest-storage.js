@@ -435,12 +435,12 @@ class QuestStorage {
       throw new Error("受取済みの報酬と再開データが一致しません。");
     await directory.removeEntry("quest.json");
   }
-  async savePreparedWave(wave, waveDigest, validate, current, newQuestId, partyId) {
+  async savePreparedWave(wave, waveDigest, validate, current, newQuestId, partyId, checkProgress) {
     const encoded = await boundary(() => wave.encode_checkpoint(waveDigest));
     if (!encoded.ok) return encoded;
     return this.saveCheckpoint(encoded.value, validate, committed => {
       wave.confirm_checkpoint(waveDigest, committed);
-    }, current, newQuestId, partyId);
+    }, current, newQuestId, partyId, checkProgress);
   }
   retryCheckpoint(identity, capacity, validate, current = () => true) {
     const expired = () => fail("クエストの再挑戦操作が更新されました。");
@@ -500,7 +500,7 @@ class QuestStorage {
     const recovered = result.ok ? result.value : result;
     return recovered.ok ? recovered : checkpointRecoveryFailure(recovered, "recover_quest_entry");
   }
-  saveCheckpoint(text, validate, confirm = null, current, newQuestId, partyId) {
+  saveCheckpoint(text, validate, confirm = null, current, newQuestId, partyId, checkProgress) {
     return this.#exclusive(async () => {
       const validated = await validate(text);
       if (!validated.ok) return validated;
@@ -522,6 +522,10 @@ class QuestStorage {
         if (text === previous) {
           confirm?.(previous);
           return ok(null);
+        }
+        if (newQuestId !== undefined) {
+          const progress = checkProgress?.(state.value);
+          if (progress && !progress.ok) return progress;
         }
         let admissionWeekday;
         let admissionFailure;

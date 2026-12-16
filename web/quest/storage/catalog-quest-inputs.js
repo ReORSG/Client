@@ -84,5 +84,5 @@ export async function saveCatalogQuestWave(wasm, context, wave, storage, input, 
     verified.value.free();
     if (input.marker !== context.readMarker()) return fail(QUEST_DATA_CHANGED);
     return current() ? ok(null) : fail("クエストの開始操作が更新されました。");
-  }, stillCurrent, input.newQuestId, input.partyId);
+  }, stillCurrent, input.newQuestId, input.partyId, input.checkProgress);
 }
