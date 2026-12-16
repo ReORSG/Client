@@ -154,7 +154,7 @@ async function verifiedCachedBootResponse(response, entry) {
   return verified;
 }
 
-async function readFixedStorage(id, path, limit) {
+async function readFixedStorage(id, path, limit, {reportStorageFailure = false} = {}) {
   const parts = path.split("/");
   if (!Number.isSafeInteger(id) || id < 1 ||
       parts.some(part => !part || part === "." || part === ".." || part.includes("\\"))) return null;
@@ -168,15 +168,15 @@ async function readFixedStorage(id, path, limit) {
     const file = await (await directory.getFileHandle(name)).getFile();
     return file.size <= limit ? await file.arrayBuffer() : null;
   } catch (error) {
-    if (["NotFoundError", "NotReadableError", "TypeMismatchError", "NotAllowedError", "SecurityError"]
-      .includes(error.name)) return null;
+    if (["NotFoundError", "TypeMismatchError"].includes(error.name)) return null;
+    if (!reportStorageFailure && bootstrapFailureReason(error) === "storage_unavailable") return null;
     throw error;
   }
 }
 
-async function readFixedManifest(active) {
+async function readFixedManifest(active, options) {
   if (!self.navigator?.storage?.getDirectory) return null;
-  const bytes = await readFixedStorage(active.id, MANIFEST, BOOTSTRAP_MANIFEST_LIMIT);
+  const bytes = await readFixedStorage(active.id, MANIFEST, BOOTSTRAP_MANIFEST_LIMIT, options);
   if (!bytes || await sha256(bytes) !== active.manifestHash) return null;
   const manifest = decodeStoredManifest(bytes);
   if (!isFixedManifest(manifest) || manifest.client_build_id !== active.id || !Array.isArray(manifest.files))
@@ -194,10 +194,10 @@ async function restoreFixedManifest(cache, active, persist = true) {
   return cachedManifest(cache, active.manifestHash);
 }
 
-async function restoreFixedEntry(cache, id, entry, persist = true) {
+async function restoreFixedEntry(cache, id, entry, persist = true, options) {
   if (!self.navigator?.storage?.getDirectory) return null;
   const path = entry.path.slice(2);
-  const bytes = await readFixedStorage(id, path, entry.size_bytes);
+  const bytes = await readFixedStorage(id, path, entry.size_bytes, options);
   if (!bytes || !await matchesDistributionBytes(bytes, entry)) return null;
   const url = new URL(entry.path, self.registration.scope);
   const types = {html:"text/html; charset=utf-8", css:"text/css", js:"text/javascript", mjs:"text/javascript",
@@ -226,7 +226,7 @@ async function fixedBuildShellFailure(cache, manifest) {
   for (const entry of manifest.files) {
     if (!FIXED_BUILD_VERIFIED_TYPES.has(entry.kind) && !requiredPaths.has(entry.path)) continue;
     const cached = await bootEntryVerified(cache, entry);
-    const stored = await restoreFixedEntry(null, manifest.client_build_id, entry, false);
+    const stored = await restoreFixedEntry(null, manifest.client_build_id, entry, false, {reportStorageFailure:true});
     if (!stored) return {reason:cached ? "opfs_shell_file_unverified" : "download_required", path:entry.path};
     if (!cached) {
       await cache.put(bootstrapUrl(entry.path), stored);
@@ -345,7 +345,7 @@ async function readBootstrapState() {
   });
   if (!cache) return {ok:false, reason:"storage_unavailable"};
   let cached = await readCachedManifest(cache, active.manifestHash);
-  const stored = await readFixedManifest(active);
+  const stored = await readFixedManifest(active, {reportStorageFailure:true});
   const manifest = cached?.manifest ?? stored?.manifest;
   const legacy = manifest?.schema_version === 2 && manifest.client_build_id === active.id;
   let failure;
