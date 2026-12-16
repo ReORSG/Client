@@ -2792,6 +2792,8 @@ test("Rust Scene state releases failed transitions and validates binding identit
     const scenes = new Map([["title",scene]]);
     const sceneHandler = {kind:"button",scene:"title",sameScene:true,execute};
     assert.equal(resolveBindings(registry,scenes,index,new Map([["start",sceneHandler]])).ok,true);
+    const legacyScenes = new Map([["title",{...scene,version:1}]]);
+    assert.equal(resolveBindings(registry,legacyScenes,index,new Map([["start",sceneHandler]])).ok,false);
     assert.equal(resolveBindings(registry,scenes,index,
       new Map([["start",{...sceneHandler,scene:["home","title"]}]])).ok,true);
     assert.equal(resolveBindings(registry,scenes,index,
