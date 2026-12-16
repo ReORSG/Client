@@ -218,6 +218,7 @@ export class QuestPartyView {
       edit.dirty = draftIdentity(edit.draft) !== draftIdentity(edit.original);
     }
     this.status.textContent = result.ok ? "" : result.error;
+    if (result.code === "QUEST_PARTY_LAST_MEMBER") window.alert(result.error);
     this.formation.value = String(edit.draft.formation_id ?? "");
     this.#renderRows();
   }

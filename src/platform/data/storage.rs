@@ -345,5 +345,12 @@ pub fn quest_party_edit(input: &str, check_only: bool) -> String {
 
 #[wasm_bindgen]
 pub fn quest_party_members_edit(input: &str) -> String {
-    crate::platform::response(crate::quest::party_storage::edit_members(input))
+    use crate::quest::party_storage::{LAST_PARTY_MEMBER, edit_members};
+    match edit_members(input) {
+        Err(error) if error == LAST_PARTY_MEMBER => {
+            serde_json::json!({"ok":false,"error":error,"code":"QUEST_PARTY_LAST_MEMBER"})
+                .to_string()
+        }
+        result => crate::platform::response(result),
+    }
 }

@@ -649,6 +649,8 @@ pub fn verify_initial_party_journal(economy: &Value, payload: &Value) -> Result<
     Ok(())
 }
 
+pub(crate) const LAST_PARTY_MEMBER: &str = "パーティの最後の1体は解除できません。";
+
 pub fn edit_members(input: &str) -> Result<Value, String> {
     let (mut party, action, positions): (Draft, Edit, Vec<u8>) =
         serde_json::from_str(input).map_err(|error| error.to_string())?;
@@ -691,6 +693,9 @@ pub fn edit_members(input: &str) -> Result<Value, String> {
         }
         Edit::Remove { position } => {
             let index = member_at(position)?;
+            if party.members.len() == 1 {
+                return Err(LAST_PARTY_MEMBER.into());
+            }
             party.members.remove(index);
         }
         Edit::Move { from, to } => {
