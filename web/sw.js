@@ -784,6 +784,7 @@ async function verifiedBootstrapStyle(manifest, cached) {
   const entry = manifest.files.find(file => file.path === BOOTSTRAP_FILES.get(BOOTSTRAP_STYLE));
   if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) return null;
   if (cached) return cached;
+  if ((await self.reorsgClientBuildState()).active) return null;
   try {
     const url = bootstrapUrl(`builds/${manifest.client_build_id}/${entry.path.slice(2)}`);
     const response = await fetch(url, {cache:"no-store", mode:"same-origin", redirect:"error"});
@@ -848,8 +849,7 @@ async function readActiveBootstrapFile(path, navigation = false, fileHash) {
     if (fileHash && entry.sha256 !== fileHash) return null;
     const cachedFile = cache && await cache.match(bootstrapUrl(relative)).catch(() => null);
     const cachedResponse = await verifiedCachedBootResponse(cachedFile, entry);
-    let response = cachedResponse ?? await restoreFixedEntry(cache, active.id, entry, false);
-    if (name === BOOTSTRAP_STYLE) response = await verifiedBootstrapStyle(manifest, response);
+    const response = cachedResponse ?? await restoreFixedEntry(cache, active.id, entry, false);
     if (!response) return null;
     if (name === path) selected = response;
   }
