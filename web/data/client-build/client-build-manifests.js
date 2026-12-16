@@ -46,11 +46,17 @@ export async function checkPublishedClientBuild(activeBuild, signal, pendingResp
 
 export async function readFixedClientBuild(activeBuild, signal, initialScope) {
   return verifiedFixedClientBuild(activeBuild, signal, initialScope ? "cache" : "network", (path, limit) =>
-    initialScope ? readInitialCandidateManifest(activeBuild.manifestHash, initialScope, limit, signal)
+    initialScope ? readCachedFixedManifest(buildCandidatePrefix + activeBuild.manifestHash, initialScope, limit,
+      signal, "initial_candidate_manifest_missing")
       : fetchBytes(path, {updateManifest:true, limit, signal}));
 }
 
 export async function readRepairClientBuild(activeBuild, scope, signal) {
+  if (activeBuild.cacheName) {
+    const active = await verifiedFixedClientBuild(activeBuild, signal, "cache", (_path, limit) =>
+      readCachedFixedManifest(activeBuild.cacheName, scope, limit, signal, "active_manifest_missing"));
+    if (active.ok) return active;
+  }
   const cached = await readFixedClientBuild(activeBuild, signal, scope);
   if (cached.ok) return cached;
   const stored = await verifiedFixedClientBuild(activeBuild, signal, "opfs", async (_path, limit) => {
@@ -93,10 +99,10 @@ async function verifiedFixedClientBuild(activeBuild, signal, source, readManifes
   return ok({id, manifestHash, bytes:received.value, files:parsed.value.files, generation:parsed.value});
 }
 
-async function readInitialCandidateManifest(hash, scope, limit, signal) {
-  const cache = await caches.open(buildCandidatePrefix + hash);
+async function readCachedFixedManifest(cacheName, scope, limit, signal, missingDiagnostic) {
+  const cache = await caches.open(cacheName);
   const response = await cache.match(new URL(staticManifestPath, scope));
-  if (!response) return missingData("manifest", staticManifestPath, "initial_candidate_manifest_missing");
+  if (!response) return missingData("manifest", staticManifestPath, missingDiagnostic);
   signal?.throwIfAborted();
   return readBoundedBody(response, limit, undefined, signal);
 }
