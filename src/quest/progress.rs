@@ -454,8 +454,9 @@ pub(crate) fn clear_story_recovery_for_history(
     Ok(())
 }
 
-/// An existing viewing request must finish or be resolved before unrelated admission.
+/// Resolve any previous viewing or return record before admitting another Quest.
 pub fn check_story_quest_admission(economy: &Value, quest_id: &Value) -> Result<(), &'static str> {
+    require_no_pending_story_return(economy)?;
     if economy[STORY_JOURNAL].is_null() {
         return Ok(());
     }
@@ -464,7 +465,6 @@ pub fn check_story_quest_admission(economy: &Value, quest_id: &Value) -> Result<
     if !super::storage::story_read_flags(economy)?.contains_key(&target.sid.to_string()) {
         return Err("ストーリー閲覧の復旧記録が破損しています。");
     }
-    require_no_pending_story_return(economy)?;
     if let Some(run_id) = journal.candidate_run_id {
         require_unresolved_story_run(economy, run_id)?;
     }
@@ -517,6 +517,7 @@ pub(crate) fn inspect_story_viewing_recovery(
     if !economy["quest_entry_pending"].is_null() || super::storage::pending(economy)? {
         return Ok(serde_json::json!({"kind":"quest"}));
     }
+    require_no_pending_story_return(economy)?;
     Ok(match recoverable_story_viewing(economy, generation)? {
         Some(journal) => serde_json::json!({"kind":"story", "completed":journal.completed,
             "party_id":journal.target.party_id, "quest_id":journal.target.quest_id}),
