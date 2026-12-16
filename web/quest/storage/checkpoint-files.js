@@ -196,8 +196,11 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
   const requireCurrent = () => {
     if (current && !current()) throw cancellation;
   };
+  let backupVerified = false;
   const rejectBeforeJournal = async failure => {
     await removeCheckpointTemporaryFile(directory, checkpointPending, "QUEST_CHECKPOINT_PENDING_CLEANUP_FAILED");
+    if (backupVerified)
+      await removeCheckpointTemporaryFile(directory, checkpointBackup, "QUEST_CHECKPOINT_BACKUP_CLEANUP_FAILED");
     return failure;
   };
   const cancelBeforeJournal = () => rejectBeforeJournal(fail(expiredCheckpointWrite));
@@ -243,6 +246,7 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
       const failure = checkpointRecoveryFailure(backup, "stage_checkpoint_backup", checkpointBackup);
       return backup.exception?.ioStopUnconfirmed ? failure : rejectBeforeJournal(failure);
     }
+    backupVerified = true;
   }
   if (current && !current()) return cancelBeforeJournal();
   const journal = new TextEncoder().encode(record.value);
@@ -257,9 +261,7 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
       if (placeholder === null) return;
       if (placeholder.length !== 0)
         throw new Error("未確定の書込みジャーナルを確認できませんでした。");
-      await directory.removeEntry(checkpointWriteJournal);
-      if (await optionalCheckpointBytes(directory, checkpointWriteJournal) !== null)
-        throw new Error("未確定の書込みジャーナルが残っています。");
+      await removeCheckpointFileAndVerifyAbsent(directory, checkpointWriteJournal);
     });
     return stopped.ok ? cancelBeforeJournal()
       : checkpointRecoveryFailure(stopped, "cancel_checkpoint_journal", checkpointWriteJournal);
