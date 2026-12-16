@@ -151,7 +151,7 @@ export class QuestPartyStorage {
   }
 
   async readCollection(partyId) {
-    const saved = await readText();
+    const saved = await readSavedQuestPlacementText();
     if (!saved.ok || saved.value === null) return saved;
     const state = await offlineTransaction(state => ({answer:state}), false, {existingOnly:true});
     return this.#validateCollection(saved.value, state, partyId);
