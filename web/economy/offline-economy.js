@@ -1,7 +1,7 @@
 import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {QUEST_RUN_LOCK, QUEST_PARTY_LOCK, ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, requireBuildWritesAllowed, withLocks} from "../data/storage/offline-store.js";
-import {hasSavedQuestParties, readSavedQuestPlacementText, synchronizeInitialQuestParties,
+import {hasSavedQuestParties, readSavedQuestPlacementText, requireSettledQuestPartyEdit, synchronizeInitialQuestParties,
   verifySavedPlacementNames} from "../quest/party/quest-party-storage.js";
 import {hasActiveQuestCheckpoint, hasQuestCheckpointEvidence} from "../quest/storage/checkpoint-files.js";
 
@@ -210,6 +210,7 @@ export async function readStoryViewingRecovery(questRecovery, expectedGeneration
     if (await hasActiveQuestCheckpoint()) return ok({kind:"quest"});
     const {story, economy} = await offlineTransaction((state, control) => {
       const epoch = deletionPolicy("guard", control, expectedGeneration);
+      requireSettledQuestPartyEdit(state);
       const economy = JSON.stringify(state ?? null);
       const story = JSON.parse(rustCore().read_offline_story_recovery(economy, JSON.stringify(epoch)));
       return {answer:{story, economy}};

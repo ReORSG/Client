@@ -6,6 +6,7 @@ import {LocalDeletion} from "./local-deletion/local-deletion.js";
 import {acquireQuestLease, readQuestRecovery} from "../quest/storage/quest-storage.js";
 import {updateQuestReward} from "../quest/storage/quest-reward-storage.js";
 import {clearAcknowledgedStoryRecovery, finishStoryQuestReturn, readStoryViewingRecovery} from "../economy/offline-economy.js";
+import {recoverQuestPartyEdit} from "../quest/party/quest-party-storage.js";
 import {reportError} from "../shared/error-log.js";
 import {collectSavedEntries, parseGameAssetsManifest, readVerifiedCatalogManifest} from "./game-assets/game-assets-files.js";
 import {validateCatalog} from "./game-assets/game-assets-catalog-validation.js";
@@ -100,6 +101,8 @@ async function inspectOfflineRecovery(control, active) {
   const expectedGeneration = deletionPolicy("guard", control, null);
   const quest = await inspectQuestRecovery(expectedGeneration);
   if (!quest.ok || quest.value.kind !== "home") return quest;
+  const party = await recoverQuestPartyEdit();
+  if (!party.ok) return {...party, diagnostic:"quest_party_edit_recovery_failed"};
   // Quest recovery may have just removed the checkpoint for an acknowledged reward.
   const cleaned = await clearAcknowledgedStoryRecovery();
   if (!cleaned.ok) return {...cleaned, diagnostic:"story_viewing_recovery_unverified"};

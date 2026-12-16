@@ -12,6 +12,12 @@ const PARTY_EDIT_LOCKS = [QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_L
 const PARTY_EDIT_RECOVERY = {questPartyEditRecovery:true};
 const PARTY_EDIT_RECOVERY_REQUIRED = "QUEST_PARTY_EDIT_RECOVERY_REQUIRED";
 
+export function requireSettledQuestPartyEdit(state) {
+  if (state?.quest_party_edit_pending != null)
+    throw Object.assign(new Error("未完了のクエスト編成保存を復旧してください。"),
+      {supportCode:PARTY_EDIT_RECOVERY_REQUIRED});
+}
+
 function checkedEditJournal(state, epoch) {
   if (state?.quest_party_edit_pending == null) return null;
   const checked = JSON.parse(rustCore().validate_quest_party_edit_journal(JSON.stringify(state), JSON.stringify(epoch)));
@@ -164,9 +170,7 @@ export class QuestPartyStorage {
     if (!saved.ok || saved.value === null) return saved;
     const state = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, expectedGeneration);
-      if (state?.quest_party_edit_pending != null)
-        throw Object.assign(new Error("未完了のクエスト編成保存を復旧してください。"),
-          {supportCode:PARTY_EDIT_RECOVERY_REQUIRED});
+      requireSettledQuestPartyEdit(state);
       return {answer:state};
     }, false, {existingOnly:true});
     const projected = await this.#projectPlacement(saved.value, state, partyId, {storageLocked:true, expectedRevisions});
