@@ -216,7 +216,7 @@ fn external_texture(
     let candidates = candidates
         .with_page_names(file, atlas_page_names(frames))
         .map_err(|_| "Unsafe external atlas page reference")?;
-    Ok(json!({"tiers":candidates.tiers()}))
+    Ok(json!({"tiers":candidates.runtime_tiers()}))
 }
 
 fn atlas_buffers(plan: Result<(Value, Option<js_sys::Uint8Array>), &'static str>) -> js_sys::Array {
