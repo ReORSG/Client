@@ -27,7 +27,13 @@ export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
   setRustCore(wasm);
   const deletion = new LocalDeletion();
   return {
-    inspect:() => recover(inspectOfflineRecovery, {allowCheckpointJournal:true}),
+    inspect:() => recover(async (control, active) => {
+      const inspected = await inspectOfflineRecovery(control, active);
+      const latest = await reorsgClientBuildState();
+      if (latest.pending || latest.preparing || latest.dictionaryJournal || !matchesClientBuild(latest.active, active))
+        return changedRecoveryBuild();
+      return inspected;
+    }, {allowCheckpointJournal:true}),
     discard:(digest, kind, expectedGeneration, current) => recover(async control => {
       if (expectedGeneration !== deletionPolicy("guard", control, null))
         return fail(CHECKPOINT_REVIEW_REQUIRED);
@@ -79,8 +85,7 @@ export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
       const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
       if (pending || preparing || dictionaryJournal)
         return fail("更新処理中のため保存データを操作できません。更新または更新の復旧が終わってから再試行してください。");
-      if (!matchesClientBuild(active, preparedBuild))
-        return {...fail("使用中のBuildが変更されました。保存状態の確認を開き直してください。"), kind:"read_only_recovery"};
+      if (!matchesClientBuild(active, preparedBuild)) return changedRecoveryBuild();
       const saved = await boundary(() => offlineTransaction((_state, control) => ({answer:control}),
         false, {existingOnly:true}));
       if (!saved.ok) return Object.assign(saved, {
@@ -95,6 +100,10 @@ export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
     }));
     return result.ok ? result.value : result;
   }
+}
+
+function changedRecoveryBuild() {
+  return {...fail("使用中のBuildが変更されました。保存状態の確認を開き直してください。"), kind:"read_only_recovery"};
 }
 
 async function inspectOfflineRecovery(control, active) {
