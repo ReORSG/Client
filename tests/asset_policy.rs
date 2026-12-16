@@ -82,13 +82,17 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
         )
         .is_err()
     );
+    let title_art = json!({"file":"./assets/ui/title.png","uv":{"u0":0,"v0":0,"u1":1,"v1":1}});
+    let brand = json!({"type":"plist_sprite","plist":"./assets/ui/brand.plist",
+        "sprite":"unused.png","texture":"external"});
     let scene = json!({
         "version":2, "scene":"title",
         "assets":{
             "bgm":{"theme":{"file":"./assets/audio/theme.hca"}}, "se":{},
             "background":{"main":{"file":"./assets/ui/title.png"}},
-            "ui":{"image":{"brand":{"source":{"plist":"./assets/ui/brand.plist","sprite":"unused.png"}}},
-                "button":{}, "toggle button":{"toggle":{"default":"off","events":[{
+            "ui":{"image":{"brand":{"source":brand}},
+                "button":{}, "toggle button":{"toggle":{"default":"off",
+                    "state":{"off":title_art,"on":title_art},"events":[{
                     "type":"show","asset":{"group":"image","name":"nested","layer":3,
                         "critical":false,"prefetch":false,"data":{"file":"./assets/ui/nested.png"}}
                 }]}}, "window":{}},
@@ -126,10 +130,7 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
         refs["animations"],
         json!([scene["assets"]["animation"]["spark"]])
     );
-    assert_eq!(
-        refs["atlases"],
-        json!([{"plist":"./assets/ui/brand.plist","sprite":"unused.png"}])
-    );
+    assert_eq!(refs["atlases"], json!([brand]));
     assert_eq!(
         refs["files"],
         json!([
