@@ -34,7 +34,7 @@ export async function verifyActiveDistribution(build, entries, cache, baseUrl, s
       : {...opfsRead, exception:opfsRead.exception, path:entry.path, diagnostic:"saved_file_unreadable"};
     if (!stored.ok) return stored;
     const cacheRead = await boundary(() =>
-      verifyCachedStaticFile(cache, new URL("./" + entry.path, baseUrl), entry, "static"));
+      verifyCachedStaticFile(cache, new URL("./" + entry.path, baseUrl), entry, "static", {signal}));
     signal?.throwIfAborted();
     const cached = cacheRead.ok ? cacheRead.value
       : {...cacheRead, exception:cacheRead.exception, path:entry.path, diagnostic:"cached_file_unreadable"};
@@ -103,13 +103,13 @@ async function acquireDistributionFile(entry, {
   const url = new URL("./" + entry.path, baseUrl);
   if (reuseActive) {
     if (activeBuild) return reconcileActiveFile(activeBuild, entry, cache, url, contentType, networkOnly, signal);
-    return verifyCachedStaticFile(cache, url, entry, "static");
+    return verifyCachedStaticFile(cache, url, entry, "static", {signal});
   }
   if (!networkOnly || stageRevision) {
-    const verified = await verifyCachedStaticFile(stagingCache, url, entry, "static");
+    const verified = await verifyCachedStaticFile(stagingCache, url, entry, "static", {signal});
     if (verified.ok) return verified;
   }
-  const previous = priorCache && await verifyCachedStaticFile(priorCache, url, entry, "static");
+  const previous = priorCache && await verifyCachedStaticFile(priorCache, url, entry, "static", {signal});
   const acquired = previous?.ok ? previous : await fetchVerifiedDistributionFile(entry, {networkOnly, signal, onBytes});
   signal?.throwIfAborted();
   if (acquired.ok) await stagingCache.put(url, new Response(acquired.value));
@@ -131,14 +131,14 @@ async function reconcileActiveFile(build, entry, cache, url, contentType, requir
     const cacheFailure = missingData("static", entry.path, "missing_cached_file");
     return requireCache ? cacheFailure : {...stored, cacheFailure};
   }
-  const checked = await boundary(() => verifyCachedStaticFile(cache, url, entry, "static"));
+  const checked = await boundary(() => verifyCachedStaticFile(cache, url, entry, "static", {signal}));
   signal?.throwIfAborted();
   const cached = checked.ok ? checked.value : checked;
   if (cached.ok) return stored.ok ? cached : storeStaticFile(parts, cached.value, entry, "static", signal);
   if (!stored.ok) return cached.kind === "missing" && stored.kind !== "missing" ? stored : cached;
   const restored = await boundary(async () => {
     await cacheStaticFile(cache, url, stored.value, contentType);
-    return verifyCachedStaticFile(cache, url, entry, "static");
+    return verifyCachedStaticFile(cache, url, entry, "static", {signal});
   });
   const cachedAgain = restored.ok ? restored.value : restored;
   if (requireCache) return cachedAgain;
