@@ -18,7 +18,7 @@ export function mountQuestResultViews(runtime, {
       return returnToQuestSelect();
     }, () => runtime.gameAssets.characterChoices(), returnHome);
   const defeatView = new QuestDefeatView(document.querySelector("#offline-quest-defeat"), returnToQuestSelect,
-    () => window.confirm("撤退すると、このクエストの未受取報酬と再開データを失います。撤退しますか？"));
+    () => window.confirm("撤退すると、このクエストの未受取報酬と再開データを失います。撤退しますか？"), returnHome);
   const isEnteringDefeatRetry = installQuestResults(runtime, {
     enterQuestScene, questSceneTransition, defeatView, rewardView, runAdmission,
   });
