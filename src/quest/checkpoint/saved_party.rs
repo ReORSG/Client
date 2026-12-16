@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 struct SavedParty {
+    quest_id: u32,
     party_snapshot: Snapshot,
     party_revision: u64,
     ally_states: Vec<Ally>,
@@ -40,6 +41,9 @@ pub fn validate_saved_party(snapshot: &Value, sources: &Sources) -> Result<(), S
         return Err("Invalid saved Quest party revision".into());
     }
     saved.party_snapshot.validate(sources)?;
+    saved
+        .party_snapshot
+        .validate_quest_attribute(saved.quest_id, sources)?;
     let allies: BTreeMap<_, _> = saved
         .ally_states
         .iter()
