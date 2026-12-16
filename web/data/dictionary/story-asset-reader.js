@@ -7,9 +7,9 @@ import {isActiveBuildWritable, selectedClientBuild} from "../client-build/client
 import {FILENAME, GENERATIONS_PATH} from "./dictionary-generation-files.js";
 import {manifestName} from "./dictionary-release.js";
 
-async function readStoryFile(parts) {
+async function readStoryStorage(read) {
   try {
-    return await readOpfsFileIfPresent(parts);
+    return await read();
   } catch (error) {
     if (error.name === "TypeMismatchError")
       throw Object.assign(new Error("ストーリー用の保存先がファイルまたはフォルダーの構成と一致しません。", {cause:error}),
@@ -19,6 +19,10 @@ async function readStoryFile(parts) {
         {supportCode:"STORY_ASSET_STORAGE_READ_FAILED"});
     throw error;
   }
+}
+
+function readStoryFile(parts) {
+  return readStoryStorage(() => readOpfsFileIfPresent(parts));
 }
 
 async function readDictionaryBytes(parts, signal) {
@@ -31,7 +35,7 @@ async function readDictionaryBytes(parts, signal) {
   if (!limit.ok) throw new Error(limit.error);
   if (file.size > limit.value) throw Object.assign(new Error("ストーリー用の素材辞書がサイズ上限を超えています。"),
     {supportCode:"STORY_DICTIONARY_FILE_TOO_LARGE"});
-  const bytes = await file.arrayBuffer();
+  const bytes = await readStoryStorage(() => file.arrayBuffer());
   signal?.throwIfAborted();
   return new Uint8Array(bytes);
 }
