@@ -1,6 +1,6 @@
 import {boundary} from "../../shared/io.js";
 import {userError} from "../../shared/user-error.js";
-import {readQuestRecovery} from "../storage/quest-storage.js";
+import {readQuestContinueQuote, readQuestRecovery} from "../storage/quest-storage.js";
 
 export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRecovery, showError, setStatus,
   readRecovery = readQuestRecovery}) {
@@ -49,11 +49,20 @@ export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRe
     if (!visit || !candidate) return;
     const request = ++verifyRequest;
     const verified = await runtime.gameAssets.verifyQuestCheckpoint(candidate.value.checkpoint);
-    if (!current() || getHomeVisit() !== visit || resumeCandidate !== candidate || verifyRequest !== request) return;
+    const stillCurrent = () => current() && getHomeVisit() === visit && resumeCandidate === candidate && verifyRequest === request;
+    if (!stillCurrent()) return;
+    const defeated = candidate.value.kind === "defeat_confirmation";
+    let continueQuote;
+    if (defeated && verified.ok) {
+      const attempt = await boundary(readQuestContinueQuote);
+      if (!stillCurrent()) return;
+      continueQuote = attempt.ok ? attempt.value : attempt;
+    }
     const dependencyFailure = verified.dataType === "game_assets" || verified.kind === "missing";
     showQuestRecovery(verified.ok ? {
-      kind: candidate.value.kind === "defeat_confirmation" ? "defeat_verified" : "resume_verified",
+      kind: defeated ? "defeat_verified" : "resume_verified",
       waveIndex: verified.value.wave_index, checkpointDigest: candidate.checkpointDigest,
+      ...(defeated ? {continueQuote} : {}),
     } : {
       ...verified, kind: ["unsupported", "missing"].includes(verified.kind) ? verified.kind : "corrupt",
       ...(dependencyFailure ? {kind: verified.kind === "invalid_published_data" ? verified.kind : "missing"} : {}),

@@ -4,6 +4,12 @@ import {discardUnavailableCheckpoint} from "../storage/quest-storage.js";
 export const canDiscardQuestData = result =>
   ["corrupt", "unsupported", "resume_verified", "defeat_verified"].includes(result?.kind) && typeof result.checkpointDigest === "string";
 
+const cannotPayContinue = result => {
+  if (result?.kind !== "defeat_verified") return false;
+  const quote = result.continueQuote;
+  return !quote?.ok || quote.value.balance < quote.value.cost;
+};
+
 export function mountQuestRecoveryUI(runtime, {getBattleEntry}) {
   const questRecoveryPanel = document.querySelector("#offline-quest-recovery");
   const questRecoveryStatus = document.querySelector("#offline-quest-recovery-status");
@@ -52,14 +58,15 @@ export function createQuestRecoveryUI(runtime, {
       : interruptedWrite ? "Quest の保存を復旧"
       : defeated ? "クエスト失敗"
       : canEnter ? "Quest の保存データ" : "Quest の再開データを利用できません";
-    questRecoveryRetry.hidden = canEnter || result?.resultDownloadInvalid === true;
+    const cannotPay = cannotPayContinue(result);
+    questRecoveryRetry.hidden = (canEnter && !cannotPay) || result?.resultDownloadInvalid === true;
     questRecoveryRetry.textContent = interruptedWrite ? "復旧を再試行"
       : pendingRewardScene && result.retryScene === "result_quest" ? "結果画面を再取得して表示"
         : result?.kind === "invalid_published_data" ? "修正版を確認"
         : result?.kind === "missing" ? "ゲームデータを再ダウンロード" : "再試行";
     questResume.hidden = !canEnter;
-    questResume.textContent = defeated ? "コンティニュー（聖王石1個）" : "再開";
-    questResume.disabled = getBattleEntry() === null || isBusy();
+    questResume.textContent = defeated ? "コンティニュー" : "再開";
+    questResume.disabled = getBattleEntry() === null || isBusy() || cannotPay;
     questRecoveryDelete.textContent = defeated ? "撤退" : canEnter ? "再開しない" : "保存データを削除";
     questRecoveryStatus.textContent = "";
     if (!questRecoveryPanel.hidden) {
@@ -84,6 +91,15 @@ export function createQuestRecoveryUI(runtime, {
           "クエストの保存処理が中断されました。保存済みデータを保持しています。", result.error);
       } else if (canEnter) {
         questRecoveryStatus.textContent = "Wave " + result.waveIndex + " の保存データを確認しました。";
+        if (defeated) {
+          const quote = result.continueQuote;
+          if (quote?.ok) {
+            const {balance, cost} = quote.value;
+            questRecoveryStatus.textContent += ` 聖王石（所持 ${balance} 個、必要 ${cost} 個）${cannotPay ? "が不足しています。" : "。"}`;
+          } else {
+            questRecoveryStatus.textContent += " 聖王石の残高を確認できません。";
+          }
+        }
         if (!getBattleEntry()) questRecoveryStatus.textContent += " この配布にはクエスト戦闘画面の設定がありません。";
       } else if (result.kind === "missing") {
         questRecoveryStatus.textContent = userError("QUEST_RESUME_DATA_MISSING",
@@ -121,7 +137,7 @@ export function installQuestRecoveryActions(runtime, {
       questRecoveryBusy = false;
       if (current()) {
         questRecoveryRetry.disabled = questRecoveryDelete.disabled = false;
-        questResume.disabled = getBattleEntry() === null;
+        questResume.disabled = getBattleEntry() === null || cannotPayContinue(runtime.questRecovery);
       }
     }
   };
@@ -164,7 +180,8 @@ export function installQuestRecoveryActions(runtime, {
   questResume.onclick = () => runQuestRecovery(async () => {
     const visit = getHomeVisit();
     const candidate = runtime.questRecovery;
-    if (!["resume_verified", "defeat_verified"].includes(candidate?.kind) || !getBattleEntry()) return;
+    if (!["resume_verified", "defeat_verified"].includes(candidate?.kind) || !getBattleEntry() ||
+        cannotPayContinue(candidate)) return;
     const retry = candidate.kind === "defeat_verified";
     const resumed = await enterQuest((canEnter, _admission, beforeAllocation) => retry
       ? runtime.gameAssets.retrySavedQuest(candidate.checkpointDigest, canEnter, beforeAllocation)
