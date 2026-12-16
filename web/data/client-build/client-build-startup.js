@@ -1,7 +1,7 @@
 import "../../build-state.js";
 import {distributionBaseUrl} from "../../shared/distribution-url.js";
 import {requestBuildWorker} from "../distribution/distribution-worker.js";
-import {fail, ok} from "../../shared/io.js";
+import {boundary, fail, ok} from "../../shared/io.js";
 import {ACTIVE_DICTIONARY_PATH, syncDictionaryPointer} from "../dictionary/dictionary-pointer.js";
 import {verifyAssetWriterStopped} from "../storage/asset-writer-state.js";
 import {reportError, setErrorLogClientIdentity} from "../../shared/error-log.js";
@@ -31,13 +31,22 @@ export async function resolveStartupBuild(pageId) {
     return {...fail("初回準備画面でClient Buildを取得してください。"),
       startupCode:"CLIENT_BUILD_ACTIVE_MISSING"};
   }
-  const resolved = await requestBuildWorker("client-build-status", {}, controller);
+  const status = await boundary(() => requestBuildWorker("client-build-status", {}, controller));
+  const resolved = status.value;
+  if (!resolved?.ok)
+    return {...(status.ok ? fail("Service Worker の起動状態を確認できませんでした。") : status),
+      exception:status.exception,
+      startupCode:"CLIENT_BUILD_CONTROL_UNAVAILABLE",
+      startupMessage:"保存済みの Client Build を確認できませんでした。ページを開き直してください。",
+      diagnostic:resolved ? "service_worker_status_rejected" : status.ok ?
+        "service_worker_status_no_response" : "service_worker_status_request_failed",
+      logContext:{stage:"read_client_build_status", api:"service_worker", expected_build_id:expected.id}};
   const running = resolved?.active;
   const latest = await reorsgClientBuildState();
   const sameTrial = trial ? latest.pending?.id === trial.id &&
     latest.pending.previousRevision === trial.previousRevision : !latest.pending;
   const current = trial ? latest.pending?.candidate : latest.active;
-  if (controller !== navigator.serviceWorker.controller || !resolved?.ok ||
+  if (controller !== navigator.serviceWorker.controller ||
       running?.id !== pageId || !matchesClientBuild(running, expected) ||
       !sameTrial || !matchesClientBuild(current, expected) ||
       Boolean(trial) !== resolved.pending ||
