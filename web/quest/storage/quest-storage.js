@@ -484,10 +484,10 @@ class QuestStorage {
         const {snapshot} = pending.value;
         const validation = await boundary(() => validate(snapshot));
         const prepared = validation.ok ? validation.value : validation;
-        if (!prepared.ok) return {...prepared, paidContinuePending:true};
+        if (!prepared.ok) return {...prepared, exception:prepared.exception, paidContinuePending:true};
         if (!current()) return {...expired(), paidContinuePending:true};
         const saved = await this.#recoverEntry();
-        return saved.ok ? ok(snapshot) : {...saved, paidContinuePending:true};
+        return saved.ok ? ok(snapshot) : {...saved, exception:saved.exception, paidContinuePending:true};
       }
       const directory = await opfsDirectory([".cache"]);
       const restored = await recoverCheckpointWrite(directory);
@@ -508,7 +508,7 @@ class QuestStorage {
         : expired());
       if (!committed.ok) return committed;
       const saved = await this.#recoverEntry();
-      return saved.ok ? ok(next.value.snapshot) : {...saved, paidContinuePending:true};
+      return saved.ok ? ok(next.value.snapshot) : {...saved, exception:saved.exception, paidContinuePending:true};
     });
   }
   async #recoverEntry() {

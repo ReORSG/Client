@@ -25,7 +25,8 @@ export async function retrySavedQuest(context, expectedDigest, current = () => t
   const retried = attempt.ok ? attempt.value : attempt;
   if (retried.ok) return ok({wave:retried.value, storage});
   const released = await boundary(() => storage.release());
-  return released.ok ? retried : {...retried, questCleanupError:released.error};
+  return released.ok ? retried : {...retried, exception:retried.exception ?? released.exception,
+    questCleanupError:released.error};
 }
 async function saveQuestRetry(context, storage, identity, marker, current = () => true, beforeAllocation) {
   let prepared = null;

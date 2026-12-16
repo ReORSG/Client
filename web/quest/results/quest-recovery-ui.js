@@ -97,7 +97,8 @@ export function createQuestRecoveryUI(runtime, {
         questRecoveryStatus.textContent = userError(result.code,
           result.paidContinuePending
             ? "コンティニューは支払い済みです。復旧を再試行すると、追加の支払いなしで保存データを復旧します。"
-            : "クエストの保存処理が中断されました。保存済みデータを保持しています。", result.error);
+            : "クエストの保存処理が中断されました。保存済みデータを保持しています。", result.error,
+          {record:result.exception != null, exception:result.exception});
       } else if (canEnter) {
         questRecoveryStatus.textContent = "Wave " + result.waveIndex + " の保存データを確認しました。";
         if (defeated) {
@@ -197,7 +198,7 @@ export function installQuestRecoveryActions(runtime, {
       : runtime.gameAssets.resumeQuestWave(candidate.checkpointDigest, canEnter), visit, runtime.active, undefined, retry);
     if (resumed.ok || !current()) return;
     if (resumed.paidContinuePending && getHomeVisit() === visit && runtime.questRecovery === candidate) {
-      showQuestRecovery({code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED", error:resumed.error, paidContinuePending:true});
+      showQuestRecovery({...resumed, exception:resumed.exception, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"});
       return;
     }
     const code = resumed.code ?? "QUEST_RESUME_FAILED";
