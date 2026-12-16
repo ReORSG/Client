@@ -169,11 +169,13 @@ async function verifyStoryRecoveryTarget(active, target, parties, economy) {
     if (!party.ok || target.completed) return party;
     const entry = await boundary(() => verifyStoredStoryEntry(active.dictionary));
     if (entry.ok) return party;
+    const issue = entry.code ?? entry.reason ?? (typeof entry.exception === "string" ? entry.exception : "");
+    const entryIssue = /^[a-z][a-z0-9_]{0,63}$/i.test(issue) ? issue : "story_entry_verification_failed";
     reportError("STORY_RECOVERY_ENTRY_UNVERIFIED", {
       component:"quest", operation:"verify_story_recovery_entry",
-      detail:{diagnostic:entry.code ?? entry.reason}, exception:entry.exception,
+      detail:{diagnostic:entryIssue.toLowerCase(), quest_id:target.quest_id}, exception:entry.exception,
     });
-    return ok({...party.value, entryIssue:entry.code ?? entry.reason ?? entry.error});
+    return ok({...party.value, entryIssue});
   } finally {
     catalog.free();
   }
