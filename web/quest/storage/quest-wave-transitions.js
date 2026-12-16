@@ -48,7 +48,10 @@ export async function finalizeQuest(context, wave, storage) {
         ? JSON.parse(wave.matches_committed_checkpoint(checkpoint)) : fail(QUEST_DATA_CHANGED));
     if (saved.ok) {
       context.detachClock(wave);
-      await storage.release();
+      const released = await boundary(() => storage.release());
+      if (!released.ok)
+        return {...released, exception:released.exception, kind:"reward_receive_pending",
+          code:"QUEST_REWARD_LOCK_RELEASE_FAILED", questCleanupError:released.error};
       context.retirements.delete(wave);
       return {...saved, retiredObjects:retired.value};
     }
