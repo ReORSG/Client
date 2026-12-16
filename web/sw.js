@@ -703,19 +703,24 @@ async function serveBootstrapInstallFile(clientId, hash, request) {
 async function servePackageWorkerFile(hash, name) {
   const active = (await self.reorsgClientBuildState()).active;
   const activeMatch = active?.manifestHash === hash;
+  const localOnly = activeMatch && name.startsWith("user-zip-");
   const cacheName = activeMatch ? active.cacheName : UPDATE_PREFIX + hash;
   if (!activeMatch && !await caches.has(cacheName)) return Response.error();
-  const cache = await caches.open(cacheName);
-  const manifest = await cachedManifest(cache, hash) ??
-    (activeMatch ? await restoreFixedManifest(cache, active) : null);
-  if (!isFixedManifest(manifest)) return Response.error();
+  const cache = await caches.open(cacheName).catch(error => {
+    if (!localOnly) throw error;
+    return null;
+  });
+  const manifest = (cache && await cachedManifest(cache, hash)) ??
+    (activeMatch ? await restoreFixedManifest(cache, active, !localOnly) : null);
+  if (!isFixedManifest(manifest) || (activeMatch && manifest.client_build_id !== active.id))
+    return Response.error();
   const relative = "data/distribution/packages/" + name;
   const entry = manifest.files.find(file => file.path === "./" + relative && !file.package);
   if (!entry) return Response.error();
-  const restored = await verifiedBootEntry(cache, entry) ??
-    await restoreFixedEntry(cache, manifest.client_build_id, entry);
+  const restored = (cache && await verifiedBootEntry(cache, entry)) ??
+    await restoreFixedEntry(cache, manifest.client_build_id, entry, !localOnly);
   if (restored) return restored;
-  if (activeMatch && name.startsWith("user-zip-")) return Response.error();
+  if (localOnly) return Response.error();
   const source = await fetch(bootstrapUrl(`builds/${manifest.client_build_id}/${relative}`),
     {cache:"no-store", mode:"same-origin", redirect:"error"});
   const bytes = await readBootstrapBytes(source, entry.size_bytes);
