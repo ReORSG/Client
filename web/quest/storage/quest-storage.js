@@ -421,7 +421,8 @@ class QuestStorage {
       if (!pending.ok) return pending;
       if (pending.value !== null) {
         const {snapshot} = pending.value;
-        const prepared = await validate(snapshot);
+        const validation = await boundary(() => validate(snapshot));
+        const prepared = validation.ok ? validation.value : validation;
         if (!prepared.ok) return {...prepared, paidContinuePending:true};
         if (!current()) return {...expired(), paidContinuePending:true};
         const saved = await this.#recoverEntry();
@@ -450,9 +451,9 @@ class QuestStorage {
     });
   }
   async #recoverEntry() {
-    const pending = await transaction(state => reduce(state, "pendingQuestEntry"), "readonly");
-    if (!pending.ok || pending.value === null) return pending;
     const result = await boundary(async () => {
+      const pending = await transaction(state => reduce(state, "pendingQuestEntry"), "readonly");
+      if (!pending.ok || pending.value === null) return pending;
       const journal = pending.value;
       const directory = await opfsDirectory([".cache"]);
       const restored = await recoverCheckpointWrite(directory);
