@@ -203,8 +203,7 @@ async function writeStartupCache(cache, url, response) {
     await cache.put(url, response);
     return true;
   } catch (error) {
-    if (["NotAllowedError", "NotReadableError", "SecurityError", "QuotaExceededError"].includes(error.name))
-      return false;
+    if (["NotAllowedError", "NotReadableError", "SecurityError"].includes(error.name)) return false;
     throw error;
   }
 }
@@ -214,13 +213,13 @@ async function fixedBuildShellFailure(cache, manifest) {
   if (missing) return {reason:"required_shell_entry_missing", path:missing[0]};
   for (const entry of manifest.files) {
     if (!FIXED_BUILD_EXECUTABLE_TYPES.has(entry.kind)) continue;
-    const cached = cache && await bootEntryVerified(cache, entry);
+    const cached = await bootEntryVerified(cache, entry);
     const stored = await restoreFixedEntry(null, manifest.client_build_id, entry, false);
     if (!stored) return {reason:cached ? "opfs_shell_file_unverified" : "download_required", path:entry.path};
-    if (cache && !cached) {
+    if (!cached) {
       if (!await writeStartupCache(cache, bootstrapUrl(entry.path), stored) ||
           !await bootEntryVerified(cache, entry))
-        console.warn("STARTUP_SHELL_CACHE_WRITE_UNVERIFIED", entry.path);
+        return {reason:"shell_cache_write_unverified", path:entry.path};
     }
   }
   return null;
@@ -324,8 +323,12 @@ async function readBootstrapState() {
     throw error;
   });
   if (!root) return {ok:false, reason:"storage_unavailable"};
-  const cache = await caches.open(active.cacheName).catch(() => null);
-  const cached = cache && await readCachedManifest(cache, active.manifestHash);
+  const cache = await caches.open(active.cacheName).catch(error => {
+    if (error.name === "QuotaExceededError") throw error;
+    return null;
+  });
+  if (!cache) return {ok:false, reason:"storage_unavailable"};
+  let cached = await readCachedManifest(cache, active.manifestHash);
   const stored = await readFixedManifest(active);
   const manifest = cached?.manifest ?? stored?.manifest;
   const legacy = manifest?.schema_version === 2 && manifest.client_build_id === active.id;
@@ -336,13 +339,13 @@ async function readBootstrapState() {
   else if (!stored) failure = {reason:"opfs_manifest_unverified", path:MANIFEST};
   else {
     const hashHeader = "X-ReORSG-Manifest-SHA256";
-    if (cache && cached?.response.headers.get(hashHeader) !== active.manifestHash) {
-      const restored = await writeStartupCache(cache, manifestUrl().href, stored.response)
+    if (cached?.response.headers.get(hashHeader) !== active.manifestHash) {
+      cached = await writeStartupCache(cache, manifestUrl().href, stored.response)
         ? await readCachedManifest(cache, active.manifestHash) : null;
-      if (restored?.response.headers.get(hashHeader) !== active.manifestHash)
-        console.warn("STARTUP_MANIFEST_CACHE_WRITE_UNVERIFIED", MANIFEST);
+      if (cached?.response.headers.get(hashHeader) !== active.manifestHash)
+        failure = {reason:"manifest_cache_write_unverified", path:MANIFEST};
     }
-    failure = await fixedBuildShellFailure(cache, manifest);
+    if (!failure) failure = await fixedBuildShellFailure(cache, manifest);
   }
   const latest = await self.reorsgClientBuildState();
   if (latest.pending || latest.active?.id !== active.id || latest.active.manifestHash !== active.manifestHash ||
@@ -1290,7 +1293,7 @@ async function fetchDistributionFile(request, event) {
   const openClient = fixed && request.mode === "navigate" && !requested.search &&
     (fixed[2] === "" || fixed[2] === "index.html");
   if (fixed) {
-    if (!isFixedManifest(manifest) || manifest.client_build_id !== Number(fixed[1])) {
+    if ((openClient && !cache) || !isFixedManifest(manifest) || manifest.client_build_id !== Number(fixed[1])) {
       if (openClient) {
         const {active} = await self.reorsgClientBuildState();
         if (active?.id === Number(fixed[1]) && active.cacheName === name)
