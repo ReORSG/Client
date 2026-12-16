@@ -92,7 +92,8 @@ export function installOfflineQuestEntry(runtime, {
         : started.dataType === "game_assets" || Object.hasOwn(sceneErrors, started.code) ||
           ["QUEST_START_REWARD_CAPACITY", "QUEST_DATA_MISSING", "QUEST_DATA_UNAVAILABLE",
             "QUEST_PUBLISHED_DATA_INVALID", "QUEST_BATTLE_SCENE_NOT_CONFIGURED", "QUEST_SKILL_BLOCKED_SPEC",
-            "QUEST_DAILY_UNAVAILABLE", "QUEST_GRAND_FLOOR_LOCKED", "QUEST_GRAND_KEY_UNAVAILABLE"].includes(started.code)
+            "QUEST_DAILY_UNAVAILABLE", "QUEST_GRAND_FLOOR_LOCKED", "QUEST_GRAND_KEY_UNAVAILABLE",
+            "QUEST_STORY_VIEWING_REQUIRED"].includes(started.code)
           ? started.error : "クエストを開始できませんでした。");
       showError(started.sceneRecoveryError || started.questCleanupError
         ? {start:started.error, restore:started.sceneRecoveryError, cleanup:started.questCleanupError}

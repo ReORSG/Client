@@ -477,11 +477,18 @@ pub fn check_story_quest_admission(economy: &Value, quest_id: &Value) -> Result<
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn check_story_sortie_selection(
     economy: &Value,
+    quest_id: &Value,
     party_id: &Value,
     generation: &Value,
-) -> Result<(), &'static str> {
+) -> Result<Option<&'static str>, &'static str> {
     if economy[STORY_JOURNAL].is_null() {
-        return Ok(());
+        if let Some(id) = quest_id.as_u64().and_then(|id| u32::try_from(id).ok())
+            && super::categories::StoryPart::has_quest_id_format(id)
+            && !super::storage::story_read_flags(economy)?.contains_key(&id.to_string())
+        {
+            return Ok(Some("QUEST_STORY_VIEWING_REQUIRED"));
+        }
+        return Ok(None);
     }
     let journal = StoryViewingJournal::read(economy)?;
     if generation.as_u64() != Some(journal.target.generation) {
@@ -490,7 +497,7 @@ pub(crate) fn check_story_sortie_selection(
     if party_id.as_u64() != Some(journal.target.party_id) {
         return Err("ストーリー閲覧に対応する保存パーティを確認してください。");
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Read after the caller has ruled out a recoverable Quest snapshot.

@@ -233,15 +233,21 @@ pub fn quest_storage(state: &str, operation: &str, args: &str) -> String {
         .and_then(|state| crate::serialization::json::parse_value(args).map(|args| (state, args)))
         .map_err(|_| "不正なQuest保存データです".to_owned())
         .and_then(|(state, args)| {
+            let mut story_restriction = None;
             if operation == "questAdmissionRestriction" {
                 crate::quest::progress::check_story_quest_admission(&state, &args[0])?;
                 if let Some(party_id) = args.get(2) {
-                    crate::quest::progress::check_story_sortie_selection(
-                        &state, party_id, &args[3],
+                    story_restriction = crate::quest::progress::check_story_sortie_selection(
+                        &state, &args[0], party_id, &args[3],
                     )?;
                 }
             }
             let mut result = crate::quest::storage::apply(state, operation, &args)?;
+            if result["answer"].is_null()
+                && let Some(restriction) = story_restriction
+            {
+                result["answer"] = serde_json::json!(restriction);
+            }
             if operation == "commitRetryCheckpoint"
                 && let Some(economy) = result.get_mut("state")
             {
