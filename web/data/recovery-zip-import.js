@@ -30,28 +30,37 @@ export async function verifyRecoveryCapacity(required) {
 }
 
 async function inspectZip(archive, signal) {
+  const workerUnavailable = cause => Object.assign(new Error("ZIP の検証に必要な処理を起動できませんでした。", {cause}),
+    {supportCode:"ASSET_IMPORT_ZIP_WORKER_UNAVAILABLE"});
   signal.throwIfAborted();
   const scope = (await navigator.serviceWorker.getRegistration())?.scope;
   const hash = /\/__bootstrap_install\/([a-f0-9]{64})\//.exec(new URL(import.meta.url).pathname)?.[1];
-  if (!scope || !hash) throw new Error("ZIP validation worker is unavailable");
+  if (!scope || !hash) throw workerUnavailable();
   signal.throwIfAborted();
-  const worker = new Worker(new URL(`__user_zip_worker/${hash}/user-zip-worker.js`, scope), {type:"module"});
-  const cancel = () => worker.postMessage({type:"cancel"});
+  let worker;
+  let cancel;
   try {
+    worker = new Worker(new URL(`__user_zip_worker/${hash}/user-zip-worker.js`, scope), {type:"module"});
     return await new Promise((resolve, reject) => {
-      const invalid = message => reject(signal.aborted ? signal.reason :
-        Object.assign(new Error(message), {supportCode:"ASSET_IMPORT_ZIP_INVALID"}));
+      // Inspection only reads the input Blob. Termination cannot interrupt a storage write.
+      cancel = () => reject(signal.reason);
+      signal.addEventListener("abort", cancel, {once:true});
+      signal.throwIfAborted();
       worker.onmessage = ({data}) => {
         if (data.type === "complete") resolve(data.entries);
-        if (data.type === "failed") invalid(data.error);
+        if (data.type === "failed") reject(Object.assign(new Error(data.error),
+          {supportCode:data.code ?? "ASSET_IMPORT_ZIP_INVALID"}));
+        if (data.type === "unavailable") reject(workerUnavailable(data.error));
       };
-      worker.onerror = worker.onmessageerror = () => invalid("ZIP validation worker failed");
+      worker.onerror = worker.onmessageerror = cause => reject(workerUnavailable(cause));
       worker.postMessage({type:"inspect", archive});
-      signal.addEventListener("abort", cancel, {once:true});
     });
+  } catch (error) {
+    signal.throwIfAborted();
+    throw error.supportCode ? error : workerUnavailable(error);
   } finally {
-    signal.removeEventListener("abort", cancel);
-    worker.terminate();
+    if (cancel) signal.removeEventListener("abort", cancel);
+    worker?.terminate();
   }
 }
 
