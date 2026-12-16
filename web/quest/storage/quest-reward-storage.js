@@ -31,10 +31,10 @@ export async function updateQuestReward(runId, acknowledge, confirmedRecovery = 
 }
 
 async function updateWhileLocked(storage, runId, acknowledge, confirmedRecovery, current) {
-  const recovery = await storage.recoveryState();
+  const recovery = await storage.readPendingReward();
   if (!current()) return expiredRewardAction();
   if (!recovery.ok) return recovery;
-  if (recovery.value.kind !== "reward" || recovery.value.result.quest_run_id !== runId)
+  if (recovery.value?.result.quest_run_id !== runId)
     return storage.readAppliedReward(runId, acknowledge);
   if (!acknowledge && recovery.value.result.reward_applied !== true && confirmedRecovery === null) {
     const plan = await storage.rewardRecoveryPlan(runId);
@@ -54,7 +54,7 @@ async function updateWhileLocked(storage, runId, acknowledge, confirmedRecovery,
       ? storage.receive(runId, current)
       : storage.receiveRecovered(runId, confirmedRecovery, current));
   if (!updated.ok) return updated;
-  const checked = await storage.recoveryState();
+  const checked = await storage.recoveryState({rewardRunId:runId});
   if (!checked.ok) {
     // The reward transaction already committed, so report the follow-up failure separately.
     reportError(checked.code ?? "QUEST_REWARD_CHECKPOINT_CLEANUP_FAILED", {
@@ -66,6 +66,7 @@ async function updateWhileLocked(storage, runId, acknowledge, confirmedRecovery,
     return ok({...updated.value, checkpointCleanupError:checked.error, checkpointCleanupReported:true});
   }
   const warning = checked.value?.result;
-  return warning?.checkpointCleanupError ? ok({...updated.value, checkpointCleanupError:warning.checkpointCleanupError,
+  return warning?.quest_run_id === runId && warning.checkpointCleanupError
+    ? ok({...updated.value, checkpointCleanupError:warning.checkpointCleanupError,
     checkpointCleanupReported:warning.checkpointCleanupReported === true}) : updated;
 }

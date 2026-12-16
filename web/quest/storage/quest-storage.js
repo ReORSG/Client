@@ -324,6 +324,11 @@ class QuestStorage {
   readAppliedReward(runId, acknowledge) {
     return this.#exclusive(() => transaction(state => reduce(state, "readAppliedReward", runId, acknowledge), "readonly"));
   }
+  async readPendingReward() {
+    const pending = await this.#exclusive(() => transaction(state => reduce(state, "pendingReward"), "readonly"));
+    return pending.ok ? pending : {...pending, exception:pending.exception,
+      kind:"reward_recovery_required", code:"QUEST_REWARD_RECOVERY_REQUIRED"};
+  }
   rewardRecoveryPlan(runId) {
     return this.#exclusive(() => transaction(state => reduce(state, "rewardRecoveryPlan", runId), "readonly"));
   }
@@ -356,7 +361,7 @@ class QuestStorage {
       return result;
     });
   }
-  recoveryState({continueFromDigest, expectedGeneration} = {}) {
+  recoveryState({continueFromDigest, expectedGeneration, rewardRunId} = {}) {
     return this.#exclusive(async () => {
       if (expectedGeneration !== undefined && expectedGeneration !== this.#generation)
         return fail("保存状態が変更されました。再開データを確認し直してください。");
@@ -366,7 +371,7 @@ class QuestStorage {
       if (!pending.ok) return {...pending, kind:"reward_recovery_required", code:"QUEST_REWARD_RECOVERY_REQUIRED"};
       if (pending.value !== null) {
         const result = pending.value.result;
-        if (result.reward_applied === true) {
+        if (result.reward_applied === true && (rewardRunId === undefined || rewardRunId === result.quest_run_id)) {
           const attempt = await boundary(() => this.#clearReceivedCheckpoint(state.value, result));
           const cleaned = attempt.ok ? attempt.value : attempt;
           if (!cleaned.ok) {
