@@ -444,8 +444,8 @@ async function saveActiveBootstrap(cache, active) {
     if (!response) return false;
     files.set(path, {entry, response});
   }
-  await publishBootstrap(cache, active.manifestHash, await stored.response.arrayBuffer(), files);
-  return true;
+  return publishBootstrap(cache, active.manifestHash, await stored.response.arrayBuffer(), files,
+    async () => matchesBootstrapRecoveryBuild(await self.reorsgClientBuildState(), active));
 }
 
 function bootstrapManifestFailure(reason, path, httpStatus, logContext) {
@@ -547,15 +547,16 @@ async function downloadBootstrap(cache) {
       throw Object.assign(new Error("Bootstrap file could not be verified", {cause}), {path:relative});
     }
   }
-  await publishBootstrap(cache, hash, raw, files);
+  await publishBootstrap(cache, hash, raw, files, async () => !(await self.reorsgClientBuildState()).active);
 }
 
-async function publishBootstrap(cache, hash, raw, files) {
+async function publishBootstrap(cache, hash, raw, files, canPublish) {
   const markerUrl = manifestUrl().href;
   const marker = await cache.match(markerUrl);
   const hashHeader = "X-ReORSG-Manifest-SHA256";
   const current = marker?.headers.get(hashHeader);
   const staged = [];
+  const superseded = new Error("Bootstrap source Build changed during publication");
   let publishing = false;
   try {
     for (const [path, {entry, response}] of files) {
@@ -572,12 +573,15 @@ async function publishBootstrap(cache, hash, raw, files) {
         throw Object.assign(new Error("Bootstrap staged file could not be verified"), {path:entry.path});
     }
     // Publish the reference only after the entire recovery set has been written.
+    if (!await canPublish()) throw superseded;
     publishing = true;
     await cache.put(markerUrl, new Response(raw, {headers:{[hashHeader]:hash}}));
     const published = await readCachedManifest(cache, hash);
     void published?.response.body?.cancel().catch(() => {});
     if (published?.response.headers.get(hashHeader) !== hash)
       throw Object.assign(new Error("Bootstrap manifest could not be verified after publishing"), {path:MANIFEST});
+    if (!await canPublish()) throw superseded;
+    return true;
   } catch (error) {
     if (publishing) {
       try {
@@ -599,6 +603,7 @@ async function publishBootstrap(cache, hash, raw, files) {
       if (cleanup.some(result => result.status === "rejected"))
         console.warn("BOOTSTRAP_STAGE_CLEANUP_FAILED");
     }
+    if (error === superseded) return false;
     throw error;
   }
 }
