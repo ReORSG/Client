@@ -35,12 +35,18 @@ export async function requireStartupDictionarySnapshot(sceneAssets, signal, acti
     signal?.throwIfAborted();
   };
   signal?.throwIfAborted();
-  await requireCurrentBuild();
-  try {
-    await sceneAssets.prepareDictionaries();
-  } finally {
+  const readSnapshot = async () => {
     await requireCurrentBuild();
-  }
+    try {
+      await sceneAssets.prepareDictionaries();
+    } finally {
+      await requireCurrentBuild();
+    }
+  };
+  const locks = globalThis.navigator?.locks;
+  if (activeBuild && typeof locks?.request === "function")
+    return locks.request("asset-storage-io", {mode:"shared", signal}, readSnapshot);
+  return readSnapshot();
 }
 
 async function prepareDictionaries({
