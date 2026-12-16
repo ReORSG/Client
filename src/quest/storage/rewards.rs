@@ -553,6 +553,12 @@ fn verified_applied_reward<'a>(
 
 fn applied_reward_display(mut result: Value) -> Value {
     let awards = result.get("episode_pt_by_character_id").cloned();
+    let fixed_participants = result["episode_points_at_finalization"]
+        .as_object()
+        .filter(|participants| {
+            participant_order(&result["episode_participant_order"], participants).is_some()
+        })
+        .map(|participants| participants.keys().cloned().collect::<BTreeSet<_>>());
     let Some(summary) = result["episode_summary"].as_object_mut() else {
         if let Some(fields) = result.as_object_mut() {
             fields.remove("episode_summary");
@@ -566,7 +572,11 @@ fn applied_reward_display(mut result: Value) -> Value {
         let Some(points) = integer(&row["points"]) else {
             return false;
         };
-        if !valid_episode_character_id(id) {
+        if !valid_episode_character_id(id)
+            || fixed_participants
+                .as_ref()
+                .is_some_and(|participants| !participants.contains(id))
+        {
             return false;
         }
         row["level"] = json!(super::displayed_episode_level(points));
@@ -586,7 +596,11 @@ fn applied_reward_display(mut result: Value) -> Value {
         }
         true
     });
-    let invalid_totals = summary.len() != entries || invalid_previous;
+    let invalid_totals = summary.len() != entries
+        || invalid_previous
+        || fixed_participants
+            .as_ref()
+            .is_some_and(|participants| participants.len() != summary.len());
     let invalid_order = result
         .get("episode_participant_order")
         .is_some_and(|order| {
