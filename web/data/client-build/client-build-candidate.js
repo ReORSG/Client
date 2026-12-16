@@ -1,6 +1,7 @@
 import {assetPolicy, fail, ok, readOpfsFileIfPresent} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {projectBuildMetadata} from "../distribution/distribution-manifest-projection.js";
+import {GAME_ASSETS_MANIFEST_PATH} from "../game-assets/asset-source.js";
 import {isCatalogFeatureKind} from "../game-assets/game-assets-files.js";
 import {validateStaticSources} from "../distribution/static-source-validation.js";
 import {cacheDistributionManifest, manifestPlacementInput, storeStaticFile, verifyCachedStaticFile} from "../distribution/distribution-files.js";
@@ -65,6 +66,10 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     if (active?.id !== candidate.id || active.manifestHash !== candidate.manifestHash ||
         (expectedActive && !matchesClientBuild(active, expectedActive)))
       return fail("修復するClient Buildが変更されました。");
+    const gameAssets = candidate.files.find(entry => entry.path === GAME_ASSETS_MANIFEST_PATH);
+    if (!gameAssets || gameAssets.sha256 !== active.gameAssetsHash)
+      return {...fail("修復するGameAssets目録が使用中のBuildと一致しません。"),
+        path:GAME_ASSETS_MANIFEST_PATH, diagnostic:"game_assets_manifest_mismatch"};
     cacheName = active.cacheName;
     prior = active;
   } else if (!initial && candidate.generation?.schema_version === 4) {
