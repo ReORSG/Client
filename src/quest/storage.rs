@@ -378,6 +378,14 @@ fn allocatable_run_id(state: &Value) -> Option<u64> {
     count(&state["next_run_id"]).filter(|&id| id < MAX_SAFE)
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn validate_quest_entry_record(state: &Value) -> Result<(), &'static str> {
+    if state.get("quest_entry_pending").is_none() {
+        return Err("クエスト入場記録がありません。保存データは保持されています。");
+    }
+    entry::pending_entry(state).map(|_| ())
+}
+
 pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, String> {
     if !state.is_object() || state["initialized"] != true || !state["balances"].is_object() {
         return Err("保存データが不正です".into());
