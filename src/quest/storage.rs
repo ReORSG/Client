@@ -392,7 +392,11 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
     if journal.is_some()
         && !matches!(
             operation,
-            "pendingReward" | "pendingQuestEntry" | "finishQuestEntry" | "questContinueQuote"
+            "pendingReward"
+                | "pendingQuestEntry"
+                | "questRecoveryPrecedesStory"
+                | "finishQuestEntry"
+                | "questContinueQuote"
         )
     {
         return Err("未完了のクエスト入場を復旧してください。".into());
@@ -498,6 +502,11 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
         "receiveRecovered" => rewards::receive_recovered(&mut state, &a[0], &a[1])?,
         "acknowledge" => rewards::acknowledge(&mut state, &a[0])?,
         "pendingReward" => rewards::pending_reward(&state)?,
+        "questRecoveryPrecedesStory" => json!(
+            !rewards::pending_reward(&state)?.is_null()
+                || journal.is_some()
+                || !state["story_defeat_decline_pending"].is_null()
+        ),
         "readAppliedReward" => rewards::read_applied_reward(&state, &a[0], a[1] == true)?,
         "recovery" => resume::recovery(&state, a)?,
         "canSave" => resume::can_save(&state, a)?,

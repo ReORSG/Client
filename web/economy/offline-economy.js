@@ -210,8 +210,12 @@ export async function readStoryViewingRecovery(questRecovery, expectedGeneration
     if (await hasActiveQuestCheckpoint()) return ok({kind:"quest"});
     const {story, economy} = await offlineTransaction((state, control) => {
       const epoch = deletionPolicy("guard", control, expectedGeneration);
-      requireSettledQuestPartyEdit(state);
       const economy = JSON.stringify(state ?? null);
+      if (state !== undefined) {
+        const quest = JSON.parse(rustCore().quest_storage(economy, "questRecoveryPrecedesStory", "[]"));
+        if (!quest.ok || quest.value.answer) return {answer:{story:ok({kind:"quest"}), economy}};
+      }
+      requireSettledQuestPartyEdit(state);
       const story = JSON.parse(rustCore().read_offline_story_recovery(economy, JSON.stringify(epoch)));
       return {answer:{story, economy}};
     }, false, {existingOnly:true});
