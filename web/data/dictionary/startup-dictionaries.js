@@ -8,6 +8,11 @@ import {repairSavedDictionaryRelease} from "./dictionary-release-repair.js";
 import {isActiveBuildWritable} from "../client-build/client-build-storage.js";
 
 const STARTUP_DICTIONARY_BUILD_CHANGED = "STARTUP_DICTIONARY_BUILD_CHANGED";
+const DICTIONARY_STARTUP_MESSAGES = {
+  ASSET_DICTIONARY_MISSING:"保存済みの素材辞書が見つかりません。配布データを修復してください。",
+  ASSET_DICTIONARY_READ_FAILED:"保存済みの素材辞書を読み込めません。保存領域を確認して再試行してください。",
+  ASSET_DICTIONARY_INVALID:"保存済みの素材辞書を検証できません。配布データを修復してください。",
+};
 
 export async function prepareStartupDictionaries(options) {
   const attempt = await boundary(() => prepareDictionaries(options));
@@ -24,7 +29,8 @@ export async function prepareStartupDictionaries(options) {
     path:prepared.path ?? prepared.exception?.assetPath,
     diagnostic:prepared.diagnostic ?? prepared.code,
     startupCode: "ASSET_DICTIONARY_UNAVAILABLE",
-    startupMessage: "素材辞書を準備できませんでした。配布データを再ダウンロードしてください。"};
+    startupMessage: DICTIONARY_STARTUP_MESSAGES[prepared.code] ??
+      "素材辞書を準備できませんでした。配布データを再ダウンロードしてください。"};
 }
 
 export async function requireStartupDictionarySnapshot(sceneAssets, signal, activeBuild) {
