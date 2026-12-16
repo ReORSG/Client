@@ -121,13 +121,21 @@ fn inspect_particle_source(
 
 fn particle_source<'a>(plist: &'a Plist, file: &str) -> Result<ParticleTexture<'a>, &'static str> {
     let path = AssetPath::new(file, PathUse::Runtime).map_err(|_| "Invalid particle plist path")?;
-    particle_texture_source(plist, path, None, PathUse::Runtime).map_err(|error| match error {
-        ParticleSourceError::InvalidReference => "Invalid particle textureFileName",
-        ParticleSourceError::Texture(ParticleTextureError::MissingImage) => {
-            "Missing or invalid particle textureFileName"
-        }
-        ParticleSourceError::Texture(error) => particle_texture_error(error),
-    })
+    let texture = particle_texture_source(plist, path, None, PathUse::Runtime).map_err(
+        |error| match error {
+            ParticleSourceError::InvalidReference => "Invalid particle textureFileName",
+            ParticleSourceError::Texture(ParticleTextureError::MissingImage) => {
+                "Missing or invalid particle textureFileName"
+            }
+            ParticleSourceError::Texture(error) => particle_texture_error(error),
+        },
+    )?;
+    if let ParticleTexture::External(file) = &texture
+        && !AssetPath::new(file, PathUse::Runtime).is_ok_and(|path| path.is_one_of(&["png", "jpg"]))
+    {
+        return Err("Unsupported Scene particle texture format");
+    }
+    Ok(texture)
 }
 
 fn particle_payload<'a>(

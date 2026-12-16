@@ -274,6 +274,12 @@ test("Armature particle displays resolve and draw using the authored plist textu
   assert.notEqual(offset, -1);
   Buffer.from("../escaped/aa.png").copy(unsafe, offset);
   assert.throws(() => core.inspect_binary_particle_source(unsafe, plist), /Invalid particle textureFileName/);
+  const unsupported = Buffer.from(particle);
+  Buffer.from("particles/dot.gif").copy(unsupported, offset);
+  assert.throws(() => core.inspect_binary_particle_source(unsupported, plist),
+    /Unsupported Scene particle texture format/);
+  assert.throws(() => core.prepare_binary_particle_asset(unsupported, plist, false),
+    /Unsupported Scene particle texture format/);
 });
 
 test("Rust armatures preserve draw order and the selected effect timing", async () => {
