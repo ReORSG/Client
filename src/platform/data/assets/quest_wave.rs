@@ -291,6 +291,21 @@ impl GameAssetsCore {
         crate::platform::response(result)
     }
 
+    pub fn check_story_quest_admission(&self, economy: &str, quest_id: u32) -> String {
+        let result = (|| {
+            if !crate::quest::categories::StoryPart::has_quest_id_format(quest_id) {
+                return Ok(());
+            }
+            let economy = crate::serialization::json::parse_value(economy)?;
+            match self.0.story_quest_start_unlocked(&economy, quest_id)? {
+                Some(true) => Ok(()),
+                Some(false) => Err("QUEST_STORY_PREDECESSOR_UNCLEARED".to_owned()),
+                None => Err("QUEST_STORY_UNLOCK_UNVERIFIED".to_owned()),
+            }
+        })();
+        crate::platform::response(result.map(|()| serde_json::Value::Null))
+    }
+
     pub fn story_quest_viewing_unlocked(&self, economy: &str, quest_id: u32) -> String {
         let result = crate::serialization::json::parse_value(economy)
             .and_then(|state| self.0.story_quest_viewing_unlocked(&state, quest_id))

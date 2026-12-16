@@ -69,10 +69,12 @@ function checkNewAdmission(state, questId, weekday = questWeekday(), ...sortieSe
 }
 
 export function checkStoryQuestProgress(core, state, questId) {
-  const checked = JSON.parse(core.story_quest_start_unlocked(JSON.stringify(state), questId));
-  if (!checked.ok) return checked;
-  return checked.value === false ? {...fail("前の話をクリアしてから挑戦してください。"),
-    code:"QUEST_STORY_PREDECESSOR_UNCLEARED"} : ok(null);
+  const checked = JSON.parse(core.check_story_quest_admission(JSON.stringify(state), questId));
+  if (checked.error === "QUEST_STORY_PREDECESSOR_UNCLEARED")
+    return {...fail("前の話をクリアしてから挑戦してください。"), code:checked.error};
+  if (checked.error === "QUEST_STORY_UNLOCK_UNVERIFIED")
+    return {...fail("対象の話の解放条件を確認できないため、出撃できません。"), code:checked.error};
+  return checked;
 }
 
 async function transaction(change, mode = "readwrite", options) {
