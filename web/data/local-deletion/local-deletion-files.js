@@ -21,13 +21,16 @@ export async function inspectDeletionPath(path) {
 
 export async function inspectDeletionFiles(categories) {
   const selected = new Set(categories);
+  const roots = new Set();
+  if (selected.has("cache")) roots.add("cache");
+  if (selected.has("settings") || selected.has("party")) roots.add("settings");
+  if (selected.has("checkpoint")) roots.add(".cache");
   const files=[];
   async function visit(directory,prefix="") {
     for await(const [name,handle] of directory.entries()){
       const path=prefix+name;
       if(handle.kind==="directory") {
-        // Only these user-data roots can contain deletable files; protected roots are never opened.
-        if(!prefix&&!["cache","settings",".cache"].includes(name))continue;
+        if (!prefix && !roots.has(name)) continue;
         if(["cache/game_assets","cache/unknown_resource","settings/gacha"].includes(path))continue;
         await visit(handle,path+'/');
       }else{
