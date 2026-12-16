@@ -4,7 +4,7 @@ import {installSceneRetry} from "./scene/scene-retry.js";
 import {prepareSceneRuntime} from "./scene/startup/scene-startup.js";
 import {prepareStartupBuild} from "./data/startup/startup-build.js";
 import {boundary, fail, ok} from "./shared/io.js";
-import {bootstrapRecoveryUrl} from "./shared/distribution-url.js";
+import {bootstrapRecoveryUrl, fixedBuildScope} from "./shared/distribution-url.js";
 import {prepareDistribution} from "./data/distribution/distribution.js";
 import {createStartupManifestRequest} from "./data/client-build/client-build-discovery.js";
 import {automaticUpdatesEnabled} from "./data/dictionary/dictionary-update-policy.js";
@@ -63,6 +63,7 @@ let questStartSettings;
 const assetSettingsStatus = document.querySelector("#asset-settings-status");
 const redownload = document.querySelector("#redownload");
 let starting = false;
+let reopenStartupPage = false;
 let activeView = null;
 let activeAudio = null;
 let activeRuntime = null;
@@ -93,6 +94,7 @@ const questPartyMessages = {
 async function initialize(networkOnly = false, titleRetry = false) {
   if (starting || drainingStartup) return;
   starting = true;
+  reopenStartupPage = false;
   setErrorLogClientIdentity(null);
   document.querySelector("#active-client-version").textContent = "Client バージョン未確定";
   retry.textContent = "タイトルを再試行";
@@ -130,6 +132,7 @@ async function initialize(networkOnly = false, titleRetry = false) {
   startupProgressUI.finish();
   showStartupDistributionStatus(outcome);
   if (!outcome.ok) {
+    reopenStartupPage = outcome.startupCode === "CLIENT_BUILD_MISMATCH";
     retry.disabled = false;
     redownload.hidden = false;
     if (document.body?.inert) document.body.inert = false;
@@ -653,7 +656,12 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
 
 }
 
-retry.addEventListener("click", () => initialize(false, true));
+retry.addEventListener("click", () => {
+  if (!reopenStartupPage) return initialize(false, true);
+  const bootstrap = fixedBuildScope(location.href);
+  if (bootstrap) location.replace(bootstrap.href);
+  else location.reload();
+});
 startupDownloadCancel.addEventListener("click", () => {
   if (!startupDownload || startupDownloadCancel.disabled) return;
   startupDownloadCancel.disabled = true;

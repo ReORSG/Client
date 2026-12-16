@@ -60,7 +60,9 @@ export function showStartupRecovery(outcome, {
 }) {
   const cancelled = signal.aborted && outcome.startupCode !== "TITLE_PREPARE_TIMEOUT";
   document.querySelector("#loading").hidden=true;
-  retry.textContent = outcome.initialTitlePending ? "タイトル表示を再試行"
+  const reopen = outcome.startupCode === "CLIENT_BUILD_MISMATCH";
+  retry.textContent = reopen ? "起動ページを開き直す"
+    : outcome.initialTitlePending ? "タイトル表示を再試行"
     : outcome.setup ? "初回準備を再試行" : "起動を再試行";
   recoveryDescription.textContent = outcome.setup
     ? "初回準備が完了するとタイトルが開きます。以下の案内を確認してください。"
@@ -90,6 +92,8 @@ export function showStartupRecovery(outcome, {
   redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
   if (outcome.kind === "invalid_published_data") redownload.textContent = "修正版を確認";
   if (outcome.kind === "storage_full" || outcome.code === "ASSET_LOCAL_MISSING" || outcome.startupCode === "ASSET_LOCAL_MISSING")
+    redownload.hidden = true;
+  if (reopen || outcome.code === "ASSET_DICTIONARY_READ_FAILED")
     redownload.hidden = true;
   if (outcome.reason === "writer_stop_unconfirmed") {
     retry.textContent = "復旧を再試行";
