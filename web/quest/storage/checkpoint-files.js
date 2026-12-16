@@ -87,14 +87,23 @@ export async function optionalCheckpointBytes(directory, name) {
   return readBoundedCheckpointBytes(await handle.getFile());
 }
 
-async function removeUncommittedCheckpoint(directory) {
+export async function removeCheckpointFileAndVerifyAbsent(directory, name) {
   try {
-    await directory.removeEntry(checkpointName);
+    await directory.removeEntry(name);
   } catch (error) {
     if (error.name !== "NotFoundError") throw error;
   }
-  if (await optionalCheckpointBytes(directory, checkpointName) !== null)
-    throw new Error("未確定の再開データが残っています。");
+  try {
+    await directory.getFileHandle(name);
+  } catch (error) {
+    if (error.name === "NotFoundError") return;
+    throw error;
+  }
+  throw new Error("削除対象のクエスト再開データが残っています。");
+}
+
+function removeUncommittedCheckpoint(directory) {
+  return removeCheckpointFileAndVerifyAbsent(directory, checkpointName);
 }
 
 async function removeCheckpointTemporaryFile(directory, name, code) {
@@ -120,7 +129,7 @@ async function finishCheckpointWrite(directory, hasBackup, partyId, committedTex
     }, true);
   }
   // Removing the journal first leaves an inert backup if cleanup is interrupted.
-  await directory.removeEntry(checkpointWriteJournal);
+  await removeCheckpointFileAndVerifyAbsent(directory, checkpointWriteJournal);
   if (hasBackup)
     await removeCheckpointTemporaryFile(directory, checkpointBackup, "QUEST_CHECKPOINT_BACKUP_CLEANUP_FAILED");
   await removeCheckpointTemporaryFile(directory, checkpointPending, "QUEST_CHECKPOINT_PENDING_CLEANUP_FAILED");
