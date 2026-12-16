@@ -178,10 +178,14 @@ async function verifyStoryRecoveryTarget(active, target, parties, economy) {
       : catalog.story_quest_viewing_unlocked(economy, target.quest_id));
     if (!unlocked.ok) return unlocked;
     if (unlocked.value === false)
-      return {...fail("前の話のクリアを確認できないため、保存されたストーリー閲覧を復旧できません。"),
+      return {...fail(target.completed
+        ? "前の話が未クリアのため出撃できません。閲覧完了の記録は保持されています。"
+        : "前の話が未クリアのため閲覧を再開できません。途中の閲覧記録は保持されています。"),
         code:"QUEST_STORY_PREDECESSOR_UNCLEARED"};
     if (unlocked.value !== true)
-      return {...fail("対象の話の解放条件を確認できません。ストーリーの保存データは保持されています。"),
+      return {...fail(target.completed
+        ? "出撃条件を確認できません。閲覧完了の記録は保持されています。"
+        : "閲覧の解放条件を確認できません。途中の閲覧記録は保持されています。"),
         code:"QUEST_STORY_UNLOCK_UNVERIFIED"};
     const party = parties === null ? ok({partyNeedsReview:true, hasPartyAlternatives:false})
       : await verifyStoryRecoveryParty(catalog, active, target, parties, economy);
