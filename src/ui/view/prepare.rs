@@ -180,8 +180,24 @@ impl View {
                     && seen_audio.insert(*reference)
             })
             .collect();
-        Ok(json!({"required":required,"models":models,"audio":audio,
-            "groupVisibility":visibility.as_ref().map(|value| &value["groupVisibility"])}))
+        let resources: BTreeSet<_> = models
+            .iter()
+            .map(|name| name.as_str())
+            .chain(audio.iter().copied())
+            .collect();
+        let mut scheduled = BTreeSet::new();
+        let load_order: Vec<_> = required
+            .iter()
+            .copied()
+            .filter(|name| resources.contains(name))
+            .chain(models.iter().map(|name| name.as_str()))
+            .chain(audio.iter().copied())
+            .filter(|name| scheduled.insert(*name))
+            .collect();
+        Ok(
+            json!({"required":required,"models":models,"audio":audio,"loadOrder":load_order,
+            "groupVisibility":visibility.as_ref().map(|value| &value["groupVisibility"])}),
+        )
     }
 
     pub(super) fn binding_plan<'a>(

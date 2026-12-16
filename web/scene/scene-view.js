@@ -192,14 +192,17 @@ export class SceneView {
       const planArguments = [{critical:scene.critical, prefetch:scene.prefetch},
         selected.value, criticalOnly, this.requireVisibleAssets];
       const plan = this.logic(state, "loadPlan", ...planArguments);
-      state.plannedReferences = new Set([...plan.models, ...plan.audio]);
+      state.plannedReferences = new Set(plan.loadOrder);
       state.requiredReferences = new Set(plan.required);
       if (!criticalOnly && selected.value !== null) state.requiredReferences.add(selected.value);
       state.stalePrefetch = new Map();
       if (assets.assetEvents === this.assets.assetEvents) this.#preparations.add(state);
       if (plan.groupVisibility) state.groupVisibility = new Map(plan.groupVisibility);
-      for (const reference of plan.models) this.load(state, state.models.get(reference));
-      for (const reference of plan.audio) prepareSceneAudio(state, reference);
+      for (const reference of plan.loadOrder) {
+        const model = state.models.get(reference);
+        if (model) this.load(state, model);
+        else prepareSceneAudio(state, reference);
+      }
       for (const ref of plan.required) {
         await (state.models.get(ref)?.pending ?? state.audio.get(ref));
         signal?.throwIfAborted();
