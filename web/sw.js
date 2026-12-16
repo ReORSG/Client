@@ -917,8 +917,9 @@ async function readActiveBootstrapFile(path, navigation = false, fileHash) {
   const manifest = cached ?? await restoreFixedManifest(cache, active, false);
   if (!isFixedManifest(manifest) || manifest.client_build_id !== active.id) return null;
   let selected = null;
-  // A pinned request only needs its manifest entry and verified bytes.
-  const entries = fileHash ? [[path, BOOTSTRAP_FILES.get(path)]] : BOOTSTRAP_FILES;
+  // Only recovery navigation needs the complete shell. Each resource verifies its own bytes.
+  const entries = navigation && path === "index.html" && !fileHash
+    ? BOOTSTRAP_FILES : [[path, BOOTSTRAP_FILES.get(path)]];
   for (const [name, relative] of entries) {
     const entry = manifest.files.find(file => file.path === relative);
     if (!entry && name === BOOTSTRAP_STYLE && path !== name) continue;
