@@ -826,10 +826,14 @@ async function showQuestRecovery(recovery, autoReceive = true) {
       status.textContent = inspected.value.completed
         ? "閲覧済みのストーリーに対応するクエストの出撃準備が残っています。"
         : "途中のストーリー閲覧が保存されています。";
-      if (inspected.value.partyNeedsReview)
-        status.textContent += inspected.value.hasPartyAlternatives
-          ? " 保存された編成は使用できません。出撃時は別の編成を選択してください。"
-          : " 保存された編成を確認してください。";
+      if (inspected.value.partyNeedsReview) {
+        if (inspected.value.hasPartyAlternatives)
+          status.textContent += " 保存された編成は使用できません。出撃時は別の編成を選択してください。";
+        else if (inspected.value.completed)
+          status.textContent += " 出撃できる編成がありません。クエスト編成を見直してください。";
+        else
+          status.textContent += " 保存された編成を確認してください。";
+      }
       if (inspected.value.entryIssue !== undefined)
         status.textContent += " " + storyRecoveryEntryMessage(inspected.value.entryIssue);
       questAction.textContent = "保存状態の確認を再試行";

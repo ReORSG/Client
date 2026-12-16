@@ -176,8 +176,8 @@ async function verifyStoryRecoveryTarget(active, target, parties, economy) {
 }
 
 async function verifyStoryRecoveryParty(catalog, active, target, parties, economy) {
-  const {party_id:partyId, completed} = target;
-  // Completed story viewing permits reselection. Its verified story Quest has no attribute restriction.
+  const {party_id:partyId, quest_id:questId, completed} = target;
+  // Completed story viewing permits reselection from the current sortie candidates.
   const selection = completed ? undefined : partyId;
   const ids = JSON.parse(catalog.saved_quest_follower_rank_ids(parties, economy, selection));
   if (!ids.ok) return ids;
@@ -196,12 +196,12 @@ async function verifyStoryRecoveryParty(catalog, active, target, parties, econom
     };
     ranks = await readCharacterRarities(reader, ids.value, {storageLocked:true});
   }
-  const projection = JSON.parse(catalog.project_saved_quest_placement(
-    parties, economy, selection, JSON.stringify(Object.fromEntries(ranks))));
+  const projection = JSON.parse(catalog.project_sortie_placement(
+    parties, economy, selection, JSON.stringify(Object.fromEntries(ranks)), undefined, questId));
   if (!projection.ok) return completed ? projection : ok({partyNeedsReview:true, hasPartyAlternatives:false});
   if (completed) {
-    const {available_ids:available} = projection.value;
-    return ok({partyNeedsReview:!available.includes(partyId), hasPartyAlternatives:available.some(id => id !== partyId)});
+    const {eligible_ids:eligible} = projection.value;
+    return ok({partyNeedsReview:!eligible.includes(partyId), hasPartyAlternatives:eligible.some(id => id !== partyId)});
   }
   return ok({partyNeedsReview:false, hasPartyAlternatives:false});
 }
