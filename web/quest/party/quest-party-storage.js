@@ -47,7 +47,7 @@ export async function hasSavedQuestParties() {
   return saved.value !== null;
 }
 
-export async function readStoryRecoveryQuestParties() {
+export async function readSavedQuestPlacementText() {
   const saved = await readFile();
   if (!saved.ok || saved.value === null) return saved;
   const limit = assetPolicy("jsonByteLimit");
@@ -109,7 +109,7 @@ export class QuestPartyStorage {
   }
 
   async #readPlacement(expectedGeneration, partyId, expectedRevisions) {
-    const saved = await readText();
+    const saved = await readSavedQuestPlacementText();
     if (!saved.ok || saved.value === null) return saved;
     const state = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, expectedGeneration);
