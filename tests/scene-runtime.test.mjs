@@ -1802,19 +1802,37 @@ test("published dictionaries verify all ten files before exposing the runtime sn
     ["manifest.webmanifest","web_app_manifest"], ["pkg/reorsg_client.js","javascript"],
     ["pkg/reorsg_client_bg.wasm","wasm"], ["sw.js","service_worker"],
   ].map(([path, kind]) => ({path:"./" + path, kind, ...metadata("{}")}));
-  const buildManifest = JSON.stringify({schema_version:3,client_version:version,client_build_id:id,
+  const buildManifest = () => JSON.stringify({schema_version:3,client_version:version,client_build_id:id,
     game_assets_commit_sha:"a".repeat(40),supported_dictionary_schema_versions:[1],files});
+  let titleScene;
   const originalCaches = Object.getOwnPropertyDescriptor(globalThis, "caches");
   t.after(() => originalCaches ? Object.defineProperty(globalThis,"caches",originalCaches) : delete globalThis.caches);
   Object.defineProperty(globalThis,"caches",{configurable:true,value:{
-    open:async () => ({match:async () => new Response(buildManifest)}),
+    open:async () => ({match:async url => new Response(
+      url.pathname === "/assets/scene/title.json" ? titleScene : buildManifest())}),
   }});
   const collision = await verifyBuildDictionaryCompatibility({
-    id, manifestHash:sha256(buildManifest), generation:{supported_dictionary_schema_versions:[1]},
+    id, manifestHash:sha256(buildManifest()), generation:{supported_dictionary_schema_versions:[1]},
   }, "https://client.test/", record);
   assert.equal(collision.kind, "deferred");
   assert.equal(collision.path, "./assets/custom/options.json");
   assert.equal(collision.diagnostic, "dictionary_managed_path_conflict");
+
+  const invalidPath = "./assets/.scene_generated/title.png";
+  titleScene = JSON.stringify({
+    version:2,scene:"title",asset_order:["ui.image.panel"],critical:[],prefetch:[],
+    assets:{bgm:{},se:{},background:{},animation:{},ui:{
+      image:{panel:{file:invalidPath,px:0,py:0,sx:1,sy:1,rotate:0}},
+      button:{},window:{},"toggle button":{},
+    }},
+  });
+  Object.assign(files.find(entry => entry.path === "./assets/scene/title.json"), metadata(titleScene));
+  const invalid = await verifyBuildDictionaryCompatibility({
+    id, manifestHash:sha256(buildManifest()), generation:{supported_dictionary_schema_versions:[1]},
+  }, "https://client.test/", record, {unavailableScenes:new Set(["assets/scene/scene_downloading.json"])});
+  assert.equal(invalid.kind, "deferred");
+  assert.equal(invalid.path, invalidPath);
+  assert.equal(invalid.diagnostic, "dictionary_scene_path_unavailable");
 });
 
 test("initial dictionary resume fetches only the recorded immutable manifest and checks its digest", async t => {

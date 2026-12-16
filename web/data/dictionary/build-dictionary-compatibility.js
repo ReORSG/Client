@@ -19,7 +19,7 @@ async function checkScene(bytes, name, candidate, previous) {
   if (!checked.ok) return incompatible(`assets/scene/${name}.json`, checked.error);
   const {paths, criticalBindings} = checked.value;
   for (const [path, extension, key] of paths) {
-    if (!path.startsWith("./assets/") || !await candidate.hasCanonicalAssetKey(key, extension))
+    if (key === null || !await candidate.hasCanonicalAssetKey(key, extension))
       return incompatible(path, "dictionary_scene_path_unavailable");
   }
   for (const binding of criticalBindings ?? []) {
