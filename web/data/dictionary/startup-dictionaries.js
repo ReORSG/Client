@@ -67,7 +67,8 @@ async function prepareDictionaries({
     return ok(null);
   } catch (error) {
     signal.throwIfAborted();
-    if (error.supportCode === STARTUP_DICTIONARY_BUILD_CHANGED) throw error;
+    if (error.supportCode === STARTUP_DICTIONARY_BUILD_CHANGED || error.reason === "dictionary_generation_changed")
+      throw error;
     if (networkOnly) {
       const repaired = await repairSavedDictionaryRelease({signal, onProgress, expectedBuild:activeBuild});
       signal.throwIfAborted();

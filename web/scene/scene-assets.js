@@ -150,7 +150,8 @@ export class SceneAssets {
       {active, localAssetSource:this.localAssetSource});
     if (epoch !== this.#dictionaryEpoch) {
       releaseRuntimeDictionary(dictionaries.get("hca"));
-      throw new Error("素材辞書の読込中に保存状態が変更されました。");
+      throw Object.assign(new Error("素材辞書の読込中に保存状態が変更されました。"),
+        {reason:"dictionary_generation_changed"});
     }
     releaseRuntimeDictionary(this.dictionaries.get("hca"));
     this.#dictionaryEpoch++;
