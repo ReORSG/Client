@@ -24,6 +24,7 @@
 | オンライン編成・強化 | Server 所持正本と編成 API の接続、Server 側 rank 検証、個別強化の採用範囲を確認します。 [UI-11〜16](../../Specifications/design/programming/ui_operation_findings.md) |
 | 肩書・BGMの追加採用 | 肩書を採用する場合の合成Character IDと配布辞書の対応、複数BGMから曲を明示選択する場合の登録名と切替条件のみ、追加判断が必要です。 [仕様の残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
 | ストーリー閲覧 | 出撃確定後の未読閲覧、終了・スキップ後の戦闘移行、中断時の先頭再開は確定済みです。既読の保存処理は存在します。起動ページ `AdvRedirectPage.html` の実HTML/JSに基づく `AdvPlayPagexxxxxx.html` へのローカル解決には、取込対象を増やさずに遷移先を供給できるかを利用者提供素材で照合する必要があります。照合が済むまで当該閲覧の起動・隔離・オフライン再生は未検証です。 [Client正本](../../Specifications/design/client/client.md#ストーリー閲覧) [IMP-09](../../Specifications/design/programming/undecided.md) |
+| 閲覧完了後の出撃復帰 | 起動時に完了済みの閲覧記録と編成を照合し、状態の再確認を提供します。ローカル保存正本が要求する出撃選択への復帰と明示取消は、専用の出撃パーティ選択Sceneの実名・開始操作・取消操作が確定待ちです。閲覧済みで開始未確定の記録を持つ利用者が対象です。専用Sceneの対応確定後、閲覧を再生せず、新しい操作要求で復帰・再選択できることを検証します。 [ストーリー既読フラグ](../../Specifications/design/client/local_asset_storage.md#ストーリー既読フラグ) [Quest画面](../../Specifications/design/client/quest_scene.md#初版の固定画面と論理action契約) |
 | Quest 分類・挑戦条件 | ストーリー4系列と通常Questの7桁IDの採番、端末タイムゾーンによる曜日判定、グランとチャレンジの同属性直前クリア判定、チャレンジの新規戦闘準備時の編成属性検証を実装しました。鍵を必要とする出撃は正式ItemIDとMasterでの解決契約の確認待ちです。クー館の個別QuestID割当は策定待ちで、残り時間の位置は実Scene照合待ちです。鍵の具体的入手経路は現行版では未採用です。騎士伝は保留対象です。 [Quest正本](../../Specifications/specification/game/quest.md) [QUEST-01](../../Specifications/design/programming/offline_remaining_issues.md) |
 
 ## 本番データまたは受入資料で確認する事項
