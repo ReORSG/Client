@@ -1,4 +1,4 @@
-import {assetPolicy, boundary, fail, ok, opfsDirectory} from "../../shared/io.js";
+import {assetPolicy, boundary, fail, ok, opfsDirectory, readBoundedBody} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {assetHash} from "../storage/asset-blob.js";
 import {verifyStoredAsset} from "../storage/asset-verification.js";
@@ -49,9 +49,13 @@ async function readDictionaryBytes(parts, signal) {
   if (!limit.ok) throw new Error(limit.error);
   if (file.size > limit.value) throw Object.assign(new Error("ストーリー用の素材辞書がサイズ上限を超えています。"),
     {supportCode:"STORY_DICTIONARY_FILE_TOO_LARGE", assetPath:storyStoragePath(parts)});
-  const bytes = await readStoryStorage(storyStoragePath(parts), () => file.arrayBuffer());
+  const path = storyStoragePath(parts);
+  const bytes = await readStoryStorage(path, () => readBoundedBody(new Response(file), file.size, undefined, signal));
   signal?.throwIfAborted();
-  return new Uint8Array(bytes);
+  if (!bytes.ok || bytes.value.byteLength !== file.size)
+    throw Object.assign(new Error("ストーリー用の素材辞書を保存時のサイズで読み込めません。"),
+      {supportCode:"STORY_ASSET_STORAGE_READ_FAILED", assetPath:path});
+  return bytes.value;
 }
 
 function verifiedDictionaryRecord(active) {
