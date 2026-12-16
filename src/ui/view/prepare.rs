@@ -6,7 +6,7 @@ use scene_logic::{
     document::{DocumentLayoutError, SceneDocument, ScrollGroupError},
     edit::{AssetRef, Kind},
     layout::{LayoutError, Node, SceneLayout},
-    loading::{Binding, Dependency, Plan, Priority, Readiness, Role, Stage},
+    loading::{Binding, Dependency, Plan, Priority, Role, Stage},
     scroll::membership_index,
     transition::{Controller, Identity, SceneName, Ticket},
 };
@@ -99,12 +99,7 @@ pub(super) fn report_readiness<'a>(
         plan.finish(&ticket, reference, Ok(()))
             .map_err(|_| "Invalid Scene readiness binding")?;
     }
-    let pending: BTreeSet<_> = plan
-        .resources()
-        .values()
-        .filter(|resource| resource.readiness != Readiness::Ready)
-        .flat_map(|resource| resource.uses.iter().map(|usage| usage.reference))
-        .collect();
+    let pending: BTreeSet<_> = plan.pending_required_references().collect();
     let missing = required
         .iter()
         .copied()
