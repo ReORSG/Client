@@ -757,7 +757,20 @@ function storyRecoveryEntryMessage(issue) {
       return "ストーリー用の素材辞書がサイズ上限を超えています。";
     case "story_dictionary_manifest_mismatch":
     case "story_dictionary_file_mismatch":
+    case "dictionary_identity_conflict":
+    case "dictionary_generation_file_mismatch":
       return "ストーリー用の素材辞書が有効な配布版の検証情報と一致しません。";
+    case "invalid_dictionary_manifest_utf8":
+    case "invalid_dictionary_utf8":
+    case "invalid_json":
+    case "invalid_dictionary_json":
+    case "invalid_dictionary_object":
+    case "invalid_dictionary_entry":
+    case "unexpected_dictionary_entry_fields":
+    case "invalid_dictionary_hash_group":
+    case "invalid_dictionary_path_choice":
+    case "invalid_or_duplicate_dictionary_path":
+      return "ストーリー用の素材辞書または配布目録の形式が不正です。素材辞書の配布データを修復してください。";
     default:
       return "ストーリーの起動ページを確認できません。素材の取り込み状態を確認してください。";
   }
