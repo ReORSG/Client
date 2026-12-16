@@ -21,7 +21,7 @@ game_logic = { package = "GameLogic", path = "GameLogic" }
 scene_logic = { path = "SceneLogic" }
 prost = "0.14"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["raw_value"] }
+serde_json = { version = "1", features = ["raw_value", "float_roundtrip"] }
 sha2 = { version = "=0.10.9", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

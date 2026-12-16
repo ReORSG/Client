@@ -110,6 +110,20 @@ fn viewport_and_nine_slice_keep_authored_geometry() {
 }
 
 #[test]
+fn window_crop_preserves_uv_just_below_a_pixel_half_tie() {
+    let input = scene_logic::json::parse_value(
+        r#"[{"width":100,"height":5},
+        {"file":"./assets/window/panel.png","alpha":"source","fill":"stretch",
+         "px":0,"py":0,"rotate":0,"sx":1,"sy":1,"slice_mode":"horizontal",
+         "size":{"width":200,"height":5},"slice":{"left":1,"right":1,"top":0,"bottom":0},
+         "uv":{"u0":0.19499999999999998,"v0":0,"u1":0.85,"v1":1}}]"#,
+    )
+    .unwrap();
+    let geometry = dispatch("windowGeometry", &input).unwrap();
+    assert_eq!(geometry["patches"][0]["u0"], 0.19);
+}
+
+#[test]
 fn scaled_window_reflows_patches_and_uses_the_same_extent_for_hit_testing() {
     use reorsg_client::presentation::render;
     let data = json!({"px":0,"py":0,"sx":2,"sy":0.5,"rotate":0,
