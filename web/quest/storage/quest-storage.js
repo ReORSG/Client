@@ -146,16 +146,17 @@ export function readQuestContinueQuote() {
 }
 
 export async function readQuestRecovery() {
-  const existing = await boundary(() => offlineTransaction(state => ({answer: state !== undefined})));
-  if (!existing.ok) return existing;
-  if (!existing.value) {
-    const checkpoint = await boundary(hasQuestCheckpoint);
-    if (!checkpoint.ok) return checkpoint;
-    if (!checkpoint.value) return ok({kind: "home"});
-  }
   const acquired = await acquireQuestLease();
   if (!acquired.ok) return acquired;
   try {
+    // A concurrent sortie can create both the economy state and the checkpoint.
+    const existing = await boundary(() => offlineTransaction(state => ({answer: state !== undefined})));
+    if (!existing.ok) return existing;
+    if (!existing.value) {
+      const checkpoint = await boundary(hasQuestCheckpoint);
+      if (!checkpoint.ok) return checkpoint;
+      if (!checkpoint.value) return ok({kind: "home"});
+    }
     return await acquired.value.recoveryState();
   } finally {
     await acquired.value.release();
