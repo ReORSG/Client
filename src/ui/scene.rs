@@ -1,8 +1,8 @@
 use scene_logic::transition::{Route as SharedRoute, RouteError, Transition as SharedTransition};
 use scene_logic::{
     document::{
-        AudioBindings, SceneDocument, TransitionBinding, TransitionBindingError, attached_text,
-        button_transitions,
+        AudioBindings, EffectBindingError, SceneDocument, TransitionBinding,
+        TransitionBindingError, attached_text, button_transitions, resolve_attached_effect,
     },
     edit::{AssetRef, Kind},
     layout::SceneLayout,
@@ -216,11 +216,14 @@ impl Scene {
     }
 
     fn unresolved_sound_effect(&self, entry: &Value) -> Option<String> {
-        let reference = entry.get("se")?;
-        match reference.as_str() {
-            Some(name) if self.assets.se.contains_key(name) => None,
-            Some(name) => Some(name.to_owned()),
-            None => Some(reference.to_string()),
+        match resolve_attached_effect(entry, |name| self.assets.se.get(name)) {
+            Ok(_) => None,
+            Err(EffectBindingError::UnknownName(name)) => Some(name.to_owned()),
+            Err(EffectBindingError::InvalidName) => Some(
+                entry["se"]
+                    .as_str()
+                    .map_or_else(|| entry["se"].to_string(), str::to_owned),
+            ),
         }
     }
 

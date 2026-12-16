@@ -62,6 +62,25 @@ test("Scene validation checks button and toggle images before loading", () => {
   toggle.state.extra = idle;
   assert.match(validate().error,/ui\.toggle button\.switch: expected off and on states/);
 });
+
+test("Scene preparation rejects malformed and unknown attached effects", () => {
+  const view = new core.SceneViewCore();
+  const image = {px:0,py:0,sx:1,sy:1,rotate:0,file:"./assets/panel.png"};
+  const scene = {version:2,scene:"home",asset_order:["ui.image.panel"],critical:[],prefetch:[],
+    assets:{bgm:{},se:{tap:{file:"./assets/tap.hca"}},background:{},animation:{},
+      ui:{image:{panel:image},button:{},"toggle button":{},window:{}}}};
+  try {
+    for (const [se, error] of [[undefined,undefined],["tap",undefined],
+      ["Tap","Unknown Scene SE"],["","Invalid Scene SE"],[null,"Invalid Scene SE"]]) {
+      image.se = se;
+      const result = JSON.parse(view.call("initialize", JSON.stringify([scene])));
+      assert.equal(result.error,error);
+      assert.equal(result.ok,error === undefined);
+    }
+  } finally {
+    view.free();
+  }
+});
 test("the title hides economy controls and Gacha entry waits for verified receipts", async t => {
   const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
   assert.doesNotMatch(html, /data-draw-action|data-gacha-code|id="offline-item-balances"/);
