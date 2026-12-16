@@ -2912,6 +2912,28 @@ test("normal Scene navigation uses the authored destination without a business b
   assert.deepEqual(requests, ["home", "edit_quest_formation", "edit_quest_formation"]);
 });
 
+test("Scene Action prevents unauthorized or duplicate authored transitions", () => {
+  const runtime = new core.SceneRuntimeCore();
+  const call = (method, ...args) => JSON.parse(runtime.call(method, JSON.stringify(args)));
+  try {
+    assert.equal(call("beginActivation", 1).ok, true);
+    assert.equal(call("beginAction", true).ok, true);
+    assert.equal(call("completeAction", true, false).error, "Controllerが画面遷移を許可していません");
+    assert.equal(call("jsonOwnsTransition").value, false);
+
+    assert.equal(call("beginAction", true).ok, true);
+    assert.equal(call("delegateAction").ok, true);
+    assert.equal(call("delegateAction").ok, false);
+    assert.equal(call("completeAction", true, true).value, false);
+    assert.equal(call("completeAction", true, true).ok, false);
+
+    assert.equal(call("beginAction", true).ok, true);
+    assert.equal(call("completeAction", false, true).value, false);
+    assert.equal(call("beginAction", true).ok, true);
+    assert.equal(call("completeAction", true, true).value, true);
+  } finally { runtime.free(); }
+});
+
 test("an authored Quest entry returns to its origin when the deadline expires after the battle Scene commit", async () => {
   const authorization = Symbol();
   const names = ["loading", "quest_battle", "quest_select", "result_quest"];
