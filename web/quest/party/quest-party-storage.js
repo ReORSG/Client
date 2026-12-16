@@ -31,13 +31,7 @@ async function synchronizePartyEdit(journal) {
   if (!names.ok) throw new Error(names.error);
   const bytes = new TextEncoder().encode(JSON.stringify(journal.party_payload));
   if (await digest(bytes) !== journal.party_sha256) throw new Error("復旧する編成の照合に失敗しました。");
-  const file = await readFile();
-  if (!file.ok) throw file.exception;
-  if (!file.value || !await assetMatches(file.value, bytes.byteLength, journal.party_sha256)) {
-    if (!file.value || await assetHash(file.value) !== journal.previous_sha256)
-      throw new Error("復旧対象と現在の編成が一致しません。保存データは保持されています。");
-    await synchronizeInitialQuestParties(journal.party_payload);
-  }
+  await synchronizeInitialQuestParties(journal.party_payload, journal.previous_sha256);
   await offlineTransaction((state, control) => {
     const epoch = deletionPolicy("guard", control, journal.generation);
     if (JSON.stringify(checkedEditJournal(state, epoch)) !== JSON.stringify(journal))
@@ -59,8 +53,8 @@ export function recoverQuestPartyEdit() {
   });
 }
 
-// The caller holds the economy and party locks until it clears the initialization journal.
-export async function synchronizeInitialQuestParties(payload) {
+// The caller holds the economy and party locks until it clears the journal.
+export async function synchronizeInitialQuestParties(payload, previousHash) {
   const saved = await readFile();
   if (!saved.ok) throw saved.exception;
   const bytes = new TextEncoder().encode(JSON.stringify(payload));
@@ -68,6 +62,12 @@ export async function synchronizeInitialQuestParties(payload) {
   if (saved.value && await assetMatches(saved.value, bytes.byteLength, hash)) return;
   await requireBuildWritesAllowed();
   const directory = await opfsDirectory(["settings"], true);
+  if (previousHash !== undefined) {
+    const latest = await readFile();
+    if (!latest.ok) throw latest.exception;
+    if (!latest.value || await assetHash(latest.value) !== previousHash)
+      throw new Error("復旧対象と現在の編成が一致しません。保存データは保持されています。");
+  }
   await writeFile(directory, FILE, bytes);
   const readback = await readFile();
   if (!readback.ok) throw readback.exception;
