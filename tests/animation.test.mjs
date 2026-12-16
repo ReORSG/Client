@@ -11,6 +11,7 @@ import {dictionaryPaths} from "../web/scene/scene-assets.js";
 import {AnimationDependencies, confirmAnimationFiles, decodeAnimation, describeDisplayModel} from "../web/graphics/animation-assets.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {confirmPlistSpriteFiles, decodePlistSprite} from "../web/graphics/atlas/plist-sprite.js";
+import {confirmCriticalSceneBindings} from "../web/scene/startup/critical-assets.js";
 
 test("batched affine composition exactly matches individual WASM calls", () => {
   let seed = 12345;
@@ -45,6 +46,16 @@ test("plist startup preflight checks the canonical external texture before decod
   };
   await assert.rejects(confirmPlistSpriteFiles(source, assets), {assetPath:"./assets/atlas/texture.png"});
   assert.deepEqual(lookups, ["atlas/Texture.PNG"]);
+  const opened = [];
+  const path = "./assets/atlas/texture.png";
+  const result = await confirmCriticalSceneBindings([
+    {ref:"ui.image.portrait", sources:[{source}]},
+    {ref:"ui.image.texture", sources:[{file:path}]},
+    {ref:"ui.image.invalid", sources:[{source:{...source, sprite:"missing"}}]},
+  ], {...assets, async file(file) { opened.push(file); }});
+  assert.deepEqual(opened, [path]);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /Unknown atlas sprite/);
   await assert.rejects(confirmPlistSpriteFiles(source, {
     ...assets,
     async canonicalAssetPath(path) {
