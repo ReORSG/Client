@@ -153,6 +153,13 @@ async function verifyStoryRecoveryTarget(active, target, parties, economy) {
     if (!quest.ok) return quest;
     const route = JSON.parse(catalog.require_quest_route(target.quest_id));
     if (!route.ok) return route;
+    const unlocked = JSON.parse(target.completed
+      ? catalog.story_quest_start_unlocked(economy, target.quest_id)
+      : catalog.story_quest_viewing_unlocked(economy, target.quest_id));
+    if (!unlocked.ok) return unlocked;
+    if (unlocked.value === false)
+      return {...fail("前の話のクリアを確認できないため、保存されたストーリー閲覧を復旧できません。"),
+        code:"QUEST_STORY_PREDECESSOR_UNCLEARED"};
     const party = parties === null ? ok({partyNeedsReview:true, hasPartyAlternatives:false})
       : await verifyStoryRecoveryParty(catalog, active, target, parties, economy);
     if (!party.ok || target.completed) return party;

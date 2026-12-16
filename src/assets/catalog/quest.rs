@@ -214,6 +214,16 @@ impl Catalog {
         Ok(story_quest_unlock(sources, flags, quest_id))
     }
 
+    pub fn story_quest_viewing_unlocked(
+        &self,
+        economy: &Value,
+        quest_id: u32,
+    ) -> Result<Option<bool>, String> {
+        let unlocked = self.story_quest_start_unlocked(economy, quest_id)?;
+        let progress = crate::quest::progress::ProgressStatus::from_economy(economy)?;
+        Ok(unlocked.map(|unlocked| unlocked || progress.story_unlock_all))
+    }
+
     pub fn revision_quest_status(&self) -> Value {
         self.revision_quests(false)
     }
