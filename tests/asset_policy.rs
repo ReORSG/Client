@@ -427,6 +427,20 @@ fn dependency_resolution_rejects_ambiguous_neighbor_folders() {
         json!("./assets/unit/textures/hero.png")
     );
 }
+
+#[test]
+fn dependency_resolution_checks_runtime_paths_before_adding_the_catalog_prefix() {
+    let valid_base = "./assets/animation/unit.ExportJson";
+    let reserved = json!("./assets/data/hero.png");
+    assert_eq!(
+        resolve("hero.png", valid_base, &[reserved]),
+        Err("Invalid dependency path")
+    );
+    assert_eq!(
+        resolve("hero.png", "./assets/data/unit.ExportJson", &[]),
+        Err("Invalid dependency path")
+    );
+}
 #[test]
 fn distribution_plan_separates_game_files_from_managed_assets() {
     let hash = "a".repeat(64);

@@ -32,11 +32,11 @@ pub(crate) struct DependencyResolver {
 
 impl DependencyResolver {
     pub(crate) fn new(base: &str, paths: BTreeSet<&str>) -> Result<Self, &'static str> {
-        let base = scoped_path(asset_path(base)?);
+        let base = scoped_path(asset_path(base, PathUse::Runtime)?);
         let mut seen = BTreeSet::new();
         let mut by_filename = HashMap::<String, Vec<String>>::new();
         for path in paths {
-            let asset = asset_path(path)?;
+            let asset = asset_path(path, PathUse::Runtime)?;
             let key = asset.key().into_owned();
             let filename = key.rsplit('/').next().unwrap_or_default().to_owned();
             if !seen.insert(key) {
@@ -75,9 +75,10 @@ impl DependencyResolver {
             .get(&filename)
             .into_iter()
             .flatten()
-            .map(|path| asset_path(path))
+            .map(|path| asset_path(path, PathUse::Authoring))
             .collect::<Result<Vec<_>, _>>()?;
-        let catalog = Catalog::new(asset_path(&self.base)?, paths).map_err(dependency_error)?;
+        let catalog = Catalog::new(asset_path(&self.base, PathUse::Authoring)?, paths)
+            .map_err(dependency_error)?;
         match catalog.resolve(reference).map_err(dependency_error)? {
             Some(path) => {
                 let relative = path
@@ -96,8 +97,8 @@ fn scoped_path(path: AssetPath<'_>) -> String {
     format!("./assets/{CATALOG_ROOT}{}", path.relative())
 }
 
-fn asset_path(path: &str) -> Result<AssetPath<'_>, &'static str> {
-    AssetPath::new(path, PathUse::Authoring).map_err(|_| "Invalid dependency path")
+fn asset_path(path: &str, usage: PathUse) -> Result<AssetPath<'_>, &'static str> {
+    AssetPath::new(path, usage).map_err(|_| "Invalid dependency path")
 }
 
 fn dependency_error(error: ExportError) -> &'static str {
