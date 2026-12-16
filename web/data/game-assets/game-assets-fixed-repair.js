@@ -50,7 +50,7 @@ export async function repairFixedFeatureFiles(wasm, build, {
       if (!await isActiveBuildWritable(build)) return fail("使用中のBuildが変更されました。");
       const path = entry.path.slice(2);
       const url = new URL(path, baseUrl);
-      const cached = await verifyCachedStaticFile(cache, url, entry, "game_assets");
+      const cached = await verifyCachedStaticFile(cache, url, entry, "game_assets", {signal});
       let verified = cached;
       if (!cached.ok) {
         const received = await readFixedBuildEntry(build, entry, signal, baseUrl);
@@ -73,13 +73,15 @@ export async function repairFixedFeatureFiles(wasm, build, {
       const parts = buildStorageParts(build.id, path);
       const operationId = await allocateLocalId("operation_id");
       const saved = await trackDestinationWrites(operationId, ["./" + parts.join("/")], () =>
-        storeStaticFile(parts, verified.value, entry, "game_assets"));
+        storeStaticFile(parts, verified.value, entry, "game_assets", signal));
+      signal?.throwIfAborted();
       if (!saved.ok) return saved;
       if (!cached.ok) {
         await cacheStaticFile(cache, url, saved.value, "application/json");
-        const readback = await verifyCachedStaticFile(cache, url, entry, "game_assets");
+        const readback = await verifyCachedStaticFile(cache, url, entry, "game_assets", {signal});
         if (!readback.ok) return readback;
       }
+      signal?.throwIfAborted();
       Object.assign(files, decodedFiles);
       return ok(null);
     });
@@ -88,5 +90,6 @@ export async function repairFixedFeatureFiles(wasm, build, {
     if (!outcome.ok) remaining.push({...outcome, path:entry.path});
     onProgress(task, ++completed, total);
   }
+  signal?.throwIfAborted();
   return remaining;
 }
