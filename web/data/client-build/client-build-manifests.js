@@ -55,16 +55,16 @@ export async function readRepairClientBuild(activeBuild, scope, signal) {
   if (activeBuild.cacheName) {
     const active = await verifiedFixedClientBuild(activeBuild, signal, "cache", (_path, limit) =>
       readCachedFixedManifest(activeBuild.cacheName, scope, limit, signal, "active_manifest_missing"));
-    if (active.ok) return active;
+    if (active.ok || active.kind === "storage_full") return active;
   }
   const cached = await readFixedClientBuild(activeBuild, signal, scope);
-  if (cached.ok) return cached;
+  if (cached.ok || cached.kind === "storage_full") return cached;
   const stored = await verifiedFixedClientBuild(activeBuild, signal, "opfs", async (_path, limit) => {
     const file = await readOpfsFileIfPresent(buildStorageParts(activeBuild.id, staticManifestPath));
     if (!file) return missingData("manifest", staticManifestPath, "fixed_build_manifest_missing");
     return readBoundedBody(new Response(file), limit, undefined, signal);
   });
-  return stored.ok ? stored : readFixedClientBuild(activeBuild, signal);
+  return stored.ok || stored.kind === "storage_full" ? stored : readFixedClientBuild(activeBuild, signal);
 }
 
 async function verifiedFixedClientBuild(activeBuild, signal, source, readManifest) {

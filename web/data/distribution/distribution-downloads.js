@@ -15,6 +15,7 @@ export async function restoreActiveManifestFile(build, path, bytes, signal) {
     return file ? verifiedBytes(file, entry, "manifest") : null;
   });
   signal?.throwIfAborted();
+  if (stored.kind === "storage_full") throw stored.exception;
   if (stored.ok && stored.value?.ok) return ok(null);
   return storeStaticFile(parts, bytes, entry, "manifest", signal);
 }

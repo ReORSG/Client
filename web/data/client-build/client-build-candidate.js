@@ -26,6 +26,7 @@ async function retainOrCacheManifest(cache, url, candidate, entry, repairActive,
       return verifyCachedStaticResponse(response, entry, "manifest", signal);
     });
     signal?.throwIfAborted();
+    if (existing.kind === "storage_full") throw existing.exception;
     if (existing.ok && existing.value?.ok) return existing.value;
   }
   await cacheDistributionManifest(cache, url, candidate.bytes, entry.sha256);
