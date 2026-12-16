@@ -16,7 +16,7 @@ export async function confirmCriticalSceneFiles(scene, assets, signal) {
   return confirmCriticalSceneBindings(bindings.value, assets, signal);
 }
 
-export async function confirmCriticalSceneBindings(bindings, assets, signal) {
+export function createCriticalSceneFileCheck(assets, signal) {
   const confirmedFiles = new Map();
   const checks = {
     bytes: assets.bytes?.bind(assets),
@@ -29,6 +29,14 @@ export async function confirmCriticalSceneBindings(bindings, assets, signal) {
       return confirmedFiles.get(path);
     },
   };
+  return bindings => confirmBindings(bindings, checks, signal);
+}
+
+export function confirmCriticalSceneBindings(bindings, assets, signal) {
+  return createCriticalSceneFileCheck(assets, signal)(bindings);
+}
+
+async function confirmBindings(bindings, checks, signal) {
   for (const {ref, animation, sources} of bindings) {
     signal?.throwIfAborted();
     try {

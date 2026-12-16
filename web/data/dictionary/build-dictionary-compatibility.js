@@ -1,6 +1,6 @@
 import {assetPathKeys, assetPolicy, fail, fetchBytes, ok} from "../../shared/io.js";
 import {SceneAssets} from "../../scene/scene-assets.js";
-import {confirmCriticalSceneBindings} from "../../scene/startup/critical-assets.js";
+import {createCriticalSceneFileCheck} from "../../scene/startup/critical-assets.js";
 import {staticInventory, verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";
 import {isOptionalScene} from "../distribution/distribution-plan.js";
 
@@ -22,10 +22,14 @@ async function checkScene(bytes, name, candidate, previous) {
     if (key === null || !await candidate.hasCanonicalAssetKey(key, extension))
       return incompatible(path, "dictionary_scene_path_unavailable");
   }
-  for (const binding of criticalBindings ?? []) {
-    if (!(await confirmCriticalSceneBindings([binding], previous)).ok) continue;
-    const result = await confirmCriticalSceneBindings([binding], candidate);
-    if (!result.ok) return incompatible(result.path, "dictionary_critical_asset_lost");
+  if (criticalBindings?.length) {
+    const confirmPrevious = createCriticalSceneFileCheck(previous);
+    const confirmCandidate = createCriticalSceneFileCheck(candidate);
+    for (const binding of criticalBindings) {
+      if (!(await confirmPrevious([binding])).ok) continue;
+      const result = await confirmCandidate([binding]);
+      if (!result.ok) return incompatible(result.path, "dictionary_critical_asset_lost");
+    }
   }
   return ok(null);
 }
