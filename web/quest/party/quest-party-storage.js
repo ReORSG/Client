@@ -105,8 +105,18 @@ export async function readSavedQuestPlacementText() {
 async function readPlacementText(file) {
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
-  if (file.size > limit.value) return fail("quest_party_collection_too_large");
-  return ok(new TextDecoder("utf-8", {fatal:true}).decode(await file.arrayBuffer()));
+  const path = "./settings/" + FILE;
+  if (file.size > limit.value)
+    return {...fail("保存したクエスト編成がサイズ上限を超えています。"), path,
+      code:"QUEST_PARTY_INVALID", diagnostic:"quest_party_collection_too_large"};
+  const read = await boundary(() => file.arrayBuffer());
+  if (!read.ok) return {...read, exception:read.exception, path, diagnostic:"quest_party_file_unreadable"};
+  try {
+    return ok(new TextDecoder("utf-8", {fatal:true}).decode(read.value));
+  } catch (exception) {
+    return {...fail("保存したクエスト編成の UTF-8 が不正です。"), path, exception,
+      code:"QUEST_PARTY_INVALID", diagnostic:"invalid_utf8"};
+  }
 }
 
 // Validators use the currently verified GameAssets; missing masters are never empty equipment.
