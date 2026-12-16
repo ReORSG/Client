@@ -3,11 +3,53 @@ import {assetPolicy, boundary, digest, fail, ok, opfsDirectory, writeFile} from 
 import {rustCore} from "../../shared/rust-core.js";
 import {assetHash, assetMatches} from "../../data/storage/asset-blob.js";
 
-import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, deletionPolicy, generation, guardedWrite,
+import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, QUEST_RUN_LOCK, deletionPolicy, generation, guardedWrite,
   offlineTransaction, requireBuildWritesAllowed, withLocks} from "../../data/storage/offline-store.js";
 
 const FILE = "quest_party.json";
 const BACKUP_FILE = "previous.json";
+const PARTY_EDIT_LOCKS = [QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_LOCK, ...ASSET_STORAGE_WRITE_LOCKS];
+const PARTY_EDIT_RECOVERY = {questPartyEditRecovery:true};
+
+function checkedEditJournal(state, epoch) {
+  if (state?.quest_party_edit_pending == null) return null;
+  const checked = JSON.parse(rustCore().validate_quest_party_edit_journal(JSON.stringify(state), JSON.stringify(epoch)));
+  if (!checked.ok) throw new Error(checked.error);
+  return checked.value;
+}
+
+async function synchronizePartyEdit(journal) {
+  const names = verifySavedPlacementNames(journal.party_payload);
+  if (!names.ok) throw new Error(names.error);
+  const bytes = new TextEncoder().encode(JSON.stringify(journal.party_payload));
+  if (await digest(bytes) !== journal.party_sha256) throw new Error("復旧する編成の照合に失敗しました。");
+  const file = await readFile();
+  if (!file.ok) throw new Error(file.error);
+  if (!file.value || !await assetMatches(file.value, bytes.byteLength, journal.party_sha256)) {
+    if (!file.value || await assetHash(file.value) !== journal.previous_sha256)
+      throw new Error("復旧対象と現在の編成が一致しません。保存データは保持されています。");
+    await synchronizeInitialQuestParties(journal.party_payload);
+  }
+  await offlineTransaction((state, control) => {
+    const epoch = deletionPolicy("guard", control, journal.generation);
+    if (JSON.stringify(checkedEditJournal(state, epoch)) !== JSON.stringify(journal))
+      throw new Error("編成の復旧記録が変更されました。");
+    delete state.quest_party_edit_pending;
+    return {state};
+  }, true, PARTY_EDIT_RECOVERY);
+}
+
+export function recoverQuestPartyEdit() {
+  const read = () => offlineTransaction((state, control) => ({answer:state?.quest_party_edit_pending == null ? null
+    : checkedEditJournal(state, deletionPolicy("guard", control, null))}), false, {initialOwnershipRecovery:true});
+  return boundary(async () => {
+    if (!await read()) return;
+    await withLocks(PARTY_EDIT_LOCKS, async () => {
+      const journal = await read();
+      if (journal) await synchronizePartyEdit(journal);
+    });
+  });
+}
 
 // The caller holds the economy and party locks until it clears the initialization journal.
 export async function synchronizeInitialQuestParties(payload) {
@@ -68,16 +110,18 @@ export class QuestPartyStorage {
   #validateCollectionChanges;
   #projectPlacement;
   #validatePlacementChanges;
+  #preparePlacementAndEquipment;
   #edit = null;
   #replacement = null;
   constructor(validate, catalogRevision = () => null, validateCollection = null, validateCollectionChanges = null,
-    projectPlacement = null, validatePlacementChanges = null) {
+    projectPlacement = null, validatePlacementChanges = null, preparePlacementAndEquipment = null) {
     this.#validate = validate;
     this.#catalogRevision = catalogRevision;
     this.#validateCollection = validateCollection;
     this.#validateCollectionChanges = validateCollectionChanges;
     this.#projectPlacement = projectPlacement;
     this.#validatePlacementChanges = validatePlacementChanges;
+    this.#preparePlacementAndEquipment = preparePlacementAndEquipment;
   }
 
   async #locked(work, epoch) {
@@ -119,6 +163,8 @@ export class QuestPartyStorage {
     if (!saved.ok || saved.value === null) return saved;
     const state = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, expectedGeneration);
+      if (state?.quest_party_edit_pending != null)
+        throw new Error("未完了のクエスト編成保存を復旧してください。");
       return {answer:state};
     }, false, {existingOnly:true});
     const projected = await this.#projectPlacement(saved.value, state, partyId, {storageLocked:true, expectedRevisions});
@@ -129,9 +175,9 @@ export class QuestPartyStorage {
     return projected;
   }
 
-  async saveCollection(parties, expectedRevision, replacementToken = null, editToken = null) {
+  async saveCollection(parties, expectedRevision, replacementToken = null, editToken = null, equipmentEdits = []) {
     if (this.#projectPlacement && this.#validatePlacementChanges && replacementToken === null)
-      return this.#savePlacements(parties, expectedRevision, editToken);
+      return this.#savePlacements(parties, expectedRevision, editToken, equipmentEdits);
     if (this.#projectPlacement) return fail("現在の編成形式に対応した編集保存を利用できません。元の編成は保持されます。");
     if (!this.#validateCollectionChanges || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0 ||
         expectedRevision >= Number.MAX_SAFE_INTEGER) return fail("編成Revisionが不正です。");
@@ -224,9 +270,10 @@ export class QuestPartyStorage {
     return result.ok ? result.value : result;
   }
 
-  async #savePlacements(parties, expectedRevision, token) {
+  async #savePlacements(parties, expectedRevision, token, equipmentEdits) {
     const edit = this.#edit;
     if (!edit || token !== edit.token || expectedRevision !== edit.revision) return conflict();
+    if (equipmentEdits.length && !this.#preparePlacementAndEquipment) return fail("装備を保存できません。");
     const currentEdit = () => this.#edit === edit && this.#catalogRevision() === edit.catalog;
     return this.#saveLocked(edit.epoch, currentEdit, async () => {
       const previous = await readFile();
@@ -236,7 +283,8 @@ export class QuestPartyStorage {
       if (!text.ok) return text;
       const state = await offlineTransaction((state, control) => {
         deletionPolicy("guard", control, edit.epoch);
-        if (state?.quest_entry_pending != null || state?.story_defeat_decline_pending != null)
+        if (state?.quest_entry_pending != null || state?.story_defeat_decline_pending != null ||
+            state?.quest_party_edit_pending != null)
           throw new Error("未完了のクエスト保存を復旧してください。");
         return {answer:state};
       }, false, {existingOnly:true});
@@ -251,11 +299,38 @@ export class QuestPartyStorage {
       if (!proposed.ok) return proposed;
       const names = verifySavedPlacementNames(proposed.value);
       if (!names.ok) return names;
-      const saved = await this.#commit(proposed.value, previous.value, currentEdit, validate);
-      if (saved.ok && this.#edit === edit) this.#edit = {...edit, revision:saved.value.revision};
+      const saved = equipmentEdits.length ? await this.#commitEquipment(proposed.value,
+        previous.value, text.value, state, expected, currentEdit, edit.epoch, equipmentEdits)
+        : await this.#commit(proposed.value, previous.value, currentEdit, validate);
+      if (saved.ok && this.#edit === edit) this.#edit = {...edit, revision:saved.value.revision,
+        settingsRevision:saved.settingsRevision ?? edit.settingsRevision};
       else if (saved.kind === "recovery_required" && this.#edit === edit) this.#edit = null;
       return saved;
-    });
+    }, equipmentEdits.length ? PARTY_EDIT_LOCKS : undefined);
+  }
+
+  async #commitEquipment(proposed, previousFile, previous, state, expected, currentEdit, epoch, edits) {
+    const prepared = this.#preparePlacementAndEquipment(previous, JSON.stringify(proposed), state, expected, edits);
+    if (!prepared.ok) return prepared;
+    const {party_payload, economy} = prepared.value;
+    const journal = {
+      generation:epoch, previous_revision:expected.party_revision,
+      owned_unit_settings_revision:economy.owned_unit_settings_revision,
+      previous_sha256:await assetHash(previousFile),
+      party_sha256:await digest(new TextEncoder().encode(JSON.stringify(party_payload))),
+      party_payload,
+    };
+    if (!currentEdit()) return conflict();
+    const committed = await offlineTransaction((current, control) => {
+      deletionPolicy("guard", control, epoch);
+      if (!currentEdit() || JSON.stringify(current) !== JSON.stringify(state)) return {answer:conflict()};
+      const next = {...economy, quest_party_edit_pending:journal};
+      return {state:next, answer:ok(checkedEditJournal(next, epoch))};
+    }, true);
+    if (!committed.ok) return committed;
+    const synced = await boundary(() => synchronizePartyEdit(committed.value));
+    return synced.ok ? {...ok(party_payload), settingsRevision:journal.owned_unit_settings_revision}
+      : {...synced, kind:"recovery_required"};
   }
 
   async snapshot() {
@@ -350,11 +425,12 @@ export class QuestPartyStorage {
     });
   }
 
-  async #saveLocked(epoch, currentEdit, save) {
+  async #saveLocked(epoch, currentEdit, save, locks) {
     const observed = await boundary(generation);
     if (!observed.ok) return observed;
     if (observed.value !== epoch || !currentEdit()) return conflict();
-    const saved = await this.#locked(() => currentEdit() ? save() : conflict(), epoch);
+    const work = () => currentEdit() ? save() : conflict();
+    const saved = await (locks ? guardedWrite(epoch, work, locks) : this.#locked(work, epoch));
     if (saved.ok || saved.code === "QUEST_PARTY_CONFLICT" || saved.kind === "recovery_required") return saved;
     const current = await boundary(generation);
     return current.ok && current.value !== epoch ? conflict() : saved;

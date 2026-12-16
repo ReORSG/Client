@@ -5,6 +5,7 @@ import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js"
 import {beginAssetWriterRecovery} from "../storage/asset-writer-state.js";
 import {pendingRecoveryImports, recoverInterruptedImports} from "../storage/recovery-import-journal.js";
 import {clearAcknowledgedStoryRecovery, observeSavedKuuAccess, recoverInitialOwnership} from "../../economy/offline-economy.js";
+import {recoverQuestPartyEdit} from "../../quest/party/quest-party-storage.js";
 
 async function observeKuuAccess() {
   const kuuAccess = await observeSavedKuuAccess();
@@ -29,6 +30,9 @@ export async function prepareStartupLocalAssets() {
   if (!checked.ok) return {...checked,
     startupCode:"LOCAL_ASSET_RECOVERY_FAILED",
     startupMessage:"ブラウザーの保存領域を開けませんでした。ページを再読み込みしてください。"};
+  const party = await recoverQuestPartyEdit();
+  if (!party.ok) return {...party, startupCode:"QUEST_PARTY_EDIT_RECOVERY_FAILED",
+    startupMessage:"クエスト編成の保存を復旧できませんでした。"};
   const economy = await recoverInitialOwnership();
   if (["OFFLINE_PROGRESS_INCOMPATIBLE", "OFFLINE_ECONOMY_STATE_MISSING"].includes(economy.code)) return {...economy,
     startupCode:economy.code,

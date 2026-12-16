@@ -1,12 +1,42 @@
 use super::party::{SLOT_COUNT, validate_abilities};
 use super::party_storage::{
     PlacementRevisions, SavedPlacementCollection, UNIT_SETTINGS_REVISION, owned_unit_settings,
+    owned_unit_settings_revision,
 };
 use crate::assets::game_assets::Sources;
 use crate::serialization::value::{incrementable_safe_u64, positive_safe_u64};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PartyEditJournal {
+    generation: u64,
+    previous_revision: u64,
+    owned_unit_settings_revision: u64,
+    previous_sha256: String,
+    party_sha256: String,
+    party_payload: Value,
+}
+
+pub fn validate_party_edit_journal(economy: &Value, generation: u64) -> Result<Value, String> {
+    const INVALID: &str = "クエスト編成の復旧記録が不正です。";
+    let journal = &economy["quest_party_edit_pending"];
+    let record = PartyEditJournal::deserialize(journal).map_err(|_| INVALID)?;
+    let party = SavedPlacementCollection::parse(&record.party_payload.to_string())?;
+    if record.generation != generation
+        || owned_unit_settings_revision(economy)? != record.owned_unit_settings_revision
+        || record.previous_revision == 0
+        || record.previous_revision.checked_add(1) != Some(party.revision)
+        || !crate::assets::browser_policy::hash(&json!(record.previous_sha256))
+        || !crate::assets::browser_policy::hash(&json!(record.party_sha256))
+    {
+        return Err(INVALID.into());
+    }
+    owned_unit_settings(economy)?;
+    Ok(journal.clone())
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
