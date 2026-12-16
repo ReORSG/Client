@@ -105,7 +105,7 @@ impl SavedPlacementCollection {
         economy: &Value,
     ) -> Result<bool, &'static str> {
         let owned = owned_party_characters(economy)?;
-        owned_unit_settings(economy)?;
+        let settings = read_owned_unit_settings(economy)?;
         Ok(self.parties.iter().any(|party| {
             let mut base_ids = BTreeSet::new();
             party.party_id == party_id
@@ -113,6 +113,10 @@ impl SavedPlacementCollection {
                 && party.members.iter().all(|member| {
                     owned.get(&member.owned_instance_id) == Some(&member.character_id)
                         && base_ids.insert(base_character_id(member.character_id))
+                        && settings[&member.owned_instance_id]
+                            .follower_owned_instance_ids
+                            .iter()
+                            .all(|id| *id == 0 || owned.contains_key(id))
                 })
         }))
     }
@@ -145,7 +149,7 @@ impl SavedPlacementCollection {
         self.project_party(
             party,
             &owned_party_characters(economy)?,
-            &owned_unit_settings(economy)?,
+            &read_owned_unit_settings(economy)?,
             sources,
             ranks,
         )
@@ -158,7 +162,7 @@ impl SavedPlacementCollection {
         ranks: &BTreeMap<u32, u8>,
     ) -> Result<Vec<u32>, String> {
         let owned = owned_party_characters(economy)?;
-        let settings = owned_unit_settings(economy)?;
+        let settings = read_owned_unit_settings(economy)?;
         Ok(self
             .parties
             .iter()
@@ -225,7 +229,7 @@ impl SavedPlacementCollection {
         party_id: Option<u32>,
         economy: &Value,
     ) -> Result<BTreeSet<u32>, String> {
-        let settings = owned_unit_settings(economy)?;
+        let settings = read_owned_unit_settings(economy)?;
         let mut instances = BTreeSet::new();
         for member in self
             .parties
@@ -358,33 +362,50 @@ pub struct OwnedUnitSettings {
 pub fn owned_unit_settings(
     economy: &Value,
 ) -> Result<BTreeMap<u64, OwnedUnitSettings>, &'static str> {
+    let settings = read_owned_unit_settings(economy)?;
+    if settings.values().any(|unit| {
+        unit.follower_owned_instance_ids
+            .iter()
+            .any(|id| *id != 0 && !settings.contains_key(id))
+    }) {
+        return Err(INVALID_UNIT_SETTINGS);
+    }
+    Ok(settings)
+}
+
+const INVALID_UNIT_SETTINGS: &str = "所持個体の設定データが不正です。";
+
+fn read_owned_unit_settings(
+    economy: &Value,
+) -> Result<BTreeMap<u64, OwnedUnitSettings>, &'static str> {
     use crate::serialization::value::{MAX_SAFE_INTEGER, positive_safe_u64};
-    const INVALID_SETTINGS: &str = "所持個体の設定データが不正です。";
     owned_unit_settings_revision(economy)?;
     let inventory = super::storage::owned_inventory(economy)?
         .as_array()
-        .ok_or(INVALID_SETTINGS)?;
+        .ok_or(INVALID_UNIT_SETTINGS)?;
     let owned: BTreeSet<_> = inventory
         .iter()
         .filter_map(|slot| positive_safe_u64(&slot["owned_instance_id"]))
         .collect();
     let raw = economy["owned_unit_settings"]
         .as_object()
-        .ok_or(INVALID_SETTINGS)?;
+        .ok_or(INVALID_UNIT_SETTINGS)?;
     if raw.len() != owned.len() {
-        return Err(INVALID_SETTINGS);
+        return Err(INVALID_UNIT_SETTINGS);
     }
     let mut settings = BTreeMap::new();
     for instance in &owned {
-        let value = raw.get(&instance.to_string()).ok_or(INVALID_SETTINGS)?;
+        let value = raw
+            .get(&instance.to_string())
+            .ok_or(INVALID_UNIT_SETTINGS)?;
         let entry = <OwnedUnitSettings as serde::Deserialize>::deserialize(value)
-            .map_err(|_| INVALID_SETTINGS)?;
+            .map_err(|_| INVALID_UNIT_SETTINGS)?;
         if entry
             .follower_owned_instance_ids
             .iter()
-            .any(|id| *id > MAX_SAFE_INTEGER || (*id != 0 && !owned.contains(id)))
+            .any(|id| *id > MAX_SAFE_INTEGER)
         {
-            return Err(INVALID_SETTINGS);
+            return Err(INVALID_UNIT_SETTINGS);
         }
         settings.insert(*instance, entry);
     }

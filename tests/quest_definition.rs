@@ -163,6 +163,24 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let mut invalid_settings = prepared.economy.clone();
     invalid_settings["owned_unit_settings"]["1"]["follower_owned_instance_ids"] = json!([0, 99]);
     assert!(verify_initial_party_journal(&invalid_settings, &prepared.party_payload).is_err());
+    let mut placements_with_alternative = prepared.party_payload.clone();
+    placements_with_alternative["parties"][0]["members"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|member| member["owned_instance_id"] != 1);
+    let placements_with_alternative =
+        SavedPlacementCollection::parse(&placements_with_alternative.to_string()).unwrap();
+    assert_eq!(
+        placements_with_alternative
+            .available_ids(&invalid_settings, &initial_sources, &ranks)
+            .unwrap(),
+        vec![1]
+    );
+    assert!(
+        placements_with_alternative
+            .project(2, &invalid_settings, &initial_sources, &ranks)
+            .is_err()
+    );
     invalid_settings["owned_unit_settings"]["1"] = Value::Null;
     assert!(verify_initial_party_journal(&invalid_settings, &prepared.party_payload).is_err());
     assert!(
