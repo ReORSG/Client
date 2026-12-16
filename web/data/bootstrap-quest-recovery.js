@@ -191,7 +191,8 @@ async function verifyStoryRecoveryTarget(active, target, parties, economy) {
     const entryIssue = /^[a-z][a-z0-9_]{0,63}$/i.test(issue) ? issue : "story_entry_verification_failed";
     reportError("STORY_RECOVERY_ENTRY_UNVERIFIED", {
       component:"quest", operation:"verify_story_recovery_entry",
-      detail:{diagnostic:entryIssue.toLowerCase(), quest_id:target.quest_id}, exception:entry.exception,
+      detail:{diagnostic:entryIssue.toLowerCase(), quest_id:target.quest_id, path:entry.exception?.assetPath},
+      exception:entry.exception,
     });
     return ok({...party.value, entryIssue});
   } finally {

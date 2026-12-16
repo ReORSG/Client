@@ -7,22 +7,26 @@ import {isActiveBuildWritable, selectedClientBuild} from "../client-build/client
 import {FILENAME, GENERATIONS_PATH} from "./dictionary-generation-files.js";
 import {manifestName} from "./dictionary-release.js";
 
-async function readStoryStorage(read) {
+async function readStoryStorage(path, read) {
   try {
     return await read();
   } catch (error) {
     if (error.name === "TypeMismatchError")
       throw Object.assign(new Error("ストーリー用の保存先がファイルまたはフォルダーの構成と一致しません。", {cause:error}),
-        {supportCode:"STORY_ASSET_STORAGE_PATH_INVALID"});
+        {supportCode:"STORY_ASSET_STORAGE_PATH_INVALID", assetPath:path});
     if (["NotAllowedError", "NotReadableError", "SecurityError"].includes(error.name))
       throw Object.assign(new Error("ストーリー用のファイルを保存領域から読み込めません。", {cause:error}),
-        {supportCode:"STORY_ASSET_STORAGE_READ_FAILED"});
+        {supportCode:"STORY_ASSET_STORAGE_READ_FAILED", assetPath:path});
     throw error;
   }
 }
 
 function readStoryFile(parts) {
-  return readStoryStorage(() => readOpfsFileIfPresent(parts));
+  return readStoryStorage(storyStoragePath(parts), () => readOpfsFileIfPresent(parts));
+}
+
+function storyStoragePath(parts) {
+  return `./${parts.join("/")}`;
 }
 
 async function readDictionaryBytes(parts, signal) {
@@ -30,12 +34,12 @@ async function readDictionaryBytes(parts, signal) {
   const file = await readStoryFile(parts);
   signal?.throwIfAborted();
   if (!file) throw Object.assign(new Error("ストーリー用の素材辞書のファイルが保存されていません。"),
-    {supportCode:"STORY_DICTIONARY_FILE_MISSING"});
+    {supportCode:"STORY_DICTIONARY_FILE_MISSING", assetPath:storyStoragePath(parts)});
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) throw new Error(limit.error);
   if (file.size > limit.value) throw Object.assign(new Error("ストーリー用の素材辞書がサイズ上限を超えています。"),
-    {supportCode:"STORY_DICTIONARY_FILE_TOO_LARGE"});
-  const bytes = await readStoryStorage(() => file.arrayBuffer());
+    {supportCode:"STORY_DICTIONARY_FILE_TOO_LARGE", assetPath:storyStoragePath(parts)});
+  const bytes = await readStoryStorage(storyStoragePath(parts), () => file.arrayBuffer());
   signal?.throwIfAborted();
   return new Uint8Array(bytes);
 }
@@ -132,7 +136,7 @@ export async function withVerifiedStoryAsset({basename, extension, approvedPaths
         });
         signal?.throwIfAborted();
         const saved = await readStoryFile(path.slice(2).split("/"));
-        if (!saved || !await readStoryStorage(() => assetMatches(saved, file.size, hash, signal)))
+        if (!saved || !await readStoryStorage(path, () => assetMatches(saved, file.size, hash, signal)))
           return {...fail("確認中に保存済みのストーリー素材が変更されました。"),
             code:"STORY_ASSET_CHANGED", path};
         await currentPath();
@@ -148,5 +152,7 @@ export async function withVerifiedStoryAsset({basename, extension, approvedPaths
   // Import workers can hold the I/O lock in shared mode while their owner writes.
   const attempt = await boundary(() => navigator.locks.request("asset-storage-owner", readLock, () =>
     navigator.locks.request("asset-storage-io", readLock, prepare)));
-  return attempt.ok ? attempt.value : attempt;
+  if (attempt.ok) return attempt.value;
+  if (attempt.exception?.assetPath) attempt.path = attempt.exception.assetPath;
+  return attempt;
 }
