@@ -56,7 +56,9 @@ export async function readRuntimeDictionary(readFile, extension, {optional = fal
       audio:null};
   }
   catch(error){
-    throw Object.assign(new Error("素材辞書の内容が不正です: " + assetPath + "（" + error.message + "）",
-      {cause: error}), {supportCode:"ASSET_DICTIONARY_INVALID", assetPath});
+    const unreadable = error.supportCode === "ASSET_DICTIONARY_READ_FAILED";
+    const message = unreadable ? "素材辞書を読み込めません: " : "素材辞書の内容が不正です: ";
+    throw Object.assign(new Error(message + assetPath + "（" + error.message + "）", {cause:error}),
+      {supportCode:unreadable ? error.supportCode : "ASSET_DICTIONARY_INVALID", assetPath});
   }
 }

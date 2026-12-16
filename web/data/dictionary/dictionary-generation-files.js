@@ -1,4 +1,4 @@
-import {assetPolicy, digest, writeFile} from "../../shared/io.js";
+import {assetPolicy, boundary, digest, writeFile} from "../../shared/io.js";
 
 export const EXTENSIONS = ["png", "jpg", "hca", "usm", "plist", "ExportJson"];
 export const FILENAME = "assets_dict.json";
@@ -9,7 +9,10 @@ export async function dictionaryText(file, expected) {
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok || file.size > limit.value) throw new Error("AssetDictionary exceeds the JSON size limit");
   if (expected?.size_bytes !== undefined && file.size !== expected.size_bytes) throw new Error("AssetDictionary size mismatch");
-  const bytes = await file.arrayBuffer();
+  const read = await boundary(() => file.arrayBuffer());
+  if (!read.ok) throw Object.assign(new Error("AssetDictionary content could not be read", {cause:read.exception}),
+    {supportCode:"ASSET_DICTIONARY_READ_FAILED"});
+  const bytes = read.value;
   if (expected && await digest(bytes) !== expected.sha256) throw new Error("AssetDictionary SHA-256 mismatch");
   return new TextDecoder("utf-8", {fatal: true}).decode(bytes);
 }
