@@ -69,9 +69,13 @@ export async function readDistributionManifest({
           cacheToRestore = activeCache;
         }
       } else {
-        const stored = await readOpfsFileIfPresent(buildStorageParts(activeBuild.id, manifestPath));
-        if (stored) {
-          downloaded = await readBoundedBody(new Response(stored), limit, undefined, signal);
+        const stored = await boundary(async () => {
+          const file = await readOpfsFileIfPresent(buildStorageParts(activeBuild.id, manifestPath));
+          return file ? readBoundedBody(new Response(file), limit, undefined, signal) : null;
+        });
+        signal?.throwIfAborted();
+        if (!stored.ok || stored.value !== null) {
+          downloaded = stored.ok ? stored.value : stored;
           savedManifestHash = activeBuild.manifestHash;
           cacheToRestore = activeCache;
           context.source = "active_opfs";
@@ -93,8 +97,9 @@ export async function readDistributionManifest({
     return corrupt("json_size_limit_exceeded", "read_manifest", {
       expected_size:limit, actual_size:downloaded.actualSize, http_status:downloaded.httpStatus,
     });
-  if (!downloaded.ok) return {...downloaded, dataType:"manifest", exception:downloaded.exception,
-    logContext:{...context, stage:"fetch_manifest"}};
+  if (!downloaded.ok) return {...downloaded, dataType:"manifest", path:downloaded.path ?? manifestPath,
+    exception:downloaded.exception,
+    logContext:{...context, stage:reuseActive ? "read_manifest" : "fetch_manifest"}};
   const manifestHash = await digest(downloaded.value);
   const measured = {actual_size:downloaded.value.byteLength, actual_sha256:manifestHash,
     http_status:downloaded.httpStatus};
