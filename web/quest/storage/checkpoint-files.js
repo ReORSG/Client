@@ -192,19 +192,24 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
     return failure;
   };
   const cancelBeforeJournal = () => rejectBeforeJournal(fail(expiredCheckpointWrite));
+  const stageFailure = (failure, stage) => Object.assign(failure, {
+    code:failure.code ?? "QUEST_CHECKPOINT_STAGE_FAILED", path:"./.cache/" + checkpointPending,
+    logContext:{stage},
+  });
   const staged = await boundary(() => writeFile(directory, checkpointPending, text, requireCurrent));
   if (staged.exception === cancellation) return cancelBeforeJournal();
   if (staged.exception?.ioStopUnconfirmed)
     return checkpointRecoveryFailure(staged, "cancel_checkpoint_stage", checkpointPending);
-  if (!staged.ok) return rejectBeforeJournal(staged);
+  if (!staged.ok)
+    return rejectBeforeJournal(stageFailure(staged, "write_checkpoint_stage"));
   const verified = await boundary(async () => {
     if (!await checkpointBytesMatch(directory, checkpointPending, expected))
-      return fail("再開データの保存検証に失敗しました");
-    const checked = await validate(text);
-    return checked.ok ? checked : {...fail("再開データの保存検証に失敗しました"), ...checked};
+      return stageFailure(fail("再開データの保存検証に失敗しました"), "verify_checkpoint_stage");
+    return validate(text);
   });
-  const checked = verified.ok ? verified.value : verified;
-  if (!checked.ok) return rejectBeforeJournal(checked);
+  if (!verified.ok)
+    return rejectBeforeJournal(stageFailure(verified, "verify_checkpoint_stage"));
+  if (!verified.value.ok) return rejectBeforeJournal(verified.value);
   if (current && !current()) return cancelBeforeJournal();
   if (partyId != null) {
     const bound = await boundary(() => offlineTransaction((state, control) => {
