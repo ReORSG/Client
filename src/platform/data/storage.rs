@@ -149,6 +149,8 @@ pub fn update_offline_story_viewing(state: &str, target: &str, completed: bool) 
 pub fn validate_offline_progress(state: &str) -> String {
     let result = crate::serialization::json::parse_value(state).and_then(|economy| {
         crate::quest::progress::ProgressStatus::from_economy(&economy)?;
+        crate::quest::storage::quest_clear_flags(&economy)?;
+        crate::quest::storage::story_read_flags(&economy)?;
         crate::quest::storage::validate_quest_entry_record(&economy)?;
         Ok(serde_json::Value::Null)
     });

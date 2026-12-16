@@ -104,6 +104,8 @@ pub fn enable_story_unlock_all(
     has_active_quest: bool,
 ) -> Result<(), &'static str> {
     let progress = ProgressStatus::from_economy(economy)?;
+    super::storage::quest_clear_flags(economy)?;
+    super::storage::story_read_flags(economy)?;
     if progress.ownership_mode.is_none() {
         return Err("所持モードが未確定です");
     }
