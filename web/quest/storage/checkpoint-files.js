@@ -124,7 +124,7 @@ async function removeCheckpointTemporaryFile(directory, name, code) {
   }
 }
 
-async function finishCheckpointWrite(directory, hasBackup, partyId, committedText) {
+async function finishCheckpointWrite(directory, journal, hasBackup, partyId, committedText) {
   if (partyId !== undefined && partyId !== null) {
     await offlineTransaction((state, control) => {
       const generation = deletionPolicy("guard", control, null);
@@ -135,7 +135,7 @@ async function finishCheckpointWrite(directory, hasBackup, partyId, committedTex
     }, true);
   }
   // Removing the journal first leaves an inert backup if cleanup is interrupted.
-  await removeCheckpointFileAndVerifyAbsent(directory, checkpointWriteJournal);
+  await removeCheckpointFileAndVerifyAbsent(directory, checkpointWriteJournal, journal);
   if (hasBackup)
     await removeCheckpointTemporaryFile(directory, checkpointBackup, "QUEST_CHECKPOINT_BACKUP_CLEANUP_FAILED");
   await removeCheckpointTemporaryFile(directory, checkpointPending, "QUEST_CHECKPOINT_PENDING_CLEANUP_FAILED");
@@ -173,7 +173,7 @@ export async function recoverCheckpointWrite(directory) {
       if (action === "discard_empty") await removeUncommittedCheckpoint(directory);
     }
     const partyId = recovery.value.party_id;
-    await finishCheckpointWrite(directory, previous !== null, partyId,
+    await finishCheckpointWrite(directory, marker, previous !== null, partyId,
       partyId == null ? undefined : checkpointDecoder.decode(current));
     return ok(null);
   });
@@ -267,16 +267,16 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
       if (placeholder === null) return;
       if (placeholder.length !== 0)
         throw new Error("未確定の書込みジャーナルを確認できませんでした。");
-      await removeCheckpointFileAndVerifyAbsent(directory, checkpointWriteJournal);
+      await removeCheckpointFileAndVerifyAbsent(directory, checkpointWriteJournal, placeholder);
     });
     return stopped.ok ? cancelBeforeJournal()
       : checkpointRecoveryFailure(stopped, "cancel_checkpoint_journal", checkpointWriteJournal);
   }
   if (!journalWrite.ok) return checkpointRecoveryFailure(journalWrite, "write_checkpoint_journal", checkpointWriteJournal);
-  if (current && !current()) return cancelCheckpointClose(directory, previousBytes);
+  if (current && !current()) return cancelCheckpointClose(directory, journal, previousBytes);
   // createWritable keeps the prior committed file until close succeeds.
   const written = await boundary(() => writeFile(directory, checkpointName, text, requireCurrent));
-  if (written.exception === cancellation) return cancelCheckpointClose(directory, previousBytes);
+  if (written.exception === cancellation) return cancelCheckpointClose(directory, journal, previousBytes);
   if (!written.ok) return checkpointRecoveryFailure(written, "write_checkpoint");
   const readback = await boundary(() => checkpointBytesMatch(directory, "quest.json", expected));
   if (!readback.ok) return checkpointRecoveryFailure(readback, "read_checkpoint");
@@ -295,18 +295,18 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
       rollback.backupPath = previousBytes === null ? null : `./.cache/${checkpointBackup}`;
       return checkpointRecoveryFailure(rollback, "restore_checkpoint");
     }
-    const finished = await boundary(() => finishCheckpointWrite(directory, previousBytes !== null));
+    const finished = await boundary(() => finishCheckpointWrite(directory, journal, previousBytes !== null));
     if (!finished.ok) return checkpointRecoveryFailure(finished, "clean_checkpoint_journal", checkpointWriteJournal);
     return fail("再開データの読戻し検証に失敗しました");
   }
-  const finished = await boundary(() => finishCheckpointWrite(directory, previousBytes !== null, partyId, text));
+  const finished = await boundary(() => finishCheckpointWrite(directory, journal, previousBytes !== null, partyId, text));
   if (!finished.ok) return checkpointRecoveryFailure(finished, "clean_checkpoint_journal", checkpointWriteJournal);
   // Byte equality binds the committed checkpoint to the snapshot validated before replacement.
   confirm?.(text);
   return ok(null);
 }
 
-async function cancelCheckpointClose(directory, previousBytes) {
+async function cancelCheckpointClose(directory, journal, previousBytes) {
   const finished = await boundary(async () => {
     if (previousBytes !== null) {
       if (!await checkpointBytesMatch(directory, checkpointName, previousBytes))
@@ -317,7 +317,7 @@ async function cancelCheckpointClose(directory, previousBytes) {
       if (placeholder?.length === 0) await removeUncommittedCheckpoint(directory);
       else if (placeholder) throw new Error("未確定の再開データを確認できませんでした。");
     }
-    await finishCheckpointWrite(directory, previousBytes !== null);
+    await finishCheckpointWrite(directory, journal, previousBytes !== null);
   });
   return finished.ok ? fail(expiredCheckpointWrite)
     : checkpointRecoveryFailure(finished, "cancel_checkpoint_write");
