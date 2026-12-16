@@ -10,6 +10,7 @@ const FILE = "quest_party.json";
 const BACKUP_FILE = "previous.json";
 const PARTY_EDIT_LOCKS = [QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_LOCK, ...ASSET_STORAGE_WRITE_LOCKS];
 const PARTY_EDIT_RECOVERY = {questPartyEditRecovery:true};
+const PARTY_EDIT_RECOVERY_REQUIRED = "QUEST_PARTY_EDIT_RECOVERY_REQUIRED";
 
 function checkedEditJournal(state, epoch) {
   if (state?.quest_party_edit_pending == null) return null;
@@ -164,7 +165,8 @@ export class QuestPartyStorage {
     const state = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, expectedGeneration);
       if (state?.quest_party_edit_pending != null)
-        throw new Error("未完了のクエスト編成保存を復旧してください。");
+        throw Object.assign(new Error("未完了のクエスト編成保存を復旧してください。"),
+          {supportCode:PARTY_EDIT_RECOVERY_REQUIRED});
       return {answer:state};
     }, false, {existingOnly:true});
     const projected = await this.#projectPlacement(saved.value, state, partyId, {storageLocked:true, expectedRevisions});
@@ -259,6 +261,9 @@ export class QuestPartyStorage {
     const token = Symbol();
     const catalog = this.#catalogRevision();
     this.#edit = {token};
+    const recovered = await recoverQuestPartyEdit();
+    if (!recovered.ok) return {...recovered, kind:"recovery_required", code:PARTY_EDIT_RECOVERY_REQUIRED};
+    if (this.#edit?.token !== token || this.#catalogRevision() !== catalog) return conflict();
     const result = await boundary(async () => {
       const epoch = await generation();
       return this.#locked(async () => {
@@ -335,7 +340,7 @@ export class QuestPartyStorage {
     if (!committed.ok) return committed;
     const synced = await boundary(() => synchronizePartyEdit(committed.value));
     return synced.ok ? {...ok(party_payload), settingsRevision:journal.owned_unit_settings_revision}
-      : {...synced, kind:"recovery_required"};
+      : {...synced, kind:"recovery_required", code:PARTY_EDIT_RECOVERY_REQUIRED};
   }
 
   async snapshot() {

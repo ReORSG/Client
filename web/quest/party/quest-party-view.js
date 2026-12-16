@@ -136,6 +136,8 @@ export class QuestPartyView {
     if (!opened.ok) {
       this.status.textContent = opened.error;
       this.replace.hidden = opened.code !== "QUEST_PARTY_SCHEMA_UNSUPPORTED";
+      if (opened.kind === "recovery_required" || opened.code === "QUEST_PARTY_EDIT_RECOVERY_REQUIRED")
+        this.#showConflict(opened);
       return opened;
     }
     Object.assign(edit, catalog.value, {replace, token:replace ? opened.value : opened.value.token});
@@ -388,7 +390,9 @@ export class QuestPartyView {
     this.#edit.conflict = true;
     this.save.disabled = this.formation.disabled = this.members.disabled = true;
     this.reload.hidden = false;
-    this.status.textContent = result.error + " 最新の編成を読み直してから編集してください。";
+    this.status.textContent = result.code === "QUEST_PARTY_EDIT_RECOVERY_REQUIRED"
+      ? result.error + " 編成の読み直しで保存の復旧を再試行できます。"
+      : result.error + " 最新の編成を読み直してから編集してください。";
   }
 
   close() {
