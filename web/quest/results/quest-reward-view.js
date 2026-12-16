@@ -21,6 +21,7 @@ export class QuestRewardView {
     this.itemLabel = itemLabel;
     this.onAcknowledged = onAcknowledged;
     this.characterChoices = characterChoices;
+    this.title = panel.querySelector("#offline-quest-reward-title");
     this.status = panel.querySelector("#offline-quest-reward-status");
     this.items = panel.querySelector("#offline-quest-reward-items");
     this.reductions = panel.querySelector("#offline-quest-reward-reductions");
@@ -38,6 +39,8 @@ export class QuestRewardView {
     this.panel.hidden = result?.reward_applied !== true || result.reward_receipt_acknowledged === true;
     this.#result = this.panel.hidden ? null : result;
     if (this.panel.hidden) return;
+    this.title.textContent = Number.isInteger(result.quest_id)
+      ? `Quest ID ${result.quest_id}` : "Quest 報酬";
     this.status.textContent = "受取済み";
     this.button.textContent = "閉じる";
     if (result.checkpointCleanupError) {
