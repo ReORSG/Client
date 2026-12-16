@@ -29,19 +29,19 @@ impl View {
             {
                 return Err("Unknown Scene SE");
             }
+            if model["kind"] == "button" {
+                let commands =
+                    scroll_commands(&model["data"]).map_err(|_| "Invalid button scroll event")?;
+                apply_group_commands(
+                    &groups,
+                    &mut BTreeMap::new(),
+                    model["group"].as_str(),
+                    &commands,
+                )
+                .map_err(|_| "Invalid button scroll event")?;
+                continue;
+            }
             if let Some(events) = model["data"]["events"].as_array() {
-                if model["kind"] == "button" {
-                    let commands = scroll_commands(&model["data"])
-                        .map_err(|_| "Invalid button scroll event")?;
-                    apply_group_commands(
-                        &groups,
-                        &mut BTreeMap::new(),
-                        model["group"].as_str(),
-                        &commands,
-                    )
-                    .map_err(|_| "Invalid button scroll event")?;
-                    continue;
-                }
                 for event in events {
                     let kind = event["type"].as_str().unwrap_or_default();
                     let group = event["group"].as_str().unwrap_or_default();
