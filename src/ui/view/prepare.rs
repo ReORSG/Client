@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(serde::Serialize)]
-struct ScheduledFile {
+pub(super) struct ScheduledFile {
     path: String,
     required: bool,
     bindings: BTreeSet<String>,
@@ -237,7 +237,16 @@ impl View {
             .collect();
         let files = scene
             .get("assets")
-            .map(|_| scheduled_files(scene, &ticket, stage, &visible, required_bgm))
+            .map(|_| {
+                scheduled_files(
+                    scene,
+                    &ticket,
+                    stage,
+                    &visible,
+                    &BTreeSet::new(),
+                    required_bgm,
+                )
+            })
             .transpose()?;
         let file_bindings = files
             .iter()
@@ -484,11 +493,12 @@ impl View {
     }
 }
 
-fn scheduled_files(
+pub(super) fn scheduled_files(
     scene: &Value,
     ticket: &Ticket,
     stage: Stage,
     visible: &BTreeSet<&str>,
+    previously_visible: &BTreeSet<&str>,
     bgm: Option<&str>,
 ) -> Result<Vec<ScheduledFile>, &'static str> {
     let document: SceneDocument =
@@ -496,7 +506,7 @@ fn scheduled_files(
     let layout = document.layout().map_err(layout_error)?;
     // The schedule orders work. Per-binding preparation still reports format and load failures.
     let files = document
-        .diagnostic_load_plan(&layout, ticket, stage, visible, &BTreeSet::new(), bgm)
+        .diagnostic_load_plan(&layout, ticket, stage, visible, previously_visible, bgm)
         .map_err(|_| "Invalid Scene file plan")?;
     Ok(files
         .scheduled_resources()

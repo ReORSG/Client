@@ -1,13 +1,13 @@
 import {backgroundGeometry, buttonGeometry, imageGeometry, windowGeometry} from "../graphics/scene-geometry.js";
 import {imageStateSources} from "./scene-image-source.js";
 
-export async function loadSceneModel(view, state, model, assets) {
+export async function loadSceneModel(view, state, model, assets, schedule) {
   const images = [];
   const sprites = new Map();
   let animation;
   let path = model.data.file;
   let committed = false;
-  const reads = assets.trackAssetReads?.(state.signal, state.fileReadQueue);
+  const reads = assets.trackAssetReads?.(state.signal, schedule);
   model.assetReads = reads;
   const signal = reads?.signal ?? state.signal;
   const cancelled = () => state.disposed || signal?.aborted;

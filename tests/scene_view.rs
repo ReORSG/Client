@@ -76,7 +76,7 @@ fn toggle_only_waits_for_critical_assets_that_become_visible() {
     let mut definition = scene();
     definition["assets"]["ui"]["toggle button"]["b"]["events"] = json!([
         {"type":"show","asset":{"group":"image","name":"child","layer":2,
-            "critical":true,"prefetch":false,"data":{"px":0,"py":0,"sx":2,"sy":0.5,"rotate":0}}}
+            "critical":true,"prefetch":false,"data":{"file":"./assets/child.png","px":0,"py":0,"sx":2,"sy":0.5,"rotate":0}}}
     ]);
     definition["scroll_groups"]["list"]["members"] = json!(["ui.image.child"]);
     let mut state = View::default();
@@ -85,6 +85,14 @@ fn toggle_only_waits_for_critical_assets_that_become_visible() {
     assert_eq!(
         state.call("togglePlan", &button).unwrap(),
         json!(["ui.image.child"])
+    );
+    assert_eq!(
+        state
+            .call("togglePlan", &json!(["ui.toggle button.b", definition]))
+            .unwrap(),
+        json!({"required":["ui.image.child"],"declaredFiles":[
+            {"path":"child.png","required":true,"bindings":["ui.image.child"]}
+        ]})
     );
     assert_eq!(
         state.call("toggle", &button).unwrap(),

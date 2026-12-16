@@ -250,14 +250,14 @@ export class SceneView {
       return ok(state);
     }catch(error){await this.dispose(state);return fail(error.message);}
   }
-  load(state, model, {retry = false} = {}) {
+  load(state, model, {retry = false, schedule = state.fileReadQueue} = {}) {
     if (retry && model.error) {
       model.error = null;
       model.loadFailure = null;
       model.pending = null;
     }
     return model.pending ??= Promise.resolve().then(() => {
-      if (!state.disposed) return loadSceneModel(this, state, model, state.assets);
+      if (!state.disposed) return loadSceneModel(this, state, model, state.assets, schedule);
     });
   }
   buttonData(reference) {
@@ -372,17 +372,22 @@ export class SceneView {
     if (!state?.models.has(ref) || !current() || this.toggleBusy) return fail("Toggle unavailable");
     this.toggleBusy=true;
     try{
-      const plan = this.command(state,"togglePlan",ref);
+      const plan = this.command(state,"togglePlan",ref,state.scene);
       if (!plan.ok) return plan;
-      for (const reference of plan.value) {
-        const child=state.models.get(reference);
-        await this.load(state, child, {retry:true});
+      const {required, declaredFiles} = plan.value;
+      const schedule = sceneFileReadQueue(declaredFiles);
+      const loads = required.map(reference => {
+        const child = state.models.get(reference);
+        return {reference, child, pending:this.load(state, child, {retry:true, schedule})};
+      });
+      for (const {reference, child, pending} of loads) {
+        await pending;
         if (!current()) return fail("Stale toggle activation");
         if (child.error) return {...fail(reference + ": " + child.error), code:"SCENE_ASSET_LOAD_FAILED",
           ...child.loadFailure, reference, scene:state.scene.scene};
       }
       if (!current()) return fail("Stale toggle activation");
-      const changed=this.command(state,"toggle",ref,this.readiness(state,plan.value));if(!changed.ok)return changed;
+      const changed=this.command(state,"toggle",ref,this.readiness(state,required));if(!changed.ok)return changed;
       if(changed.value?.ready===false){
         const {missing:reference,missingPath:path}=changed.value;
         const child=state.models.get(reference);

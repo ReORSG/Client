@@ -1,4 +1,7 @@
-use super::{View, prepare::report_readiness};
+use super::{
+    View,
+    prepare::{report_readiness, scheduled_files},
+};
 use crate::serialization::value::Outcome;
 use scene_logic::document::{EffectBindingError, resolve_attached_effect, scroll_commands};
 use scene_logic::loading::{Priority, Stage};
@@ -126,6 +129,7 @@ impl View {
         &self,
         reference: &str,
         ready: Option<&Value>,
+        scene: Option<&Value>,
     ) -> Result<TogglePlan, &'static str> {
         let (reference, model) = self
             .models
@@ -138,7 +142,7 @@ impl View {
                 .propose_toggle(reference, model["enabled"] != false, &current, &before)
                 .map_err(|_| "Toggle unavailable")?;
             let after = graph.visibility(&on, overrides);
-            let plan = self.toggle_plan_for(&before, &after, ready)?;
+            let plan = self.toggle_plan_for(&before, &after, ready, scene)?;
             let changes = if ready.is_some() && plan["ready"] == true {
                 current
                     .symmetric_difference(&on)
@@ -154,8 +158,8 @@ impl View {
         })
     }
 
-    pub(super) fn toggle_plan(&self, reference: &str) -> Outcome {
-        self.proposed_toggle(reference, None)
+    pub(super) fn toggle_plan(&self, reference: &str, scene: Option<&Value>) -> Outcome {
+        self.proposed_toggle(reference, None, scene)
             .map(|plan| plan.output)
     }
 
@@ -164,6 +168,7 @@ impl View {
         before: &Visibility<'_>,
         after: &Visibility<'_>,
         ready: Option<&Value>,
+        scene: Option<&Value>,
     ) -> Outcome {
         let priorities = self
             .models
@@ -195,11 +200,22 @@ impl View {
         if let Some(ready) = ready {
             return report_readiness(plan, ticket, &pending, ready);
         }
+        if let Some(scene) = scene {
+            let files = scheduled_files(
+                scene,
+                &ticket,
+                Stage::Toggle,
+                &after.nodes,
+                &before.nodes,
+                None,
+            )?;
+            return Ok(json!({"required":pending,"declaredFiles":files}));
+        }
         Ok(json!(pending))
     }
 
     pub(super) fn toggle(&mut self, reference: &str, ready: &Value) -> Outcome {
-        let plan = self.proposed_toggle(reference, Some(ready))?;
+        let plan = self.proposed_toggle(reference, Some(ready), None)?;
         if plan.output["ready"] != true {
             return Ok(plan.output);
         }
