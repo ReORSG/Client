@@ -149,8 +149,11 @@ export function acquireQuestSelectionLease() {
   });
 }
 
-export function readQuestContinueQuote() {
-  return offlineTransaction(state => ({answer:reduce(state, "questContinueQuote")}), false, {existingOnly:true});
+export function readQuestContinueQuote(expectedGeneration = null) {
+  return offlineTransaction((state, control) => {
+    deletionPolicy("guard", control, expectedGeneration);
+    return {answer:reduce(state, "questContinueQuote")};
+  }, false, {existingOnly:true});
 }
 
 export async function readQuestRecovery() {
