@@ -179,6 +179,9 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
   if (!previous.ok) return checkpointRecoveryFailure(previous, "check_previous_checkpoint");
   if (!sameCheckpointBytes(previous.value, previousBytes))
     return fail("再開データが変更されました。保存状態を確認し直してください。");
+  const record = assetPolicy("createQuestCheckpointWrite",
+    previousBytes === null ? null : await digest(previousBytes), await digest(expected), partyId);
+  if (!record.ok) return record;
   if (current && !current()) return fail(expiredCheckpointWrite);
   const cancellation = new Error(expiredCheckpointWrite);
   const requireCurrent = () => {
@@ -216,9 +219,6 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
     if (!await checkpointBytesMatch(directory, checkpointBackup, previousBytes))
       return fail("更新前の再開データを退避できませんでした");
   }
-  const record = assetPolicy("createQuestCheckpointWrite",
-    previousBytes === null ? null : await digest(previousBytes), await digest(expected), partyId);
-  if (!record.ok) return record;
   if (current && !current()) return cancelBeforeJournal();
   const journal = new TextEncoder().encode(record.value);
   const journalWrite = await boundary(async () => {
