@@ -41,18 +41,20 @@ export async function readBoundedBody(response, limit, onBytes = () => {}, signa
   };
   signal?.addEventListener("abort", abortRead, {once:true});
   let received = 0;
+  let complete = false;
   try {
     while (true) {
       const {done, value} = await reader.read();
       signal?.throwIfAborted();
-      if (done) return ok(buffer.take());
+      if (done) {
+        complete = true;
+        return ok(buffer.take());
+      }
       if (value.byteLength > limit - received) {
-        await reader.cancel();
         return {...fail("配布データの受信量が上限を超えました。"), diagnostic: "size_mismatch",
           actualSize:received + value.byteLength};
       }
       if (!buffer.append(value)) {
-        await reader.cancel();
         throw Object.assign(new Error("配布データを受信するためのメモリを確保できませんでした。"),
           {reason:"response_buffer_allocation_failed"});
       }
@@ -62,6 +64,8 @@ export async function readBoundedBody(response, limit, onBytes = () => {}, signa
     }
   } finally {
     signal?.removeEventListener("abort", abortRead);
+    // A cloned response can wait for the other reader before settling cancellation.
+    if (!complete) void reader.cancel().catch(() => {});
     reader.releaseLock();
     buffer.free();
   }
