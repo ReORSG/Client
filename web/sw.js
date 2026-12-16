@@ -1353,10 +1353,8 @@ async function fetchDistributionFile(request, event) {
   });
   if (saved) {
     if (!fixed || !managed) return saved;
-    if (FIXED_BUILD_VERIFIED_TYPES.has(managed.kind)) {
-      const verified = await verifiedCachedBootResponse(saved, managed);
-      if (verified) return verified;
-    } else if (saved.ok) return saved;
+    const verified = await verifiedCachedBootResponse(saved, managed);
+    if (verified) return verified;
   }
   if (!manifest) return Response.error();
   if (fixed && managed && !url.search) {
