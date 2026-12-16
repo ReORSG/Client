@@ -1,3 +1,4 @@
+use scene_logic::document::button_opened_groups;
 use scene_logic::visibility::{Graph, GraphError, Node, Toggle, ToggleEvent};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -111,9 +112,15 @@ pub(super) fn with_graph<'a, T>(
             )
         })
         .collect();
-    let graph = Graph::new(nodes, groups).map_err(|error| match error {
+    let mut graph = Graph::new(nodes, groups).map_err(|error| match error {
         GraphError::InvalidExclusiveGroup(_) => "Invalid exclusive toggle defaults",
         _ => "Invalid Scene visibility graph",
     })?;
+    graph.close_button_opened_groups(
+        models
+            .values()
+            .filter(|model| model["kind"] == "button")
+            .flat_map(|model| button_opened_groups(&model["data"])),
+    );
     operation(&graph, &overrides)
 }
