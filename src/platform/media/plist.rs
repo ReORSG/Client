@@ -3,7 +3,7 @@ use scene_logic::{
     asset::{AssetPath, PathUse, TextureStorage},
     atlas::{
         AtlasTexture, ExternalTextures, ParticleSourceError, ParticleTexture, ParticleTextureError,
-        TextureError, particle_texture_source, plist_texture,
+        TextureError, atlas_page_names, particle_texture_source, plist_texture,
     },
     plist::{Value as Plist, binary, xml_tree},
 };
@@ -200,33 +200,10 @@ fn external_texture(
     file: AssetPath<'_>,
     frames: &Plist,
 ) -> Result<Value, &'static str> {
-    let mut tiers = candidates.tiers().to_vec();
-    let empty = Plist::Object(Default::default());
-    let pages = crate::presentation::atlas::page_group_names(frames)
-        .map(|page| {
-            let AtlasTexture::External(page_candidates) = plist_texture(
-                &empty,
-                file,
-                Some(TextureStorage::External),
-                Some(page),
-                None,
-            )
-            .map_err(|_| "Unsafe external atlas page reference")?
-            else {
-                return Err("Invalid external atlas page reference");
-            };
-            page_candidates
-                .tiers()
-                .first()
-                .and_then(|tier| tier.first())
-                .cloned()
-                .ok_or("Invalid external atlas page reference")
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    if !pages.is_empty() {
-        tiers.push(pages);
-    }
-    Ok(json!({"tiers":tiers}))
+    let candidates = candidates
+        .with_page_names(file, atlas_page_names(frames))
+        .map_err(|_| "Unsafe external atlas page reference")?;
+    Ok(json!({"tiers":candidates.tiers()}))
 }
 
 fn atlas_buffers(plan: Result<(Value, Option<js_sys::Uint8Array>), &'static str>) -> js_sys::Array {
