@@ -116,7 +116,11 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
         if stored != episode && (received || *stored != capped_episodes(state, gross_episode)?) {
             return Err("確定済み結果と一致しません");
         }
-        return Ok(existing.clone());
+        return Ok(if received {
+            applied_reward_display(existing.clone())
+        } else {
+            existing.clone()
+        });
     }
     if run_is_applied {
         return Err("Quest result was deleted; this Run is already applied");
@@ -416,7 +420,7 @@ fn receive_with_reductions(
         .as_array_mut()
         .ok_or("Invalid applied Run ledger")?
         .push(json!(run));
-    Ok(result)
+    Ok(applied_reward_display(result))
 }
 pub(super) fn recovery_plan(state: &Value, run: &Value) -> Result<Value, &'static str> {
     Ok(build_recovery_plan(state, run)?.map_or(Value::Null, |plan| plan.reductions))
