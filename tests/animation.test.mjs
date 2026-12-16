@@ -215,9 +215,10 @@ test("Armature particle displays resolve and draw using the authored plist textu
   });
   assert.equal(canonicalChecked[0], "./assets/models/resolved/particles/dot.png");
   const closed = [];
-  const prepared = await decodeAnimation(animation, {...assets,
+  const runtimeAssets = {...assets,
     image:async ({file}) => ({file,width:20,height:10,close(){closed.push(file);}}),
-  });
+  };
+  const prepared = await decodeAnimation(animation, runtimeAssets);
   try {
     assert.equal(prepared.evaluate(0).nodes.length, 1);
     const {nodes} = prepared.evaluate(1);
@@ -229,6 +230,31 @@ test("Armature particle displays resolve and draw using the authored plist textu
     assert.equal(prepared.evaluate(1.5).nodes.length, 1);
   } finally { prepared.dispose(); }
   assert.deepEqual(closed.sort(), [external, "./assets/models/root.png"]);
+  const originalStructure = (await describeDisplayModel(animation.file, runtimeAssets)).structureSha256;
+  const framed = ["client.exportjson.v2", "exportjson", (await bytes(animation.file)).bytes,
+    "particle:0", particle].map(input => {
+    const data = Buffer.from(input);
+    const size = Buffer.alloc(8);
+    size.writeBigUInt64BE(BigInt(data.length));
+    return Buffer.concat([size, data]);
+  });
+  assert.equal(originalStructure, createHash("sha256").update(Buffer.concat([
+    Buffer.from("structure-model-v1"), framed[0], Buffer.from([0,0,0,2]), ...framed.slice(1),
+  ])).digest("hex"));
+  const changedParticle = Buffer.from(particle);
+  const integer = changedParticle.indexOf(Buffer.from([0x10,0x00,0x10,0x01]));
+  assert.notEqual(integer, -1);
+  changedParticle[integer + 3] = 2;
+  const changedAssets = {...runtimeAssets,
+    bytes:async file => file === plist ? {bytes:changedParticle} : bytes(file),
+  };
+  assert.notEqual((await describeDisplayModel(animation.file, changedAssets)).structureSha256, originalStructure);
+  await assert.rejects(decodeAnimation({...animation, structureSha256:originalStructure}, changedAssets),
+    {name:"StaleDisplayModelError"});
+  const changedTexture = {...runtimeAssets,
+    image:async ({file}) => ({width:file === external ? 30 : 20,height:10,close(){}}),
+  };
+  assert.equal((await describeDisplayModel(animation.file, changedTexture)).structureSha256, originalStructure);
   await assert.rejects(confirmAnimationFiles(animation, {...assets,
     paths:async () => [],
   }), {assetPath:"particle.plist"});

@@ -34,7 +34,7 @@ async function loadParticleFile(file, deps, loaded, embedded = false) {
           }
           deps.images.set(key, image);
         }
-        particle = {emitter, image:deps.images.get(key)};
+        particle = {emitter, image:deps.images.get(key), structureBytes:new Uint8Array(bytes)};
       }
       loaded.set(canonical, particle);
     }
@@ -59,7 +59,8 @@ async function loadArmatureImages(model,deps,particles) {
   for (const display of armatureDisplays(model)) {
     if (display.type === 0) displays.push(display);
     if (display.type === 2 && !deps.inspect) {
-      display.particle = particles.get(deps.resolve(display.plist ?? display.name));
+      const {emitter, image} = particles.get(deps.resolve(display.plist ?? display.name));
+      display.particle = {emitter, image};
     }
   }
   if (!displays.length) return;
@@ -76,11 +77,17 @@ async function loadArmatureImages(model,deps,particles) {
 async function loadDependencies(model,deps,particles) {
   await deps.initialize();
   if (model.kind === "armature") {
+    const seen = new Set();
     for (const reference of model.particleReferences) {
       const file = deps.resolve(reference);
       if (!file) throw Object.assign(new Error("Unresolved animation particle plist: " + reference),
         {assetPath:reference});
       await loadParticleFile(file, deps, particles);
+      const particle = particles.get(file);
+      if (particle && !seen.has(particle)) {
+        seen.add(particle);
+        deps.structureParticles.push(particle.structureBytes);
+      }
     }
   }
   const dependencies=planValue(model.dependencies);
@@ -280,9 +287,12 @@ function structureFingerprint(file, model, bytes, deps) {
   // Atlases follow first use in the authored dependency list, then in authored display order.
   const modelLabel = model.raw.config_file_path == null
     ? "exportjson:" + file.split("/").at(-1) : "exportjson";
-  const labels = [modelLabel, ...deps.structureAtlases.map((_, index) => "atlas:" + index)];
+  const particles = deps.structureParticles;
+  const labels = [modelLabel, ...deps.structureAtlases.map((_, index) => "atlas:" + index),
+    ...particles.map((_, index) => "particle:" + index)];
   const modelBytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const framed = rustCore().structure_model_digest_input("client.exportjson.v1", labels,
-    [modelBytes, ...deps.structureAtlases]);
+  const adapter = particles.length ? "client.exportjson.v2" : "client.exportjson.v1";
+  const framed = rustCore().structure_model_digest_input(adapter, labels,
+    [modelBytes, ...deps.structureAtlases, ...particles]);
   return digest(framed);
 }
