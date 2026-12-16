@@ -37,11 +37,13 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
     const marker = new URL(`__verified_package/${descriptor.path}`, scope);
     const reference = await boundary(async () => (await cache.match(marker))?.text());
     signal?.throwIfAborted();
+    if (reference.kind === "storage_full") throw reference.exception;
     if (reference.ok && reference.value === descriptor.sha256 &&
         await copyVerified(entries, candidate.id)) return ok(null);
     if (active) {
       const priorManifest = await (previous ??= boundary(() => readVerifiedManifest(active)));
       signal?.throwIfAborted();
+      if (priorManifest.kind === "storage_full") throw priorManifest.exception;
       if (priorManifest.ok && matchingPackage(priorManifest.value, descriptor, entries) &&
           await copyVerified(entries, active.id)) {
         await cache.put(marker, new Response(descriptor.sha256));
@@ -74,6 +76,7 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
         return file && await assetMatches(file, entry.size_bytes, entry.sha256, signal) ? file : null;
       });
       signal?.throwIfAborted();
+      if (stored.kind === "storage_full") throw stored.exception;
       if (!stored.ok || !stored.value) return false;
       verified.push({entry, file:stored.value});
     }
@@ -87,6 +90,7 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
   async function cachedEntryVerified(entry) {
     const cached = await boundary(() => verifyCachedStaticFile(cache, new URL(entry.path, scope), entry, "static", {signal}));
     signal?.throwIfAborted();
+    if (cached.kind === "storage_full") throw cached.exception;
     return cached.ok && cached.value.ok;
   }
 
