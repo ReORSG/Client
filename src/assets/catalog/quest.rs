@@ -230,7 +230,13 @@ impl Catalog {
     ) -> Result<Option<bool>, String> {
         let unlocked = self.story_quest_start_unlocked(economy, quest_id)?;
         let progress = crate::quest::progress::ProgressStatus::from_economy(economy)?;
-        Ok(unlocked.map(|unlocked| unlocked || progress.story_unlock_all))
+        if progress.story_unlock_all
+            && crate::quest::categories::StoryPart::has_quest_id_format(quest_id)
+            && self.quest_ready(&json!(quest_id))["ok"] == true
+        {
+            return Ok(Some(true));
+        }
+        Ok(unlocked)
     }
 
     pub fn revision_quest_status(&self) -> Value {

@@ -161,6 +161,9 @@ async function verifyStoryRecoveryTarget(active, target, parties, economy) {
     if (unlocked.value === false)
       return {...fail("前の話のクリアを確認できないため、保存されたストーリー閲覧を復旧できません。"),
         code:"QUEST_STORY_PREDECESSOR_UNCLEARED"};
+    if (unlocked.value !== true)
+      return {...fail("対象の話の解放条件を確認できません。ストーリーの保存データは保持されています。"),
+        code:"QUEST_STORY_UNLOCK_UNVERIFIED"};
     const party = parties === null ? ok({partyNeedsReview:true, hasPartyAlternatives:false})
       : await verifyStoryRecoveryParty(catalog, active, target, parties, economy);
     if (!party.ok || target.completed) return party;
