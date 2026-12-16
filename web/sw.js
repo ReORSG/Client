@@ -432,14 +432,15 @@ async function saveBootstrap() {
 async function saveActiveBootstrap(cache, active) {
   const source = await caches.has(active.cacheName) ? await caches.open(active.cacheName) : null;
   const cached = source && await readCachedManifest(source, active.manifestHash);
-  const stored = cached ?? await readFixedManifest(active);
+  const stored = cached ?? await readCachedManifest(cache, active.manifestHash) ?? await readFixedManifest(active);
   if (!isFixedManifest(stored?.manifest) || stored.manifest.client_build_id !== active.id) return false;
   const files = new Map();
   for (const [path, relative] of BOOTSTRAP_FILES) {
     const entry = stored.manifest.files.find(file => file.path === relative);
     if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) return false;
-    const cachedFile = source && await verifiedBootEntry(source, entry);
-    const response = cachedFile ?? await restoreFixedEntry(null, active.id, entry, false);
+    const saved = await verifiedCachedBootResponse(await cache.match(bootstrapCacheUrl(active.manifestHash, path)), entry);
+    const response = saved ?? (source && await verifiedBootEntry(source, entry)) ??
+      await restoreFixedEntry(null, active.id, entry, false);
     if (!response) return false;
     files.set(path, {entry, response});
   }
@@ -559,6 +560,12 @@ async function publishBootstrap(cache, hash, raw, files) {
   try {
     for (const [path, {entry, response}] of files) {
       const url = bootstrapCacheUrl(hash, path);
+      const existing = await verifiedCachedBootResponse(await cache.match(url), entry);
+      if (existing) {
+        void existing.body?.cancel().catch(() => {});
+        void response.body?.cancel().catch(() => {});
+        continue;
+      }
       await cache.put(url, response);
       staged.push(url);
       if (!await verifiedCachedBootResponse(await cache.match(url), entry))
