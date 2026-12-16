@@ -15,7 +15,7 @@ import {acquireQuestRunLock} from "./quest-run-lock.js";
 
 export {QUEST_CHECKPOINT_WRITE_PATH} from "./checkpoint-files.js";
 
-async function removeReceivedCheckpoint(directory) {
+async function removeCheckpointAndVerifyAbsent(directory) {
   try {
     await directory.removeEntry(checkpointName);
   } catch (error) {
@@ -27,7 +27,7 @@ async function removeReceivedCheckpoint(directory) {
     if (error.name === "NotFoundError") return;
     throw error;
   }
-  throw new Error("受取済みの報酬に対応する再開データが残っています。");
+  throw new Error("削除対象のクエスト再開データが残っています。");
 }
 
 function reduce(state, operation, ...args) {
@@ -457,7 +457,7 @@ class QuestStorage {
       const result = recovered.value.result;
       if (result.reward_applied !== true || result.reward_receipt_acknowledged !== true)
         return fail("確定済みのQuest報酬を確認できませんでした。再開データを保持しました。");
-      const cleanup = await boundary(() => removeReceivedCheckpoint(directory));
+      const cleanup = await boundary(() => removeCheckpointAndVerifyAbsent(directory));
       if (!cleanup.ok) return Object.assign(cleanup, {kind:"checkpoint_cleanup_pending",
         code:"QUEST_REWARD_CHECKPOINT_CLEANUP_FAILED", path:"./.cache/" + checkpointName});
       return ok({kind:"home"});
@@ -479,7 +479,7 @@ class QuestStorage {
     if (checked.value.kind !== "completed" ||
         checked.value.result.quest_run_id !== result.quest_run_id)
       throw new Error("受取済みの報酬と再開データが一致しません。");
-    await removeReceivedCheckpoint(directory);
+    await removeCheckpointAndVerifyAbsent(directory);
     return ok(null);
   }
   async savePreparedWave(wave, waveDigest, validate, current, newQuestId, partyId, checkProgress) {
@@ -612,7 +612,7 @@ class QuestStorage {
             state.value.results[expectedRunId].quest_id, await digest(bytes));
           if (!decline.ok) return decline;
         }
-        await directory.removeEntry("quest.json");
+        await removeCheckpointAndVerifyAbsent(directory);
         return explicitlyDeclined ? this.#finishStoryDefeatDeclineIfPending() : ok(null);
       });
       return removed.ok ? removed.value : removed;
@@ -652,7 +652,7 @@ class QuestStorage {
         const prepared = await this.#prepareStoryDefeatDecline(defeat.quest_run_id, defeat.quest_id, expectedDigest);
         if (!prepared.ok) return prepared;
       }
-      await directory.removeEntry("quest.json");
+      await removeCheckpointAndVerifyAbsent(directory);
       return defeat ? this.#finishStoryDefeatDeclineIfPending() : ok(null);
     });
   }
@@ -689,7 +689,7 @@ class QuestStorage {
           checkpoint.value.result.quest_run_id !== pending.value.run_id ||
           checkpoint.value.result.quest_id !== pending.value.quest_id)
         return fail("撤退対象の敗北結果を照合できません。保存データは保持されています。");
-      await directory.removeEntry(checkpointName);
+      await removeCheckpointAndVerifyAbsent(directory);
     }
     return this.#finishStoryDefeatDeclineIfPending();
   }
