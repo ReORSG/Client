@@ -110,8 +110,7 @@ pub(super) fn quest_route_issue(scene: &Value, routes: &Value) -> Result<Value, 
     let rows = routes.as_object().ok_or("Invalid Quest routes")?;
     // The active GameAssets catalog already checks each ID against its Quest files.
     match controls.external_mapping(rows.iter().map(|(key, id)| (key.as_str(), id)), |id| {
-        id.as_u64()
-            .is_some_and(|id| u32::try_from(id).is_ok() && id != 0)
+        id.as_u64().is_some_and(|id| u32::try_from(id).is_ok())
     }) {
         Ok(_) => Ok(Value::Null),
         Err(BindingError::MissingControl(name)) => Ok(json!({"name":name,"reason":"missing"})),
