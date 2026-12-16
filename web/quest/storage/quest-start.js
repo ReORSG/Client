@@ -30,6 +30,13 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
   const started = await boundary(async () => {
     const active = () => marker === context.readCatalog().marker && current();
     if (!active()) return fail("クエストの開始操作が更新されました。");
+    const recovered = await storage.recoveryState();
+    if (!recovered.ok) return recovered;
+    if (recovered.value.kind !== "home") return fail("別のQuestの再開または報酬受け取りが必要です。");
+    if (!active()) return fail("クエストの開始操作が更新されました。");
+    const allowed = await storage.checkNewAdmission(questId);
+    if (!allowed.ok) return allowed;
+    if (!active()) return fail("クエストの開始操作が更新されました。");
     setStage?.("配布済みのクエストデータを検証中", "quest_data_validation");
     const manifest = await readVerifiedCatalogManifest(marker, "quest_manifest_missing");
     if (!manifest.ok) return manifest;
@@ -41,13 +48,6 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
     if (!active()) return fail("クエストの開始操作が更新されました。");
     const {quest} = input.value;
     setStage?.("保存状態と編成を確認中", "quest_start_inputs");
-    const recovered = await storage.recoveryState();
-    if (!recovered.ok) return recovered;
-    if (recovered.value.kind !== "home") return fail("別のQuestの再開または報酬受け取りが必要です。");
-    if (!active()) return fail("クエストの開始操作が更新されました。");
-    const allowed = await storage.checkNewAdmission(questId);
-    if (!allowed.ok) return allowed;
-    if (!active()) return fail("クエストの開始操作が更新されました。");
     const inputs = await readStartInputs();
     if (!inputs.ok) return inputs;
     if (!active()) return fail("クエストの開始操作が更新されました。");
