@@ -372,7 +372,7 @@ class QuestStorage {
       if (pending.value !== null) {
         const result = pending.value.result;
         if (result.reward_applied === true && (rewardRunId === undefined || rewardRunId === result.quest_run_id)) {
-          const attempt = await boundary(() => this.#clearReceivedCheckpoint(state.value, result));
+          const attempt = await boundary(() => this.#clearReceivedCheckpoint(state.value, result, rewardRunId === undefined));
           const cleaned = attempt.ok ? attempt.value : attempt;
           if (!cleaned.ok) {
             result.checkpointCleanupError = cleaned.error;
@@ -386,6 +386,11 @@ class QuestStorage {
           }
         }
         return {...pending, saveGeneration:this.#generation};
+      }
+      if (rewardRunId !== undefined) {
+        if (state.value.quest_entry_pending != null || state.value.story_defeat_decline_pending != null) return ok(null);
+        const receipt = reduce(state.value, "readAppliedReward", rewardRunId, true);
+        return receipt.ok ? this.#clearReceivedCheckpoint(state.value, receipt.value, false) : receipt;
       }
       if (continueFromDigest !== undefined) {
         const journal = reduce(state.value, "pendingQuestEntry");
@@ -456,12 +461,17 @@ class QuestStorage {
       return ok({kind:"home"});
     });
   }
-  async #clearReceivedCheckpoint(state, result) {
+  async #clearReceivedCheckpoint(state, result, recoverWrites) {
     let directory, handle;
     try {
       directory = await opfsDirectory([".cache"]);
-      const restored = await recoverCheckpointWrite(directory);
-      if (!restored.ok) return restored;
+      if (recoverWrites) {
+        const restored = await recoverCheckpointWrite(directory);
+        if (!restored.ok) return restored;
+      } else if (await optionalCheckpointBytes(directory, checkpointWriteJournal) !== null) {
+        return checkpointRecoveryFailure(fail("中断したクエスト保存は復旧画面で確認してください。"),
+          "defer_checkpoint_journal_after_reward", checkpointWriteJournal);
+      }
       handle = await directory.getFileHandle(checkpointName);
     } catch (error) {
       if (error.name === "NotFoundError") return ok(null);
