@@ -135,8 +135,14 @@ export function acquireQuestSelectionLease() {
       if (!party.ok) throw Object.assign(new Error(party.error), {supportCode:party.code});
       return new QuestStorage(run, await generation(), economy.value, party.value);
     } catch (error) {
-      if (party?.ok) await party.value.release();
-      await economy.value.release();
+      const partyRelease = party?.ok ? await boundary(() => party.value.release()) : ok(null);
+      const economyRelease = await boundary(() => economy.value.release());
+      const failures = [partyRelease, economyRelease].filter(result => !result.ok);
+      if (failures.length) {
+        throw Object.assign(new AggregateError([error, ...failures.map(result => result.exception)],
+          "出撃準備で取得したロックの解放を確認できませんでした。"),
+        {supportCode:"QUEST_SELECTION_LOCK_CLEANUP_FAILED"});
+      }
       throw error;
     }
   });
