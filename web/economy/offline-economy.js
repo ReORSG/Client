@@ -230,7 +230,8 @@ export async function readStoryViewingRecovery(questRecovery, expectedGeneration
     const target = story.value;
     const attempt = await boundary(() => checkStoryViewingInputs(target, economy, verifyTarget));
     const verified = attempt.ok ? attempt.value : attempt;
-    if (verified.ok) return ok({...target, ...verified.value});
+    // Verification adds readiness details; the saved journal owns the recovery identity and phase.
+    if (verified.ok) return ok({...verified.value, ...target});
     return {...verified, exception:verified.exception, questId:target.quest_id, storyQuestUnverified:true,
       logContext:{...verified.logContext, quest_id:target.quest_id},
       diagnostic:verified.diagnostic ?? verified.code ?? "story_recovery_quest_unverified"};
