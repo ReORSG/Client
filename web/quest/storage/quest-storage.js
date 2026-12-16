@@ -1,4 +1,4 @@
-import {boundary, digest, fail, ok, opfsDirectory} from "../../shared/io.js";
+import {boundary, digest, fail, ok, opfsDirectory, readFileIfPresent} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
 
 import {rustCore} from "../../shared/rust-core.js";
@@ -698,6 +698,10 @@ class QuestStorage {
         if (!prepared.ok) return prepared;
         return this.#finishDefeatCheckpointRemoval(directory, expectedDigest, prepared.value ? undefined : current);
       }
+      const latest = await readFileIfPresent(directory, checkpointName);
+      if (latest === null || await assetHash(latest) !== expectedDigest)
+        return fail("保存データが更新されました。再試行して確認してください。");
+      if (!current()) return checkpointDiscardExpired();
       await removeCheckpointFileAndVerifyAbsent(directory, checkpointName);
       return ok(null);
     });
