@@ -39,7 +39,7 @@ import {checkDictionaryRelease, stageDictionaryRelease} from "../web/data/dictio
 import {repairSavedDictionaryRelease} from "../web/data/dictionary/dictionary-release-repair.js";
 import {selectClientBuild, selectedClientBuild} from "../web/data/client-build/client-build-storage.js";
 
-test("Scene validation checks both ordinary button images before loading", () => {
+test("Scene validation checks button and toggle images before loading", () => {
   const idle = {file:"./assets/idle.png", uv:{u0:0,v0:0,u1:1,v1:1}};
   const pressed = {...idle, file:"./assets/pressed.png"};
   const button = {px:0, py:0, sx:1, sy:1, rotate:0, state:{idle, "on push":pressed}};
@@ -53,6 +53,14 @@ test("Scene validation checks both ordinary button images before loading", () =>
   delete button.state.extra;
   delete button.state["on push"].uv;
   assert.match(validate().error,/ui\.button\.start: invalid or missing button UV/);
+
+  const toggle = {px:0,py:0,sx:1,sy:1,rotate:0,default:"off",state:{off:idle,on:idle}};
+  document.assets.ui.button = {};
+  document.assets.ui["toggle button"].switch = toggle;
+  document.asset_order = ["ui.toggle button.switch"];
+  assert.equal(validate().ok,true);
+  toggle.state.extra = idle;
+  assert.match(validate().error,/ui\.toggle button\.switch: expected off and on states/);
 });
 test("the title hides economy controls and Gacha entry waits for verified receipts", async t => {
   const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");

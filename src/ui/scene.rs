@@ -262,6 +262,7 @@ impl Scene {
         for (reference, node) in &layout.nodes {
             match reference.parts().0 {
                 Kind::Button => validate_button_appearance(node.data),
+                Kind::Toggle => validate_toggle_appearance(node.data),
                 Kind::Bgm | Kind::Se => Ok(()),
                 _ => reject_button_appearance(node.data),
             }
@@ -411,6 +412,22 @@ fn validate_button_appearance(button: &Value) -> Result<(), &'static str> {
             VisualError::Field("uv") => "invalid or missing button UV",
             VisualError::Path(_) => "invalid button image path or sprite",
             VisualError::Field(_) | VisualError::MixedSource => "invalid button image source",
+        })
+}
+
+fn validate_toggle_appearance(toggle: &Value) -> Result<(), &'static str> {
+    use scene_logic::{
+        asset::PathUse,
+        document::{VisualError, visual_sources},
+    };
+
+    reject_button_appearance(toggle)?;
+    visual_sources(Kind::Toggle, toggle, PathUse::Runtime)
+        .map(|_| ())
+        .map_err(|error| match error {
+            VisualError::Field("state") => "expected off and on states",
+            VisualError::Field("uv") => "invalid or missing toggle UV",
+            _ => "invalid toggle image source",
         })
 }
 
