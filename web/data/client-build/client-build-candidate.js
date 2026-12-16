@@ -4,8 +4,8 @@ import {projectBuildMetadata} from "../distribution/distribution-manifest-projec
 import {GAME_ASSETS_MANIFEST_PATH} from "../game-assets/asset-source.js";
 import {isCatalogFeatureKind} from "../game-assets/game-assets-files.js";
 import {validateStaticSources} from "../distribution/static-source-validation.js";
-import {cacheDistributionManifest, manifestHashHeader, manifestPlacementInput, storeStaticFile, verifiedBytes,
-  verifyCachedStaticFile} from "../distribution/distribution-files.js";
+import {cacheDistributionManifest, manifestHashHeader, manifestPlacementInput, storeStaticFile,
+  verifyCachedStaticFile, verifyCachedStaticResponse} from "../distribution/distribution-files.js";
 import {restoreActiveManifestFile} from "../distribution/distribution-downloads.js";
 import {checkPublishedClientBuild} from "./client-build-manifests.js";
 import {buildCandidatePrefix, staticManifestPath} from "../distribution/distribution-cache-names.js";
@@ -23,7 +23,7 @@ async function retainOrCacheManifest(cache, url, candidate, entry, repairActive,
       if (!response?.ok || response.headers.get(manifestHashHeader) !== entry.sha256 ||
           response.headers.get("Content-Type") !== "application/json")
         return null;
-      return verifiedBytes(await response.blob(), entry, "manifest");
+      return verifyCachedStaticResponse(response, entry, "manifest", signal);
     });
     signal?.throwIfAborted();
     if (existing.ok && existing.value?.ok) return existing.value;

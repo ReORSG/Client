@@ -102,9 +102,16 @@ export function sceneDistributionPath(name) {
 export async function verifyCachedStaticFile(cache, url, entry, kind, missing = "missing_cached_file") {
   const response = await cache.match(url);
   if (!response) return missingData(kind, entry.path, missing);
+  return verifyCachedStaticResponse(response, entry, kind);
+}
+
+export async function verifyCachedStaticResponse(response, entry, kind, signal) {
   if (!response.ok) return {...corruptData(kind, entry.path, "cached_http_error"),
     logContext:{stage:"read_cached_file", source:"cache", http_status:response.status}};
-  return verifiedBytes(await response.blob(), entry, kind);
+  const read = await readBoundedBody(response, entry.size_bytes, undefined, signal);
+  if (!read.ok) return {...corruptData(kind, entry.path, read.diagnostic),
+    logContext:{stage:"read_cached_file", source:"cache", expected_size:entry.size_bytes, actual_size:read.actualSize}};
+  return verifiedBytes(read.value.buffer, entry, kind);
 }
 
 export async function readVerifiedScene(cache, files, baseUrl, name, signal) {
