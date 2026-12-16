@@ -66,7 +66,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     if (active?.id !== candidate.id || active.manifestHash !== candidate.manifestHash ||
         (expectedActive && !matchesClientBuild(active, expectedActive)))
       return fail("修復するClient Buildが変更されました。");
-    const gameAssets = candidate.files.find(entry => entry.path === GAME_ASSETS_MANIFEST_PATH);
+    const gameAssets = candidate.files.find(entry => entry.path === "./" + GAME_ASSETS_MANIFEST_PATH);
     if (!gameAssets || gameAssets.sha256 !== active.gameAssetsHash)
       return {...fail("修復するGameAssets目録が使用中のBuildと一致しません。"),
         path:GAME_ASSETS_MANIFEST_PATH, diagnostic:"game_assets_manifest_mismatch"};
