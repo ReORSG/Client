@@ -210,7 +210,9 @@ export function installQuestRecoveryActions(runtime, {
     const confirmation = defeated ? "撤退すると、このクエストの未受取報酬と再開データを失います。撤退しますか？"
       : "クエストの再開データを削除しますか？";
     if (!canDiscardQuestData(failed) || !window.confirm(confirmation)) return;
-    const removed = await discardUnavailableCheckpoint(failed.checkpointDigest);
+    const expectedKind = defeated ? "defeat_confirmation" :
+      failed.kind === "resume_verified" ? "resume_confirmation" : undefined;
+    const removed = await discardUnavailableCheckpoint(failed.checkpointDigest, expectedKind);
     if (!current() || getHomeVisit() !== visit) return;
     if (!removed.ok) {
       questRecoveryStatus.textContent = userError("QUEST_RESUME_DELETE_FAILED",

@@ -552,6 +552,9 @@ class QuestStorage {
       const pending = reduce(state.value, "pendingReward");
       if (!pending.ok) return pending;
       if (pending.value !== null) return fail("受け取り確認待ちの Quest 報酬があります。");
+      const entry = reduce(state.value, "pendingQuestEntry");
+      if (!entry.ok) return entry;
+      if (entry.value !== null) return fail("先に未完了のクエスト入場を復旧してください。");
       const directory = await opfsDirectory([".cache"]);
       const handle = await directory.getFileHandle("quest.json");
       const bytes = await (await handle.getFile()).arrayBuffer();
