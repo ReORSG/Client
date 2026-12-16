@@ -74,7 +74,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     signal, stageRevision, expectedRevision, clientBuildId, activeBuild,
   });
   if (!verified.ok) return verified;
-  const {bytes: manifestBytes, manifestHash, identity, manifest, planned, versioned} = verified.value;
+  const {bytes: manifestBytes, manifestHash, identity, manifest, planned, versioned, buildMetadata} = verified.value;
   if (!reuseActive && rejectedCandidate?.manifestUrl === manifestUrl.href &&
       rejectedCandidate.manifestHash === manifestHash && rejectedCandidate.validateCandidate === validateCandidate)
     return rejectedCandidate.failure;
@@ -111,7 +111,9 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     });
     if (!collected.ok) return collected;
     const staged = collected.value;
-    if (versioned) projectBuildMetadata(identity, staged);
+    if (buildMetadata) {
+      for (const [path, bytes] of buildMetadata) staged.set(path, bytes);
+    } else if (versioned) projectBuildMetadata(identity, staged);
     if (typeof validateCandidate !== "function") return fail("Candidate schema validator is required");
     const validated = await validateCandidate(staged, unavailable, scenePaths);
     signal?.throwIfAborted();

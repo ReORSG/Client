@@ -5,6 +5,7 @@ import {staticManifestPath, staticPrefix} from "./distribution-cache-names.js";
 import {checkPublishedClientBuild} from "../client-build/client-build-manifests.js";
 import {cacheDistributionManifest, manifestHashHeader, manifestPlacementInput} from "./distribution-files.js";
 import {buildStorageParts} from "../client-build/client-build-storage.js";
+import {projectBuildMetadata} from "./distribution-manifest-projection.js";
 
 export function readStagedDistributionMetadata(staged) {
   const decoder = new TextDecoder("utf-8", {fatal:true});
@@ -135,6 +136,16 @@ export async function readDistributionManifest({
   const planned = assetPolicy(versioned ? "fixedBuildPlacement" : "manifest", JSON.stringify(manifest));
   if (!planned.ok) return corrupt(planned.error, "plan_manifest_paths", measured);
   if (planned.value.invalid_path) return corrupt("unmanaged_asset_path", "plan_manifest_paths", measured, planned.value.invalid_path);
+  let buildMetadata;
+  if (activeBuild && (identity.value.schema_version === 4 || activeBuild.gameAssetsHash !== undefined)) {
+    buildMetadata = new Map();
+    projectBuildMetadata(identity.value, buildMetadata);
+    const actual = await digest(buildMetadata.get(GAME_ASSETS_MANIFEST_PATH));
+    signal?.throwIfAborted();
+    if (actual !== activeBuild.gameAssetsHash)
+      return corrupt("game_assets_manifest_mismatch", "verify_active_game_assets",
+        {expected_sha256:activeBuild.gameAssetsHash, actual_sha256:actual}, GAME_ASSETS_MANIFEST_PATH);
+  }
   signal?.throwIfAborted();
   if (cacheToRestore) {
     const attempt = await boundary(async () => {
@@ -151,5 +162,6 @@ export async function readDistributionManifest({
       return {...corrupt("manifest_cache_readback_failed", "verify_restored_manifest",
         {expected_sha256:manifestHash}), exception:attempt.exception ?? readback?.exception};
   }
-  return ok({bytes: downloaded.value, manifestHash, identity: identity.value, manifest, planned: planned.value, files, versioned});
+  return ok({bytes: downloaded.value, manifestHash, identity: identity.value, manifest, planned: planned.value,
+    files, versioned, buildMetadata});
 }
