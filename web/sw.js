@@ -756,8 +756,9 @@ async function serveBootstrapInstallFile(clientId, hash, request) {
   const bytes = await readBootstrapBytes(received, entry.size_bytes);
   if (!await matchesDistributionBytes(bytes, entry)) return Response.error();
   const response = new Response(bytes, {headers:{"Content-Type":received.headers.get("Content-Type") ?? "application/octet-stream"}});
-  await cache.put(bootstrapUrl(relative), response.clone());
-  return await bootstrapInstallerCurrent(clientId, session) ? response : Response.error();
+  await cache.put(bootstrapUrl(relative), response);
+  const saved = await verifiedBootEntry(cache, entry);
+  return saved && await bootstrapInstallerCurrent(clientId, session) ? saved : Response.error();
 }
 
 async function servePackageWorkerFile(hash, name, userImport = false) {
@@ -788,8 +789,8 @@ async function servePackageWorkerFile(hash, name, userImport = false) {
   if (!await matchesDistributionBytes(bytes, entry)) return Response.error();
   const response = new Response(bytes, {headers:{"Content-Type":name.endsWith(".wasm")
     ? "application/wasm" : "text/javascript"}});
-  await cache.put(bootstrapUrl(relative), response.clone());
-  return response;
+  await cache.put(bootstrapUrl(relative), response);
+  return await verifiedBootEntry(cache, entry) ?? Response.error();
 }
 
 async function prepareBootstrapRecovery(clientId) {
