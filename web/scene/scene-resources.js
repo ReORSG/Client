@@ -1,5 +1,5 @@
 import {backgroundGeometry, buttonGeometry, imageGeometry, windowGeometry} from "../graphics/scene-geometry.js";
-import {imageParts} from "./scene-image-source.js";
+import {imageParts, validateButtonImageStates} from "./scene-image-source.js";
 
 export async function loadSceneModel(view, state, model, assets) {
   const images = [];
@@ -20,6 +20,7 @@ export async function loadSceneModel(view, state, model, assets) {
       state.animations.add(animation);
       model.animation = animation;
     } else {
+      validateButtonImageStates(model);
       for (const key of model.imageStates) {
         const parts = imageParts(model, key);
         const surfaces = [];

@@ -452,6 +452,20 @@ test("title preflight checks only critical source files without a renderer", asy
       controller.abort();
     },
   }, controller.signal), {name:"AbortError"});
+
+  const image = {file:"./assets/ui/button.png", uv:{u0:0,v0:0,u1:1,v1:1}};
+  const data = {px:0,py:0,sx:1,sy:1,rotate:0,state:{idle:image,"on push":image,hover:image}};
+  const ref = "ui.button.begin";
+  const invalid = {...scene, asset_order:[ref], critical:[ref]};
+  invalid.assets.ui.button.begin = data;
+  const preflight = await confirmCriticalSceneFiles(invalid, {file:async () => assert.fail("Unexpected file read")});
+  assert.equal(preflight.code, "SCENE_DATA_INVALID");
+
+  const state = {scene:invalid, ready:new Set(), images:new Set()};
+  const model = {kind:"button", ref, imageStates:["idle", "on push"], data};
+  await loadSceneModel({renderer:{}}, state, model, {image:async () => assert.fail("Unexpected image decode")});
+  assert.match(model.error, /expected idle and on push states/);
+  assert.equal(state.ready.has(ref), false);
 });
 
 test("one Scene draw samples every ready animation at the same instant", () => {
