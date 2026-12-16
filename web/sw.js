@@ -598,7 +598,7 @@ async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare", 
   signal?.throwIfAborted();
   bootstrapRecoveryReaders.delete(clientId);
   bootstrapInstallers.set(clientId, {hash:release.hash, base:state.active});
-  return {ok:true, id:release.manifest.client_build_id, hash:release.hash,
+  return {ok:true, id:release.manifest.client_build_id, hash:release.hash, activeRevision:state.active.active_revision,
     ...(replacing ? {replacing:true, previousId:state.active.id, previousHash:state.active.manifestHash} : {})};
 }
 

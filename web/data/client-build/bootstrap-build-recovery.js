@@ -7,12 +7,14 @@ import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js"
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {applyClientBuild} from "./client-build-apply.js";
 
-export async function repairInstalledBuild({id, hash, onProgress}) {
+export async function repairInstalledBuild({id, hash, activeRevision, onProgress}) {
   await init();
   setRustCore(wasm);
   return withLocks(["reorsg-bootstrap-install", "reorsg-client-build-check", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
-    if (active?.id !== id || active.manifestHash !== hash || pending || preparing || dictionaryJournal)
+    if (active?.id !== id || active.manifestHash !== hash ||
+        (activeRevision !== undefined && active.active_revision !== activeRevision) ||
+        pending || preparing || dictionaryJournal)
       return fail("修復対象のBuildが変更されたか、ほかの更新処理が実行中です。");
     await requireSettledAssetOperations();
     const scope = (await navigator.serviceWorker.getRegistration())?.scope;
@@ -23,10 +25,11 @@ export async function repairInstalledBuild({id, hash, onProgress}) {
   });
 }
 
-export async function prepareReplacementBuild({id, hash, previousId, previousHash, onProgress}) {
+export async function prepareReplacementBuild({id, hash, previousId, previousHash, activeRevision, onProgress}) {
   await init();
   setRustCore(wasm);
-  const expected = active => active?.id === previousId && active.manifestHash === previousHash;
+  const expected = active => active?.id === previousId && active.manifestHash === previousHash &&
+    (activeRevision === undefined || active.active_revision === activeRevision);
   const checked = await withLocks(
     ["reorsg-bootstrap-install", "reorsg-client-build-check", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
       const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
