@@ -19,6 +19,7 @@
 | 個体売却・売却防止ロック | 従者としてのみ参照される個体の扱い、オンライン編成が未取得のときの売却可否、rank不明の追加取得時のロック処理が確定待ちです。価格・Gold・既知の禁止条件・既定SSRは確定しています。 [UI-18](../../Specifications/design/programming/ui_operation_findings.md) |
 | Quest 編成と出撃 | 初期Formationの正式ID、有効マスへのBP0個体の配置、BP0が配布対象外・5体超・同一基礎IDとなる場合、明示削除後の空枠再編集、Abilityのソート・フィルター項目が確定待ちです。 [UI-05〜07](../../Specifications/design/programming/ui_operation_findings.md) |
 | Quest 結果 | Quest名の正式供給元、一画面に収まらない明細、EpLv上昇演出の実体と帰還後に保持する選択状態が確定待ちです。 [UI-22/23](../../Specifications/design/programming/ui_operation_findings.md) |
+| QuestチェックポイントのSchema | Quest正本の型規則は同じ項目で「`schema_version=5`だけが正式形式」と「整数値`4`以外を拒否」の両方を指定しています。影響は `.cache/quest.json` の書込、再開、再挑戦および非対応Schemaの扱いです。正式に受理するSchema番号と旧Schemaの拒否条件を同じ記述に揃える必要があります。 [Quest正本・型規則](../../Specifications/specification/game/quest.md#オフライン用idの数値型規則) |
 | オンライン編成・強化 | Server 所持正本と編成 API の接続、Server 側 rank 検証、個別強化の採用範囲を確認します。 [UI-11〜16](../../Specifications/design/programming/ui_operation_findings.md) |
 | 肩書・BGMの追加採用 | 肩書を採用する場合の合成Character IDと配布辞書の対応、複数BGMから曲を明示選択する場合の登録名と切替条件のみ、追加判断が必要です。 [仕様の残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
 | ストーリー閲覧 | 出撃確定後の未読閲覧、終了・スキップ後の戦闘移行、中断時の先頭再開は確定済みです。既読の保存処理は存在します。起動ページ `AdvRedirectPage.html` の実HTML/JSに基づく `AdvPlayPagexxxxxx.html` へのローカル解決には、取込対象を増やさずに遷移先を供給できるかを利用者提供素材で照合する必要があります。照合が済むまで当該閲覧の起動・隔離・オフライン再生は未検証です。 [Client正本](../../Specifications/design/client/client.md#ストーリー閲覧) [IMP-09](../../Specifications/design/programming/undecided.md) |
