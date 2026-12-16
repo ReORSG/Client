@@ -203,7 +203,7 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
 }
 
 const SORTIE_RETURN_INVALID = new Set(["SCENE_RETURN_FRAME_MISSING", "SCENE_RETURN_FRAME_EXPIRED",
-  "QUEST_PARTY_NOT_CONFIGURED", "QUEST_ROUTE_DICTIONARY_UNAVAILABLE", "QUEST_SORTIE_CHANGED"]);
+  "QUEST_PARTY_NOT_CONFIGURED", "QUEST_PARTY_INVALID", "QUEST_ROUTE_DICTIONARY_UNAVAILABLE", "QUEST_SORTIE_CHANGED"]);
 
 function sortieSession({runtime, valid, checkRoute, selectionScene, ids, storage, startQuest, questId, catalog, generation, revisions,
   current, returnSortieHome, openQuestStartupRecovery, onClosed}) {

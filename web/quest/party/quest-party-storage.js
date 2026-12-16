@@ -545,7 +545,8 @@ const MAX_PARTY_NAME_SCALARS = 8;
 // The Rust reader has already checked the saved collection's structure and field types.
 export function verifySavedPlacementNames(collection) {
   if (collection.parties.some(party => !validPartyName(party.party_name)))
-    return fail("保存済みの編成名に使用できない文字が含まれています。元の編成は保持されます。");
+    return {...fail("保存済みの編成名に使用できない文字が含まれています。元の編成は保持されます。"),
+      code:"QUEST_PARTY_INVALID"};
   return ok(null);
 }
 
