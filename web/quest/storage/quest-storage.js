@@ -253,7 +253,8 @@ class QuestStorage {
       }
       return transaction(state => {
         const finalize = lines => reduce(state, "finalize", runId, questId, lines.fixed_rewards,
-          lines.drops, lines.episode_pt_by_character_id, lines.gold_reward, lines.gold_breakdown);
+          lines.drops, lines.episode_pt_by_character_id, lines.gold_reward, lines.gold_breakdown,
+          lines.episode_participant_order);
         const saved = state.results?.[runId];
         if (typeof rewards === "function" && saved) return finalize(saved);
         return withClearStatus(state, questId, rewards, finalize);
