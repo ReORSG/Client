@@ -1,4 +1,4 @@
-import {assetPolicy, digest, ok, opfsDirectory, readBoundedBody} from "../../shared/io.js";
+import {assetPolicy, boundary, digest, ok, opfsDirectory, readBoundedBody} from "../../shared/io.js";
 import {assetHash, writeAssetBlob, writeAssetBuffer} from "../storage/asset-blob.js";
 import {corruptData, missingData} from "./distribution-errors.js";
 import {staticManifestPath} from "./distribution-cache-names.js";
@@ -73,9 +73,15 @@ export async function staticInventory(cache, version, baseUrl) {
 
 export async function cacheFile(cache, entry, baseUrl) {
   if (!entry) throw new Error("必須の起動ファイルが配布目録にありません。");
-  const result = await verifyCachedStaticFile(cache, new URL("./" + entry.path, baseUrl), entry, "static");
-  if (result.kind === "missing") throw new Error("起動ファイルがありません: " + entry.path);
-  if (!result.ok) throw new Error("起動ファイルの照合に失敗しました: " + entry.path);
+  const attempt = await boundary(() => verifyCachedStaticFile(cache, new URL("./" + entry.path, baseUrl), entry, "static"));
+  const result = attempt.ok ? attempt.value : attempt;
+  if (!result.ok) {
+    const message = result.kind === "missing" ? "起動ファイルがありません: " : "起動ファイルの照合に失敗しました: ";
+    throw Object.assign(new Error(message + entry.path, {cause:result.exception}), {
+      diagnostic:result.diagnostic ?? result.reason ?? "cached_file_read_failed", path:entry.path,
+      logContext:result.logContext,
+    });
+  }
   return result.value;
 }
 
