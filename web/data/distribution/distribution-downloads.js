@@ -49,6 +49,7 @@ export async function collectDistributionFiles({
   signal, onProgress, scenePaths, unavailable, fixedBuild = false, activeBuild = null, plannedFiles = [], initial = false,
 }) {
   const staged = new Map();
+  const cacheFailures = [];
   const task = reuseActive ? "保存済み配布ファイルを検証中" : "配布ファイルを取得・検証中";
   const {totalBytes:bytesTotal, order} = distributionDownloadPlan(files, initial);
   let receivedBytes = 0;
@@ -84,10 +85,14 @@ export async function collectDistributionFiles({
       unavailable.set(entry.path, acquired);
       continue;
     }
+    if (acquired.cacheFailure) {
+      const failure = acquired.cacheFailure;
+      cacheFailures.push({...failure, exception:failure.exception, path:entry.path});
+    }
     staged.set(entry.path, acquired.value);
     onProgress(task, staged.size, files.length);
   }
-  return ok(staged);
+  return {...ok(staged), cacheFailures};
 }
 
 async function acquireDistributionFile(entry, {
@@ -120,7 +125,11 @@ async function reconcileActiveFile(build, entry, cache, url, contentType, requir
   const read = await boundary(() => readVerifiedFixedDistributionFile(build, entry, "static"));
   signal?.throwIfAborted();
   const stored = read.ok ? read.value : read;
-  if (!cache) return stored;
+  if (!cache) {
+    if (!stored.ok) return stored;
+    const cacheFailure = missingData("static", entry.path, "missing_cached_file");
+    return requireCache ? cacheFailure : {...stored, cacheFailure};
+  }
   const checked = await boundary(() => verifyCachedStaticFile(cache, url, entry, "static"));
   signal?.throwIfAborted();
   const cached = checked.ok ? checked.value : checked;
@@ -130,7 +139,9 @@ async function reconcileActiveFile(build, entry, cache, url, contentType, requir
     await cacheStaticFile(cache, url, stored.value, contentType);
     return verifyCachedStaticFile(cache, url, entry, "static");
   });
-  return requireCache ? (restored.ok ? restored.value : restored) : stored;
+  const cachedAgain = restored.ok ? restored.value : restored;
+  if (requireCache) return cachedAgain;
+  return cachedAgain.ok ? stored : {...stored, cacheFailure:cachedAgain};
 }
 
 async function fetchVerifiedDistributionFile(entry, {networkOnly, signal, onBytes}) {

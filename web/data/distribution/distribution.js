@@ -127,9 +127,9 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     const distribution = {...manifest, ...readStagedDistributionMetadata(staged),
       clientVersion:versioned ? identity.client_version : null, readScene, repairScene};
     if (activeBuild) {
-      // Stored files = manifest entries − unavailable entries.
-      distribution.publication = {stored:manifest.files.length - unavailable.size, total:manifest.files.length};
-      distribution.publicationFailures = [...unavailable.values()];
+      distribution.publicationFailures = [...unavailable.values(), ...collected.cacheFailures];
+      distribution.publication = {stored:manifest.files.length - distribution.publicationFailures.length,
+        total:manifest.files.length};
       const manifestEntry = {path:manifestPath, size_bytes:manifestBytes.byteLength, sha256:manifestHash};
       distribution.verifyPublication = (checkSignal, onVerificationProgress) =>
         verifyActiveDistribution(activeBuild, [manifestEntry, ...manifest.files], cache, baseUrl, checkSignal,
