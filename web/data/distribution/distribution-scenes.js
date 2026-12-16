@@ -45,8 +45,12 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
     const result = await boundary(() => withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
       if (!await currentDistribution())
         return fail("使用中の配布集合が変更されました。");
-      const bytes = activeBuild ? await readFixedBuildEntry(activeBuild, entry)
-        : await fetchBytes(path, {networkOnly:true, limit:entry.size_bytes});
+      const stored = activeBuild ? await boundary(() => readStoredScene(name)) : null;
+      let bytes = stored?.ok ? stored.value : stored;
+      if (!bytes?.ok) {
+        bytes = activeBuild ? await readFixedBuildEntry(activeBuild, entry, undefined, baseUrl)
+          : await fetchBytes(path, {networkOnly:true, limit:entry.size_bytes});
+      }
       if (bytes.diagnostic === "size_mismatch")
         return {...corruptData("scene", path, "size_mismatch"), logContext:{
           stage:"fetch_scene", expected_size:entry.size_bytes, actual_size:bytes.actualSize,
@@ -68,7 +72,7 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
         storeStaticFile(parts, bytes.value, entry, "scene"));
       if (!saved.ok) return saved;
       if (cache) await cacheStaticFile(cache, new URL("./" + path, baseUrl), saved.value, "application/json");
-      const ready = await readStoredScene(name);
+      const ready = cache ? await readVerifiedScene(cache, sceneFiles, baseUrl, name) : await readStoredScene(name);
       if (!ready.ok) return ready;
       unavailable.delete(path);
       return ok(null);
