@@ -9,7 +9,7 @@ import {CHARACTER_FALLBACK} from "./asset-source.js";
 
 function initialSceneReferenceFailure(failure, scene, reference) {
   const exception = failure.exception;
-  return {...failure, exception, scene, reference, path:exception?.assetPath ?? reference};
+  return {...failure, exception, scene, reference, path:failure.path ?? exception?.assetPath ?? reference};
 }
 
 function trackInitialResources(assets, signal) {
@@ -41,7 +41,7 @@ export async function checkInitialSceneResourceFiles(sceneIndex, files, readScen
     const scenePath = `./assets/scene/${scene}.json`;
     const check = await boundary(async () => {
       const loaded = await readScene(scene, signal);
-      if (!loaded.ok) return {...loaded, scene, path:loaded.path ?? scenePath};
+      if (!loaded.ok) return {...loaded, exception:loaded.exception, scene, path:loaded.path ?? scenePath};
       const references = assetPolicy("initialSceneResourceReferences", decoder.decode(loaded.value), scene);
       if (!references.ok) return {...references, scene, path:scenePath};
       if (references.value.unresolved_se !== null)
@@ -82,12 +82,12 @@ export async function checkInitialSceneResourceFiles(sceneIndex, files, readScen
       return ok(null);
     });
     signal?.throwIfAborted();
-    if (!check.ok) return {...check, scene, path:scenePath};
+    if (!check.ok) return {...check, exception:check.exception, scene, path:check.exception?.assetPath ?? scenePath};
     if (!check.value.ok) return check.value;
     registerSceneCheck?.(async () => {
       signal?.throwIfAborted();
       const loaded = await readScene(scene, signal);
-      return loaded.ok ? ok(null) : {...loaded, scene, path:loaded.path ?? scenePath};
+      return loaded.ok ? ok(null) : {...loaded, exception:loaded.exception, scene, path:loaded.path ?? scenePath};
     });
     onProgress?.(++completed, names.value.length);
   }
@@ -176,14 +176,14 @@ export async function prepareStartupGameData({
       initialResources?.close();
       const initialTitlePending = initiallyPrepared?.ok !== false &&
         (!publication || publication.stored === publication.total);
-      return {...checked, setup:firstConnection, initialTitlePending, publication};
+      return {...checked, exception:checked.exception, setup:firstConnection, initialTitlePending, publication};
     }
   }
   return {...ok(initiallyPrepared), initialResources};
 }
 
 export function initialResourceFailure(failure) {
-  return {...failure, setup:true, startupCode:"INITIAL_SCENE_RESOURCE_UNAVAILABLE",
+  return {...failure, exception:failure.exception, setup:true, startupCode:"INITIAL_SCENE_RESOURCE_UNAVAILABLE",
     startupMessage:"初回起動に必要な素材を確認できませんでした。"};
 }
 
@@ -194,13 +194,13 @@ export async function checkSavedTitle(readScene, wasm, assets, signal) {
   if (!title.ok) {
     const startupCode = title.kind === "invalid_published_data" ? "PUBLISHED_SCENE_INVALID"
       : title.kind === "missing" ? "SCENE_DATA_MISSING" : "SCENE_DATA_READ_FAILED";
-    return {...title, startupCode, startupMessage:"タイトルの画面データを確認できませんでした。"};
+    return {...title, exception:title.exception, startupCode, startupMessage:"タイトルの画面データを確認できませんでした。"};
   }
   const schema = decodeCriticalSceneBindings(wasm, title.value, "title");
   if (!schema.ok) return {...schema, startupCode:"SCENE_DATA_INVALID", path:"./assets/scene/title.json",
     startupMessage:"タイトルの画面データに問題があります。"};
   const bindings = schema.value;
   const checked = bindings.ok ? await confirmCriticalSceneBindings(bindings.value, assets, signal) : bindings;
-  return checked.ok ? checked : {...checked, startupCode:checked.code,
+  return checked.ok ? checked : {...checked, exception:checked.exception, startupCode:checked.code,
     startupMessage:"タイトルに必要な素材を確認できませんでした。起動エラーの詳細を確認してください。"};
 }
