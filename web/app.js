@@ -384,7 +384,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     }
     if (name !== "quest_select") return ready;
     const routes = runtime.gameAssets.questRoutes();
-    if (!routes.ok) return routes;
+    if (!routes.ok) return {...routes, code:"QUEST_ROUTE_DICTIONARY_UNAVAILABLE"};
     const saved = await (runtime.readSortieReturnPlacement?.() ?? runtime.questParty.readPlacementAvailability());
     signal?.throwIfAborted();
     if (!saved.ok) return saved;
@@ -487,14 +487,15 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const {enterQuestScene, runAdmission} = prepareQuestAdmissionScene(runtime, view, sceneAssets,
     {sceneVersion, questSceneTransition, showError});
   const returnToQuestSelect = () => runtime.transition("quest_select", sceneVersion, sceneAssets.dictionaryGenerationId);
-  runtime.returnForQuestRecovery = name => {
-    if (!view.renderer.restoreFailed) return runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
+  const openQuestStartupRecovery = () => {
     if (!isCurrentRuntime()) return fail("画面が変更されました。");
     const target = bootstrapRecoveryUrl(location.href, "quest");
     stopActiveRuntime();
     location.replace(target.href);
     return ok(null);
   };
+  runtime.returnForQuestRecovery = name => view.renderer.restoreFailed ? openQuestStartupRecovery()
+    : runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
   const homeView = installOfflineHomeView(runtime, {current:isCurrentRuntime});
   installHomeRewardGate(view, runtime);
   installInitialOwnershipGate(view, runtime);
@@ -524,6 +525,8 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     getGeneration: () => sceneAssets.dictionaryGenerationId,
     checkReady: (name, generation, signal) => runtime.checkReady(name, sceneVersion, generation, signal),
     getBattleEntry: () => prepareQuestBattle,
+    returnSortieHome: () => runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId),
+    openQuestStartupRecovery,
     questPartyMessages, sceneErrors, showError, runAdmission,
   });
   installOfflineSceneActions(runtime, {

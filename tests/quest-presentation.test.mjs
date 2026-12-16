@@ -1726,6 +1726,8 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   gameAssets.activateQuestClock = () => ({ok:true});
   runtime.questPresentation = {ensureWave:() => ({ok:true})};
   runtime.attachQuestBattle = session => session;
+  let homeReady = false;
+  runtime.clearSceneStack = () => { events.push("stack cleared"); };
   installOfflineQuestEntry(runtime, {
     partyView:{editing:false}, current:() => true, getHomeVisit:() => null, getGeneration:() => 1,
     readStartSettings:async () => ({}), acquireSelection:async () => { events.push("leased"); return {ok:true,value:storage}; },
@@ -1734,6 +1736,12 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
       return result.ok ? {ok:true,value:{}} : result;
     }, {supportsDeferredAcquisition:true}),
     runAdmission:({origin,prepare}) => prepare({origin,valid:() => true}),
+    returnSortieHome:async () => {
+      if (!homeReady) return {ok:false,error:"Home unavailable"};
+      runtime.active = {scene:"home"};
+      return {ok:true,value:runtime.active};
+    },
+    openQuestStartupRecovery:() => { events.push("startup recovery"); return {ok:true,value:null}; },
     questPartyMessages:{}, sceneErrors:{}, showError:() => {},
   });
   const open = async context => {
@@ -1758,6 +1766,26 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
     return {ok:true,value:{}};
   })).ok,true);
   assert.equal(runtime.readSortieReturnPlacement,undefined);
+  const fallbackEventStart = events.length;
+  const invalidFrame = await runtime.prepareOfflineQuestSortie("exact route",open);
+  assert.equal((await invalidFrame.value.returnHome()).ok,false);
+  const expired = await invalidFrame.value.cancel(async () => ({ok:false,code:"SCENE_RETURN_FRAME_EXPIRED"}));
+  assert.equal(expired.canReturnHome,true);
+  assert.equal((await invalidFrame.value.start(4)).ok,false);
+  assert.equal((await invalidFrame.value.returnHome()).canUseStartupRecovery,true);
+  assert.deepEqual(events.slice(fallbackEventStart),["leased","collection checked","selection opened"]);
+  homeReady = true;
+  assert.equal((await invalidFrame.value.returnHome()).ok,true);
+  assert.deepEqual(events.splice(fallbackEventStart),["leased","collection checked","selection opened","stack cleared","released"]);
+  runtime.active = select;
+  homeReady = false;
+  const startupFallback = await runtime.prepareOfflineQuestSortie("exact route",open);
+  assert.equal((await startupFallback.value.openStartupRecovery()).ok,false);
+  await startupFallback.value.cancel(async () => ({ok:false,code:"QUEST_ROUTE_DICTIONARY_UNAVAILABLE"}));
+  assert.equal((await startupFallback.value.returnHome()).canUseStartupRecovery,true);
+  assert.equal((await startupFallback.value.openStartupRecovery()).ok,true);
+  assert.deepEqual(events.splice(fallbackEventStart),["leased","collection checked","selection opened","released","startup recovery"]);
+  runtime.active = select;
   const selected = await runtime.prepareOfflineQuestSortie("exact route",open);
   assert.equal(selected.ok,true);
   assert.equal((await selected.value.start(9)).ok,false);

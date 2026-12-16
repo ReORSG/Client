@@ -6,7 +6,7 @@ import {acquireQuestSelectionLease} from "../storage/quest-storage.js";
 export function installOfflineQuestEntry(runtime, {
   partyView, current, getHomeVisit, getGeneration, checkReady, getBattleEntry,
   questPartyMessages, sceneErrors, showError, runAdmission, acquireSelection = acquireQuestSelectionLease,
-  readStartSettings = readQuestStartSettings,
+  readStartSettings = readQuestStartSettings, returnSortieHome, openQuestStartupRecovery,
 }) {
   const enterQuest = async (acquire, visit, from = runtime.active, continueTransition, deferAcquisition = false,
     selectionCurrent = () => true) => {
@@ -109,16 +109,17 @@ export function installOfflineQuestEntry(runtime, {
     return started;
   };
   runtime.startOfflineQuest = (questId, revision, continueTransition) => startQuest(questId, revision, continueTransition);
-  installSortie(runtime, {current, getGeneration, acquireSelection, startQuest});
+  installSortie(runtime, {current, getGeneration, acquireSelection, startQuest, returnSortieHome, openQuestStartupRecovery});
   return enterQuest;
 }
 
-function installSortie(runtime, {current, getGeneration, acquireSelection, startQuest}) {
+function installSortie(runtime, {current, getGeneration, acquireSelection, startQuest, returnSortieHome, openQuestStartupRecovery}) {
   let pendingSortie;
   let disposed = false;
   runtime.prepareOfflineQuestSortie = async (routeKey, openSelection) => {
     if (disposed || pendingSortie) return invalidSortie();
     const request = boundary(() => prepareSortie(runtime, {routeKey, openSelection, getGeneration, acquireSelection, startQuest,
+      returnSortieHome, openQuestStartupRecovery,
       current:() => !disposed && current(), onClosed:() => { if (pendingSortie === request) pendingSortie = null; }}))
       .then(result => result.ok ? result.value : result);
     pendingSortie = request;
@@ -138,7 +139,8 @@ function invalidSortie() {
   return {...fail("出撃の選択状態が変わりました。クエストを選び直してください。"), code:"QUEST_SORTIE_CHANGED"};
 }
 
-async function prepareSortie(runtime, {routeKey, openSelection, current, getGeneration, acquireSelection, startQuest, onClosed}) {
+async function prepareSortie(runtime, {routeKey, openSelection, current, getGeneration, acquireSelection, startQuest,
+  returnSortieHome, openQuestStartupRecovery, onClosed}) {
   const origin = runtime.active;
   const assets = runtime.gameAssets;
   const catalog = assets.questCatalogRevision;
@@ -179,7 +181,7 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
     const selectionScene = runtime.active;
     if (!valid() || !selectionScene || selectionScene === origin) return invalidSortie();
     const session = sortieSession({runtime, valid, selectionScene, ids, storage, startQuest,
-      questId, catalog, generation, revisions, onClosed});
+      questId, catalog, generation, revisions, current, returnSortieHome, openQuestStartupRecovery, onClosed});
     retained = true;
     return ok(session);
   } finally {
@@ -187,17 +189,23 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
   }
 }
 
-function sortieSession({runtime, valid, selectionScene, ids, storage, startQuest, questId, catalog, generation, revisions, onClosed}) {
+const SORTIE_RETURN_INVALID = new Set(["SCENE_RETURN_FRAME_MISSING", "SCENE_RETURN_FRAME_EXPIRED",
+  "QUEST_PARTY_NOT_CONFIGURED", "QUEST_ROUTE_DICTIONARY_UNAVAILABLE", "QUEST_SORTIE_CHANGED"]);
+
+function sortieSession({runtime, valid, selectionScene, ids, storage, startQuest, questId, catalog, generation, revisions,
+  current, returnSortieHome, openQuestStartupRecovery, onClosed}) {
   let starting = null;
   let cancelling = null;
   let releasing = null;
   let closed = false;
+  let homeOffered = false;
+  let startupRecoveryOffered = false;
   const close = () => { closed = true; onClosed(); };
   const releaseStorage = () => releasing ??= storage.release().then(() => { close(); return ok(null); })
     .finally(() => { releasing = null; });
   return {
     async start(partyId, continueTransition) {
-      if (closed || starting || cancelling || releasing || !valid() || runtime.active !== selectionScene || !ids.has(partyId))
+      if (closed || starting || cancelling || releasing || homeOffered || !valid() || runtime.active !== selectionScene || !ids.has(partyId))
         return invalidSortie();
       starting = startQuest(questId, catalog, continueTransition,
         {partyId, generation, revisions, storage, current:() => !closed && valid()});
@@ -210,13 +218,17 @@ function sortieSession({runtime, valid, selectionScene, ids, storage, startQuest
       }
     },
     async cancel(returnToOrigin) {
-      if (closed || starting || cancelling || releasing || runtime.active !== selectionScene ||
+      if (closed || starting || cancelling || releasing || !current() || runtime.active !== selectionScene ||
           typeof returnToOrigin !== "function") return invalidSortie();
       const checkReturnPlacement = () => !closed && valid() && runtime.active === selectionScene
         ? runtime.questParty.readPlacementForSortie(generation) : invalidSortie();
       runtime.readSortieReturnPlacement = checkReturnPlacement;
       cancelling = boundary(async () => {
-        const returned = await returnToOrigin();
+        const returned = valid() ? await returnToOrigin() : invalidSortie();
+        if (!returned.ok && SORTIE_RETURN_INVALID.has(returned.code) && current() && typeof returnSortieHome === "function") {
+          homeOffered = true;
+          return {...returned, canReturnHome:true};
+        }
         if (returned.ok && returned.value != null) {
           if (runtime.active === selectionScene) return invalidSortie();
           await releaseStorage();
@@ -230,6 +242,36 @@ function sortieSession({runtime, valid, selectionScene, ids, storage, startQuest
         if (runtime.readSortieReturnPlacement === checkReturnPlacement) delete runtime.readSortieReturnPlacement;
         cancelling = null;
       }
+    },
+    async returnHome() {
+      if (!homeOffered || closed || starting || cancelling || releasing || !current() || runtime.active !== selectionScene)
+        return invalidSortie();
+      cancelling = boundary(async () => {
+        const returned = await returnSortieHome();
+        if (!returned.ok) {
+          startupRecoveryOffered = typeof openQuestStartupRecovery === "function";
+          return {...returned, canReturnHome:true, canUseStartupRecovery:startupRecoveryOffered};
+        }
+        if (runtime.active?.scene !== "home") return invalidSortie();
+        runtime.clearSceneStack();
+        await releaseStorage();
+        return returned;
+      });
+      try {
+        const result = await cancelling;
+        return result.ok ? result.value : result;
+      } finally {
+        cancelling = null;
+      }
+    },
+    async openStartupRecovery() {
+      if (!startupRecoveryOffered || closed || starting || cancelling || releasing || !current() || runtime.active !== selectionScene)
+        return invalidSortie();
+      const result = await boundary(async () => {
+        await releaseStorage();
+        return openQuestStartupRecovery();
+      });
+      return result.ok ? result.value : result;
     },
     async release(wait = false) {
       if ((starting || cancelling) && !wait) return fail("クエストの出撃操作が終わるまでお待ちください。");
