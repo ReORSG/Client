@@ -1,6 +1,6 @@
 import {assetPolicy, boundary, fail, ok, opfsDirectory} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
-import {assetHash, assetMatches} from "../storage/asset-blob.js";
+import {assetHash} from "../storage/asset-blob.js";
 import {verifyStoredAsset} from "../storage/asset-verification.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {isActiveBuildWritable, selectedClientBuild} from "../client-build/client-build-storage.js";
@@ -128,13 +128,14 @@ export async function withVerifiedStoryAsset({basename, extension, approvedPaths
     signal?.throwIfAborted();
     const dictionary = new StoryDictionary(bytes, extension, text, manifest, [...approvedPaths]);
     try {
-      const {files, verifiedDigests} = await readStoryCandidates(dictionary.candidate_paths(basename, generation), signal);
+      const paths = dictionary.candidate_paths(basename, generation);
+      const {files, verifiedDigests} = await readStoryCandidates(paths, signal);
       const reference = dictionary.resolve_verified_asset(basename, generation, BigInt(revision), verifiedDigests);
-      async function currentPath() {
+      async function currentPath(digests = verifiedDigests) {
         signal?.throwIfAborted();
         if (!await isActiveBuildWritable(build)) throw new Error("使用中の素材辞書が変更されました。");
         signal?.throwIfAborted();
-        return reference.path_if_current(generation, BigInt(localRevision()), verifiedDigests);
+        return reference.path_if_current(generation, BigInt(localRevision()), digests);
       }
       try {
         const path = await currentPath();
@@ -147,11 +148,16 @@ export async function withVerifiedStoryAsset({basename, extension, approvedPaths
           path, file, dictionaryGeneration:active.generation_id, localChangeRevision:revision,
         });
         signal?.throwIfAborted();
-        const saved = await readStoryFile(path.slice(2).split("/"));
-        if (!saved || !await readStoryStorage(path, () => assetMatches(saved, file.size, hash, signal)))
+        const latest = await readStoryCandidates(paths, signal);
+        if (latest.files.get(path)?.hash !== hash)
           return {...fail("確認中に保存済みのストーリー素材が変更されました。"),
             code:"STORY_ASSET_CHANGED", path};
-        await currentPath();
+        const confirmed = dictionary.resolve_verified_asset(basename, generation, BigInt(revision), latest.verifiedDigests);
+        try {
+          await currentPath(latest.verifiedDigests);
+        } finally {
+          confirmed.free();
+        }
         return ok(prepared);
       } finally {
         reference.free();
