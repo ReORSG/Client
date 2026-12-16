@@ -7,9 +7,23 @@ import {isActiveBuildWritable, selectedClientBuild} from "../client-build/client
 import {FILENAME, GENERATIONS_PATH} from "./dictionary-generation-files.js";
 import {manifestName} from "./dictionary-release.js";
 
+async function readStoryFile(parts) {
+  try {
+    return await readOpfsFileIfPresent(parts);
+  } catch (error) {
+    if (error.name === "TypeMismatchError")
+      throw Object.assign(new Error("ストーリー用の保存先がファイルまたはフォルダーの構成と一致しません。", {cause:error}),
+        {supportCode:"STORY_ASSET_STORAGE_PATH_INVALID"});
+    if (["NotAllowedError", "NotReadableError", "SecurityError"].includes(error.name))
+      throw Object.assign(new Error("ストーリー用のファイルを保存領域から読み込めません。", {cause:error}),
+        {supportCode:"STORY_ASSET_STORAGE_READ_FAILED"});
+    throw error;
+  }
+}
+
 async function readDictionaryBytes(parts, signal) {
   signal?.throwIfAborted();
-  const file = await readOpfsFileIfPresent(parts);
+  const file = await readStoryFile(parts);
   signal?.throwIfAborted();
   if (!file) throw Object.assign(new Error("ストーリー用の素材辞書のファイルが保存されていません。"),
     {supportCode:"STORY_DICTIONARY_FILE_MISSING"});
@@ -51,7 +65,7 @@ async function readStoryCandidates(paths, signal) {
   const digests = Object.create(null);
   for (const path of paths) {
     signal?.throwIfAborted();
-    const file = await readOpfsFileIfPresent(path.slice(2).split("/"));
+    const file = await readStoryFile(path.slice(2).split("/"));
     if (!file) continue;
     const recordedHash = await verifyStoredAsset(path, file, signal);
     signal?.throwIfAborted();
