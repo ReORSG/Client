@@ -199,9 +199,9 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     for (const button of buttons) button.disabled = true;
     if (manual) show("Clientの更新を確認中…");
     try {
-      if (startup && (await startup.ready).status !== "response") return;
       await navigator.locks.request("reorsg-client-build-check", {ifAvailable:!manual}, async lock => {
         if (!lock || activeBuild !== expected || startup?.signal.aborted) return;
+        startup?.start();
         const startupChecks = startup ? await discoverStartupUpdates(expected, startup) : null;
         if (activeBuild !== expected || startupChecks?.every(result => result === null)) return;
         await inspect(manual, expected, startupChecks, candidate => { release = candidate; }, controller.signal);

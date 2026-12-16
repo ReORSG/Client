@@ -25,6 +25,12 @@ export function updateManifestChecks(active, manual, signal, pendingResponse) {
 }
 
 export function startStartupManifestRequest() {
+  const request = createStartupManifestRequest();
+  request.start();
+  return request;
+}
+
+export function createStartupManifestRequest() {
   const controller = new AbortController();
   const deadline = performance.now() + STARTUP_UPDATE_CHECK_TIMEOUT_MS;
   const page = globalThis.window;
@@ -56,21 +62,29 @@ export function startStartupManifestRequest() {
       finish("timeout");
     }
   }
-  const root = fixedBuildScope();
-  const url = root ? new URL("static_manifest.json", root).href : "./static_manifest.json";
-  const response = boundary(() => fetch(url, {
-    cache:"no-store", mode:"same-origin", redirect:"error", signal:controller.signal,
-    headers:{"X-ReORSG-Update-Manifest":"1"},
-  })).then(result => {
-    checkDeadline();
-    const cached = result.ok && result.value.headers.has("X-ReORSG-Manifest-SHA256");
-    finish(result.ok && !cached ? "response" : "failed");
-    return result;
-  });
-  return {ready, response, signal:controller.signal, cancel() {
-    controller.abort();
-    finish("disabled");
-  }};
+  return {
+    ready,
+    signal:controller.signal,
+    start() {
+      checkDeadline();
+      if (ended || this.response) return;
+      const root = fixedBuildScope();
+      const url = root ? new URL("static_manifest.json", root).href : "./static_manifest.json";
+      this.response = boundary(() => fetch(url, {
+        cache:"no-store", mode:"same-origin", redirect:"error", signal:controller.signal,
+        headers:{"X-ReORSG-Update-Manifest":"1"},
+      })).then(result => {
+        checkDeadline();
+        const cached = result.ok && result.value.headers.has("X-ReORSG-Manifest-SHA256");
+        finish(result.ok && !cached ? "response" : "failed");
+        return result;
+      });
+    },
+    cancel() {
+      controller.abort();
+      finish("disabled");
+    },
+  };
 }
 
 export async function discoverStartupUpdates(active, request) {

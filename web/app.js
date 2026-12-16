@@ -6,7 +6,7 @@ import {prepareStartupBuild} from "./data/startup/startup-build.js";
 import {boundary, fail, ok} from "./shared/io.js";
 import {bootstrapRecoveryUrl} from "./shared/distribution-url.js";
 import {prepareDistribution} from "./data/distribution/distribution.js";
-import {startStartupManifestRequest} from "./data/client-build/client-build-discovery.js";
+import {createStartupManifestRequest} from "./data/client-build/client-build-discovery.js";
 import {automaticUpdatesEnabled} from "./data/dictionary/dictionary-update-policy.js";
 import {titlePreparation} from "./data/startup/title-preparation.js";
 import {installClientBuildUpdate} from "./data/client-build/client-build-update.js";
@@ -256,7 +256,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   if (wasInitialized && (titleRetry || initialAcquisition && !networkOnly)) title.start();
   const checkAtStartup = normal && await automaticUpdatesEnabled();
   signal.throwIfAborted();
-  const request = checkAtStartup ? startStartupManifestRequest() : null;
+  const request = checkAtStartup ? createStartupManifestRequest() : null;
   if (request) {
     signal.addEventListener("abort", () => request.cancel(), {once:true});
     startupTask(signal, "ダウンロードチェック中", 0, null);
