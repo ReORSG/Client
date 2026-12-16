@@ -118,6 +118,8 @@ async function inspectOfflineRecovery(control, active) {
   if (!story.ok) return {...story, exception:story.exception,
     diagnostic:story.diagnostic ?? "story_viewing_recovery_unverified"};
   if (story.value.kind === "quest") return inspectQuestRecovery(expectedGeneration);
+  const current = await verifyRecoveryGeneration(expectedGeneration);
+  if (!current.ok) return current;
   if (story.value.kind === "none") return quest;
   return ok({kind:"story_viewing_pending", questId:story.value.quest_id, completed:story.value.completed,
     partyNeedsReview:story.value.partyNeedsReview, hasPartyAlternatives:story.value.hasPartyAlternatives,
@@ -128,14 +130,19 @@ async function inspectQuestRecovery(expectedGeneration) {
   const quest = await readQuestRecovery();
   const resettable = !quest.ok && quest.kind === "corrupt" && Boolean(quest.checkpointDigest);
   if (!quest.ok && !resettable) return quest;
-  const current = await boundary(generation);
-  if (!current.ok) return {...current, code:"QUEST_RECOVERY_SAVE_CHANGED"};
-  if (current.value !== expectedGeneration)
-    return {...fail(CHECKPOINT_REVIEW_REQUIRED), code:"QUEST_RECOVERY_SAVE_CHANGED"};
+  const current = await verifyRecoveryGeneration(expectedGeneration);
+  if (!current.ok) return current;
   if (resettable) return {...quest, saveGeneration:expectedGeneration};
   if (!["reward", "resume_confirmation", "defeat_confirmation"].includes(quest.value.kind))
     return quest;
   return {...quest, value:{...quest.value, saveGeneration:expectedGeneration}};
+}
+
+async function verifyRecoveryGeneration(expectedGeneration) {
+  const current = await boundary(generation);
+  if (!current.ok) return {...current, exception:current.exception, code:"QUEST_RECOVERY_SAVE_CHANGED"};
+  return current.value === expectedGeneration ? current
+    : {...fail(CHECKPOINT_REVIEW_REQUIRED), code:"QUEST_RECOVERY_SAVE_CHANGED"};
 }
 
 async function verifyStoryRecoveryTarget(active, target, parties, economy) {
