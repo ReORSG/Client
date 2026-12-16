@@ -129,7 +129,9 @@ pub(super) fn apply_economy(
     crate::quest::storage::quest_clear_flags(state)?;
     crate::quest::storage::story_read_flags(state)?;
     if selected.contains("ownership") && crate::quest::progress::has_progress_fields(state) {
-        return Err("初期キャラクターと編成を再作成する処理が利用できないため、所持の全削除を実行できません。");
+        return Err(
+            "初期キャラクターと編成を再作成する処理が利用できないため、所持の全削除を実行できません。",
+        );
     }
     let mut balance_changed = false;
     for &id in items {

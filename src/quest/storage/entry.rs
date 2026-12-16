@@ -114,7 +114,9 @@ pub(super) fn prepare_continue(
     ))
 }
 
-pub(in crate::quest) fn kuu_access_times(state: &Value) -> Result<Option<(u64, u64)>, &'static str> {
+pub(in crate::quest) fn kuu_access_times(
+    state: &Value,
+) -> Result<Option<(u64, u64)>, &'static str> {
     let access = state.get("kuu_access").ok_or(INVALID_KUU_ACCESS)?;
     if access.is_null() {
         return Ok(None);
@@ -151,5 +153,9 @@ pub(super) fn observe_kuu_access(
     };
     state["kuu_access"]["last_observed_ms"] = json!(now);
     // Remaining seconds = ceil(max(0, expires - now) / 1000).
-    Ok(json!(expires.saturating_sub(now).div_ceil(MILLISECONDS_PER_SECOND)))
+    Ok(json!(
+        expires
+            .saturating_sub(now)
+            .div_ceil(MILLISECONDS_PER_SECOND)
+    ))
 }
