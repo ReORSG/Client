@@ -7,6 +7,7 @@ import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, QUEST_RUN_LOCK, deletionPol
   offlineTransaction, requireBuildWritesAllowed, withLocks} from "../../data/storage/offline-store.js";
 
 const FILE = "quest_party.json";
+const PARTY_FILE_PATH = "./settings/" + FILE;
 const BACKUP_FILE = "previous.json";
 const PARTY_EDIT_LOCKS = [QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_LOCK, ...ASSET_STORAGE_WRITE_LOCKS];
 const PARTY_EDIT_RECOVERY = {questPartyEditRecovery:true};
@@ -31,7 +32,7 @@ async function synchronizePartyEdit(journal) {
   const bytes = new TextEncoder().encode(JSON.stringify(journal.party_payload));
   if (await digest(bytes) !== journal.party_sha256) throw new Error("復旧する編成の照合に失敗しました。");
   const file = await readFile();
-  if (!file.ok) throw new Error(file.error);
+  if (!file.ok) throw file.exception;
   if (!file.value || !await assetMatches(file.value, bytes.byteLength, journal.party_sha256)) {
     if (!file.value || await assetHash(file.value) !== journal.previous_sha256)
       throw new Error("復旧対象と現在の編成が一致しません。保存データは保持されています。");
@@ -61,7 +62,7 @@ export function recoverQuestPartyEdit() {
 // The caller holds the economy and party locks until it clears the initialization journal.
 export async function synchronizeInitialQuestParties(payload) {
   const saved = await readFile();
-  if (!saved.ok) throw new Error(saved.error);
+  if (!saved.ok) throw saved.exception;
   const bytes = new TextEncoder().encode(JSON.stringify(payload));
   const hash = await digest(bytes);
   if (saved.value && await assetMatches(saved.value, bytes.byteLength, hash)) return;
@@ -69,20 +70,21 @@ export async function synchronizeInitialQuestParties(payload) {
   const directory = await opfsDirectory(["settings"], true);
   await writeFile(directory, FILE, bytes);
   const readback = await readFile();
-  if (!readback.ok || !readback.value || !await assetMatches(readback.value, bytes.byteLength, hash))
+  if (!readback.ok) throw readback.exception;
+  if (!readback.value || !await assetMatches(readback.value, bytes.byteLength, hash))
     throw new Error("初期クエスト編成の保存を確認できません。");
 }
 
 const conflict = () => ({...fail("編成の保存状態が変更されています。"), code:"QUEST_PARTY_CONFLICT"});
 
 async function readFile() {
-  try {
+  const result = await boundary(async () => {
     const directory = await opfsDirectory(["settings"]);
-    return ok(await (await directory.getFileHandle(FILE)).getFile());
-  } catch (error) {
-    if (error.name === "NotFoundError") return ok(null);
-    return fail(error.message);
-  }
+    return (await directory.getFileHandle(FILE)).getFile();
+  });
+  if (result.ok) return result;
+  if (result.exception?.name === "NotFoundError") return ok(null);
+  return {...result, exception:result.exception, path:PARTY_FILE_PATH, diagnostic:"quest_party_file_unreadable"};
 }
 
 async function readText() {
@@ -92,7 +94,7 @@ async function readText() {
 
 export async function hasSavedQuestParties() {
   const saved = await readFile();
-  if (!saved.ok) throw new Error(saved.error);
+  if (!saved.ok) throw saved.exception;
   return saved.value !== null;
 }
 
@@ -105,7 +107,7 @@ export async function readSavedQuestPlacementText() {
 async function readPlacementText(file) {
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
-  const path = "./settings/" + FILE;
+  const path = PARTY_FILE_PATH;
   if (file.size > limit.value)
     return {...fail("保存したクエスト編成がサイズ上限を超えています。"), path,
       code:"QUEST_PARTY_INVALID", diagnostic:"quest_party_collection_too_large"};
