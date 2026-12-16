@@ -3552,6 +3552,10 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   assert.equal(view.setButtonEnabled(refs[1],true).ok,true);
   assert.equal((await view.toggle(refs[1])).value,true);
   assert.equal(renderer.nodes.some(node => node.ref === "ui.button.hidden"),true);
+  const hidden = renderer.nodes.find(node => node.ref === "ui.button.hidden");
+  const [pressedImage] = view.logic(view.current,"spriteNodes",[[hidden.ref,hidden.matrix]],hidden.ref);
+  assert.equal(pressedImage.sprite.key,"on push");
+  assert.equal(pressedImage.node.drawMatrix,undefined);
   assert.equal(view.current.models.get(refs[0]).on,false);
   assert.equal(view.buttonData(revealed),undefined);
   assert.equal(renderer.nodes.find(node => node.ref === refs[1]).image,image);
