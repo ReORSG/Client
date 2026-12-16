@@ -1,4 +1,4 @@
-import {assetPolicy, fail, ok, readOpfsFileIfPresent} from "../../shared/io.js";
+import {assetPolicy, digest, fail, ok, readOpfsFileIfPresent} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {projectBuildMetadata} from "../distribution/distribution-manifest-projection.js";
 import {GAME_ASSETS_MANIFEST_PATH} from "../game-assets/asset-source.js";
@@ -58,6 +58,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   signal?.throwIfAborted();
   let cacheName = buildCandidatePrefix + candidate.manifestHash;
   let prior;
+  let repairMetadata;
   if (repairActive) {
     const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
     if (pending || preparing || dictionaryJournal)
@@ -66,8 +67,12 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     if (active?.id !== candidate.id || active.manifestHash !== candidate.manifestHash ||
         (expectedActive && !matchesClientBuild(active, expectedActive)))
       return fail("修復するClient Buildが変更されました。");
-    const gameAssets = candidate.files.find(entry => entry.path === "./" + GAME_ASSETS_MANIFEST_PATH);
-    if (!gameAssets || gameAssets.sha256 !== active.gameAssetsHash)
+    repairMetadata = new Map();
+    if (candidate.generation) projectBuildMetadata(candidate.generation, repairMetadata);
+    const gameAssets = repairMetadata.get(GAME_ASSETS_MANIFEST_PATH);
+    const gameAssetsHash = gameAssets && await digest(gameAssets);
+    signal?.throwIfAborted();
+    if (!gameAssets || gameAssetsHash !== active.gameAssetsHash)
       return {...fail("修復するGameAssets目録が使用中のBuildと一致しません。"),
         path:GAME_ASSETS_MANIFEST_PATH, diagnostic:"game_assets_manifest_mismatch"};
     cacheName = active.cacheName;
@@ -166,7 +171,9 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     return fail("起動ページまたはService Workerが配布目録にありません。");
   const marks = validateBuildMarkers(candidate, contents);
   if (!marks.ok) return marks;
-  if (candidate.generation) projectBuildMetadata(candidate.generation, contents);
+  if (repairMetadata) {
+    for (const [path, bytes] of repairMetadata) contents.set(path, bytes);
+  } else if (candidate.generation) projectBuildMetadata(candidate.generation, contents);
   const validated = await validateStaticSources(rustCore(), contents, unavailable, new Set(unavailable.keys()));
   signal?.throwIfAborted();
   if (!validated.ok) return validated;
