@@ -464,14 +464,9 @@ pub fn prepare_initial_quest_economy(
     let inventory = super::storage::owned_inventory(&economy)?
         .as_array()
         .ok_or("Invalid Quest inventory")?;
-    let unequipped = json!(OwnedUnitSettings::default());
-    let settings = inventory
-        .iter()
-        .filter_map(|slot| slot["owned_instance_id"].as_u64().filter(|&id| id > 0))
-        .map(|id| (id.to_string(), unequipped.clone()))
-        .collect::<serde_json::Map<_, _>>();
+    let settings = default_unit_settings(inventory);
     let leader = initial_leader(sources, inventory, ranks)?;
-    economy["owned_unit_settings"] = Value::Object(settings);
+    economy["owned_unit_settings"] = settings;
     economy[UNIT_SETTINGS_REVISION] = json!(INITIAL_UNIT_SETTINGS_REVISION);
     economy["progress_initialized"] = json!(true);
     economy["ownership_mode"] = json!(mode);
@@ -483,6 +478,69 @@ pub fn prepare_initial_quest_economy(
         economy,
         party_payload,
     })
+}
+
+/// Prepares the two data sets for a single durable all-ownership reset.
+pub fn prepare_ownership_reset(
+    economy: &Value,
+    placement_text: &str,
+    sources: &Sources,
+    ranks: &BTreeMap<u32, u8>,
+) -> Result<InitialQuestEconomy, String> {
+    use super::{gacha_storage, storage};
+    use crate::serialization::value::incrementable_safe_u64;
+
+    if ProgressStatus::from_economy(economy)?.ownership_mode.is_none() {
+        return Err("Offline ownership mode is not initialized".into());
+    }
+    storage::economy_inventory(economy)?;
+    owned_unit_settings(economy)?;
+    let inventory_revision = incrementable_safe_u64(&economy["inventory_revision"])
+        .ok_or("Inventory revision exhausted")?;
+    let settings_revision = incrementable_safe_u64(&economy[UNIT_SETTINGS_REVISION])
+        .ok_or("Owned unit settings revision exhausted")?;
+    let placement = SavedPlacementCollection::parse(placement_text)?;
+    let revision = revision(&json!(placement.revision))?;
+    let first_id = gacha_storage::owned_ids(economy, INITIAL_MEMBER_COUNT as u32)?;
+    let mut replacement = storage::initial_state(sources)?;
+    let inventory = replacement["owned_characters"]
+        .as_array_mut()
+        .ok_or("Invalid replacement inventory")?;
+    let occupied = inventory
+        .iter_mut()
+        .filter(|slot| slot["character_id"] != 0);
+    let mut next_id = Some(first_id);
+    for slot in occupied {
+        let id = next_id.ok_or("Owned instance IDs exhausted")?;
+        slot["owned_instance_id"] = json!(id);
+        next_id = gacha_storage::after_id(id);
+    }
+    let settings = default_unit_settings(inventory);
+    let leader = initial_leader(sources, inventory, ranks)?;
+    let mut economy = economy.clone();
+    economy["owned_characters"] = replacement["owned_characters"].take();
+    economy["next_owned_instance_id"] = json!(next_id.unwrap_or(0));
+    economy["inventory_revision"] = json!(inventory_revision + 1);
+    economy["owned_unit_settings"] = settings;
+    economy[UNIT_SETTINGS_REVISION] = json!(settings_revision + 1);
+    economy["owned_sale_locks"] = json!({});
+    economy["leader"] = leader;
+    let party_payload = initial_quest_parties(sources, &economy, revision + 1)?;
+    Ok(InitialQuestEconomy {
+        economy,
+        party_payload,
+    })
+}
+
+fn default_unit_settings(inventory: &[Value]) -> Value {
+    let unequipped = json!(OwnedUnitSettings::default());
+    Value::Object(
+        inventory
+            .iter()
+            .filter_map(|slot| slot["owned_instance_id"].as_u64().filter(|&id| id > 0))
+            .map(|id| (id.to_string(), unequipped.clone()))
+            .collect(),
+    )
 }
 
 fn official_rank(id: u32, ranks: &BTreeMap<u32, u8>) -> Option<Rarity> {

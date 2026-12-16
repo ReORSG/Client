@@ -190,12 +190,12 @@ pub(super) fn next_id(state: &Value, key: &str) -> Result<Option<u64>, &'static 
     }
 }
 
-fn after_id(id: u64) -> Option<u64> {
+pub(super) fn after_id(id: u64) -> Option<u64> {
     // The successor of the last representable ID is the durable exhausted state.
     (id < MAX_SAFE_INTEGER).then(|| id + 1)
 }
 
-fn owned_ids(state: &Value, draws: u32) -> Result<u64, &'static str> {
+pub(super) fn owned_ids(state: &Value, draws: u32) -> Result<u64, &'static str> {
     let next = next_id(state, "next_owned_instance_id")?.ok_or("Gacha owned IDs exhausted")?;
     // Available IDs = MAX_SAFE_ID - next + 1, including the last valid ID.
     if MAX_SAFE_INTEGER - next + 1 < u64::from(draws) {
