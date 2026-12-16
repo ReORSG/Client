@@ -103,10 +103,10 @@ async function inspectOfflineRecovery(control, active) {
   const quest = await inspectQuestRecovery(expectedGeneration);
   if (!quest.ok || quest.value.kind !== "home") return quest;
   const party = await recoverQuestPartyEdit();
-  if (!party.ok) return {...party, diagnostic:"quest_party_edit_recovery_failed"};
+  if (!party.ok) return {...party, exception:party.exception, diagnostic:"quest_party_edit_recovery_failed"};
   // Quest recovery may have just removed the checkpoint for an acknowledged reward.
   const cleaned = await clearAcknowledgedStoryRecovery();
-  if (!cleaned.ok) return {...cleaned, diagnostic:"story_viewing_recovery_unverified"};
+  if (!cleaned.ok) return {...cleaned, exception:cleaned.exception, diagnostic:"story_viewing_recovery_unverified"};
   const story = await readStoryViewingRecovery(quest, expectedGeneration, async (target, parties, economy) => {
     const attempt = await boundary(() => verifyStoryRecoveryTarget(active, target, parties, economy));
     const verified = attempt.ok ? attempt.value : attempt;
