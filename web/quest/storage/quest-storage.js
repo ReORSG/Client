@@ -67,7 +67,7 @@ function checkNewAdmission(state, questId, weekday = questWeekday(), ...sortieSe
   return {...fail(messages[code]), code};
 }
 
-async function transaction(change, mode = "readwrite", questEntryRecovery = false) {
+async function transaction(change, mode = "readwrite", options) {
   const result=await boundary(()=>offlineTransaction((state,control)=>{
     deletionPolicy("guard",control,null);
     if(state==null||state.initialized!==true)throw new Error("Offline economy is uninitialized or invalid");
@@ -79,7 +79,7 @@ async function transaction(change, mode = "readwrite", questEntryRecovery = fals
       return {answer};
     if(!answer.ok)throw new Error(answer.error);
     return {state,answer};
-  },mode==="readwrite",{questEntryRecovery}));
+  },mode==="readwrite",options));
   return result.ok?result.value:result;
 }
 
@@ -471,7 +471,8 @@ class QuestStorage {
         const saved = await writeCheckpoint(directory, journal.snapshot, () => ok(null), previous, null);
         if (!saved.ok) return saved;
       }
-      return transaction(state => reduce(state, "finishQuestEntry", journal.snapshot_sha256), "readwrite", true);
+      return transaction(state => reduce(state, "finishQuestEntry", journal.snapshot_sha256),
+        "readwrite", {questEntryRecovery:true});
     });
     const recovered = result.ok ? result.value : result;
     return recovered.ok ? recovered : checkpointRecoveryFailure(recovered, "recover_quest_entry");
@@ -586,7 +587,8 @@ class QuestStorage {
 
   #finishStoryDefeatDeclineIfPending() {
     return transaction(state => state.story_defeat_decline_pending == null ? ok(null)
-      : reduce(state, "finishStoryDefeatDecline", this.#generation));
+      : reduce(state, "finishStoryDefeatDecline", this.#generation), "readwrite",
+      {storyDefeatDeclineRecovery:true});
   }
 
   async #recoverStoryDefeatDecline(state) {

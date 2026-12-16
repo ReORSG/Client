@@ -189,6 +189,7 @@ export async function allocateLocalId(kind) {
 // The callback is synchronous: state, deletion generation and journal share one IDB transaction.
 export async function offlineTransaction(change,write=false,{
   existingOnly = false, questEntryRecovery = false, initialOwnershipRecovery = false,
+  storyDefeatDeclineRecovery = false,
 } = {}) {
   if (write && existingOnly) throw new Error("Read-only verification cannot write saved data");
   if (write) await requireBuildWritesAllowed();
@@ -207,6 +208,9 @@ export async function offlineTransaction(change,write=false,{
           throw new Error("初回配布の保存を復旧してください。");
         if (write && stateRequest.result?.quest_entry_pending != null && !questEntryRecovery)
           throw new Error("未完了のクエスト入場を復旧してください。");
+        if (write && stateRequest.result?.story_defeat_decline_pending != null && !storyDefeatDeclineRecovery)
+          throw Object.assign(new Error("未完了のクエスト撤退を復旧してください。"),
+            {supportCode:"STORY_DEFEAT_DECLINE_RECOVERY_REQUIRED"});
         const control=controlRequest.result===undefined?deletionPolicy("initial"):controlRequest.result;
         const result=change(stateRequest.result,control,economyRequest.result);
         answer=result.answer;
