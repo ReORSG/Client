@@ -2579,6 +2579,17 @@ test("Scene preparation can bind only the current transition ticket for its scen
     assert.equal(viewCall("loadPlan", scene, null, false, false, invalid).ok, false);
     const ready = [["background.main", ["./assets/title.png", "./assets/title.png"]]];
     assert.equal(viewCall("loadPlan", scene, null, false, false, ready).value.ready, true);
+    const verify = (name, resources, identity = current) =>
+      runtimeCall("verifyPrepared", current, name, identity, scene.critical, resources);
+    assert.equal(verify("home", scene.critical).value, false);
+    assert.equal(verify("title", scene.critical, {...current,generation:4}).error, "stale Scene completion");
+    assert.equal(verify("title", scene.critical).value, true);
+    assert.equal(verify("title", []).value, false);
+    assert.equal(runtimeCall("finishTransition", current, true).ok, false);
+    assert.equal(runtimeCall("isPending", current).value, true);
+    assert.equal(verify("title", scene.critical).value, true);
+    assert.equal(runtimeCall("finishTransition", current, true).ok, true);
+    assert.equal(runtimeCall("isPending", current).value, false);
   } finally {
     runtime.free();
     view.free();

@@ -2,7 +2,7 @@ use super::scene::Scene;
 use scene_logic::{
     edit::{AssetRef, Kind},
     index::{IndexError, SceneIndex},
-    transition::{Controller, Identity, SceneName, Ticket, valid_condition_name},
+    transition::{Controller, Identity, LoadError, SceneName, Ticket, valid_condition_name},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -204,9 +204,10 @@ impl Runtime {
     fn verify_prepared(&mut self, a: &Value) -> Result<Value, &'static str> {
         let ticket = self.pending_ticket(&a[0])?.clone();
         self.verified_transition = None;
-        if ticket.identity() != transition_identity(&a[2])? {
-            return Err("stale Scene completion");
-        }
+        let identity = transition_identity(&a[2])?;
+        self.transition
+            .verify_pending_identity(&ticket, identity)
+            .map_err(|_| "stale Scene completion")?;
         let prepared = a[1]
             .as_str()
             .and_then(SceneName::new)
@@ -221,11 +222,17 @@ impl Runtime {
         let critical_ready = critical
             .iter()
             .all(|reference| reference.as_str().is_some_and(|name| ready.contains(name)));
-        let verified = ticket.scene() == prepared && critical_ready;
-        if verified {
-            self.verified_transition = Some(ticket);
+        match self
+            .transition
+            .verify_prepared(&ticket, identity, prepared, critical_ready)
+        {
+            Ok(()) => {
+                self.verified_transition = Some(ticket);
+                Ok(json!(true))
+            }
+            Err(LoadError::NotReady) => Ok(json!(false)),
+            Err(_) => Err("stale Scene completion"),
         }
-        Ok(json!(verified))
     }
     pub fn transition_issue(
         &self,
