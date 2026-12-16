@@ -54,7 +54,11 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
       onProgress:({count, bytes}) => onProgress("ZIP を展開・検証中", count, entries.length,
         {expanded:bytes, total:descriptor.uncompressed_size_bytes}),
     }, async directory => {
-      for (const entry of entries) await cacheEntry(entry, await readPackageEntry(directory, entry));
+      for (const entry of entries) {
+        signal?.throwIfAborted();
+        if (repairActive && await cachedEntryVerified(entry)) continue;
+        await cacheEntry(entry, await readPackageEntry(directory, entry));
+      }
     });
     if (result.ok) await cache.put(marker, new Response(descriptor.sha256));
     return result;
@@ -64,11 +68,7 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
     const verified = [];
     for (const entry of entries) {
       signal?.throwIfAborted();
-      if (reuseCache) {
-        const cached = await boundary(() => verifyCachedStaticFile(cache, new URL(entry.path, scope), entry, "static", {signal}));
-        signal?.throwIfAborted();
-        if (cached.ok && cached.value.ok) continue;
-      }
+      if (reuseCache && await cachedEntryVerified(entry)) continue;
       const stored = await boundary(async () => {
         const file = await readOpfsFileIfPresent(buildStorageParts(buildId, entry.path.slice(2)));
         return file && await assetMatches(file, entry.size_bytes, entry.sha256, signal) ? file : null;
@@ -82,6 +82,12 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
       await cacheEntry(entry, file);
     }
     return true;
+  }
+
+  async function cachedEntryVerified(entry) {
+    const cached = await boundary(() => verifyCachedStaticFile(cache, new URL(entry.path, scope), entry, "static", {signal}));
+    signal?.throwIfAborted();
+    return cached.ok && cached.value.ok;
   }
 
   function cacheEntry(entry, file) {
