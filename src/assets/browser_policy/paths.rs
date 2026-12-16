@@ -1,7 +1,6 @@
-use std::borrow::Cow;
-
-pub(super) const DICTIONARY_EXTENSIONS: [&str; 6] =
-    ["png", "jpg", "hca", "usm", "plist", "exportjson"];
+pub(super) use scene_logic::asset::{
+    RUNTIME_DICTIONARY_EXTENSIONS as DICTIONARY_EXTENSIONS, dictionary_path_key as asset_path_key,
+};
 
 pub fn runtime_dictionary_extension(path: &str) -> Option<&'static str> {
     let extension = path.rsplit('.').next().unwrap_or_default();
@@ -49,20 +48,6 @@ pub(super) fn valid_asset_basename(name: &str) -> bool {
             })
     })
 }
-pub(super) fn asset_path_key(path: &str) -> Cow<'_, str> {
-    let filename_start = path.rfind('/').map_or(0, |index| index + 1);
-    if path[filename_start..]
-        .bytes()
-        .any(|byte| byte.is_ascii_uppercase())
-    {
-        let mut normalized = path.to_owned();
-        normalized[filename_start..].make_ascii_lowercase();
-        Cow::Owned(normalized)
-    } else {
-        Cow::Borrowed(path)
-    }
-}
-
 pub(in crate::assets) fn import_extension(name: &str) -> Option<&'static str> {
     if name.eq_ignore_ascii_case(super::story::STORY_ENTRY_FILENAME) {
         return Some("html");

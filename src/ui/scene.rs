@@ -155,9 +155,8 @@ impl Scene {
     }
 
     pub fn dictionary_asset_paths(&self) -> Result<BTreeSet<&str>, &'static str> {
-        let mut paths = BTreeSet::new();
-        self.visit_resource_entries(|entry, _| collect_placed_dictionary_paths(entry, &mut paths))?;
-        Ok(paths)
+        self.declared_dictionary_paths()
+            .map_err(|_| "Invalid Scene resource layout")
     }
 
     pub fn atlas_sources(&self) -> Result<Vec<&Value>, &'static str> {
@@ -190,12 +189,11 @@ impl Scene {
     }
 
     pub(crate) fn startup_resource_references(&self) -> Result<Value, &'static str> {
-        let mut files = BTreeSet::new();
+        let files = self.dictionary_asset_paths()?;
         let mut atlases = Vec::new();
         let mut animations = Vec::new();
         let mut unresolved_se = None;
         self.visit_resource_entries(|entry, is_animation| {
-            collect_placed_dictionary_paths(entry, &mut files);
             atlases.extend(placed_atlas_sources(entry));
             if is_animation {
                 animations.push(entry);
@@ -428,15 +426,6 @@ fn validate_toggle_appearance(toggle: &Value) -> Result<(), &'static str> {
         })
 }
 
-fn insert_dictionary_asset_path<'a>(entry: &'a Value, paths: &mut BTreeSet<&'a str>) {
-    for path in [entry["file"].as_str(), entry["source"]["plist"].as_str()]
-        .into_iter()
-        .flatten()
-    {
-        paths.insert(path);
-    }
-}
-
 fn placed_image_parts(entry: &Value) -> impl Iterator<Item = &Value> {
     std::iter::once(entry).chain(
         entry["state"]
@@ -445,19 +434,6 @@ fn placed_image_parts(entry: &Value) -> impl Iterator<Item = &Value> {
             .flat_map(|states| states.values())
             .flat_map(|state| [state, &state["repeat"], &state["edge_layout"]["right"]]),
     )
-}
-
-fn collect_placed_dictionary_paths<'a>(entry: &'a Value, paths: &mut BTreeSet<&'a str>) {
-    for part in placed_image_parts(entry) {
-        insert_dictionary_asset_path(part, paths);
-    }
-    if let Some(textures) = entry["embedded_textures"].as_array() {
-        paths.extend(
-            textures
-                .iter()
-                .filter_map(|texture| texture["plist"].as_str()),
-        );
-    }
 }
 
 fn placed_atlas_sources(entry: &Value) -> impl Iterator<Item = &Value> {
