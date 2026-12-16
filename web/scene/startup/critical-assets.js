@@ -18,6 +18,7 @@ export async function confirmCriticalSceneFiles(scene, assets, signal) {
 }
 
 export async function confirmCriticalSceneBindings(bindings, assets, signal) {
+  const confirmedFiles = new Set();
   for (const {ref, model, source} of bindings) {
     signal?.throwIfAborted();
     try {
@@ -34,7 +35,10 @@ export async function confirmCriticalSceneBindings(bindings, assets, signal) {
         try {
           if (model?.kind === "animation") await confirmAnimationFiles(source, assets, signal);
           else if (source.source) await confirmPlistSpriteFiles(source.source, assets, signal);
-          else await assets.file(path, {signal});
+          else if (!confirmedFiles.has(path)) {
+            await assets.file(path, {signal});
+            confirmedFiles.add(path);
+          }
         } catch (error) {
           signal?.throwIfAborted();
           return {...fail(error.message), exception:error, path:error.assetPath ?? path,

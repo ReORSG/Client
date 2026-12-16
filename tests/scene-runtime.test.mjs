@@ -503,6 +503,15 @@ test("title preflight checks only critical source files without a renderer", asy
   const preflight = await confirmCriticalSceneFiles(invalid, {file:async () => assert.fail("Unexpected file read")});
   assert.equal(preflight.code, "SCENE_DATA_INVALID");
 
+  const sharedFiles = [];
+  const valid = {...invalid, assets:{...invalid.assets, ui:{...invalid.assets.ui,
+    button:{begin:{...data,state:{idle:image,"on push":image}}}}}};
+  const checked = await confirmCriticalSceneFiles(valid, {
+    file:async path => sharedFiles.push(path),
+  });
+  assert.equal(checked.ok, true);
+  assert.deepEqual(sharedFiles, [image.file]);
+
   const state = {scene:invalid, ready:new Set(), images:new Set()};
   const model = {kind:"button", ref, imageStates:["idle", "on push"], data};
   await loadSceneModel({renderer:{}}, state, model, {image:async () => assert.fail("Unexpected image decode")});
