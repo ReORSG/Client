@@ -827,7 +827,10 @@ async function showQuestRecovery(recovery, autoReceive = true) {
     if (!received && autoReceive) {
       const completed = await recovery.reward(result.quest_run_id, false, null,
         () => questAction.hidden && questAction.onclick === null, saveGeneration);
-      if (completed.ok) return showQuestRecovery(recovery, false);
+      if (completed.ok) {
+        if (completed.value?.questCleanupError) return showQuestRewardCleanupPending(recovery, completed.value);
+        return showQuestRecovery(recovery, false);
+      }
       receiveFailure = completed;
     }
     summary = received ? "確定済みの報酬は受け取り済みです。" : "受け取り待ちの確定報酬があります。";
@@ -882,9 +885,20 @@ async function showQuestRecovery(recovery, autoReceive = true) {
         questAction.hidden = true;
         questAction.onclick = null;
       }
+    } else if (kind === "reward" && completed.value?.questCleanupError) {
+      questAction.hidden = true;
+      questAction.onclick = null;
+      showQuestRewardCleanupPending(recovery, completed.value);
     } else await showQuestRecovery(recovery, false);
   });
   questAction.onclick = submit;
+}
+
+function showQuestRewardCleanupPending(recovery, result) {
+  const saved = result.reward_receipt_acknowledged ? "報酬の受取確認は保存済みです。" : "報酬は受け取り済みです。";
+  status.textContent = saved + "保存処理の終了を確認できませんでした。保存状態を再確認してください。";
+  renderQuestRewards(result.reward_receipt_acknowledged ? null : result);
+  offerQuestInspectionRetry(recovery, "保存状態を再確認");
 }
 
 function offerQuestInspectionRetry(recovery, label) {
