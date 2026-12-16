@@ -78,11 +78,38 @@ impl StoryPart {
     }
 
     /// Checks the ID format before the caller can consult the current episode inventory.
-    pub(super) fn has_quest_id_format(quest_id: u32) -> bool {
+    pub(crate) fn has_quest_id_format(quest_id: u32) -> bool {
         Self::ADOPTED.iter().any(|part| {
             part.episode_from_quest_id(quest_id, |_, _, _| true)
                 .is_some()
         })
+    }
+
+    /// A published adjacent episode in the same chapter establishes its immediate predecessor.
+    /// A missing episode cannot establish a chapter boundary or prove a gap in a partial release.
+    pub(crate) fn known_main_story_predecessor(
+        quest: u32,
+        episode_exists: impl Fn(u32) -> bool,
+    ) -> Option<u32> {
+        const MAIN_STORIES: [StoryPart; 5] = [
+            StoryPart::Hortensia1,
+            StoryPart::Hortensia2,
+            StoryPart::Hortensia3,
+            StoryPart::Zero,
+            StoryPart::Reloaded,
+        ];
+        if !episode_exists(quest) {
+            return None;
+        }
+        for part in MAIN_STORIES {
+            if let Some((incremental, episode)) = part.episode_from_quest_id(quest, |_, _, _| true)
+            {
+                let previous =
+                    part.quest_id(incremental, episode.checked_sub(1)?, |_, _, _| true)?;
+                return episode_exists(previous).then_some(previous);
+            }
+        }
+        None
     }
 }
 

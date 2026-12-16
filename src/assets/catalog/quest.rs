@@ -139,7 +139,7 @@ impl Catalog {
     }
 
     pub fn quest_route_progress(&self, economy: &Value, weekday: u8) -> Result<Value, String> {
-        use crate::quest::categories::{NormalQuestKind, NormalQuestNumber};
+        use crate::quest::categories::{NormalQuestKind, NormalQuestNumber, StoryPart};
         use crate::quest::{progress::ProgressStatus, storage::quest_clear_flags};
 
         const LAST_WEEKDAY_INDEX: u8 = 6;
@@ -163,6 +163,12 @@ impl Catalog {
                 let cleared = flags.contains_key(&format!("{id}.json"));
                 let received_icon = cleared || progress.first_reward_eligibility_lost;
                 let rewards = sources.rewards.get(&id);
+                let story_quest_unlocked = if cleared && StoryPart::has_quest_id_format(quest_id) {
+                    Some(true)
+                } else {
+                    StoryPart::known_main_story_predecessor(quest_id, |episode| sources.quest_waves.contains_key(&episode))
+                        .map(|previous| flags.contains_key(&format!("{previous}.json")))
+                };
                 let number = NormalQuestNumber::from_id(quest_id);
                 let weekday_available = number
                     .filter(|number| number.kind == NormalQuestKind::Daily)
@@ -176,7 +182,8 @@ impl Catalog {
                     key.clone(),
                     json!({"quest_id":quest_id,"cleared":cleared,
                 "first_reward_received_icon":received_icon,
-                "clear_rewards":rewards,"weekday_available":weekday_available,"stage_unlocked":stage_unlocked}),
+                "clear_rewards":rewards,"weekday_available":weekday_available,"stage_unlocked":stage_unlocked,
+                "story_quest_unlocked":story_quest_unlocked}),
                 )
             })
             .collect();
