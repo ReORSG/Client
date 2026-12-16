@@ -127,12 +127,7 @@ impl Catalog {
         let Some(candidate) = &self.candidate else {
             return json!([]);
         };
-        let failures: std::collections::BTreeMap<_, _> = self.status["failures"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|failure| Some((failure["path"].as_str()?, failure)))
-            .collect();
+        let failures = self.quest_file_failures();
         Value::Array(
             candidate
                 .quest_paths
@@ -154,6 +149,15 @@ impl Catalog {
         )
     }
 
+    fn quest_file_failures(&self) -> std::collections::BTreeMap<&str, &Value> {
+        self.status["failures"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|failure| Some((failure["path"].as_str()?, failure)))
+            .collect()
+    }
+
     pub fn quest_route_progress(&self, economy: &Value, weekday: u8) -> Result<Value, String> {
         use crate::quest::categories::{NormalQuestKind, NormalQuestNumber};
         use crate::quest::{progress::ProgressStatus, storage::quest_clear_flags};
@@ -172,13 +176,17 @@ impl Catalog {
             .quest_routes
             .as_ref()
             .ok_or("Quest遷移辞書を確認できません。")?;
+        let failures = self.quest_file_failures();
         let entries: serde_json::Map<_, _> = routes
             .iter()
             .map(|(key, &quest_id)| {
                 let id = quest_id.to_string();
                 let cleared = flags.contains_key(&format!("{id}.json"));
                 let received_icon = cleared || progress.first_reward_eligibility_lost;
-                let rewards = sources.rewards.get(&id);
+                let rewards = sources.quest_paths.get(&quest_id)
+                    .filter(|path| !failures.contains_key(path.as_str()))
+                    .and_then(|_| sources.rewards.get(&id));
+                let first_rewards_available = !received_icon && rewards.is_some_and(|rows| !rows.is_empty());
                 let story_quest_unlocked = story_quest_unlock(sources, flags, quest_id);
                 let number = NormalQuestNumber::from_id(quest_id);
                 let weekday_available = number
@@ -192,7 +200,7 @@ impl Catalog {
                 (
                     key.clone(),
                     json!({"quest_id":quest_id,"cleared":cleared,
-                "first_reward_received_icon":received_icon,
+                "first_reward_received_icon":received_icon,"first_rewards_available":first_rewards_available,
                 "clear_rewards":rewards,"weekday_available":weekday_available,"stage_unlocked":stage_unlocked,
                 "story_quest_unlocked":story_quest_unlocked}),
                 )
