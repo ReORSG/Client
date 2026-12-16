@@ -1,4 +1,4 @@
-import {fail, ok} from "../../shared/io.js";
+import {boundary, fail, ok} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
 import {acquireQuestLease, expiredRewardAction} from "./quest-storage.js";
 import {generation} from "../../data/storage/offline-store.js";
@@ -9,14 +9,23 @@ export async function updateQuestReward(runId, acknowledge, confirmedRecovery = 
   const acquired = await acquireQuestLease();
   if (!acquired.ok) return acquired;
   const storage = acquired.value;
-  let result;
-  try {
+  const attempt = await boundary(async () => {
     if (expectedGeneration !== undefined && await generation() !== expectedGeneration)
       return expiredRewardAction();
     if (!current()) return expiredRewardAction();
-    result = await updateWhileLocked(storage, runId, acknowledge, confirmedRecovery, current);
-  } finally {
-    await storage.release();
+    return updateWhileLocked(storage, runId, acknowledge, confirmedRecovery, current);
+  });
+  const result = attempt.ok ? attempt.value : attempt;
+  const released = await boundary(() => storage.release());
+  if (!released.ok) {
+    reportError("QUEST_REWARD_LOCK_RELEASE_FAILED", {
+      component:"quest", operation:"release_quest_reward_lock", exception:released.exception,
+      detail:{run_id:runId},
+    });
+    if (current()) {
+      return result.ok ? ok({...result.value, questCleanupError:released.error})
+        : {...result, exception:result.exception, questCleanupError:released.error};
+    }
   }
   return current() ? result : expiredRewardAction();
 }

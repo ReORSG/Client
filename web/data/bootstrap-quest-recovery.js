@@ -45,7 +45,7 @@ export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
       if (expectedGeneration !== deletionPolicy("guard", control, null))
         return fail("保存状態が変更されました。報酬を確認し直してください。");
       const received = await updateQuestReward(runId, acknowledge, plan, current, expectedGeneration);
-      if (received.ok && acknowledge && !received.value.checkpointCleanupError) {
+      if (received.ok && acknowledge && !received.value.checkpointCleanupError && !received.value.questCleanupError) {
         const generation = deletionPolicy("guard", control, null);
         const cleared = await finishStoryQuestReturn(generation, runId, received.value.quest_id);
         if (!cleared.ok) reportError("STORY_RETURN_RECOVERY_FAILED", {
