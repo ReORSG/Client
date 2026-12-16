@@ -1,7 +1,8 @@
 import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {QUEST_RUN_LOCK, QUEST_PARTY_LOCK, ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, requireBuildWritesAllowed, withLocks} from "../data/storage/offline-store.js";
-import {hasSavedQuestParties, readSavedQuestPlacementText, synchronizeInitialQuestParties} from "../quest/party/quest-party-storage.js";
+import {hasSavedQuestParties, readSavedQuestPlacementText, synchronizeInitialQuestParties,
+  verifySavedPlacementNames} from "../quest/party/quest-party-storage.js";
 import {hasActiveQuestCheckpoint, hasQuestCheckpointEvidence} from "../quest/storage/checkpoint-files.js";
 
 const INVENTORY_PATH = ["settings", "gacha"];
@@ -219,6 +220,10 @@ export async function readStoryViewingRecovery(questRecovery, expectedGeneration
     const inputs = parties.value === null ? ok(false) : JSON.parse(rustCore().check_story_recovery_party_inputs(
       parties.value, story.value.party_id, economy));
     if (!inputs.ok) return inputs;
+    if (parties.value !== null) {
+      const names = verifySavedPlacementNames(JSON.parse(parties.value));
+      if (!names.ok) return names;
+    }
     const partyText = inputs.value || story.value.completed ? parties.value : null;
     const verified = await verifyTarget(story.value, partyText, economy);
     return verified.ok ? ok({...story.value, ...verified.value}) : verified;

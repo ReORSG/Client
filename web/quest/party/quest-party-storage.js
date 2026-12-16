@@ -116,8 +116,10 @@ export class QuestPartyStorage {
       return {answer:state};
     }, false, {existingOnly:true});
     const projected = await this.#projectPlacement(saved.value, state, partyId, {storageLocked:true, expectedRevisions});
-    if (projected.ok && projected.value?.collection?.parties.some(party => !validPartyName(party.party_name)))
-      return fail("保存済みの編成名に使用できない文字が含まれています。元の編成は保持されます。");
+    if (projected.ok) {
+      const names = verifySavedPlacementNames(projected.value?.collection ?? JSON.parse(saved.value));
+      if (!names.ok) return names;
+    }
     return projected;
   }
 
@@ -374,6 +376,13 @@ export class QuestPartyStorage {
 }
 
 const MAX_PARTY_NAME_SCALARS = 8;
+
+// The Rust reader has already checked the saved collection's structure and field types.
+export function verifySavedPlacementNames(collection) {
+  if (collection.parties.some(party => !validPartyName(party.party_name)))
+    return fail("保存済みの編成名に使用できない文字が含まれています。元の編成は保持されます。");
+  return ok(null);
+}
 
 export function validPartyName(name) {
   const characters = [...name];
