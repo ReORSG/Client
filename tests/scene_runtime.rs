@@ -1,9 +1,17 @@
 use reorsg_client::ui::runtime::Runtime;
 use reorsg_client::ui::scene::{Scene, Transition};
 use reorsg_client::ui::view::View;
-use serde_json::json;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+
+fn visual_states(names: [&str; 2]) -> Value {
+    let image = json!({
+        "file":"./assets/test_button.png",
+        "uv":{"u0":0,"v0":0,"u1":1,"v1":1}
+    });
+    json!({names[0]:image.clone(), names[1]:image})
+}
 
 #[test]
 fn scene_animation_clock_retains_each_assets_activation_time() {
@@ -52,7 +60,8 @@ fn scene_validates_labels_on_embedded_assets_and_rejects_background_labels() {
     });
     let mut scene = json!({"version":2,"scene":"home","assets":{
         "bgm":{},"se":{},"background":{},"animation":{},
-        "ui":{"image":{},"window":{},"button":{},"toggle button":{"menu":{"events":[
+        "ui":{"image":{},"window":{},"button":{},"toggle button":{"menu":{
+            "state":visual_states(["off", "on"]),"events":[
             {"type":"show","asset":{"group":"image","name":"label","layer":1,
                 "critical":false,"prefetch":false,"data":{"texts":[label.clone()]}}}
         ]}}}
@@ -177,9 +186,9 @@ fn title_removes_gameplay_buttons_and_their_scene_references() {
     let mut scene = json!({"version":2,"scene":"title","assets":{
         "bgm":{},"se":{},"background":{},"animation":{},
         "ui":{"image":{},"window":{},"toggle button":{},"button":{
-            "draw":{"transition":{"mode":"normal","scene":"gacha"}},
-            "manage":{"transition":{"mode":"normal","scene":"unit_hub"}},
-            "sign_in":{"transition":{"mode":"normal","scene":"login"}}
+            "draw":{"state":visual_states(["idle", "on push"]),"transition":{"mode":"normal","scene":"gacha"}},
+            "manage":{"state":visual_states(["idle", "on push"]),"transition":{"mode":"normal","scene":"unit_hub"}},
+            "sign_in":{"state":visual_states(["idle", "on push"]),"transition":{"mode":"normal","scene":"login"}}
         }}
     },"asset_order":["ui.button.draw","ui.button.manage","ui.button.sign_in"],
       "critical":["ui.button.draw"],"prefetch":["ui.button.draw"],
@@ -206,19 +215,20 @@ fn title_removes_gameplay_buttons_and_their_scene_references() {
 
 #[test]
 fn title_removes_event_created_gameplay_buttons_before_route_validation() {
-    let submenu = json!({"events":[
+    let submenu = json!({"state":visual_states(["off", "on"]),"events":[
         {"type":"show","asset":{"group":"button","name":"draw","layer":3,"critical":false,"prefetch":false,"data":{
+            "state":visual_states(["idle", "on push"]),
             "transition":{"mode":"conditional","routes":[{"condition":"allowed","scene":"gacha"}]}
         }}},
         {"type":"show","asset":{"group":"button","name":"login","layer":4,"critical":false,"prefetch":false,"data":{
-            "transition":{"mode":"normal","scene":"login"}
+            "state":visual_states(["idle", "on push"]),"transition":{"mode":"normal","scene":"login"}
         }}}
     ]});
     let mut scene = json!({"version":2,"scene":"title","assets":{
         "bgm":{},"se":{},"background":{},"animation":{},
         "ui":{"image":{},"window":{},"button":{"shortcut":{
-            "transition":{"mode":"normal","scene":"gacha"}
-        }},"toggle button":{"menu":{"events":[
+            "state":visual_states(["idle", "on push"]),"transition":{"mode":"normal","scene":"gacha"}
+        }},"toggle button":{"menu":{"state":visual_states(["off", "on"]),"events":[
             {"type":"hide","target":"ui.button.shortcut"},
             {"type":"hide","target":"ui.button.draw"},
             {"type":"show","asset":{"group":"toggle button","name":"submenu","layer":2,"critical":false,"prefetch":false,"data":submenu}}
@@ -507,8 +517,10 @@ fn hidden_event_buttons_require_valid_scene_routes_before_they_are_shown() {
     let mut scene = json!({"version":2,"scene":"title","assets":{
         "bgm":{},"se":{},"background":{},"animation":{},
         "ui":{"image":{},"button":{},"window":{},"toggle button":{"parent":{
-            "default":"off","events":[{"type":"show","asset":{"group":"button","name":"revealed",
-                "layer":1,"critical":false,"prefetch":false,"data":{"transition":{"mode":"conditional","routes":[
+            "default":"off","state":visual_states(["off", "on"]),
+            "events":[{"type":"show","asset":{"group":"button","name":"revealed",
+                "layer":1,"critical":false,"prefetch":false,"data":{
+                    "state":visual_states(["idle", "on push"]),"transition":{"mode":"conditional","routes":[
                     {"condition":"ready","scene":"title"}
                 ]}}
             }}]
