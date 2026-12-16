@@ -179,7 +179,12 @@ export class QuestPartyStorage {
     if (!this.#projectPlacement || !Number.isSafeInteger(expectedGeneration) || expectedGeneration < 0)
       return conflict();
     if (partyId != null && expectedRevisions == null) return conflict();
-    const read = () => this.#readPlacement(expectedGeneration, partyId, expectedRevisions, false, questId);
+    const catalog = this.#catalogRevision();
+    const read = async () => {
+      if (catalog !== this.#catalogRevision()) return conflict();
+      const placement = await this.#readPlacement(expectedGeneration, partyId, expectedRevisions, false, questId);
+      return catalog === this.#catalogRevision() ? placement : conflict();
+    };
     const projected = await boundary(() => assetStorageLocked ? read() : withLocks(ASSET_STORAGE_WRITE_LOCKS, read));
     return projected.ok ? projected.value : projected;
   }
