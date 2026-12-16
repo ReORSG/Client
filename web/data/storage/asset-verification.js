@@ -17,11 +17,11 @@ export async function verifyStoredAsset(path, file, signal) {
       typeof record.sha256 !== "string" || !/^(?:[a-f0-9]{64})?$/.test(record.sha256) ||
       record.size_bytes !== file.size)
     throw Object.assign(new Error("保存済み素材が検証記録と一致しません: " + path),
-      {supportCode: "ASSET_LOCAL_HASH_MISMATCH"});
+      {supportCode:"ASSET_LOCAL_HASH_MISMATCH", assetPath:path});
   const actual = await assetHash(file, signal);
   if (record.sha256 && record.sha256 !== actual)
     throw Object.assign(new Error("保存済み素材が検証記録と一致しません: " + path),
-      {supportCode:"ASSET_LOCAL_HASH_MISMATCH"});
+      {supportCode:"ASSET_LOCAL_HASH_MISMATCH", assetPath:path});
   return actual;
 }
 

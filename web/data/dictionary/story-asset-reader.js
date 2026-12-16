@@ -85,9 +85,11 @@ async function readStoryCandidates(paths, signal) {
     signal?.throwIfAborted();
     const file = await readStoryFile(path.slice(2).split("/"));
     if (!file) continue;
-    const recordedHash = await verifyStoredAsset(path, file, signal);
-    signal?.throwIfAborted();
-    const hash = recordedHash ?? await assetHash(file, signal);
+    const hash = await readStoryStorage(path, async () => {
+      const recordedHash = await verifyStoredAsset(path, file, signal);
+      signal?.throwIfAborted();
+      return recordedHash ?? assetHash(file, signal);
+    });
     signal?.throwIfAborted();
     files.set(path, {file, hash});
     digests[path] = hash.match(/../g).map(byte => Number.parseInt(byte, 16));
