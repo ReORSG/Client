@@ -158,7 +158,7 @@ export async function withVerifiedStoryAsset({basename, extension, approvedPaths
         } finally {
           confirmed.free();
         }
-        return ok(prepared);
+        return ok({prepared, build, revision, path});
       } finally {
         reference.free();
       }
@@ -168,8 +168,19 @@ export async function withVerifiedStoryAsset({basename, extension, approvedPaths
   };
   const readLock = {mode:"shared", signal};
   // Import workers can hold the I/O lock in shared mode while their owner writes.
-  const attempt = await boundary(() => navigator.locks.request("asset-storage-owner", readLock, () =>
-    navigator.locks.request("asset-storage-io", readLock, prepare)));
+  const attempt = await boundary(async () => {
+    const result = await navigator.locks.request("asset-storage-owner", readLock, () =>
+      navigator.locks.request("asset-storage-io", readLock, prepare));
+    if (!result.ok) return result;
+    signal?.throwIfAborted();
+    const {prepared, build, revision, path} = result.value;
+    const currentBuild = await isActiveBuildWritable(build);
+    signal?.throwIfAborted();
+    if (!currentBuild || localRevision() !== revision)
+      return {...fail("確認中にストーリー素材の参照が失効しました。再準備してください。"),
+        code:"STORY_ASSET_CHANGED", path};
+    return ok(prepared);
+  });
   if (attempt.ok) return attempt.value;
   if (attempt.exception?.assetPath) attempt.path = attempt.exception.assetPath;
   return attempt;
