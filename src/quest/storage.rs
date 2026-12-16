@@ -233,14 +233,15 @@ fn quest_admission_restriction(
     id: &Value,
     weekday: &Value,
 ) -> Result<Option<&'static str>, &'static str> {
-    use super::categories::{NormalQuestKind, NormalQuestNumber};
+    use super::categories::{MIN_NORMAL_QUEST_ID, NormalQuestKind, NormalQuestNumber};
     let id = id
         .as_u64()
         .and_then(|id| u32::try_from(id).ok())
         .ok_or("Invalid Quest ID")?;
-    let Some(number) = NormalQuestNumber::from_id(id) else {
+    if id < MIN_NORMAL_QUEST_ID {
         return Ok(None);
-    };
+    }
+    let number = NormalQuestNumber::from_id(id).ok_or("通常QuestのIDが不正です。")?;
     match number.kind {
         NormalQuestKind::Daily => {
             let weekday = weekday
