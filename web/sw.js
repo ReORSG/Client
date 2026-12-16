@@ -82,7 +82,10 @@ function cacheRevision(name) {
 }
 
 async function cachedManifest(cache, revision) {
-  return (await readCachedManifest(cache, revision))?.manifest ?? null;
+  const verified = await readCachedManifest(cache, revision);
+  if (!verified) return null;
+  void verified.response.body?.cancel().catch(() => {});
+  return verified.manifest;
 }
 
 async function readCachedManifest(cache, revision) {
@@ -124,7 +127,10 @@ async function bootCacheVerified(cache, name) {
   return true;
 }
 async function bootEntryVerified(cache, entry) {
-  return Boolean(await verifiedBootEntry(cache, entry));
+  const response = await verifiedBootEntry(cache, entry);
+  if (!response) return false;
+  void response.body?.cancel().catch(() => {});
+  return true;
 }
 async function verifiedBootEntry(cache, entry) {
   const url = new URL(entry.path, self.location);
@@ -134,7 +140,11 @@ async function verifiedBootEntry(cache, entry) {
 }
 async function verifiedCachedBootResponse(response, entry) {
   const bytes = await readCachedBytes(response, entry.size_bytes);
-  if (!bytes || !await matchesDistributionBytes(bytes, entry)) return null;
+  if (!bytes) return null;
+  if (!await matchesDistributionBytes(bytes, entry)) {
+    void response.body?.cancel().catch(() => {});
+    return null;
+  }
   const contentType = FIXED_BUILD_VERIFIED_TYPES.get(entry.kind);
   if (!contentType || response.headers.get("Content-Type") === contentType) return response;
   const verified = new Response(response.body, {
@@ -875,6 +885,7 @@ async function readActiveBootstrapFile(path, navigation = false, fileHash) {
     const response = cachedResponse ?? await restoreFixedEntry(cache, active.id, entry, false);
     if (!response) return null;
     if (name === path) selected = response;
+    else void response.body?.cancel().catch(() => {});
   }
   return navigation && path === "index.html" ? bindBootstrapResources(selected, manifest) : selected;
 }
