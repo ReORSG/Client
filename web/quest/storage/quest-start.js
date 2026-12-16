@@ -17,7 +17,8 @@ export async function startCatalogQuestWave(context, questId, readStartInputs, {
   if (started.ok) {
     const wave = started.value;
     const finished = await boundary(() => storage.finishSelection());
-    if (finished.ok && current()) return ok({wave, storage});
+    const catalogCurrent = context.waves.get(wave)?.marker === context.readCatalog().marker;
+    if (finished.ok && current() && catalogCurrent) return ok({wave, storage});
     let savedWaveIndex;
     context.waves.delete(wave);
     const cleanup = await boundary(async () => {
@@ -31,7 +32,9 @@ export async function startCatalogQuestWave(context, questId, readStartInputs, {
         await storage.release();
       }
     });
-    const stopped = finished.ok ? fail("クエストの開始操作が更新されました。") : finished;
+    const stopped = finished.ok
+      ? fail(catalogCurrent ? "クエストの開始操作が更新されました。" : QUEST_DATA_CHANGED)
+      : finished;
     const failure = {...stopped, exception:stopped.exception, savedWaveIndex,
       code:savedWaveIndex === undefined ? "QUEST_CHECKPOINT_RECOVERY_REQUIRED" : finished.code};
     return cleanup.ok ? failure : {...failure, questCleanupError:cleanup.error};
