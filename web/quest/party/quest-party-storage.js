@@ -11,17 +11,16 @@ const BACKUP_FILE = "previous.json";
 
 // The caller holds the economy and party locks until it clears the initialization journal.
 export async function synchronizeInitialQuestParties(payload) {
-  const observed = await boundary(readText);
-  if (!observed.ok && observed.exception?.name !== "NotFoundError") throw observed.exception;
-  const saved = observed.ok ? observed.value : ok(null);
+  const saved = await readFile();
   if (!saved.ok) throw new Error(saved.error);
-  const text = JSON.stringify(payload);
-  if (saved.value === text) return;
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  const hash = await digest(bytes);
+  if (saved.value && await assetMatches(saved.value, bytes.byteLength, hash)) return;
   await requireBuildWritesAllowed();
   const directory = await opfsDirectory(["settings"], true);
-  await writeFile(directory, FILE, text);
-  const readback = await readText();
-  if (!readback.ok || readback.value !== text)
+  await writeFile(directory, FILE, bytes);
+  const readback = await readFile();
+  if (!readback.ok || !readback.value || !await assetMatches(readback.value, bytes.byteLength, hash))
     throw new Error("初期クエスト編成の保存を確認できません。");
 }
 
