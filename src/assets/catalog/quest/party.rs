@@ -84,6 +84,25 @@ impl Catalog {
         Ok(json!(saved))
     }
 
+    pub fn validate_quest_placement_changes(
+        &self,
+        previous: &str,
+        proposed: &str,
+        economy: &Value,
+        expected: &crate::quest::party_storage::PlacementRevisions,
+    ) -> Result<Value, String> {
+        use crate::quest::party_storage::SavedPlacementCollection;
+        let sources = self
+            .candidate
+            .as_ref()
+            .filter(|_| self.party_ready)
+            .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
+        let previous = SavedPlacementCollection::parse(previous)?;
+        let proposed = SavedPlacementCollection::parse(proposed)?;
+        proposed.validate_changes(&previous, economy, sources, expected)?;
+        serde_json::to_value(proposed).map_err(|error| error.to_string())
+    }
+
     pub fn party(&self, text: &str) -> Result<Value, String> {
         let party = crate::quest::party::QuestPartyData::parse_saved(text)?;
         let candidate = self

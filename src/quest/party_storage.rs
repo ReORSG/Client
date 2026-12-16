@@ -32,7 +32,7 @@ pub struct PlacementRevisions {
     pub owned_unit_settings_revision: u64,
 }
 
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SavedPlacementParty {
     pub party_id: u32,
@@ -41,7 +41,7 @@ pub struct SavedPlacementParty {
     pub members: Vec<SavedPlacementMember>,
 }
 
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SavedPlacementMember {
     pub owned_instance_id: u64,
@@ -130,6 +130,48 @@ impl SavedPlacementCollection {
             || expected.owned_unit_settings_revision != owned_unit_settings_revision(economy)?
         {
             return Err(REVISION_CONFLICT);
+        }
+        Ok(())
+    }
+
+    /// Validate a placement-only edit against the same economy and collection used to start it.
+    pub fn validate_changes(
+        &self,
+        previous: &Self,
+        economy: &Value,
+        sources: &Sources,
+        expected: &PlacementRevisions,
+    ) -> Result<(), String> {
+        previous.verify_revisions(economy, expected)?;
+        if previous.revision.checked_add(1) != Some(self.revision) {
+            return Err(REVISION_CONFLICT.into());
+        }
+        let owned = owned_party_characters(economy)?;
+        for (party, old) in self.parties.iter().zip(&previous.parties) {
+            if party == old {
+                continue;
+            }
+            let members = party
+                .members
+                .iter()
+                .map(|member| {
+                    if owned.get(&member.owned_instance_id) != Some(&member.character_id) {
+                        return Err(
+                            "Quest party references a character instance that is no longer owned",
+                        );
+                    }
+                    Ok(super::party::Member {
+                        character_id: member.character_id,
+                        position_no: member.position_no,
+                        ability_ids: [0; EQUIPMENT_SLOT_COUNT],
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            super::party::Snapshot {
+                formation_id: party.formation_id,
+                members,
+            }
+            .validate(sources)?;
         }
         Ok(())
     }

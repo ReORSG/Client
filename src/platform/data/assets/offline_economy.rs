@@ -3,6 +3,21 @@ use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 impl GameAssetsCore {
+    pub fn validate_quest_placement_changes(
+        &self,
+        previous: &str,
+        proposed: &str,
+        state: &str,
+        expected: &str,
+    ) -> String {
+        let result = (|| {
+            let economy = crate::serialization::json::parse_value(state)?;
+            let revisions = crate::serialization::json::parse(expected)?;
+            self.0
+                .validate_quest_placement_changes(previous, proposed, &economy, &revisions)
+        })();
+        crate::platform::response(result)
+    }
     pub fn saved_quest_follower_rank_ids(
         &self,
         text: &str,
