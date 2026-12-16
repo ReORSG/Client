@@ -140,11 +140,14 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
       throw new Error("起動用の Service Worker の範囲が一致しません。");
     const state = await requestBootstrap(activeRegistration.active, "bootstrap-state", BOOTSTRAP_RECOVERY_TIMEOUT_MS);
     if (!state?.ok) {
-      reportBootFailure("check_active_build", state ?? {reason:"bootstrap_worker_response_missing"});
+      if (state?.reason !== "active_build_update_in_progress")
+        reportBootFailure("check_active_build", state ?? {reason:"bootstrap_worker_response_missing"});
       status.textContent = state?.reason === "insufficient_storage"
         ? "端末の空き容量が不足しています。空き容量を確保してから再試行してください。"
         : state?.reason === "storage_unavailable"
         ? "端末の保存領域を利用できません。このサイトのデータ保存を許可してから再試行してください。"
+        : state?.reason === "active_build_update_in_progress"
+        ? "別の画面で更新を処理しています。更新が終わってから再試行してください。"
         : "使用中の配布データを確認できませんでした。";
       retry.hidden = false;
       if (forceRecovery && requestedRecovery === "quest" && navigator.serviceWorker?.controller) {

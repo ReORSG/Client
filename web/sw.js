@@ -331,6 +331,8 @@ async function readBootstrapState() {
   const {active, pending} = state;
   if (!active || pending) return {ok:true, ready:false, hasActive:Boolean(active), pending:Boolean(pending),
     initialInterrupted:!active && Boolean(state.initialStage)};
+  if (await bootstrapUpdateOwnerActive(state))
+    return {ok:false, reason:"active_build_update_in_progress"};
   const storage = self.navigator?.storage;
   const root = await storage?.getDirectory?.().catch(error => {
     if (error.name === "NotAllowedError" || error.name === "SecurityError") return null;
@@ -365,9 +367,16 @@ async function readBootstrapState() {
   if (latest.pending || latest.active?.id !== active.id || latest.active.manifestHash !== active.manifestHash ||
       latest.active.cacheName !== active.cacheName || latest.active.active_revision !== active.active_revision)
     return {ok:false, reason:"active_build_changed"};
+  if (await bootstrapUpdateOwnerActive(latest))
+    return {ok:false, reason:"active_build_update_in_progress"};
   const ready = failure === null;
   return {ok:true, ready, hasActive:true, pending:Boolean(pending),
     fixedBuildId:ready ? active.id : null, ...failure};
+}
+
+async function bootstrapUpdateOwnerActive({preparing, dictionaryJournal}) {
+  const owner = preparing?.owner ?? dictionaryJournal?.owner;
+  return Boolean(owner && await self.clients.get(owner));
 }
 
 function bootstrapUrl(path) {
