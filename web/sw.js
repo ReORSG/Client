@@ -1394,8 +1394,9 @@ async function fetchDistributionFile(request, event) {
   if (!name) return fixed ? Response.error() : fetch(request);
   const revision = name.startsWith(UPDATE_PREFIX) ? name.slice(UPDATE_PREFIX.length) : cacheRevision(name);
   if (revision === null) return Response.error();
+  let cacheOpenError;
   const cache = await caches.open(name).catch(error => {
-    if (!fixed) throw error;
+    cacheOpenError = error;
     return null;
   });
   const url = new URL(request.url);
@@ -1412,6 +1413,7 @@ async function fetchDistributionFile(request, event) {
       verifiedManifest = await readFixedManifest(active);
   }
   const manifest = verifiedManifest?.manifest;
+  if (cacheOpenError && !fixed && !isFixedManifest(manifest)) throw cacheOpenError;
   const openClient = fixed && request.mode === "navigate" && !requested.search &&
     (fixed[2] === "" || fixed[2] === "index.html");
   if (fixed) {
