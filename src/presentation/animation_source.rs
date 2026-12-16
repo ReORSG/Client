@@ -238,12 +238,28 @@ fn parse_document(document: &ExportDocument) -> Outcome {
     let raw_armatures = list(&root["armature_data"])?;
     num(root.get("content_scale"), 0.0)?;
     let mut armatures = Vec::new();
+    let mut particle_references = Vec::new();
     for a in raw_armatures {
         object(a)?;
         let bones = list(&a["bone_data"])?
             .iter()
             .map(bone)
             .collect::<Result<Vec<_>, _>>()?;
+        for bone in &bones {
+            if let Some(displays) = bone["displays"].as_array() {
+                particle_references.extend(
+                    displays
+                        .iter()
+                        .filter(|d| d["type"].as_f64() == Some(2.0))
+                        .map(|d| {
+                            d.get("plist")
+                                .filter(|plist| !plist.is_null())
+                                .unwrap_or(&d["name"])
+                                .clone()
+                        }),
+                );
+            }
+        }
         armatures.push(json!({"name":name(&a["name"])?,"bones":bones,"movements":[]}));
     }
     // Resolve parent relationships independently of the browser's display
@@ -300,5 +316,8 @@ fn parse_document(document: &ExportDocument) -> Outcome {
         textures.push(texture);
     }
     unique(&textures)?;
-    Ok(json!({"kind":"armature","armatures":armatures,"textures":textures,"raw":root}))
+    Ok(
+        json!({"kind":"armature","armatures":armatures,"textures":textures,"raw":root,
+        "particleReferences":particle_references}),
+    )
 }

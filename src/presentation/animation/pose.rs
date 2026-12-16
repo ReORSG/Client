@@ -149,16 +149,17 @@ pub(crate) fn pose(armature: &Value, movement: &Value, elapsed: f64) -> Outcome 
         let Some(display) = bone["displays"].get(display_index as usize) else {
             continue;
         };
-        if !matches!(display["type"].as_f64(), Some(0.0 | 2.0)) {
-            continue;
-        }
+        let matrix = match display["type"].as_f64() {
+            Some(0.0) => pose.matrix.compose(transform(&display["skin"])?.matrix()),
+            Some(2.0) => pose.matrix,
+            _ => continue,
+        };
         let z = n(&bone["z"])? + pose.draw.z;
         let rank = order.iter().position(|name| *name == bone["name"]);
-        let matrix = pose.matrix.compose(transform(&display["skin"])?.matrix()).0;
         draw.push((
             z,
             rank,
-            json!({"boneIndex":index,"displayIndex":display_index,"matrix":matrix,
+            json!({"boneIndex":index,"displayIndex":display_index,"matrix":matrix.0,
             "z":z,"tint":pose.tint,"blend":pose.draw.blend}),
         ));
     }

@@ -63,9 +63,7 @@ async function loadArmatureImages(model,deps) {
 async function loadDependencies(model,deps,particles = new Set()) {
   await deps.initialize();
   if (deps.inspect && model.kind === "armature") {
-    for (const display of armatureDisplays(model)) {
-      if (display.type !== 2) continue;
-      const reference = display.plist ?? display.name;
+    for (const reference of model.particleReferences) {
       const file = deps.resolve(reference);
       if (!file) throw Object.assign(new Error("Unresolved animation particle plist: " + reference),
         {assetPath:reference});

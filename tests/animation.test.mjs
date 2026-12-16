@@ -181,7 +181,14 @@ test("particle file probes resolve the plist's external texture by authored path
   const external = "./assets/models/particles/dot.png";
   const particle = Buffer.from("YnBsaXN0MDDUAQIDBAUGBgdbZW1pdHRlclR5cGVcbWF4UGFydGljbGVzXxAQcGFydGljbGVMaWZlc3Bhbl8QD3RleHR1cmVGaWxlTmFtZRAAEAFfEBFwYXJ0aWNsZXMvZG90LnBuZwgRHSo9T1FTAAAAAAAAAQEAAAAAAAAACAAAAAAAAAAAAAAAAAAAAGc=", "base64");
   const source = {...fixture(), config_file_path:["particle.plist"]};
-  source.armature_data[0].bone_data[0].display_data = [{displayType:2,name:"particle.plist"}];
+  source.armature_data[0].bone_data[0].display_data = [
+    {displayType:2,name:"different.plist",plist:"particle.plist",skin_data:[{x:99}]},
+  ];
+  const model = parse(source);
+  assert.deepEqual(model.particleReferences, ["particle.plist"]);
+  const body = model.armatures.get("body");
+  const sample = pose(body, body.movements.get("walk"), 0);
+  assert.equal(sample.draw.find(draw => draw.display.type === 2).matrix[4], 110);
   const animation = {file:"./assets/models/test.ExportJson",key:"walk"};
   const checked = [];
   const assets = {
