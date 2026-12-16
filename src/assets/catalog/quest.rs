@@ -138,6 +138,45 @@ impl Catalog {
         )
     }
 
+    pub fn quest_route_progress(&self, economy: &Value, weekday: u8) -> Result<Value, String> {
+        use crate::quest::categories::{NormalQuestKind, NormalQuestNumber};
+        use crate::quest::{progress::ProgressStatus, storage::quest_clear_flags};
+
+        const LAST_WEEKDAY_INDEX: u8 = 6;
+        if weekday > LAST_WEEKDAY_INDEX {
+            return Err("Invalid Quest weekday".into());
+        }
+        let progress = ProgressStatus::from_economy(economy)?;
+        if progress.ownership_mode.is_none() {
+            return Err("所持モードが未確定です".into());
+        }
+        let flags = quest_clear_flags(economy)?;
+        let sources = self.verified_quest_sources()?;
+        let routes = sources
+            .quest_routes
+            .as_ref()
+            .ok_or("Quest遷移辞書を確認できません。")?;
+        let entries: serde_json::Map<_, _> = routes
+            .iter()
+            .map(|(key, &quest_id)| {
+                let id = quest_id.to_string();
+                let cleared = flags.contains_key(&format!("{id}.json"));
+                let received_icon = cleared || progress.first_reward_eligibility_lost;
+                let rewards = sources.rewards.get(&id);
+                let weekday_available = NormalQuestNumber::from_id(quest_id)
+                    .filter(|number| number.kind == NormalQuestKind::Daily)
+                    .map(|number| number.group == weekday);
+                (
+                    key.clone(),
+                    json!({"quest_id":quest_id,"cleared":cleared,
+                "first_reward_received_icon":received_icon,
+                "clear_rewards":rewards,"weekday_available":weekday_available}),
+                )
+            })
+            .collect();
+        Ok(Value::Object(entries))
+    }
+
     pub fn revision_quest_status(&self) -> Value {
         self.revision_quests(false)
     }

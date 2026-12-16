@@ -3,7 +3,8 @@ import {readCharacterNameCollections, readCharacterRarities, readInitialOwnershi
 import {CharacterFallback} from "./character-fallback.js";
 import {boundary, fail, ok, assetPolicy, opfsDirectory} from "../../shared/io.js";
 import {corruptData} from "../distribution/distribution-errors.js";
-import {guardedWrite, generation, offlineTransaction} from "../storage/offline-store.js";
+import {deletionPolicy, guardedWrite, generation, offlineTransaction} from "../storage/offline-store.js";
+import {questWeekday} from "../../quest/storage/quest-storage.js";
 import {persistInitialOwnership, readOfflineHomeProgress} from "../../economy/offline-economy.js";
 import {quoteCatalogDraw, saveCatalogDraw} from "../../economy/gacha-session.js";
 import {DisplayModelSessions} from "../../quest/display-settings/display-model-sessions.js";
@@ -80,6 +81,17 @@ export class GameAssets {
       ? "QUEST_PARTY_SCHEMA_UNSUPPORTED" : "QUEST_PARTY_INVALID"};
   }
   questRoutes() { return JSON.parse(this.#core.quest_routes()); }
+  async questRouteProgress() {
+    const core = this.#core;
+    const marker = this.#published;
+    if (!marker) return fail("検証済みのQuestデータがありません。");
+    const read = await boundary(() => offlineTransaction((state, control) => {
+      deletionPolicy("guard", control, null);
+      return {answer:JSON.parse(core.quest_route_progress(JSON.stringify(state ?? null), questWeekday()))};
+    }, false, {existingOnly:true}));
+    if (core !== this.#core || marker !== this.#published) return fail("Questデータが変更されました。");
+    return read.ok ? read.value : read;
+  }
   validateQuestPartyChanges(previous, text, economy) {
     return JSON.parse(this.#core.validate_quest_party_changes(previous ?? undefined, text, JSON.stringify(economy ?? null)));
   }

@@ -278,6 +278,11 @@ impl QuestWaveCore {
 
 #[wasm_bindgen]
 impl GameAssetsCore {
+    pub fn quest_route_progress(&self, economy: &str, weekday: u8) -> String {
+        let result = crate::serialization::json::parse_value(economy)
+            .and_then(|state| self.0.quest_route_progress(&state, weekday));
+        crate::platform::response(result)
+    }
     pub fn initial_quest_inputs(&self, quest_id: u32, manifest: &str) -> String {
         crate::platform::response(self.0.initial_quest_inputs(quest_id, manifest))
     }
