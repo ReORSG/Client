@@ -400,26 +400,18 @@ fn validate_button_appearance(button: &Value) -> Result<(), &'static str> {
         document::{VisualError, button_appearance},
     };
 
-    if button.get("repeat_width").is_some() || button.get("press_scale").is_some() {
-        return button_appearance(button, PathUse::Runtime)
-            .map(|_| ())
-            .map_err(|error| match error {
-                VisualError::Field("press_scale") => "invalid press_scale",
-                VisualError::Field("button width") => "invalid repeat_width or edge width",
-                VisualError::Field("state") => "expected idle and on push states",
-                VisualError::Field("edge_layout") => "invalid edge_layout",
-                VisualError::Field("uv") => "invalid or missing button UV",
-                VisualError::Path(_) => "invalid button image path or sprite",
-                VisualError::Field(_) | VisualError::MixedSource => "invalid button image source",
-            });
-    }
-    for name in ["idle", "on push"] {
-        let state = &button["state"][name];
-        if state.get("repeat").is_some() || state.get("edge_layout").is_some() {
-            return Err("button repeat requires repeat_width");
-        }
-    }
-    Ok(())
+    button_appearance(button, PathUse::Runtime)
+        .map(|_| ())
+        .map_err(|error| match error {
+            VisualError::Field("press_scale") => "invalid press_scale",
+            VisualError::Field("button width") => "invalid repeat_width or edge width",
+            VisualError::Field("repeat_width") => "button repeat requires repeat_width",
+            VisualError::Field("state") => "expected idle and on push states",
+            VisualError::Field("edge_layout") => "invalid edge_layout",
+            VisualError::Field("uv") => "invalid or missing button UV",
+            VisualError::Path(_) => "invalid button image path or sprite",
+            VisualError::Field(_) | VisualError::MixedSource => "invalid button image source",
+        })
 }
 
 fn insert_dictionary_asset_path<'a>(entry: &'a Value, paths: &mut BTreeSet<&'a str>) {

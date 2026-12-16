@@ -39,6 +39,21 @@ import {checkDictionaryRelease, stageDictionaryRelease} from "../web/data/dictio
 import {repairSavedDictionaryRelease} from "../web/data/dictionary/dictionary-release-repair.js";
 import {selectClientBuild, selectedClientBuild} from "../web/data/client-build/client-build-storage.js";
 
+test("Scene validation checks both ordinary button images before loading", () => {
+  const idle = {file:"./assets/idle.png", uv:{u0:0,v0:0,u1:1,v1:1}};
+  const pressed = {...idle, file:"./assets/pressed.png"};
+  const button = {px:0, py:0, sx:1, sy:1, rotate:0, state:{idle, "on push":pressed}};
+  const document = {version:2, scene:"home", asset_order:["ui.button.start"], critical:[], prefetch:[],
+    assets:{bgm:{}, se:{}, background:{}, animation:{},
+      ui:{image:{}, window:{}, "toggle button":{}, button:{start:button}}}};
+  const validate = () => JSON.parse(core.validate_scene(JSON.stringify(document), "home"));
+  assert.equal(validate().ok,true);
+  button.state.extra = idle;
+  assert.match(validate().error,/ui\.button\.start: expected idle and on push states/);
+  delete button.state.extra;
+  delete button.state["on push"].uv;
+  assert.match(validate().error,/ui\.button\.start: invalid or missing button UV/);
+});
 test("the title hides economy controls and Gacha entry waits for verified receipts", async t => {
   const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
   assert.doesNotMatch(html, /data-draw-action|data-gacha-code|id="offline-item-balances"/);
@@ -2727,6 +2742,13 @@ test("Rust Scene state releases failed transitions and validates binding identit
   }
 });
 
+function navButton(transition) {
+  const uv = {u0:0,v0:0,u1:1,v1:1};
+  return {px:0,py:0,sx:1,sy:1,rotate:0,transition,state:{
+    idle:{file:"./assets/ui/nav.png",uv},"on push":{file:"./assets/ui/nav-push.png",uv},
+  }};
+}
+
 test("late Button events cannot invoke a business Action after the originating Scene leaves", async () => {
   const index = ["quest_select","home"].map(scene_name => ({
     scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16),
@@ -2734,7 +2756,7 @@ test("late Button events cannot invoke a business Action after the originating S
   let finishEvents;
   let generation = 1;
   let entryAllowed = true;
-  const button = {};
+  const button = navButton();
   const runtime = new SceneRuntime(core, {
     checkEntry:() => ({ok:true}), setLoading() {},
     isDistributionCurrent:ticket => ticket.generation === generation,
@@ -2803,7 +2825,7 @@ test("a guarded Scene transition prepares the field before committing once", asy
   const index = ["quest_select","quest_battle"].map(scene_name => ({
     scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16),
   }));
-  const select = {transition:{mode:"conditional",routes:[{condition:"ready",scene:"quest_battle"}]}};
+  const select = navButton({mode:"conditional",routes:[{condition:"ready",scene:"quest_battle"}]});
   const runtime = new SceneRuntime(core,{
     checkEntry:() => ({ok:true}),
     setLoading() {},
@@ -2880,7 +2902,7 @@ test("a guarded Scene transition prepares the field before committing once", asy
 });
 
 test("normal Scene navigation uses the authored destination without a business binding", async () => {
-  const button = {transition:{mode:"conditional", routes:[{condition:"ready", scene:"edit_quest_formation"}]}};
+  const button = navButton({mode:"conditional", routes:[{condition:"ready", scene:"edit_quest_formation"}]});
   const scenes = ["edit_quest_formation", "home"].map(scene_name => ({
     scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0, 12), 16),
   }));
@@ -2940,7 +2962,7 @@ test("an authored Quest entry returns to its origin when the deadline expires af
   const scenes = names.map(scene_name => ({
     scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0, 12), 16),
   }));
-  const button = {transition:{mode:"conditional", routes:[{condition:"ready", scene:"loading"}]}};
+  const button = navButton({mode:"conditional", routes:[{condition:"ready", scene:"loading"}]});
   const events = [];
   let now = 0;
   let expireDuringBattleDraw = false;
@@ -3062,7 +3084,7 @@ test("Gacha activates only exact buttons within the active Gacha Scene", async (
     applyEvents:() => ({ok:true}),
   }, async scene => ({ok:true,value:new TextEncoder().encode(JSON.stringify({
     version:2,scene,assets:{bgm:{},se:{},background:{},animation:{},ui:{image:{},
-      button:{normal_gacha:{},Normal_gacha:{},GACHA_NORMAL_10:{}},"toggle button":{},window:{}}},
+      button:{normal_gacha:navButton(),Normal_gacha:navButton(),GACHA_NORMAL_10:navButton()},"toggle button":{},window:{}}},
     asset_order:["ui.button.normal_gacha","ui.button.Normal_gacha","ui.button.GACHA_NORMAL_10"],critical:[],prefetch:[],
   }))}));
   assert.equal(sceneRuntime.setIndex({scenes:index}).ok,true);
