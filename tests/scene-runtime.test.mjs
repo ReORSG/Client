@@ -76,6 +76,10 @@ test("Scene preparation rejects malformed and unknown attached effects", () => {
       const result = JSON.parse(view.call("initialize", JSON.stringify([scene])));
       assert.equal(result.error,error);
       assert.equal(result.ok,error === undefined);
+      if (result.ok) {
+        const effect = JSON.parse(view.call("effectReference", JSON.stringify(["ui.image.panel"])));
+        assert.deepEqual(effect, {ok:true, value:se === undefined ? null : "se.tap"});
+      }
     }
   } finally {
     view.free();
