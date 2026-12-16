@@ -91,10 +91,17 @@ async function cachedManifest(cache, revision) {
 
 async function readCachedManifest(cache, revision) {
   const marker = await cache.match(manifestUrl().href).catch(() => null);
-  const bytes = await readCachedBytes(marker, BOOTSTRAP_MANIFEST_LIMIT);
+  if (!marker?.ok) {
+    void marker?.body?.cancel().catch(() => {});
+    return null;
+  }
+  const bytes = await readBootstrapBytes(marker, BOOTSTRAP_MANIFEST_LIMIT).catch(() => null);
   if (!bytes || await sha256(bytes) !== revision) return null;
   const manifest = decodeStoredManifest(bytes);
-  return manifest ? {manifest, response:marker} : null;
+  if (!manifest) return null;
+  // Serve the verified bytes without retaining a second reader on the cache body.
+  const response = new Response(bytes, {status:marker.status, statusText:marker.statusText, headers:marker.headers});
+  return {manifest, response};
 }
 
 async function readCachedBytes(response, limit) {
