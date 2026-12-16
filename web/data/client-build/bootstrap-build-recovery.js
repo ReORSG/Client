@@ -7,10 +7,13 @@ import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js"
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {applyClientBuild} from "./client-build-apply.js";
 
-export async function repairInstalledBuild({id, hash, activeRevision, onProgress}) {
+export async function repairInstalledBuild({id, hash, activeRevision, onProgress, signal}) {
+  signal?.throwIfAborted();
   await init();
+  signal?.throwIfAborted();
   setRustCore(wasm);
   return withLocks(["reorsg-bootstrap-install", "reorsg-client-build-check", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    signal?.throwIfAborted();
     const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
     if (active?.id !== id || active.manifestHash !== hash ||
         (activeRevision !== undefined && active.active_revision !== activeRevision) ||
@@ -19,9 +22,9 @@ export async function repairInstalledBuild({id, hash, activeRevision, onProgress
     await requireSettledAssetOperations();
     const scope = (await navigator.serviceWorker.getRegistration())?.scope;
     if (!scope) return fail("修復するBuildの配信範囲を確認できません。");
-    const fixed = await readRepairClientBuild(active, scope);
+    const fixed = await readRepairClientBuild(active, scope, signal);
     if (!fixed.ok) return fixed;
-    return stageClientBuild(fixed.value, scope, onProgress, {repairActive:true, expectedActive:active});
+    return stageClientBuild(fixed.value, scope, onProgress, {repairActive:true, expectedActive:active, signal});
   });
 }
 
