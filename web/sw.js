@@ -399,15 +399,15 @@ async function saveBootstrap() {
   const cache = await caches.open(BOOTSTRAP_CACHE);
   for (const path of BOOTSTRAP_FILES.keys()) {
     if (!await readBootstrapFile(path)) {
-      if (!await saveActiveBootstrap(cache)) await downloadBootstrap(cache);
+      const {active} = await self.reorsgClientBuildState();
+      if (active) await saveActiveBootstrap(cache, active);
+      else await downloadBootstrap(cache);
       return;
     }
   }
 }
 
-async function saveActiveBootstrap(cache) {
-  const {active} = await self.reorsgClientBuildState();
-  if (!active) return false;
+async function saveActiveBootstrap(cache, active) {
   const source = await caches.has(active.cacheName) ? await caches.open(active.cacheName) : null;
   const cached = source && await readCachedManifest(source, active.manifestHash);
   const stored = cached ?? await readFixedManifest(active);
