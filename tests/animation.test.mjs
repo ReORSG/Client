@@ -316,6 +316,14 @@ test("Rust armatures preserve draw order and the selected effect timing", async 
   const negative=parse(effect).armatures.get("body");
   assert.equal(negative.movements.get("blank").duration,1);
   assert.throws(()=>hitTiming(negative),/Invalid hit-delay movement duration/);
+  const fallbackClip=fixture();
+  const fallbackMovement=fallbackClip.animation_data[0].mov_data[0];
+  const keyed=fallbackMovement.mov_bone_data[0];
+  fallbackMovement.mov_bone_data=[{...keyed,frame_data:[{...keyed.frame_data[0],fi:5.75}]}];
+  fallbackMovement.dr=-2;
+  assert.equal(parse(fallbackClip).armatures.get("body").movements.get("walk").duration,6);
+  fallbackMovement.dr=3.5;
+  assert.throws(()=>parse(fallbackClip),/Invalid movement duration/);
   const timed = fixture();
   timed.armature_data.push({...timed.armature_data[0],name:"effect"});
   timed.animation_data[0].mov_data.push({name:"blank",dr:120});
