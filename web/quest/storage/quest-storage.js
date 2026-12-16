@@ -470,7 +470,7 @@ class QuestStorage {
       const result = recovered.value.result;
       if (result.reward_applied !== true || result.reward_receipt_acknowledged !== true)
         return fail("確定済みのQuest報酬を確認できませんでした。再開データを保持しました。");
-      const cleanup = await boundary(() => removeCheckpointFileAndVerifyAbsent(directory, checkpointName));
+      const cleanup = await boundary(() => removeCheckpointFileAndVerifyAbsent(directory, checkpointName, bytes));
       if (!cleanup.ok) return Object.assign(cleanup, {kind:"checkpoint_cleanup_pending",
         code:"QUEST_REWARD_CHECKPOINT_CLEANUP_FAILED", path:"./.cache/" + checkpointName});
       return ok({kind:"home"});
@@ -492,12 +492,13 @@ class QuestStorage {
       if (error.name === "NotFoundError") return ok(null);
       throw error;
     }
-    const checked = reduce(state, "recovery", await readCheckpointText(await handle.getFile()));
+    const bytes = await readBoundedCheckpointBytes(await handle.getFile());
+    const checked = reduce(state, "recovery", checkpointDecoder.decode(bytes));
     if (!checked.ok) throw new Error(checked.error);
     if (checked.value.kind !== "completed" ||
         checked.value.result.quest_run_id !== result.quest_run_id)
       throw new Error("受取済みの報酬と再開データが一致しません。");
-    await removeCheckpointFileAndVerifyAbsent(directory, checkpointName);
+    await removeCheckpointFileAndVerifyAbsent(directory, checkpointName, bytes);
     return ok(null);
   }
   async savePreparedWave(wave, waveDigest, validate, current, newQuestId, partyId, checkProgress) {

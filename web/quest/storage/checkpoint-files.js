@@ -87,7 +87,13 @@ export async function optionalCheckpointBytes(directory, name) {
   return readBoundedCheckpointBytes(await handle.getFile());
 }
 
-export async function removeCheckpointFileAndVerifyAbsent(directory, name) {
+export async function removeCheckpointFileAndVerifyAbsent(directory, name, expectedBytes) {
+  if (expectedBytes !== undefined) {
+    const current = await optionalCheckpointBytes(directory, name);
+    if (current === null) return;
+    if (!sameCheckpointBytes(current, expectedBytes))
+      throw new Error("削除前にクエストの再開データが変更されました。保存データは保持されています。");
+  }
   try {
     await directory.removeEntry(name);
   } catch (error) {
