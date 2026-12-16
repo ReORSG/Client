@@ -62,6 +62,11 @@ fn exclusive_toggles_and_scroll_events_are_atomic() {
     let batch = state
         .call("scrollNodes", &json!([reference, parent, [first, second]]))
         .unwrap();
+    assert_eq!(batch[0]["matrix"], json!([2.0, 0.0, 0.0, 3.0, 28.0, 13.0]));
+    assert_eq!(
+        batch[0]["clip"],
+        json!({"x":-50.0,"y":-40.0,"width":100.0,"height":80.0})
+    );
     let mut first_world = first;
     first_world["matrix"] = json!([2.0, 0.0, 0.0, 3.0, 35.0, 13.0]);
     let mut second_world = second;

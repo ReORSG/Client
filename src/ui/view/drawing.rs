@@ -3,6 +3,7 @@ use crate::presentation::animation::read_matrix;
 use crate::serialization::value::{Outcome, number};
 use scene_logic::animation::{AnimationClock, HiddenPlayback};
 use scene_logic::document::resolve_attached_effect;
+use scene_logic::drawing::{Placement, Rect};
 use scene_logic::edit::{AssetRef, Kind};
 use scene_logic::{button::ButtonVisual, geometry::Affine};
 use serde_json::{Value, json};
@@ -130,19 +131,35 @@ impl View {
         let mut node = node.clone();
         if let Some(group) = model["group"].as_str() {
             let g = self.groups.get(group).ok_or("Invalid scroll group")?;
-            let view = g.viewport;
-            let offset = view
-                .position([
-                    number(&g.data["x"]).ok_or("Invalid scroll offset")?,
-                    number(&g.data["y"]).ok_or("Invalid scroll offset")?,
-                ])
+            let offset = [
+                number(&g.data["x"]).ok_or("Invalid scroll offset")?,
+                number(&g.data["y"]).ok_or("Invalid scroll offset")?,
+            ];
+            let matrix = Affine(read_matrix(&node["matrix"])?);
+            let placement = g
+                .viewport
+                .place(
+                    Placement {
+                        draw: matrix,
+                        input: matrix,
+                        // The renderer supplies local bounds after the image has been prepared.
+                        local_bounds: Rect {
+                            origin: [0.0; 2],
+                            size: [0.0; 2],
+                        },
+                        scroll_clip: None,
+                        visible: true,
+                        enabled: true,
+                    },
+                    offset,
+                )
                 .ok_or("Invalid scroll offset")?;
-            let placement = Affine(read_matrix(&node["matrix"])?);
-            let [_, _, _, _, x, y] = offset.move_content(placement).0;
+            let [_, _, _, _, x, y] = placement.input.0;
             node["matrix"][4] = json!(x);
             node["matrix"][5] = json!(y);
-            let [x, y] = view.rect.origin;
-            let [width, height] = view.rect.size;
+            let clip = placement.scroll_clip.ok_or("Invalid scroll clip")?;
+            let [x, y] = clip.origin;
+            let [width, height] = clip.size;
             node["clip"] = json!({"x":x,"y":y,"width":width,"height":height});
         }
         Ok(node)
