@@ -20,9 +20,12 @@ export async function prepareFile(cache, candidate, entry, scope, contentType, {
     if (verifiedStored?.ok) collected = verifiedStored;
     else {
       if (!entry.package && !readSource && priorId && priorId !== candidate.id) {
-        const old = await readOpfsFileIfPresent(buildStorageParts(priorId, entry.path));
-        const reusable = old && await verifiedBytes(old, entry, "static");
-        if (reusable?.ok) collected = reusable;
+        const reusable = await boundary(async () => {
+          const old = await readOpfsFileIfPresent(buildStorageParts(priorId, entry.path));
+          return old && await verifiedBytes(old, entry, "static");
+        });
+        signal?.throwIfAborted();
+        if (reusable.ok && reusable.value?.ok) collected = reusable.value;
       }
     }
     if (!collected.ok) {
