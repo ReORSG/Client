@@ -106,8 +106,7 @@ export async function acquireReleaseFiles(release, signal, progress, localParts 
 
 async function acquirePackagedDictionaries(release, signal, progress, localParts, initialStage, repairActive) {
   const {manifest, prefix} = release;
-  const scope = initialStage?.scope ?? (await navigator.serviceWorker.getRegistration())?.scope;
-  if (!scope) return invalidPublishedData("dictionary", prefix, "distribution_scope_unavailable");
+  let scope = initialStage?.scope;
   const priorRead = repairActive ? ok(manifest) : await boundary(() => readPreviousDictionaryManifest(release, localParts));
   signal?.throwIfAborted();
   const previous = priorRead.ok ? priorRead.value : null;
@@ -130,6 +129,9 @@ async function acquirePackagedDictionaries(release, signal, progress, localParts
       }
     }
     if (!verified) {
+      scope ??= (await navigator.serviceWorker?.getRegistration?.())?.scope;
+      signal?.throwIfAborted();
+      if (!scope) return invalidPublishedData("dictionary", prefix, "distribution_scope_unavailable");
       const result = await withFixedPackage({scope, prefix, descriptor, files:[entry], dictionary:true, signal,
         onBytes:bytes => progress("辞書 ZIP を取得中", files.size, manifest.files.length, {received:received + bytes, total}),
         onProgress:({count, bytes}) => progress("辞書 ZIP を展開・検証中", count, 1,
