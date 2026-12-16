@@ -163,7 +163,12 @@ export async function readQuestRecovery() {
   if (!acquired.ok) return acquired;
   try {
     // A concurrent sortie can create both the economy state and the checkpoint.
-    const existing = await boundary(() => offlineTransaction(state => ({answer: state !== undefined})));
+    const existing = await boundary(() => offlineTransaction((state, _control, initialized) => {
+      if (state === undefined && initialized !== undefined)
+        throw Object.assign(new Error("経済正本が見つかりません。保存データを復旧してください。"),
+          {supportCode:"QUEST_RECOVERY_ECONOMY_MISSING"});
+      return {answer:state !== undefined};
+    }));
     if (!existing.ok) return existing;
     if (!existing.value) {
       const checkpoint = await boundary(hasQuestCheckpoint);
