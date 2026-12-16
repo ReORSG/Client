@@ -194,8 +194,7 @@ export class SceneView {
       this.sync(state, this.logic(state, "initialize", scene));
       bindPreparation?.(state.core);
       signal?.throwIfAborted();
-      const planArguments = [{critical:scene.critical, prefetch:scene.prefetch},
-        selected.value, criticalOnly, this.requireVisibleAssets];
+      const planArguments = [scene, selected.value, criticalOnly, this.requireVisibleAssets];
       const plan = this.logic(state, "loadPlan", ...planArguments);
       state.plannedReferences = new Set(plan.loadOrder);
       state.requiredReferences = new Set(plan.required);

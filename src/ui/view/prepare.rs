@@ -13,6 +13,13 @@ use scene_logic::{
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(serde::Serialize)]
+struct ScheduledFile {
+    path: String,
+    required: bool,
+    bindings: BTreeSet<String>,
+}
+
 fn required_references<'a>(
     critical: impl Iterator<Item = &'a str>,
     visibility: Option<&'a Value>,
@@ -228,20 +235,32 @@ impl View {
             .map(|name| name.as_str())
             .chain(audio.iter().copied())
             .collect();
+        let files = scene
+            .get("assets")
+            .map(|_| scheduled_files(scene, &ticket, stage, &visible, required_bgm))
+            .transpose()?;
+        let file_bindings = files
+            .iter()
+            .flatten()
+            .flat_map(|file| file.bindings.iter().map(String::as_str))
+            .filter(|reference| resources.contains(reference));
         let mut scheduled = BTreeSet::new();
         let load_order: Vec<_> = required
             .iter()
             .copied()
             .filter(|name| resources.contains(name))
             .chain(selected_bgm)
+            .chain(file_bindings)
             .chain(models.iter().map(|name| name.as_str()))
             .chain(audio.iter().copied())
             .filter(|name| scheduled.insert(*name))
             .collect();
-        Ok(
-            json!({"required":required,"models":models,"audio":audio,"loadOrder":load_order,
-            "groupVisibility":visibility.as_ref().map(|value| &value["groupVisibility"])}),
-        )
+        let mut result = json!({"required":required,"models":models,"audio":audio,"loadOrder":load_order,
+            "groupVisibility":visibility.as_ref().map(|value| &value["groupVisibility"])});
+        if let Some(files) = files {
+            result["declaredFiles"] = json!(files);
+        }
+        Ok(result)
     }
 
     pub(super) fn binding_plan<'a>(
@@ -463,6 +482,35 @@ impl View {
             .collect::<Result<_, _>>()?;
         Ok(Value::Array(bindings))
     }
+}
+
+fn scheduled_files(
+    scene: &Value,
+    ticket: &Ticket,
+    stage: Stage,
+    visible: &BTreeSet<&str>,
+    bgm: Option<&str>,
+) -> Result<Vec<ScheduledFile>, &'static str> {
+    let document: SceneDocument =
+        serde_json::from_value(scene.clone()).map_err(|_| "Invalid Scene document")?;
+    let layout = document.layout().map_err(layout_error)?;
+    // The schedule orders work. Per-binding preparation still reports format and load failures.
+    let files = document
+        .diagnostic_load_plan(&layout, ticket, stage, visible, &BTreeSet::new(), bgm)
+        .map_err(|_| "Invalid Scene file plan")?;
+    Ok(files
+        .scheduled_resources()
+        .into_iter()
+        .map(|(path, resource)| ScheduledFile {
+            path: path.to_owned(),
+            required: resource.priority() == Priority::Required,
+            bindings: resource
+                .uses
+                .iter()
+                .map(|usage| usage.reference.to_owned())
+                .collect(),
+        })
+        .collect())
 }
 
 fn critical_sources(kind: Kind, data: &Value) -> Result<Vec<&Value>, &'static str> {

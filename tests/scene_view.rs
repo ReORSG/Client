@@ -87,8 +87,8 @@ fn toggle_only_waits_for_critical_assets_that_become_visible() {
         json!(["ui.image.child"])
     );
     assert_eq!(
-        state.call("toggle", &button),
-        Err("Stale toggle activation")
+        state.call("toggle", &button).unwrap(),
+        json!({"ready":false,"missing":"ui.image.child"})
     );
     assert_eq!(
         state.call("togglePlan", &button).unwrap(),
@@ -161,7 +161,7 @@ fn scene_load_plan_keeps_prefetch_separate_from_first_display_requirements() {
     }
     definition["assets"]["ui"]["toggle button"]["b"]["events"] = json!([
         {"type":"show","asset":{"group":"image","name":"hidden","layer":2,
-            "critical":false,"prefetch":true,"data":{"px":0,"py":0,"sx":1,"sy":1,"rotate":0}}}
+            "critical":false,"prefetch":true,"data":{"file":"./assets/a-prefetch.png","px":0,"py":0,"sx":1,"sy":1,"rotate":0}}}
     ]);
     let mut state = View::default();
     state.call("initialize", &json!([definition])).unwrap();
@@ -175,10 +175,10 @@ fn scene_load_plan_keeps_prefetch_separate_from_first_display_requirements() {
     let bindings = View::critical_bindings(&definition).unwrap();
     assert_eq!(
         bindings[0],
-        json!({"ref":bgm,"source":{"file":"./assets/theme.hca"}})
+        json!({"ref":bgm,"animation":false,"sources":[{"file":"./assets/theme.hca"}]})
     );
     assert_eq!(bindings[1]["ref"], a);
-    assert_eq!(bindings[1]["model"]["kind"], "toggle button");
+    assert_eq!(bindings[1]["sources"], json!([art, art]));
     let typed = reorsg_client::ui::scene::Scene::parse(&definition.to_string(), "home").unwrap();
     assert_eq!(View::scene_critical_bindings(&typed).unwrap(), bindings);
     let input = json!({"critical":[a, a], "prefetch":[b, se]});
@@ -189,6 +189,20 @@ fn scene_load_plan_keeps_prefetch_separate_from_first_display_requirements() {
     assert_eq!(normal["required"], json!([a]));
     assert_eq!(normal["models"], json!([hidden, a, b]));
     assert_eq!(normal["audio"], json!([se, bgm]));
+
+    definition["critical"] = json!([a]);
+    definition["prefetch"] = json!([b]);
+    let files = state
+        .call("loadPlan", &json!([definition, bgm, false, false]))
+        .unwrap();
+    assert_eq!(
+        files["declaredFiles"],
+        json!([
+            {"path":"toggle.png","required":true,"bindings":[a,b]},
+            {"path":"a-prefetch.png","required":false,"bindings":[hidden]}
+        ])
+    );
+    assert_eq!(files["loadOrder"], json!([a, bgm, b, hidden]));
 
     let validation = state
         .call("loadPlan", &json!([input, bgm, true, false]))
@@ -238,10 +252,11 @@ fn scene_load_plan_keeps_prefetch_separate_from_first_display_requirements() {
         let readiness = state
             .call("loadPlan", &json!([input, bgm, false, false, report]))
             .unwrap();
-        assert_eq!(
-            readiness,
-            json!({"ready":expected,"missing":(!expected).then_some(a)})
-        );
+        let mut result = json!({"ready":expected,"missing":(!expected).then_some(a)});
+        if completed.len() < dependencies.len() {
+            result["missingPath"] = json!(dependencies[completed.len()]);
+        }
+        assert_eq!(readiness, result);
     }
 }
 
