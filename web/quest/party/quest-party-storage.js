@@ -189,14 +189,17 @@ export class QuestPartyStorage {
       return {answer:state};
     }, false, {existingOnly:true});
     const projected = await this.#projectPlacement(saved.value, state, partyId, {storageLocked:true, expectedRevisions, questId});
-    if (projected.ok) {
-      const names = verifySavedPlacementNames(projected.value?.collection ?? JSON.parse(saved.value));
-      if (!names.ok) return names;
-      if (includeEquipment) {
-        const equipment = Object.fromEntries(Object.entries(state.owned_unit_settings).map(([id, settings]) =>
-          [id, settings.quest_arena_ability_ids]));
-        return ok({...projected.value, equipment});
-      }
+    if (!projected.ok) {
+      const structure = JSON.parse(rustCore().validate_saved_quest_placement(saved.value));
+      return structure.ok ? projected : {...structure, code:"QUEST_PARTY_INVALID", path:PARTY_FILE_PATH,
+        diagnostic:"quest_party_collection_invalid"};
+    }
+    const names = verifySavedPlacementNames(projected.value?.collection ?? JSON.parse(saved.value));
+    if (!names.ok) return names;
+    if (includeEquipment) {
+      const equipment = Object.fromEntries(Object.entries(state.owned_unit_settings).map(([id, settings]) =>
+        [id, settings.quest_arena_ability_ids]));
+      return ok({...projected.value, equipment});
     }
     return projected;
   }

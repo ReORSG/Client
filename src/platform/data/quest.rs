@@ -37,6 +37,13 @@ pub fn quest_party_collection_schema_version() -> u32 {
 }
 
 #[wasm_bindgen]
+pub fn validate_saved_quest_placement(text: &str) -> String {
+    response(
+        crate::quest::party_storage::SavedPlacementCollection::parse(text).map(|_| json!(null)),
+    )
+}
+
+#[wasm_bindgen]
 pub fn check_story_recovery_party_inputs(text: &str, party_id: u32, state: &str) -> String {
     response((|| {
         let economy = crate::serialization::json::parse_value(state)?;
