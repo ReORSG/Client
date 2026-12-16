@@ -7,3 +7,6 @@
 [submodule "assets"]
 	path = assets
 	url = https://github.com/ReORSG/GameAssets.git
+[submodule "SceneLogic"]
+	path = SceneLogic
+	url = git@github.com:ReORSG/SceneLogic.git

@@ -3,7 +3,7 @@ use crate::presentation::animation::read_matrix;
 use crate::serialization::value::{Outcome, number};
 use scene_logic::animation::{AnimationClock, HiddenPlayback};
 use scene_logic::edit::{AssetRef, Kind};
-use scene_logic::{button::pressed_transform, geometry::Affine};
+use scene_logic::{button::ButtonVisual, geometry::Affine};
 use serde_json::{Value, json};
 
 const IDLE: &str = "idle";
@@ -11,6 +11,10 @@ const PRESSED: &str = "on push";
 const ON: &str = "on";
 const OFF: &str = "off";
 const NORMAL: &str = "normal";
+
+fn button_visual(model: &Value, pressed: bool) -> ButtonVisual {
+    ButtonVisual::select(pressed, number(&model["data"]["press_scale"]))
+}
 
 pub(super) fn image_states(kind: &str) -> &'static [&'static str] {
     match kind {
@@ -31,13 +35,10 @@ impl View {
         let model = self.models.get(reference).ok_or("Unknown Scene model")?;
         let kind = model["kind"].as_str().unwrap_or_default();
         let key = match kind {
-            "button" => {
-                if pressed == reference && model["data"]["press_scale"].is_null() {
-                    PRESSED
-                } else {
-                    IDLE
-                }
-            }
+            "button" => match button_visual(model, pressed == reference) {
+                ButtonVisual::PressedImage => PRESSED,
+                ButtonVisual::Idle | ButtonVisual::ScaledIdle(_) => IDLE,
+            },
             "toggle button" => {
                 if model["on"] == true {
                     ON
@@ -89,15 +90,11 @@ impl View {
     pub(super) fn sprite_node(&self, reference: &str, pressed: &Value, matrix: &Value) -> Outcome {
         let sprite = self.sprite(reference, pressed)?;
         let mut node = self.scroll_node(reference, &json!({"matrix": matrix}))?;
-        if pressed == reference
-            && let Some(scale) = self
-                .models
-                .get(reference)
-                .filter(|model| model["kind"] == "button")
-                .and_then(|model| number(&model["data"]["press_scale"]))
-        {
+        let model = &self.models[reference];
+        let visual = button_visual(model, pressed == reference);
+        if model["kind"] == "button" && matches!(visual, ButtonVisual::ScaledIdle(_)) {
             let idle = Affine(read_matrix(&node["matrix"])?);
-            let draw = pressed_transform(idle, scale).ok_or("Invalid press scale")?;
+            let draw = visual.draw_transform(idle).ok_or("Invalid press scale")?;
             node["drawMatrix"] = json!(draw.0);
         }
         Ok(json!({"sprite": sprite, "node": node}))

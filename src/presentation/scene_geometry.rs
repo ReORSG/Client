@@ -1,7 +1,7 @@
 use super::Outcome;
 use crate::serialization::value::number;
 use scene_logic::asset::PathUse;
-use scene_logic::document::{VisualError, WindowBinding, placement};
+use scene_logic::document::{VisualError, WindowBinding, button_image_states, placement};
 use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
 use scene_logic::uv::{TextureSize, UvRect};
 use scene_logic::window::{Fill, OutputLimits, SliceMode, Window};
@@ -48,6 +48,9 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
         }
         "imageGeometry" => image(a, &args[1]),
         "buttonGeometry" => super::button_geometry::compose(a, &args[1], &args[2]),
+        "buttonImageStates" => button_image_states(a)
+            .map(|_| Value::Null)
+            .map_err(|_| "expected idle and on push states"),
         "backgroundGeometry" => background(a),
         "windowGeometry" => window(a, &args[1]),
         "portraitRect" => super::geometry::portrait_rect(a, &args[1], &args[2]),

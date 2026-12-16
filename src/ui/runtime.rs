@@ -1,8 +1,9 @@
 use super::scene::Scene;
 use scene_logic::{
+    document::{ActionOutcome, ActionTransition},
     edit::{AssetRef, Kind},
     index::{IndexError, SceneIndex},
-    transition::{Controller, Identity, SceneName, Ticket, valid_condition_name},
+    transition::{Controller, Identity, LoadError, SceneName, Ticket, valid_condition_name},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -39,11 +40,6 @@ pub struct Runtime {
     activation_quest_battle_attempted: bool,
 }
 
-struct ActionTransition {
-    has_transition: bool,
-    delegated: bool,
-}
-
 fn ticket_value(ticket: &Ticket) -> Value {
     let identity = ticket.identity();
     json!({"request":ticket.request(), "version":identity.build,
@@ -64,33 +60,26 @@ impl Runtime {
                     return Err("Sceneの操作が失効しました");
                 }
                 let has_transition = a[0] == true;
-                self.action = Some(ActionTransition {
-                    has_transition,
-                    delegated: false,
-                });
+                self.action = Some(ActionTransition::new(has_transition));
                 self.json_owns_transition = has_transition;
                 Ok(Value::Null)
             }
             "delegateAction" => {
-                let action = self
-                    .action
+                self.action
                     .as_mut()
-                    .filter(|action| action.has_transition && !action.delegated)
-                    .ok_or("Sceneの遷移要求が更新されました")?;
-                action.delegated = true;
+                    .ok_or("Sceneの遷移要求が更新されました")?
+                    .delegate()
+                    .map_err(|_| "Sceneの遷移要求が更新されました")?;
                 Ok(Value::Null)
             }
             "completeAction" => {
                 let action = self.action.take().ok_or("Sceneの操作が失効しました")?;
                 self.json_owns_transition = false;
                 let succeeded = a[0].as_bool().ok_or("Controllerの処理結果が不正です")?;
-                if !succeeded || action.delegated || !action.has_transition {
-                    return Ok(json!(false));
-                }
-                if a[1] != true {
-                    return Err("Controllerが画面遷移を許可していません");
-                }
-                Ok(json!(true))
+                let outcome = action
+                    .complete(succeeded, a[1] == true)
+                    .map_err(|_| "Controllerが画面遷移を許可していません")?;
+                Ok(json!(outcome == ActionOutcome::AllowTransition))
             }
             "index" => Ok(json!(self.index.iter().collect::<Vec<_>>())),
             "setIndex" => self.set_index(&a[0]),
@@ -204,9 +193,10 @@ impl Runtime {
     fn verify_prepared(&mut self, a: &Value) -> Result<Value, &'static str> {
         let ticket = self.pending_ticket(&a[0])?.clone();
         self.verified_transition = None;
-        if ticket.identity() != transition_identity(&a[2])? {
-            return Err("stale Scene completion");
-        }
+        let identity = transition_identity(&a[2])?;
+        self.transition
+            .verify_pending_identity(&ticket, identity)
+            .map_err(|_| "stale Scene completion")?;
         let prepared = a[1]
             .as_str()
             .and_then(SceneName::new)
@@ -221,11 +211,17 @@ impl Runtime {
         let critical_ready = critical
             .iter()
             .all(|reference| reference.as_str().is_some_and(|name| ready.contains(name)));
-        let verified = ticket.scene() == prepared && critical_ready;
-        if verified {
-            self.verified_transition = Some(ticket);
+        match self
+            .transition
+            .verify_prepared(&ticket, identity, prepared, critical_ready)
+        {
+            Ok(()) => {
+                self.verified_transition = Some(ticket);
+                Ok(json!(true))
+            }
+            Err(LoadError::NotReady) => Ok(json!(false)),
+            Err(_) => Err("stale Scene completion"),
         }
-        Ok(json!(verified))
     }
     pub fn transition_issue(
         &self,

@@ -176,7 +176,7 @@ test("Rust animation assets select unique frames and apply pivot and UV correcti
     {...modelAssets,paths:async () => []}),/Unresolved animation image/);
 });
 
-test("particle file probes resolve the plist's external texture by authored path", async () => {
+test("Armature particle displays resolve and draw using the authored plist texture", async () => {
   const plist = "./assets/models/particle.plist";
   const external = "./assets/models/particles/dot.png";
   const particle = Buffer.from("YnBsaXN0MDDUAQIDBAUGBgdbZW1pdHRlclR5cGVcbWF4UGFydGljbGVzXxAQcGFydGljbGVMaWZlc3Bhbl8QD3RleHR1cmVGaWxlTmFtZRAAEAFfEBFwYXJ0aWNsZXMvZG90LnBuZwgRHSo9T1FTAAAAAAAAAQEAAAAAAAAACAAAAAAAAAAAAAAAAAAAAGc=", "base64");
@@ -184,6 +184,11 @@ test("particle file probes resolve the plist's external texture by authored path
   source.armature_data[0].bone_data[0].display_data = [
     {displayType:2,name:"different.plist",plist:"particle.plist",skin_data:[{x:99}]},
   ];
+  const movement = source.animation_data[0].mov_data[0];
+  movement.dr = 120;
+  movement.mov_bone_data.push({name:"child",frame_data:[
+    {fi:0,dI:0,color:{r:128.5},tweenFrame:false}, {fi:75,dI:99}, {fi:90,dI:0},
+  ]});
   const model = parse(source);
   assert.deepEqual(model.particleReferences, ["particle.plist"]);
   const body = model.armatures.get("body");
@@ -209,6 +214,50 @@ test("particle file probes resolve the plist's external texture by authored path
     file:async file => canonicalChecked.push(file),
   });
   assert.equal(canonicalChecked[0], "./assets/models/resolved/particles/dot.png");
+  const closed = [];
+  const runtimeAssets = {...assets,
+    image:async ({file}) => ({file,width:20,height:10,close(){closed.push(file);}}),
+  };
+  await assert.rejects(decodeAnimation({...animation, embedded_textures:[{
+    type:"plist_embedded", plist, field:"textureImageData",
+  }]}, runtimeAssets), {assetPath:plist, message:/Missing textureImageData/});
+  const prepared = await decodeAnimation(animation, runtimeAssets);
+  try {
+    assert.equal(prepared.evaluate(0).nodes.length, 1);
+    const {nodes} = prepared.evaluate(1);
+    assert.deepEqual(nodes.map(node => node.image.file), [external, "./assets/models/root.png"]);
+    assert.deepEqual(nodes[0].matrix, [1,0,0,1,210,0]);
+    assert.deepEqual(nodes[0].tint, [128/255,1,1,1]);
+    assert.deepEqual(nodes[0].blend, [770,771]);
+    assert.equal(prepared.evaluate(1.3).nodes.length, 1);
+    assert.equal(prepared.evaluate(1.5).nodes.length, 1);
+  } finally { prepared.dispose(); }
+  assert.deepEqual(closed.sort(), [external, "./assets/models/root.png"]);
+  const originalStructure = (await describeDisplayModel(animation.file, runtimeAssets)).structureSha256;
+  const framed = ["client.exportjson.v2", "exportjson", (await bytes(animation.file)).bytes,
+    "particle:0", particle].map(input => {
+    const data = Buffer.from(input);
+    const size = Buffer.alloc(8);
+    size.writeBigUInt64BE(BigInt(data.length));
+    return Buffer.concat([size, data]);
+  });
+  assert.equal(originalStructure, createHash("sha256").update(Buffer.concat([
+    Buffer.from("structure-model-v1"), framed[0], Buffer.from([0,0,0,2]), ...framed.slice(1),
+  ])).digest("hex"));
+  const changedParticle = Buffer.from(particle);
+  const integer = changedParticle.indexOf(Buffer.from([0x10,0x00,0x10,0x01]));
+  assert.notEqual(integer, -1);
+  changedParticle[integer + 3] = 2;
+  const changedAssets = {...runtimeAssets,
+    bytes:async file => file === plist ? {bytes:changedParticle} : bytes(file),
+  };
+  assert.notEqual((await describeDisplayModel(animation.file, changedAssets)).structureSha256, originalStructure);
+  await assert.rejects(decodeAnimation({...animation, structureSha256:originalStructure}, changedAssets),
+    {name:"StaleDisplayModelError"});
+  const changedTexture = {...runtimeAssets,
+    image:async ({file}) => ({width:file === external ? 30 : 20,height:10,close(){}}),
+  };
+  assert.equal((await describeDisplayModel(animation.file, changedTexture)).structureSha256, originalStructure);
   await assert.rejects(confirmAnimationFiles(animation, {...assets,
     paths:async () => [],
   }), {assetPath:"particle.plist"});
@@ -267,6 +316,14 @@ test("Rust armatures preserve draw order and the selected effect timing", async 
   const negative=parse(effect).armatures.get("body");
   assert.equal(negative.movements.get("blank").duration,1);
   assert.throws(()=>hitTiming(negative),/Invalid hit-delay movement duration/);
+  const fallbackClip=fixture();
+  const fallbackMovement=fallbackClip.animation_data[0].mov_data[0];
+  const keyed=fallbackMovement.mov_bone_data[0];
+  fallbackMovement.mov_bone_data=[{...keyed,frame_data:[{...keyed.frame_data[0],fi:5.75}]}];
+  fallbackMovement.dr=-2;
+  assert.equal(parse(fallbackClip).armatures.get("body").movements.get("walk").duration,6);
+  fallbackMovement.dr=3.5;
+  assert.throws(()=>parse(fallbackClip),/Invalid movement duration/);
   const timed = fixture();
   timed.armature_data.push({...timed.armature_data[0],name:"effect"});
   timed.animation_data[0].mov_data.push({name:"blank",dr:120});
@@ -407,19 +464,44 @@ test("shared atlas restoration drives canvas copies and rejects sprites outside 
   const calls=[];
   const originalCanvas=globalThis.OffscreenCanvas, originalBitmap=globalThis.createImageBitmap;
   globalThis.OffscreenCanvas=class {
-    constructor(width,height){calls.push(["size",width,height]);}
-    getContext(){return Object.fromEntries(["translate","rotate","drawImage"].map(key=>[key,(...args)=>calls.push([key,...args])]));}
+    constructor(width,height){calls.push(["size",width,height]);this.pixels=new Map();}
+    getContext(){
+      let transform;
+      return {
+        setTransform:(...matrix)=>{calls.push(["setTransform",...matrix]);transform=matrix;},
+        drawImage:(image,x,y,w,h,dx,dy,dw,dh)=>{
+          calls.push(["drawImage",image,x,y,w,h,dx,dy,dw,dh]);
+          const [a,b,c,d,tx,ty]=transform;
+          // Apply the affine matrix to each destination pixel center.
+          for(let row=0;row<dh;row++)for(let column=0;column<dw;column++){
+            const localX=dx+column+0.5,localY=dy+row+0.5;
+            const outputX=Math.floor(tx+a*localX+c*localY);
+            const outputY=Math.floor(ty+b*localX+d*localY);
+            this.pixels.set(`${outputX},${outputY}`,image.pixel(x+column,y+row));
+          }
+        },
+      };
+    }
   };
   globalThis.createImageBitmap=async canvas=>canvas;
   try {
-    const image={width:32,height:24};
+    const image={width:32,height:24,pixel:(x,y)=>[x,y,17,191]};
     const frame={x:4,y:3,sw:6,sh:4,width:12,height:14,ox:2,oy:3,rotated:true};
-    await restoreSprite(image,frame);
-    assert.deepEqual(calls, [["size",12,14],["translate",2,9],["rotate",-Math.PI/2],
+    const rotated=await restoreSprite(image,frame);
+    assert.deepEqual(calls, [["size",12,14],["setTransform",0,-1,1,0,2,9],
       ["drawImage",image,4,3,6,4,0,0,6,4]]);
+    assert.deepEqual(["2,3","5,3","2,8","5,8"].map(point=>rotated.pixels.get(point)),
+      [image.pixel(9,3),image.pixel(9,6),image.pixel(4,3),image.pixel(4,6)]);
+    assert.equal(rotated.pixels.size,24);
+    assert.equal(rotated.pixels.has("1,3"),false);
     calls.length=0;
-    await restoreSprite(image,{...frame,rotated:false});
-    assert.deepEqual(calls, [["size",12,14],["drawImage",image,4,3,6,4,2,3,6,4]]);
+    const straight=await restoreSprite(image,{...frame,rotated:false});
+    assert.deepEqual(calls, [["size",12,14],["setTransform",1,0,0,1,2,3],
+      ["drawImage",image,4,3,6,4,0,0,6,4]]);
+    assert.deepEqual([straight.pixels.get("2,3"),straight.pixels.get("7,6")],
+      [image.pixel(4,3),image.pixel(9,6)]);
+    assert.equal(straight.pixels.size,24);
+    assert.equal(straight.pixels.has("2,2"),false);
     calls.length=0;
     await assert.rejects(restoreSprite(image,{...frame,x:30}), /packed atlas frame bounds/);
     assert.deepEqual(calls,[]);

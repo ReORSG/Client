@@ -155,6 +155,10 @@ fn toggle_only_waits_for_critical_assets_that_become_visible() {
 #[test]
 fn scene_load_plan_keeps_prefetch_separate_from_first_display_requirements() {
     let mut definition = scene();
+    let art = json!({"file":"./assets/toggle.png","uv":{"u0":0,"v0":0,"u1":1,"v1":1}});
+    for name in ["a", "b"] {
+        definition["assets"]["ui"]["toggle button"][name]["state"] = json!({"off":art,"on":art});
+    }
     definition["assets"]["ui"]["toggle button"]["b"]["events"] = json!([
         {"type":"show","asset":{"group":"image","name":"hidden","layer":2,
             "critical":false,"prefetch":true,"data":{"px":0,"py":0,"sx":1,"sy":1,"rotate":0}}}

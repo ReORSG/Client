@@ -1,6 +1,6 @@
 use super::{View, prepare::report_readiness};
 use crate::serialization::value::Outcome;
-use scene_logic::document::scroll_commands;
+use scene_logic::document::{EffectBindingError, resolve_attached_effect, scroll_commands};
 use scene_logic::loading::{Priority, Stage};
 use scene_logic::scroll::apply_group_commands;
 use scene_logic::visibility::Visibility;
@@ -24,11 +24,12 @@ impl View {
             .collect();
         for (reference, model) in &self.models {
             let mut shown = BTreeSet::new();
-            if let Some(se) = model["data"]["se"].as_str().filter(|s| !s.is_empty())
-                && !sound_effects.contains_key(se)
-            {
-                return Err("Unknown Scene SE");
-            }
+            resolve_attached_effect(&model["data"], |name| sound_effects.get(name)).map_err(
+                |error| match error {
+                    EffectBindingError::InvalidName => "Invalid Scene SE",
+                    EffectBindingError::UnknownName(_) => "Unknown Scene SE",
+                },
+            )?;
             if model["kind"] == "button" {
                 let commands =
                     scroll_commands(&model["data"]).map_err(|_| "Invalid button scroll event")?;

@@ -5,6 +5,8 @@ import {readPlan} from "./asset-policy.js";
 
 export class AnimationDependencies {
   #atlases = new Map();
+  particleEmitters = new Set();
+  structureParticles = [];
   #paths = new Set();
   #dependencyResolver;
   #spriteIndex;
@@ -88,7 +90,10 @@ export class AnimationDependencies {
     this.#spriteIndex?.free();
     this.#spriteIndex = undefined;
     for(const atlas of this.#atlases.values())atlas.dispose?.();
+    for(const emitter of this.particleEmitters)emitter.free();
     for(const image of this.images.values())image.close();
+    this.particleEmitters.clear();
+    this.structureParticles.length = 0;
     this.#atlases.clear();
     this.images.clear();
   }

@@ -1,6 +1,8 @@
 use super::Outcome;
 use crate::serialization::value::number;
-use scene_logic::export::{ArmatureError, ExportDocument, ExportDocumentError, ExportError, Kind};
+use scene_logic::export::{
+    ArmatureError, ExportDocument, ExportDocumentError, ExportError, Kind, armature_duration,
+};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -160,14 +162,7 @@ fn movement(v: &Value, bones: &[Value]) -> Outcome {
         timelines.push(json!([id,{"name":id,"frames":frames}]));
     }
     let source_duration = num(v.get("dr"), 0.0)?;
-    let mut duration = source_duration;
-    // Missing duration counts display frames: max(1, floor(latest keyframe) + 1).
-    if duration <= 0.0 {
-        duration = (latest.floor() + 1.0).max(1.0);
-    }
-    if duration.fract() != 0.0 || duration > 9_007_199_254_740_991.0 {
-        return Err("Invalid movement duration");
-    }
+    let duration = armature_duration(source_duration, latest).ok_or("Invalid movement duration")?;
     Ok(
         json!({"name":name(&v["name"])?,"duration":duration,"sourceDuration":source_duration,"loop":boolean(v.get("lp"),false)?,"timelines":timelines}),
     )
@@ -238,28 +233,13 @@ fn parse_document(document: &ExportDocument) -> Outcome {
     let raw_armatures = list(&root["armature_data"])?;
     num(root.get("content_scale"), 0.0)?;
     let mut armatures = Vec::new();
-    let mut particle_references = Vec::new();
+    let particle_references: Vec<_> = document.particle_display_references().collect();
     for a in raw_armatures {
         object(a)?;
         let bones = list(&a["bone_data"])?
             .iter()
             .map(bone)
             .collect::<Result<Vec<_>, _>>()?;
-        for bone in &bones {
-            if let Some(displays) = bone["displays"].as_array() {
-                particle_references.extend(
-                    displays
-                        .iter()
-                        .filter(|d| d["type"].as_f64() == Some(2.0))
-                        .map(|d| {
-                            d.get("plist")
-                                .filter(|plist| !plist.is_null())
-                                .unwrap_or(&d["name"])
-                                .clone()
-                        }),
-                );
-            }
-        }
         armatures.push(json!({"name":name(&a["name"])?,"bones":bones,"movements":[]}));
     }
     // Resolve parent relationships independently of the browser's display

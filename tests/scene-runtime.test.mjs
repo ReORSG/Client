@@ -39,6 +39,48 @@ import {checkDictionaryRelease, stageDictionaryRelease} from "../web/data/dictio
 import {repairSavedDictionaryRelease} from "../web/data/dictionary/dictionary-release-repair.js";
 import {selectClientBuild, selectedClientBuild} from "../web/data/client-build/client-build-storage.js";
 
+test("Scene validation checks button and toggle images before loading", () => {
+  const idle = {file:"./assets/idle.png", uv:{u0:0,v0:0,u1:1,v1:1}};
+  const pressed = {...idle, file:"./assets/pressed.png"};
+  const button = {px:0, py:0, sx:1, sy:1, rotate:0, state:{idle, "on push":pressed}};
+  const document = {version:2, scene:"home", asset_order:["ui.button.start"], critical:[], prefetch:[],
+    assets:{bgm:{}, se:{}, background:{}, animation:{},
+      ui:{image:{}, window:{}, "toggle button":{}, button:{start:button}}}};
+  const validate = () => JSON.parse(core.validate_scene(JSON.stringify(document), "home"));
+  assert.equal(validate().ok,true);
+  button.state.extra = idle;
+  assert.match(validate().error,/ui\.button\.start: expected idle and on push states/);
+  delete button.state.extra;
+  delete button.state["on push"].uv;
+  assert.match(validate().error,/ui\.button\.start: invalid or missing button UV/);
+
+  const toggle = {px:0,py:0,sx:1,sy:1,rotate:0,default:"off",state:{off:idle,on:idle}};
+  document.assets.ui.button = {};
+  document.assets.ui["toggle button"].switch = toggle;
+  document.asset_order = ["ui.toggle button.switch"];
+  assert.equal(validate().ok,true);
+  toggle.state.extra = idle;
+  assert.match(validate().error,/ui\.toggle button\.switch: expected off and on states/);
+});
+
+test("Scene preparation rejects malformed and unknown attached effects", () => {
+  const view = new core.SceneViewCore();
+  const image = {px:0,py:0,sx:1,sy:1,rotate:0,file:"./assets/panel.png"};
+  const scene = {version:2,scene:"home",asset_order:["ui.image.panel"],critical:[],prefetch:[],
+    assets:{bgm:{},se:{tap:{file:"./assets/tap.hca"}},background:{},animation:{},
+      ui:{image:{panel:image},button:{},"toggle button":{},window:{}}}};
+  try {
+    for (const [se, error] of [[undefined,undefined],["tap",undefined],
+      ["Tap","Unknown Scene SE"],["","Invalid Scene SE"],[null,"Invalid Scene SE"]]) {
+      image.se = se;
+      const result = JSON.parse(view.call("initialize", JSON.stringify([scene])));
+      assert.equal(result.error,error);
+      assert.equal(result.ok,error === undefined);
+    }
+  } finally {
+    view.free();
+  }
+});
 test("the title hides economy controls and Gacha entry waits for verified receipts", async t => {
   const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
   assert.doesNotMatch(html, /data-draw-action|data-gacha-code|id="offline-item-balances"/);
@@ -452,6 +494,20 @@ test("title preflight checks only critical source files without a renderer", asy
       controller.abort();
     },
   }, controller.signal), {name:"AbortError"});
+
+  const image = {file:"./assets/ui/button.png", uv:{u0:0,v0:0,u1:1,v1:1}};
+  const data = {px:0,py:0,sx:1,sy:1,rotate:0,state:{idle:image,"on push":image,hover:image}};
+  const ref = "ui.button.begin";
+  const invalid = {...scene, asset_order:[ref], critical:[ref]};
+  invalid.assets.ui.button.begin = data;
+  const preflight = await confirmCriticalSceneFiles(invalid, {file:async () => assert.fail("Unexpected file read")});
+  assert.equal(preflight.code, "SCENE_DATA_INVALID");
+
+  const state = {scene:invalid, ready:new Set(), images:new Set()};
+  const model = {kind:"button", ref, imageStates:["idle", "on push"], data};
+  await loadSceneModel({renderer:{}}, state, model, {image:async () => assert.fail("Unexpected image decode")});
+  assert.match(model.error, /expected idle and on push states/);
+  assert.equal(state.ready.has(ref), false);
 });
 
 test("one Scene draw samples every ready animation at the same instant", () => {
@@ -2565,6 +2621,17 @@ test("Scene preparation can bind only the current transition ticket for its scen
     assert.equal(viewCall("loadPlan", scene, null, false, false, invalid).ok, false);
     const ready = [["background.main", ["./assets/title.png", "./assets/title.png"]]];
     assert.equal(viewCall("loadPlan", scene, null, false, false, ready).value.ready, true);
+    const verify = (name, resources, identity = current) =>
+      runtimeCall("verifyPrepared", current, name, identity, scene.critical, resources);
+    assert.equal(verify("home", scene.critical).value, false);
+    assert.equal(verify("title", scene.critical, {...current,generation:4}).error, "stale Scene completion");
+    assert.equal(verify("title", scene.critical).value, true);
+    assert.equal(verify("title", []).value, false);
+    assert.equal(runtimeCall("finishTransition", current, true).ok, false);
+    assert.equal(runtimeCall("isPending", current).value, true);
+    assert.equal(verify("title", scene.critical).value, true);
+    assert.equal(runtimeCall("finishTransition", current, true).ok, true);
+    assert.equal(runtimeCall("isPending", current).value, false);
   } finally {
     runtime.free();
     view.free();
@@ -2702,6 +2769,13 @@ test("Rust Scene state releases failed transitions and validates binding identit
   }
 });
 
+function navButton(transition) {
+  const uv = {u0:0,v0:0,u1:1,v1:1};
+  return {px:0,py:0,sx:1,sy:1,rotate:0,transition,state:{
+    idle:{file:"./assets/ui/nav.png",uv},"on push":{file:"./assets/ui/nav-push.png",uv},
+  }};
+}
+
 test("late Button events cannot invoke a business Action after the originating Scene leaves", async () => {
   const index = ["quest_select","home"].map(scene_name => ({
     scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16),
@@ -2709,7 +2783,7 @@ test("late Button events cannot invoke a business Action after the originating S
   let finishEvents;
   let generation = 1;
   let entryAllowed = true;
-  const button = {};
+  const button = navButton();
   const runtime = new SceneRuntime(core, {
     checkEntry:() => ({ok:true}), setLoading() {},
     isDistributionCurrent:ticket => ticket.generation === generation,
@@ -2778,7 +2852,7 @@ test("a guarded Scene transition prepares the field before committing once", asy
   const index = ["quest_select","quest_battle"].map(scene_name => ({
     scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16),
   }));
-  const select = {transition:{mode:"conditional",routes:[{condition:"ready",scene:"quest_battle"}]}};
+  const select = navButton({mode:"conditional",routes:[{condition:"ready",scene:"quest_battle"}]});
   const runtime = new SceneRuntime(core,{
     checkEntry:() => ({ok:true}),
     setLoading() {},
@@ -2855,7 +2929,7 @@ test("a guarded Scene transition prepares the field before committing once", asy
 });
 
 test("normal Scene navigation uses the authored destination without a business binding", async () => {
-  const button = {transition:{mode:"conditional", routes:[{condition:"ready", scene:"edit_quest_formation"}]}};
+  const button = navButton({mode:"conditional", routes:[{condition:"ready", scene:"edit_quest_formation"}]});
   const scenes = ["edit_quest_formation", "home"].map(scene_name => ({
     scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0, 12), 16),
   }));
@@ -2887,13 +2961,35 @@ test("normal Scene navigation uses the authored destination without a business b
   assert.deepEqual(requests, ["home", "edit_quest_formation", "edit_quest_formation"]);
 });
 
+test("Scene Action prevents unauthorized or duplicate authored transitions", () => {
+  const runtime = new core.SceneRuntimeCore();
+  const call = (method, ...args) => JSON.parse(runtime.call(method, JSON.stringify(args)));
+  try {
+    assert.equal(call("beginActivation", 1).ok, true);
+    assert.equal(call("beginAction", true).ok, true);
+    assert.equal(call("completeAction", true, false).error, "Controllerが画面遷移を許可していません");
+    assert.equal(call("jsonOwnsTransition").value, false);
+
+    assert.equal(call("beginAction", true).ok, true);
+    assert.equal(call("delegateAction").ok, true);
+    assert.equal(call("delegateAction").ok, false);
+    assert.equal(call("completeAction", true, true).value, false);
+    assert.equal(call("completeAction", true, true).ok, false);
+
+    assert.equal(call("beginAction", true).ok, true);
+    assert.equal(call("completeAction", false, true).value, false);
+    assert.equal(call("beginAction", true).ok, true);
+    assert.equal(call("completeAction", true, true).value, true);
+  } finally { runtime.free(); }
+});
+
 test("an authored Quest entry returns to its origin when the deadline expires after the battle Scene commit", async () => {
   const authorization = Symbol();
   const names = ["loading", "quest_battle", "quest_select", "result_quest"];
   const scenes = names.map(scene_name => ({
     scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0, 12), 16),
   }));
-  const button = {transition:{mode:"conditional", routes:[{condition:"ready", scene:"loading"}]}};
+  const button = navButton({mode:"conditional", routes:[{condition:"ready", scene:"loading"}]});
   const events = [];
   let now = 0;
   let expireDuringBattleDraw = false;
@@ -3015,7 +3111,7 @@ test("Gacha activates only exact buttons within the active Gacha Scene", async (
     applyEvents:() => ({ok:true}),
   }, async scene => ({ok:true,value:new TextEncoder().encode(JSON.stringify({
     version:2,scene,assets:{bgm:{},se:{},background:{},animation:{},ui:{image:{},
-      button:{normal_gacha:{},Normal_gacha:{},GACHA_NORMAL_10:{}},"toggle button":{},window:{}}},
+      button:{normal_gacha:navButton(),Normal_gacha:navButton(),GACHA_NORMAL_10:navButton()},"toggle button":{},window:{}}},
     asset_order:["ui.button.normal_gacha","ui.button.Normal_gacha","ui.button.GACHA_NORMAL_10"],critical:[],prefetch:[],
   }))}));
   assert.equal(sceneRuntime.setIndex({scenes:index}).ok,true);
@@ -3505,6 +3601,10 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   assert.equal(view.setButtonEnabled(refs[1],true).ok,true);
   assert.equal((await view.toggle(refs[1])).value,true);
   assert.equal(renderer.nodes.some(node => node.ref === "ui.button.hidden"),true);
+  const hidden = renderer.nodes.find(node => node.ref === "ui.button.hidden");
+  const [pressedImage] = view.logic(view.current,"spriteNodes",[[hidden.ref,hidden.matrix]],hidden.ref);
+  assert.equal(pressedImage.sprite.key,"on push");
+  assert.equal(pressedImage.node.drawMatrix,undefined);
   assert.equal(view.current.models.get(refs[0]).on,false);
   assert.equal(view.buttonData(revealed),undefined);
   assert.equal(renderer.nodes.find(node => node.ref === refs[1]).image,image);

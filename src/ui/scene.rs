@@ -1,8 +1,8 @@
 use scene_logic::transition::{Route as SharedRoute, RouteError, Transition as SharedTransition};
 use scene_logic::{
     document::{
-        AudioBindings, SceneDocument, TransitionBinding, TransitionBindingError, attached_text,
-        button_transitions,
+        AudioBindings, EffectBindingError, SceneDocument, TransitionBinding,
+        TransitionBindingError, attached_text, button_transitions, resolve_attached_effect,
     },
     edit::{AssetRef, Kind},
     layout::SceneLayout,
@@ -119,13 +119,7 @@ impl Scene {
     }
 
     pub(crate) fn from_json_value(value: Value, expected_name: &str) -> Result<Self, String> {
-        let mut scene: Self = serde_json::from_value(value).map_err(|error| error.to_string())?;
-        if scene.version != SCENE_VERSION
-            || !valid_name(&scene.scene)
-            || scene.scene != expected_name
-        {
-            return Err("scene version or name mismatch".into());
-        }
+        let mut scene = Self(SceneDocument::from_value(value, Some(expected_name))?);
         let layout = scene.validated_layout()?;
         if scene.scene == "title" {
             scene.remove_title_gameplay_buttons(layout.layers);
@@ -216,11 +210,14 @@ impl Scene {
     }
 
     fn unresolved_sound_effect(&self, entry: &Value) -> Option<String> {
-        let reference = entry.get("se")?;
-        match reference.as_str() {
-            Some(name) if self.assets.se.contains_key(name) => None,
-            Some(name) => Some(name.to_owned()),
-            None => Some(reference.to_string()),
+        match resolve_attached_effect(entry, |name| self.assets.se.get(name)) {
+            Ok(_) => None,
+            Err(EffectBindingError::UnknownName(name)) => Some(name.to_owned()),
+            Err(EffectBindingError::InvalidName) => Some(
+                entry["se"]
+                    .as_str()
+                    .map_or_else(|| entry["se"].to_string(), str::to_owned),
+            ),
         }
     }
 
@@ -262,6 +259,7 @@ impl Scene {
         for (reference, node) in &layout.nodes {
             match reference.parts().0 {
                 Kind::Button => validate_button_appearance(node.data),
+                Kind::Toggle => validate_toggle_appearance(node.data),
                 Kind::Bgm | Kind::Se => Ok(()),
                 _ => reject_button_appearance(node.data),
             }
@@ -400,26 +398,34 @@ fn validate_button_appearance(button: &Value) -> Result<(), &'static str> {
         document::{VisualError, button_appearance},
     };
 
-    if button.get("repeat_width").is_some() || button.get("press_scale").is_some() {
-        return button_appearance(button, PathUse::Runtime)
-            .map(|_| ())
-            .map_err(|error| match error {
-                VisualError::Field("press_scale") => "invalid press_scale",
-                VisualError::Field("button width") => "invalid repeat_width or edge width",
-                VisualError::Field("state") => "expected idle and on push states",
-                VisualError::Field("edge_layout") => "invalid edge_layout",
-                VisualError::Field("uv") => "invalid or missing button UV",
-                VisualError::Path(_) => "invalid button image path or sprite",
-                VisualError::Field(_) | VisualError::MixedSource => "invalid button image source",
-            });
-    }
-    for name in ["idle", "on push"] {
-        let state = &button["state"][name];
-        if state.get("repeat").is_some() || state.get("edge_layout").is_some() {
-            return Err("button repeat requires repeat_width");
-        }
-    }
-    Ok(())
+    button_appearance(button, PathUse::Runtime)
+        .map(|_| ())
+        .map_err(|error| match error {
+            VisualError::Field("press_scale") => "invalid press_scale",
+            VisualError::Field("button width") => "invalid repeat_width or edge width",
+            VisualError::Field("repeat_width") => "button repeat requires repeat_width",
+            VisualError::Field("state") => "expected idle and on push states",
+            VisualError::Field("edge_layout") => "invalid edge_layout",
+            VisualError::Field("uv") => "invalid or missing button UV",
+            VisualError::Path(_) => "invalid button image path or sprite",
+            VisualError::Field(_) | VisualError::MixedSource => "invalid button image source",
+        })
+}
+
+fn validate_toggle_appearance(toggle: &Value) -> Result<(), &'static str> {
+    use scene_logic::{
+        asset::PathUse,
+        document::{VisualError, visual_sources},
+    };
+
+    reject_button_appearance(toggle)?;
+    visual_sources(Kind::Toggle, toggle, PathUse::Runtime)
+        .map(|_| ())
+        .map_err(|error| match error {
+            VisualError::Field("state") => "expected off and on states",
+            VisualError::Field("uv") => "invalid or missing toggle UV",
+            _ => "invalid toggle image source",
+        })
 }
 
 fn insert_dictionary_asset_path<'a>(entry: &'a Value, paths: &mut BTreeSet<&'a str>) {
