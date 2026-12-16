@@ -176,7 +176,7 @@ test("Rust animation assets select unique frames and apply pivot and UV correcti
     {...modelAssets,paths:async () => []}),/Unresolved animation image/);
 });
 
-test("particle file probes resolve the plist's external texture by authored path", async () => {
+test("Armature particle displays resolve and draw using the authored plist texture", async () => {
   const plist = "./assets/models/particle.plist";
   const external = "./assets/models/particles/dot.png";
   const particle = Buffer.from("YnBsaXN0MDDUAQIDBAUGBgdbZW1pdHRlclR5cGVcbWF4UGFydGljbGVzXxAQcGFydGljbGVMaWZlc3Bhbl8QD3RleHR1cmVGaWxlTmFtZRAAEAFfEBFwYXJ0aWNsZXMvZG90LnBuZwgRHSo9T1FTAAAAAAAAAQEAAAAAAAAACAAAAAAAAAAAAAAAAAAAAGc=", "base64");
@@ -184,6 +184,11 @@ test("particle file probes resolve the plist's external texture by authored path
   source.armature_data[0].bone_data[0].display_data = [
     {displayType:2,name:"different.plist",plist:"particle.plist",skin_data:[{x:99}]},
   ];
+  const movement = source.animation_data[0].mov_data[0];
+  movement.dr = 120;
+  movement.mov_bone_data.push({name:"child",frame_data:[
+    {fi:0,dI:0,color:{r:128.5},tweenFrame:false}, {fi:75,dI:-1}, {fi:90,dI:0},
+  ]});
   const model = parse(source);
   assert.deepEqual(model.particleReferences, ["particle.plist"]);
   const body = model.armatures.get("body");
@@ -209,6 +214,21 @@ test("particle file probes resolve the plist's external texture by authored path
     file:async file => canonicalChecked.push(file),
   });
   assert.equal(canonicalChecked[0], "./assets/models/resolved/particles/dot.png");
+  const closed = [];
+  const prepared = await decodeAnimation(animation, {...assets,
+    image:async ({file}) => ({file,width:20,height:10,close(){closed.push(file);}}),
+  });
+  try {
+    assert.equal(prepared.evaluate(0).nodes.length, 1);
+    const {nodes} = prepared.evaluate(1);
+    assert.deepEqual(nodes.map(node => node.image.file), [external, "./assets/models/root.png"]);
+    assert.deepEqual(nodes[0].matrix, [1,0,0,1,210,0]);
+    assert.deepEqual(nodes[0].tint, [128/255,1,1,1]);
+    assert.deepEqual(nodes[0].blend, [770,771]);
+    assert.equal(prepared.evaluate(1.3).nodes.length, 1);
+    assert.equal(prepared.evaluate(1.5).nodes.length, 1);
+  } finally { prepared.dispose(); }
+  assert.deepEqual(closed.sort(), [external, "./assets/models/root.png"]);
   await assert.rejects(confirmAnimationFiles(animation, {...assets,
     paths:async () => [],
   }), {assetPath:"particle.plist"});

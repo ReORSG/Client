@@ -4,36 +4,46 @@ import {decodeAssetBytes, digest} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {plan, planValue} from "./asset-policy.js";
 import {AnimationDependencies} from "./dependencies.js";
-import {inspectParticleSource, readParticleTexture, verifyParticleTexture} from "../atlas/plist.js";
+import {inspectParticleSource, readParticleEmitter, readParticleTexture, verifyParticleTexture} from "../atlas/plist.js";
 import {embeddedImage} from "../atlas/bitmap.js";
 
-async function loadParticleTextures(data, deps, signal) {
-  const loaded = new Set();
-  if (data.embedded_textures === undefined) return loaded;
-  for (const file of plan("particlePlists", data.embedded_textures)) {
+async function loadParticleFile(file, deps, loaded, embedded = false) {
+  if (loaded.has(file)) return;
+  const {signal} = deps;
+  signal?.throwIfAborted();
+  try {
+    const {bytes, path} = await deps.assets.bytes(file, {signal});
     signal?.throwIfAborted();
-    try {
-      const {bytes, path} = await deps.assets.bytes(file, {signal});
-      signal?.throwIfAborted();
-      const canonical = path === undefined ? file : "./assets/" + path;
-      if (loaded.has(canonical)) continue;
+    const canonical = path === undefined ? file : "./assets/" + path;
+    if (!loaded.has(canonical)) {
+      const external = embedded ? undefined : inspectParticleSource(bytes, canonical);
+      let particle = null;
       if (deps.inspect) {
-        verifyParticleTexture(bytes, file);
+        if (external) await deps.confirmFile(external);
+        if (embedded) verifyParticleTexture(bytes, canonical);
       } else {
-        const image = await embeddedImage(readParticleTexture(bytes, file));
-        if (signal?.aborted) {
-          image.close();
-          signal.throwIfAborted();
+        const emitter = readParticleEmitter(bytes);
+        if (emitter) deps.particleEmitters.add(emitter);
+        const key = external ?? "particle:" + canonical;
+        if (!deps.images.has(key)) {
+          const image = external ? await deps.assets.image({file:external}, {signal})
+            : await embeddedImage(readParticleTexture(bytes, canonical));
+          if (signal?.aborted) {
+            image.close();
+            signal.throwIfAborted();
+          }
+          deps.images.set(key, image);
         }
-        deps.images.set("particle:" + canonical, image);
+        particle = {emitter, image:deps.images.get(key)};
       }
-      loaded.add(canonical);
-    } catch (error) {
-      signal?.throwIfAborted();
-      throw Object.assign(error instanceof Error ? error : new Error(String(error)), {assetPath:file});
+      loaded.set(canonical, particle);
     }
+    loaded.set(file, loaded.get(canonical));
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw Object.assign(error instanceof Error ? error : new Error(String(error)),
+      {assetPath:error?.assetPath ?? file});
   }
-  return loaded;
 }
 
 function geometryInput(matrix, image, px, py, fraction = 1) {
@@ -44,14 +54,17 @@ function* armatureDisplays(model) {
     for (const bone of armature.bones.values()) yield* bone.displays;
   }
 }
-async function loadArmatureImages(model,deps) {
-  // File probes handle particle dependencies separately from sprite frames.
-  const displays = [...armatureDisplays(model)].filter(display =>
-    display.type === 0 || (!deps.inspect && display.type === 2));
+async function loadArmatureImages(model,deps,particles) {
+  const displays = [];
+  for (const display of armatureDisplays(model)) {
+    if (display.type === 0) displays.push(display);
+    if (display.type === 2 && !deps.inspect) {
+      display.particle = particles.get(deps.resolve(display.plist ?? display.name));
+    }
+  }
   if (!displays.length) return;
   const textures = plan("textureBatch", displays.map(display => display.name), [...model.textures.values()]);
   for (const [index, d] of displays.entries()) {
-    if(d.type!==0)throw new Error("Unsupported animation display type: "+d.type);
     const t=planValue(textures[index]);
     const image=await deps.sprite(d.name,d.plist??t?.plist);
     if (!deps.inspect) {
@@ -60,25 +73,14 @@ async function loadArmatureImages(model,deps) {
     }
   }
 }
-async function loadDependencies(model,deps,particles = new Set()) {
+async function loadDependencies(model,deps,particles) {
   await deps.initialize();
-  if (deps.inspect && model.kind === "armature") {
+  if (model.kind === "armature") {
     for (const reference of model.particleReferences) {
       const file = deps.resolve(reference);
       if (!file) throw Object.assign(new Error("Unresolved animation particle plist: " + reference),
         {assetPath:reference});
-      if (particles.has(file)) continue;
-      let external;
-      try {
-        const {bytes, path} = await deps.assets.bytes(file, {signal:deps.signal});
-        deps.signal?.throwIfAborted();
-        external = inspectParticleSource(bytes, path === undefined ? file : "./assets/" + path);
-      } catch (error) {
-        deps.signal?.throwIfAborted();
-        throw Object.assign(error instanceof Error ? error : new Error(String(error)), {assetPath:file});
-      }
-      if (external) await deps.confirmFile(external);
-      particles.add(file);
+      await loadParticleFile(file, deps, particles);
     }
   }
   const dependencies=planValue(model.dependencies);
@@ -95,11 +97,16 @@ async function loadDependencies(model,deps,particles = new Set()) {
     }
   }
 }
-async function prepareAnimationModel(data, model, deps, signal) {
-  const particles = await loadParticleTextures(data, deps, signal);
+async function prepareAnimationModel(data, model, deps) {
+  const particles = new Map();
+  if (data.embedded_textures !== undefined) {
+    for (const file of plan("particlePlists", data.embedded_textures)) {
+      await loadParticleFile(file, deps, particles, true);
+    }
+  }
   await loadDependencies(model, deps, particles);
   if (model.kind === "armature") {
-    await loadArmatureImages(model, deps);
+    await loadArmatureImages(model, deps, particles);
     return null;
   }
   const widget = parseWidgets(model.raw);
@@ -110,6 +117,15 @@ async function prepareAnimationModel(data, model, deps, signal) {
   }
   return {widget, action};
 }
+
+function armatureParts(draw) {
+  const {display, matrix, tint, blend, particle:interval} = draw;
+  if (display.type === 0) return [{matrix, tint, blend, ...display}];
+  const {emitter, image} = display.particle ?? {};
+  if (!emitter || !interval) return [];
+  const samples = emitter.sample(JSON.stringify([interval, matrix, tint]), image.width, image.height);
+  return JSON.parse(samples).map(([matrix, tint, blend]) => ({matrix, tint, blend, image, pX:.5, pY:.5}));
+}
 function armatureMovement(armature,key) {
   const movement=armature?.movements.get(key);
   if (!movement) return null;
@@ -117,9 +133,10 @@ function armatureMovement(armature,key) {
   const evaluate=elapsed=>{
     prepared ??= prepareArmaturePose(armature, movement);
     const result=prepared.evaluate(elapsed);
-    const geometry = result.draw.length ? plan("geometryBatch", result.draw.map(d =>
-      geometryInput(d.matrix, d.display.image, d.display.pX, d.display.pY))) : [];
-    const nodes = result.draw.map((d, index) => ({image:d.display.image, ...geometry[index],
+    const parts = result.draw.flatMap(armatureParts);
+    const geometry = parts.length ? plan("geometryBatch", parts.map(d =>
+      geometryInput(d.matrix, d.image, d.pX, d.pY))) : [];
+    const nodes = parts.map((d, index) => ({image:d.image, ...geometry[index],
       tint:d.tint, blend:d.blend, interactive:false}));
     return {finished:result.finished, loopCompleted:result.loopCompleted, nodes};
   };
@@ -177,7 +194,7 @@ export async function confirmAnimationFiles(data, assets, signal) {
   const {model} = readAnimation(data, await assets.bytes(data.file, {signal}));
   const deps = new AnimationDependencies(data.file, assets, true, signal);
   try {
-    await prepareAnimationModel(data, model, deps, signal);
+    await prepareAnimationModel(data, model, deps);
     signal?.throwIfAborted();
   } finally { deps.dispose(); }
 }
@@ -196,7 +213,7 @@ async function prepareAnimation(data, assets, loaded) {
     finally { deps.dispose(); }
   };
   try {
-    const widget = await prepareAnimationModel(data, model, deps, data.signal);
+    const widget = await prepareAnimationModel(data, model, deps);
     evaluate = widget ? widgetRuntime(widget) : armatureMovement(model.armatures.get(selected), data.key);
     if (data.structureSha256 !== undefined &&
         data.structureSha256 !== await structureFingerprint(data.file, model, loaded.bytes, deps)) {
@@ -231,8 +248,7 @@ async function prepareDisplayModelFromBytes(file, assets, signal, {bytes, hash})
   if (model.kind !== "armature") throw new Error("Display model must contain armatures");
   const deps = new AnimationDependencies(file, assets, false, signal);
   try {
-    await loadDependencies(model,deps);
-    await loadArmatureImages(model,deps);
+    await prepareAnimationModel({file}, model, deps);
     signal?.throwIfAborted();
     const structureSha256 = await structureFingerprint(file,model,bytes,deps);
     signal?.throwIfAborted();

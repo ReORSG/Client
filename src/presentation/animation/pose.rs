@@ -109,6 +109,34 @@ fn sample_bones(
     Ok(sampled)
 }
 
+fn particle_interval(
+    bone: &Value,
+    movement: &Value,
+    at: f64,
+) -> Result<Option<[f64; 2]>, &'static str> {
+    let frames =
+        &movement["timelines"][bone["name"].as_str().ok_or("Missing bone name")?]["frames"];
+    let keys = frames
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|key| {
+            Ok(Keyframe {
+                frame: n(&key["fi"])?,
+                display: key.get("dI").map(display_index),
+                transform: Transform::default(),
+                color: [255.0; 4],
+                tween: None,
+                draw: DrawProperties::default(),
+            })
+        })
+        .collect::<Result<Vec<_>, &'static str>>()?;
+    Ok(Timeline::from_legacy_export(&keys)
+        .map_err(|_| "Invalid particle display timeline")?
+        .visible_since(at, display_index(&bone["dI"]))
+        .map(|start| [at, start]))
+}
+
 pub(crate) fn pose(armature: &Value, movement: &Value, elapsed: f64) -> Outcome {
     let duration = n(&movement["duration"])?;
     if duration < 1.0 {
@@ -149,9 +177,12 @@ pub(crate) fn pose(armature: &Value, movement: &Value, elapsed: f64) -> Outcome 
         let Some(display) = bone["displays"].get(display_index as usize) else {
             continue;
         };
-        let matrix = match display["type"].as_f64() {
-            Some(0.0) => pose.matrix.compose(transform(&display["skin"])?.matrix()),
-            Some(2.0) => pose.matrix,
+        let (matrix, particle) = match display["type"].as_f64() {
+            Some(0.0) => (
+                pose.matrix.compose(transform(&display["skin"])?.matrix()),
+                None,
+            ),
+            Some(2.0) => (pose.matrix, particle_interval(bone, movement, at)?),
             _ => continue,
         };
         let z = n(&bone["z"])? + pose.draw.z;
@@ -160,7 +191,7 @@ pub(crate) fn pose(armature: &Value, movement: &Value, elapsed: f64) -> Outcome 
             z,
             rank,
             json!({"boneIndex":index,"displayIndex":display_index,"matrix":matrix.0,
-            "z":z,"tint":pose.tint,"blend":pose.draw.blend}),
+            "z":z,"tint":pose.tint,"blend":pose.draw.blend,"particle":particle}),
         ));
     }
     draw.sort_by(|(a_z, a_rank, _), (b_z, b_rank, _)| a_z.total_cmp(b_z).then(a_rank.cmp(b_rank)));

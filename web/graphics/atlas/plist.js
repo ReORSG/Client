@@ -37,6 +37,12 @@ export function inspectParticleSource(bytes, file) {
     : rustCore().inspect_xml_particle_source(input.xml, file);
 }
 
+export function readParticleEmitter(bytes) {
+  const input = plistInput(bytes);
+  return input.binary ? rustCore().read_binary_particle_emitter(input.binary)
+    : rustCore().read_xml_particle_emitter(input.xml);
+}
+
 export function parsePlistAtlas(bytes, source) {
   const input = plistInput(bytes);
   const argument = JSON.stringify(source);

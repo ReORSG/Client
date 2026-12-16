@@ -1,3 +1,4 @@
+use super::particle::ParticleEmitter;
 use scene_logic::{
     asset::{AssetPath, PathUse, TextureStorage},
     atlas::{AtlasTexture, ExternalTextures, TextureError, plist_texture},
@@ -75,6 +76,18 @@ pub fn inspect_xml_particle_source(input: &str, file: &str) -> Result<Option<Str
 fn parse_particle_xml(input: &str) -> Result<Rc<Plist>, &'static str> {
     let tree = serde_json::from_str(input).map_err(|_| "Invalid plist XML tree")?;
     xml_tree(&tree)
+}
+
+#[wasm_bindgen]
+pub fn read_binary_particle_emitter(bytes: &[u8]) -> Result<Option<ParticleEmitter>, JsValue> {
+    let plist = binary(bytes).map_err(JsValue::from_str)?;
+    ParticleEmitter::read(&plist)
+}
+
+#[wasm_bindgen]
+pub fn read_xml_particle_emitter(input: &str) -> Result<Option<ParticleEmitter>, JsValue> {
+    let plist = parse_particle_xml(input).map_err(JsValue::from_str)?;
+    ParticleEmitter::read(&plist)
 }
 
 fn read_particle_texture(
