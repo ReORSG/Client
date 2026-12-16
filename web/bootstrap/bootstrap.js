@@ -829,7 +829,7 @@ async function showQuestRecovery(recovery, autoReceive = true) {
       questAction.textContent = "再開データの初期化を確認";
       questAction.hidden = false;
       questAction.onclick = () => withQuestRecoveryControls(() =>
-        confirmCheckpointReset(recovery, inspected.checkpointDigest, inspected.saveGeneration));
+        confirmCheckpointReset(recovery, inspected.checkpointDigest, inspected.saveGeneration, stillCurrent));
     }
     return;
   }
@@ -1007,16 +1007,19 @@ async function recoverQuestReward(recovery, runId, received, current, rewardGene
   return recovery.reward(runId, false, plan, current, rewardGeneration);
 }
 
-async function confirmCheckpointReset(recovery, digest, saveGeneration) {
+async function confirmCheckpointReset(recovery, digest, saveGeneration, current) {
+  if (!current()) return;
   const preview = await recovery.previewCheckpointReset(digest, saveGeneration);
+  if (!current()) return;
   if (!preview.ok) { showQuestActionFailure("preview_checkpoint_reset", preview); return; }
   const [checkpoint] = preview.value.files;
   if (!window.confirm([
     `対象: Quest再開データ（${checkpoint.size} バイト）`,
     "このクエストを再開・再挑戦できなくなります。削除は元に戻せません。",
     "未受取・未確認の報酬がある場合は処理を保留します。",
-  ].join("\n"))) return;
-  const result = await recovery.resetCheckpoint(preview.value);
+  ].join("\n")) || !current()) return;
+  const result = await recovery.resetCheckpoint(preview.value, current);
+  if (!current()) return;
   await showQuestRecovery(recovery);
   if (!result.ok) showQuestActionFailure("reset_checkpoint", result);
 }

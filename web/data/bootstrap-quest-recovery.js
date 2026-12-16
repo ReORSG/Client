@@ -63,9 +63,9 @@ export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
         return fail(CHECKPOINT_REVIEW_REQUIRED);
       return ok(plan);
     }),
-    resetCheckpoint:plan => recover(async () => {
+    resetCheckpoint:(plan, current) => recover(async () => {
       if (!checkpointOnly(plan)) return fail("初期化する保存区分を確認できません。");
-      return checkpointResetResult(await deletion.execute(plan));
+      return checkpointResetResult(await deletion.execute(plan, current));
     }),
     resumeCheckpointReset:operationId => recover(async control => {
       if (!control.pending || control.pending.id !== operationId)

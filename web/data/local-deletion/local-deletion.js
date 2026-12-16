@@ -74,11 +74,12 @@ export class LocalDeletion {
     const inspected = await this.#inspectSelection(selection,state);
     return deletionPolicy("prepare",state,control,this.#selection(inspected.selection,state),inspected.files,[],inspected.reset);
   });}
-  async execute(confirmed){const result=await withLocks(LOCKS,async()=>{
+  async execute(confirmed, isCurrent = () => true){const result=await withLocks(LOCKS,async()=>{
     await requireSettledAssetOperations(null, DELETION_ASSET_GUARD);
     const {state: inspectedState} = await snapshot();
     const inspected = await this.#inspectSelection(confirmed.selection,inspectedState);
     await offlineTransaction((state,control)=>{
+      if (!isCurrent()) throw new Error("初期化の確認操作が更新されました。保存状態を確認し直してください。");
       const current=deletionPolicy("prepare",state??null,control,this.#selection(inspected.selection,state),inspected.files,[],inspected.reset);
       const committed=deletionPolicy("commit",state??null,control,confirmed,current);
       const result={control:committed.control,answer:null};
