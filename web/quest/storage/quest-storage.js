@@ -530,17 +530,7 @@ class QuestStorage {
         return ok(null);
       });
       if (removed.ok && removed.value.ok && explicitlyDeclined && wave !== null) {
-        const cleared = await boundary(() => offlineTransaction((economy, control) => {
-          const epoch = deletionPolicy("guard", control, this.#generation);
-          const result = JSON.parse(rustCore().finish_offline_story_quest_return(
-            JSON.stringify(economy), JSON.stringify(epoch), JSON.stringify(expectedRunId), wave.quest_id));
-          if (!result.ok) throw new Error(result.error);
-          return result.value === null ? {} : {state:result.value};
-        }, true, {existingOnly:true}));
-        if (!cleared.ok) reportError("STORY_RETURN_RECOVERY_FAILED", {
-          component:"quest", operation:"clear_declined_story_return",
-          detail:{diagnostic:cleared.code ?? cleared.reason}, exception:cleared.exception,
-        });
+        await this.#clearDeclinedStoryReturn(expectedRunId, wave.quest_id);
       }
       return removed.ok ? removed.value : removed;
     });
@@ -560,17 +550,34 @@ class QuestStorage {
       const bytes = await (await handle.getFile()).arrayBuffer();
       if (typeof expectedDigest !== "string" || await digest(bytes) !== expectedDigest)
         return fail("保存データが更新されました。再試行して確認してください。");
+      let defeat;
       if (expectedKind !== undefined) {
         if (!["resume_confirmation", "defeat_confirmation"].includes(expectedKind))
           return fail("この保存状態では再開データを削除できません。");
         const recovery = reduce(state.value, "recovery", checkpointDecoder.decode(bytes));
         if (!recovery.ok || recovery.value.kind !== expectedKind)
           return fail("保存データが更新されました。再試行して確認してください。");
+        if (expectedKind === "defeat_confirmation") defeat = recovery.value.result;
       }
       if (await optionalCheckpointBytes(directory, checkpointWriteJournal))
         await directory.removeEntry(checkpointWriteJournal);
       await directory.removeEntry("quest.json");
+      if (defeat) await this.#clearDeclinedStoryReturn(defeat.quest_run_id, defeat.quest_id);
       return ok(null);
+    });
+  }
+
+  async #clearDeclinedStoryReturn(runId, questId) {
+    const cleared = await boundary(() => offlineTransaction((economy, control) => {
+      const epoch = deletionPolicy("guard", control, this.#generation);
+      const result = JSON.parse(rustCore().finish_offline_story_quest_return(
+        JSON.stringify(economy), JSON.stringify(epoch), JSON.stringify(runId), questId));
+      if (!result.ok) throw new Error(result.error);
+      return result.value === null ? {} : {state:result.value};
+    }, true, {existingOnly:true}));
+    if (!cleared.ok) reportError("STORY_RETURN_RECOVERY_FAILED", {
+      component:"quest", operation:"clear_declined_story_return",
+      detail:{diagnostic:cleared.code ?? cleared.reason}, exception:cleared.exception,
     });
   }
 }

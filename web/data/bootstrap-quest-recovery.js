@@ -26,27 +26,18 @@ export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
   const deletion = new LocalDeletion();
   return {
     inspect:() => recover(inspectOfflineRecovery, {allowCheckpointJournal:true}),
-    discard:(digest, kind, result, expectedGeneration) => recover(async control => {
+    discard:(digest, kind, expectedGeneration) => recover(async control => {
       if (expectedGeneration !== deletionPolicy("guard", control, null))
         return fail(CHECKPOINT_REVIEW_REQUIRED);
       const acquired = await acquireQuestLease();
       if (!acquired.ok) return acquired;
-      let discarded;
       try {
         if (await generation() !== expectedGeneration)
           return fail(CHECKPOINT_REVIEW_REQUIRED);
-        discarded = await acquired.value.discardUnavailableCheckpoint(digest, kind);
+        return await acquired.value.discardUnavailableCheckpoint(digest, kind);
       } finally {
         await acquired.value.release();
       }
-      if (discarded.ok && kind === "defeat_confirmation" && result) {
-        const cleared = await finishStoryQuestReturn(expectedGeneration, result.quest_run_id, result.quest_id);
-        if (!cleared.ok) reportError("STORY_RETURN_RECOVERY_FAILED", {
-          component:"quest", operation:"clear_discarded_story_return",
-          detail:{diagnostic:cleared.code ?? cleared.reason}, exception:cleared.exception,
-        });
-      }
-      return discarded;
     }),
     reward:(runId, acknowledge, plan = null, current, expectedGeneration) => recover(async control => {
       if (expectedGeneration !== deletionPolicy("guard", control, null))
