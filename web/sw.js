@@ -664,15 +664,23 @@ async function fixedActiveBootstrapRelease({id, manifestHash:hash}, signal) {
   return {raw, hash, manifest};
 }
 
+function matchesBootstrapRecoveryBuild({active, pending, preparing, dictionaryJournal}, build) {
+  return active?.id === build.id && active.manifestHash === build.manifestHash &&
+    active.active_revision === build.active_revision && active.cacheName === build.cacheName &&
+    active.gameAssetsHash === build.gameAssetsHash &&
+    active.dictionary?.generation_id === build.dictionary?.generation_id &&
+    active.dictionary?.dictionary_version === build.dictionary?.dictionary_version &&
+    active.dictionary?.manifest_sha256 === build.dictionary?.manifest_sha256 &&
+    !pending && !preparing && !dictionaryJournal;
+}
+
 async function serveBootstrapInstallFile(clientId, hash, request) {
   const install = bootstrapInstallers.get(clientId) === hash;
   const recovery = bootstrapRecoveryReaders.get(clientId);
   const name = install ? UPDATE_PREFIX + hash : recovery?.manifestHash === hash ? recovery.cacheName : null;
   if (!name || (install && !await caches.has(name))) return Response.error();
   if (!install) {
-    const {active, pending, preparing, dictionaryJournal} = await self.reorsgClientBuildState();
-    if (active?.id !== recovery.id || active.manifestHash !== hash ||
-        active.active_revision !== recovery.active_revision || pending || preparing || dictionaryJournal) {
+    if (!matchesBootstrapRecoveryBuild(await self.reorsgClientBuildState(), recovery)) {
       bootstrapRecoveryReaders.delete(clientId);
       return Response.error();
     }
@@ -688,9 +696,16 @@ async function serveBootstrapInstallFile(clientId, hash, request) {
   if (!entry || !entryUrls([entry]).has(bootstrapUrl(relative))) return Response.error();
   const verified = (cache && await verifiedBootEntry(cache, entry)) ??
     (install && isFixedManifest(manifest) ? await restoreFixedEntry(cache, manifest.client_build_id, entry) : null);
+  if (!install) {
+    const response = verified ?? (isFixedManifest(manifest)
+      ? await restoreFixedEntry(cache, recovery.id, entry, false) : null);
+    if (!matchesBootstrapRecoveryBuild(await self.reorsgClientBuildState(), recovery)) {
+      bootstrapRecoveryReaders.delete(clientId);
+      return Response.error();
+    }
+    return response ?? Response.error();
+  }
   if (verified) return verified;
-  if (!install) return isFixedManifest(manifest)
-    ? await restoreFixedEntry(cache, recovery.id, entry, false) ?? Response.error() : Response.error();
   const source = bootstrapUrl(`builds/${manifest.client_build_id}/${relative}`);
   const received = await fetch(source, {cache:"no-store", mode:"same-origin", redirect:"error"});
   const bytes = await readBootstrapBytes(received, entry.size_bytes);
@@ -747,6 +762,8 @@ async function prepareBootstrapRecovery(clientId) {
   const verified = cache && await bootEntryVerified(cache, entry);
   if (!verified && (!isFixedManifest(manifest) || !await restoreFixedEntry(null, active.id, entry, false)))
     return {ok:false, reason:"saved_recovery_build_unavailable"};
+  if (!matchesBootstrapRecoveryBuild(await self.reorsgClientBuildState(), active))
+    return {ok:false, reason:"saved_recovery_build_changed"};
   bootstrapInstallers.delete(clientId);
   bootstrapRecoveryReaders.set(clientId, active);
   const assetImportProtocol = manifest.files.some(file => file.path === "./data/recovery-zip-import.js") ? 2 : 1;
