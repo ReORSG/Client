@@ -119,13 +119,7 @@ impl Scene {
     }
 
     pub(crate) fn from_json_value(value: Value, expected_name: &str) -> Result<Self, String> {
-        let mut scene: Self = serde_json::from_value(value).map_err(|error| error.to_string())?;
-        if scene.version != SCENE_VERSION
-            || !valid_name(&scene.scene)
-            || scene.scene != expected_name
-        {
-            return Err("scene version or name mismatch".into());
-        }
+        let mut scene = Self(SceneDocument::from_value(value, Some(expected_name))?);
         let layout = scene.validated_layout()?;
         if scene.scene == "title" {
             scene.remove_title_gameplay_buttons(layout.layers);
