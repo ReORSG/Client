@@ -3603,6 +3603,7 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   assert.equal(view.commit(prepared.value).ok,true);
   await view.current.models.get(revealed).pending;
   const background = renderer.nodes.find(node => node.ref === "background.main");
+  assert.equal(renderer.nodes[0],background);
   assert.equal(background.geometry.width,1280);
   assert.equal(background.geometry.height,720);
   assert.equal(view.buttonData(revealed).sx,2);

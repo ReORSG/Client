@@ -3,8 +3,7 @@ export function buildSceneNodes(view, state, visible, pressedReference, pendingE
   let running = false;
   const sprites = [];
   let animationNow;
-  const background = state.models.get("background.main");
-  for (const model of [background, ...state.order].filter(Boolean)) {
+  for (const model of state.order) {
     if (!visible.get(model.ref)) continue;
     if (!model.pending) view.load(state, model);
     if (model.animation) {
