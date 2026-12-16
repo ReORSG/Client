@@ -1,6 +1,8 @@
 use super::Outcome;
 use crate::serialization::value::number;
-use scene_logic::drawing::{DrawPatch as ScenePatch, Placement, Rect as SceneRect, Surface};
+use scene_logic::drawing::{
+    DrawPatch as ScenePatch, Placement, Rect as SceneRect, Surface, frontmost_hit_path,
+};
 use scene_logic::geometry::{Affine, Viewport};
 use scene_logic::scroll::{ScrollViewport, unique_scroll_target};
 use scene_logic::uv::UvRect;
@@ -231,16 +233,17 @@ fn hit_placement(node: &Value) -> Result<Option<Placement>, &'static str> {
 fn hit_path(a: &Value) -> Outcome {
     let view = parse::<View>(&a[1])?.viewport();
     let [left, top] = [n(&a[2]["left"])?, n(&a[2]["top"])?];
-    let points: Vec<[f64; 2]> = parse(&a[3])?;
+    let mut points: Vec<[f64; 2]> = parse(&a[3])?;
     let Some(placement) = hit_placement(&a[0])? else {
         return Ok(json!(false));
     };
+    // The renderer receives browser coordinates while SceneLogic uses the canvas surface.
+    for [x, y] in &mut points {
+        *x -= left;
+        *y -= top;
+    }
     Ok(json!(
-        !points.is_empty()
-            && points.into_iter().all(|[x, y]| {
-                // Convert browser client coordinates to the canvas surface before hit testing.
-                placement.hit(view, [x - left, y - top])
-            })
+        frontmost_hit_path(std::iter::once(((), &placement)), view, &points).is_some()
     ))
 }
 
