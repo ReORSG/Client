@@ -1425,17 +1425,18 @@ async function fetchDistributionFile(request, event) {
   });
   if (fixed && !managed)
     return openClient ? Response.redirect(new URL("./?repair=build", scope).href, 302) : Response.error();
+  const verifyManaged = managed && isFixedManifest(manifest);
   const saved = cache && await cache.match(url.href).catch(error => {
-    if (!fixed || !managed || url.search) throw error;
+    if (!verifyManaged || url.search) throw error;
     return null;
   });
   if (saved) {
-    if (!fixed || !managed) return saved;
+    if (!verifyManaged) return saved;
     const verified = await verifiedCachedBootResponse(saved, managed);
     if (verified) return verified;
   }
   if (!manifest) return Response.error();
-  if (fixed && managed && !url.search) {
+  if (verifyManaged && !url.search) {
     const restored = await restoreFixedEntry(cache, manifest.client_build_id, managed, false);
     if (restored) return restored;
     if (openClient) return Response.redirect(new URL("./?repair=build", scope).href, 302);
