@@ -1,6 +1,6 @@
 import {assetPolicy, boundary, fail, ok, readOpfsFileIfPresent} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
-import {assetHash} from "../storage/asset-blob.js";
+import {assetHash, assetMatches} from "../storage/asset-blob.js";
 import {verifyStoredAsset} from "../storage/asset-verification.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {isActiveBuildWritable, selectedClientBuild} from "../client-build/client-build-storage.js";
@@ -130,6 +130,11 @@ export async function withVerifiedStoryAsset({basename, extension, approvedPaths
         const prepared = await useAsset({
           path, file, dictionaryGeneration:active.generation_id, localChangeRevision:revision,
         });
+        signal?.throwIfAborted();
+        const saved = await readStoryFile(path.slice(2).split("/"));
+        if (!saved || !await readStoryStorage(() => assetMatches(saved, file.size, hash, signal)))
+          return {...fail("確認中に保存済みのストーリー素材が変更されました。"),
+            code:"STORY_ASSET_CHANGED", path};
         await currentPath();
         return ok(prepared);
       } finally {
