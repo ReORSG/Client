@@ -2,6 +2,10 @@
 
 確認した仕様は `39a8906`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
 
+## 仕様資料の所在
+
+`Specifications` の `b934b35` で `readme_for_ai.md` が削除されています。参照手順は直前の `39a8906` で確認し、機能仕様は現行の [README](../../Specifications/README.md) と各正本で照合しました。影響は指定された作業ガイドの参照先です。今後も同名ガイドを参照する場合は、現行の保管先の確認が必要です。
+
 ## 仕様から判断できない事項
 
 | 項目 | 確認したいこと |
@@ -17,9 +21,9 @@
 | Quest 結果 | Quest名の正式供給元、一画面に収まらない明細、EpLv上昇演出の実体と帰還後に保持する選択状態が確定待ちです。 [UI-22/23](../../Specifications/design/programming/ui_operation_findings.md) |
 | オンライン編成・強化 | Server 所持正本と編成 API の接続、Server 側 rank 検証、個別強化の採用範囲を確認します。 [UI-11〜16](../../Specifications/design/programming/ui_operation_findings.md) |
 | 肩書・BGMの追加採用 | 肩書を採用する場合の合成Character IDと配布辞書の対応、複数BGMから曲を明示選択する場合の登録名と切替条件のみ、追加判断が必要です。 [仕様の残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
-| ストーリー閲覧 | 起動ページ `AdvRedirectPage.html` の辞書照合・取込と、遷移前に既読フラグを書き込む処理を実装済みです。入口・一覧・復帰と閲覧条件は確定待ちです。 [STORY-01](../../Specifications/design/programming/offline_remaining_issues.md) |
-| Quest 分類・挑戦条件 | ストーリー4系列と通常Questの7桁IDの採番を実装しました。曜日の端末タイムゾーン・JST代替と、グランの直前階クリア判定を出撃選択・採番に接続しました。保存済みRunの再開・有料コンティニューには新規出撃の曜日条件を適用しません。チャレンジ解放、鍵の正式ItemID・入手方法、クー館の残り時間の配置は確定待ちです。鍵を必要とする出撃は保留です。騎士伝は保留対象です。 [QUEST-01～03](../../Specifications/design/programming/offline_remaining_issues.md) |
-| ストーリー全開放 | 失効する範囲はストーリー固有初回報酬と全Questの固定初回報酬に確定しました。入口はモード確定後の設定です。後から追加されたQuestにも経済正本の資格喪失を適用します。設定・報酬との接続には全開放と資格喪失の保存キー・初期値が必要です。固有報酬の付与条件と解除時の扱いは確定待ちです。 [STORY-03](../../Specifications/design/programming/offline_remaining_issues.md) |
+| ストーリー閲覧 | 出撃確定後の未読閲覧、終了・スキップ後の戦闘移行、中断時の先頭再開は確定済みです。既読の保存処理は存在します。起動ページ `AdvRedirectPage.html` の実HTML/JSに基づく `AdvPlayPagexxxxxx.html` へのローカル解決には、取込対象を増やさずに遷移先を供給できるかを利用者提供素材で照合する必要があります。照合が済むまで当該閲覧の起動・隔離・オフライン再生は未検証です。 [Client正本](../../Specifications/design/client/client.md#ストーリー閲覧) [IMP-09](../../Specifications/design/programming/undecided.md) |
+| Quest 分類・挑戦条件 | ストーリー4系列と通常Questの7桁IDの採番、端末タイムゾーンによる曜日判定、グランとチャレンジの同属性直前クリア判定、チャレンジの新規戦闘準備時の編成属性検証を実装しました。鍵を必要とする出撃は正式ItemIDとMasterでの解決契約の確認待ちです。クー館の個別QuestID割当は策定待ちで、残り時間の位置は実Scene照合待ちです。鍵の具体的入手経路は現行版では未採用です。騎士伝は保留対象です。 [Quest正本](../../Specifications/specification/game/quest.md) [QUEST-01](../../Specifications/design/programming/offline_remaining_issues.md) |
+| ストーリー全開放 | 閲覧解放状態と初回報酬資格の不可逆な失効を同じIndexedDB経済Transactionで確定する規則は確定済みです。既受領報酬は回収せず、全進行初期化で閲覧解放設定だけを戻します。ローカル保存正本はフィールド名・値域の詳細を閉じた保存契約に委ねていますが、現行の経済正本には該当フィールドがありません。既存レコードに証跡がない場合を既定値で補完すると不可逆制限が解除され得るため、正式なフィールドと既存レコードの復旧・移行条件の確認が必要です。影響は全開放の設定保存、ストーリー固有初回報酬、全Questの固定初回クリア報酬、全進行初期化です。 [ローカル保存正本](../../Specifications/design/client/local_asset_storage.md#所持モードストーリー全開放の永続管理) [STORY-03](../../Specifications/design/programming/offline_remaining_issues.md) |
 
 ## 本番データまたは受入資料で確認する事項
 
