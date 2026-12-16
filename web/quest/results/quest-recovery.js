@@ -1,8 +1,7 @@
 import {boundary} from "../../shared/io.js";
-import {userError} from "../../shared/user-error.js";
 import {readQuestContinueQuote, readQuestRecovery} from "../storage/quest-storage.js";
 
-export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRecovery, showError, setStatus,
+export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRecovery, showError,
   readRecovery = readQuestRecovery}) {
   let resumeCandidate = null;
   let restoreRequest = 0;
@@ -30,15 +29,15 @@ export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRe
       showQuestRecovery(resumeCandidate ? null : recovery);
       return true;
     }
-    const entered = await runtime.questResults.clear(recovery.value.result, stillCurrent);
+    const displayed = await boundary(() => runtime.questResults.clear(recovery.value.result, stillCurrent));
+    const entered = displayed.ok ? displayed.value : displayed;
     if (!stillCurrent()) return false;
     if (entered.ok) {
       showQuestRecovery(null);
     } else {
       const receiving = entered.kind === "reward_receive_pending";
-      showQuestRecovery({...entered, kind:receiving ? entered.kind : "reward_scene_pending"});
-      setStatus(userError(receiving ? "QUEST_REWARD_RECEIVE_FAILED" : "QUEST_REWARD_SCENE_FAILED",
-        receiving ? "クエスト報酬を自動で受け取れませんでした。" : "クエスト報酬の画面を開けませんでした。", entered.error));
+      showQuestRecovery({...entered, exception:entered.exception,
+        kind:receiving ? entered.kind : "reward_scene_pending"});
     }
     return false;
   };

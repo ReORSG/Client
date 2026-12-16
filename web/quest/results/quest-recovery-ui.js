@@ -24,7 +24,6 @@ export function mountQuestRecoveryUI(runtime, {getBattleEntry}) {
     ...controls, questRecoveryPanel, getBattleEntry, isBusy: () => isBusy(),
   });
   return {
-    setStatus(message) { questRecoveryStatus.textContent = message; },
     showQuestRecovery,
     installActions(actions) {
       isBusy = installQuestRecoveryActions(runtime, {
@@ -78,14 +77,17 @@ export function createQuestRecoveryUI(runtime, {
       } else if (pendingCleanup) {
         questRecoveryStatus.textContent = userError(result.code,
           "報酬は受取・確認済みです。残っている再開データの整理を再試行してください。", result.error);
+      } else if (pendingRewardReceipt) {
+        questRecoveryStatus.textContent = userError(result.code ?? "QUEST_REWARD_RECEIVE_FAILED",
+          "クエスト報酬を自動で受け取れませんでした。", result.error, {exception:result.exception});
       } else if (pendingRewardScene) {
         const download = result.resultDownloadFailure;
         const message = download?.kind === "invalid_published_data"
           ? "クエスト結果は保存済みです。配布された結果画面のデータに問題があります。"
           : "クエスト結果は保存済みです。結果画面を表示できませんでした。";
-        questRecoveryStatus.textContent = userError(download?.code ?? "QUEST_REWARD_SCENE_FAILED", message,
+        questRecoveryStatus.textContent = userError(download?.code ?? result.code ?? "QUEST_REWARD_SCENE_FAILED", message,
           download ?? {error:result.error, path:result.path, diagnostic:result.diagnostic},
-          {exception:download?.exception});
+          {exception:download?.exception ?? result.exception});
       } else if (interruptedWrite) {
         questRecoveryStatus.textContent = userError(result.code,
           result.paidContinuePending

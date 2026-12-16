@@ -429,7 +429,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const questRecoveryUI = mountQuestRecoveryUI(runtime, {
     getBattleEntry: () => prepareQuestBattle,
   });
-  const {setStatus, showQuestRecovery} = questRecoveryUI;
+  const {showQuestRecovery} = questRecoveryUI;
   const checkGameDataRevision = () => checkPublishedGameDataRevision(activeBuild);
   const sceneVersion = distribution.value.version;
   const detailPanel = document.querySelector("#offline-unit-detail");
@@ -535,7 +535,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     retryQuest: continueTransition => defeatView.chooseRetry(continueTransition),
   });
   const {restoreQuest, verifyQuestResume, clearCandidate} = createQuestRecovery(runtime, {
-    current: isCurrentRuntime, getHomeVisit, showQuestRecovery, showError, setStatus,
+    current: isCurrentRuntime, getHomeVisit, showQuestRecovery, showError,
   });
   const prepareGameData = createGameDataPreparation(runtime, {
     dataRetry, dataStatus, current: isCurrentRuntime, verifyQuestResume,
