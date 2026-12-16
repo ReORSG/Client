@@ -267,7 +267,8 @@ export function finishStoryQuestReturn(generation, runId, questId) {
 
 export async function clearAcknowledgedStoryRecovery() {
   const cleanup = (state, control) => {
-    if (state === undefined || control.pending) return {};
+    if (state === undefined || control.pending || state.quest_entry_pending != null ||
+        state.story_defeat_decline_pending != null || state.quest_party_edit_pending != null) return {};
     const generation = deletionPolicy("guard", control, null);
     const cleaned = JSON.parse(rustCore().clear_acknowledged_story_recovery(
       JSON.stringify(state), JSON.stringify(generation)));
@@ -275,10 +276,10 @@ export async function clearAcknowledgedStoryRecovery() {
     return cleaned.value === null ? {} : {state:cleaned.value};
   };
   const result = await boundary(async () => {
-    const needed = await offlineTransaction((state, control) => ({answer:cleanup(state, control).state !== undefined}));
-    if (needed) await withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    const needed = () => offlineTransaction((state, control) => ({answer:cleanup(state, control).state !== undefined}));
+    if (await needed()) await withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
       // The checkpoint or its write journal can still be needed for Quest recovery.
-      if (await hasActiveQuestCheckpoint()) return;
+      if (!await needed() || await hasActiveQuestCheckpoint()) return;
       await offlineTransaction(cleanup, true);
     });
   });
