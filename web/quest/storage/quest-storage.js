@@ -1,6 +1,7 @@
 import {boundary, digest, fail, ok, opfsDirectory} from "../../shared/io.js";
 
 import {rustCore} from "../../shared/rust-core.js";
+import {reportError} from "../../shared/error-log.js";
 
 import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, offlineTransaction, deletionPolicy, generation,
   guardedWrite} from "../../data/storage/offline-store.js";
@@ -523,6 +524,19 @@ class QuestStorage {
         await directory.removeEntry("quest.json");
         return ok(null);
       });
+      if (removed.ok && removed.value.ok && explicitlyDeclined && wave !== null) {
+        const cleared = await boundary(() => offlineTransaction((economy, control) => {
+          const epoch = deletionPolicy("guard", control, this.#generation);
+          const result = JSON.parse(rustCore().finish_offline_story_quest_return(
+            JSON.stringify(economy), JSON.stringify(epoch), JSON.stringify(expectedRunId), wave.quest_id));
+          if (!result.ok) throw new Error(result.error);
+          return result.value === null ? {} : {state:result.value};
+        }, true, {existingOnly:true}));
+        if (!cleared.ok) reportError("STORY_RETURN_RECOVERY_FAILED", {
+          component:"quest", operation:"clear_declined_story_return",
+          detail:{diagnostic:cleared.code ?? cleared.reason}, exception:cleared.exception,
+        });
+      }
       return removed.ok ? removed.value : removed;
     });
   }
