@@ -183,9 +183,10 @@ impl Catalog {
                 let id = quest_id.to_string();
                 let cleared = flags.contains_key(&format!("{id}.json"));
                 let received_icon = cleared || progress.first_reward_eligibility_lost;
-                let rewards = sources.quest_paths.get(&quest_id)
-                    .filter(|path| !failures.contains_key(path.as_str()))
-                    .and_then(|_| sources.rewards.get(&id));
+                let failure = sources.quest_paths.get(&quest_id)
+                    .and_then(|path| failures.get(path.as_str()).copied());
+                let definition_verified = failure.is_none() && sources.quest_waves.contains_key(&quest_id);
+                let rewards = if definition_verified { sources.rewards.get(&id) } else { None };
                 let first_rewards_available = !received_icon && rewards.is_some_and(|rows| !rows.is_empty());
                 let story_quest_unlocked = story_quest_unlock(sources, flags, quest_id);
                 let number = NormalQuestNumber::from_id(quest_id);
@@ -199,7 +200,7 @@ impl Catalog {
                     }));
                 (
                     key.clone(),
-                    json!({"quest_id":quest_id,"cleared":cleared,
+                    json!({"quest_id":quest_id,"cleared":cleared,"definition_verified":definition_verified,
                 "first_reward_received_icon":received_icon,"first_rewards_available":first_rewards_available,
                 "clear_rewards":rewards,"weekday_available":weekday_available,"stage_unlocked":stage_unlocked,
                 "story_quest_unlocked":story_quest_unlocked}),
