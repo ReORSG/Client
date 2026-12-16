@@ -109,7 +109,14 @@ pub(super) fn quest_route_issue(scene: &Value, routes: &Value) -> Result<Value, 
     match controls.external_mapping(rows.iter().map(|(key, id)| (key.as_str(), id)), |id| {
         id.as_u64().is_some_and(|id| u32::try_from(id).is_ok())
     }) {
-        Ok(_) => Ok(Value::Null),
+        Ok(resolved) => {
+            for name in resolved.keys() {
+                if scene["assets"]["ui"]["button"][*name]["transition"]["scene"] == "home" {
+                    return Ok(json!({"name":name,"reason":"transition_conflict"}));
+                }
+            }
+            Ok(Value::Null)
+        }
         Err(BindingError::MissingControl(name)) => Ok(json!({"name":name,"reason":"missing"})),
         Err(BindingError::AmbiguousControl(name)) => Ok(json!({"name":name,"reason":"ambiguous"})),
         Err(_) => Err("Invalid Quest route binding"),
