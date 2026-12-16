@@ -114,8 +114,7 @@ export class QuestRewardView {
     const left = await boundary(() => transition
       ? transition(["quest_select"]) : this.onAcknowledged());
     const outcome = left.ok ? left.value : left;
-    if (outcome.ok && outcome.value != null && !result.questCleanupError && !result.checkpointCleanupError)
-      await this.onReturned?.(result);
+    await this.#finishReturn(outcome, result);
     if (!current()) return outcome;
     if (outcome.ok) {
       if (!transition || outcome.value !== null) this.show(null);
@@ -138,8 +137,7 @@ export class QuestRewardView {
     this.button.disabled = this.home.disabled = true;
     const returned = await boundary(() => this.returnHome());
     const outcome = returned.ok ? returned.value : returned;
-    if (outcome.ok && outcome.value != null && !result.questCleanupError && !result.checkpointCleanupError)
-      await this.onReturned?.(result);
+    await this.#finishReturn(outcome, result);
     if (!current()) return;
     if (outcome.ok) this.show(null);
     else {
@@ -147,6 +145,16 @@ export class QuestRewardView {
         "報酬の確認は保存済みです。ホームに戻れませんでした。");
       this.button.disabled = this.home.disabled = false;
     }
+  }
+
+  async #finishReturn(outcome, result) {
+    if (!outcome.ok || outcome.value == null || result.questCleanupError || result.checkpointCleanupError ||
+        !this.onReturned) return;
+    const cleaned = await boundary(() => this.onReturned(result));
+    if (!cleaned.ok) reportError("STORY_RETURN_RECOVERY_FAILED", {
+      component:"quest", operation:"clear_acknowledged_story_return", exception:cleaned.exception,
+      detail:{quest_id:result.quest_id, run_id:result.quest_run_id},
+    });
   }
 
   refreshItems() {
