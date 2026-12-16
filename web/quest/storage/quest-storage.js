@@ -548,13 +548,14 @@ class QuestStorage {
         return {...fail("未完了のクエスト入場と撤退が競合しています。保存データは保持されています。"),
           diagnostic:"quest_entry_conflicts_with_story_decline"};
       const journal = pending.value;
-      const directory = await opfsDirectory([".cache"]);
+      const directory = await opfsDirectory([".cache"], true);
       const restored = await recoverCheckpointWrite(directory);
       if (!restored.ok) return restored;
-      const previous = await readCheckpointBytes(directory, checkpointName);
-      const observed = await digest(previous);
+      const previous = await optionalCheckpointBytes(directory, checkpointName);
+      const observed = previous === null ? null : await digest(previous);
       if (observed !== journal.snapshot_sha256) {
-        if (observed !== journal.previous_sha256) return fail("クエスト入場と直前の保存データが一致しません。");
+        if (observed !== null && observed !== journal.previous_sha256)
+          return fail("クエスト入場と直前の保存データが一致しません。");
         const saved = await writeCheckpoint(directory, journal.snapshot, () => ok(null), previous, null);
         if (!saved.ok) return saved;
       }
