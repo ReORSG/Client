@@ -61,6 +61,10 @@ async function saveQuestRetry(context, storage, identity, marker, current = () =
     }, active);
     if (!saved.ok) return saved;
     if (prepared?.text !== saved.value) return fail("再挑戦の保存データを確認できませんでした。");
+    if (!active()) return {
+      ...fail(marker !== context.readMarker() ? QUEST_DATA_CHANGED : "クエストの再挑戦操作が更新されました。"),
+      code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED", savedWaveIndex:prepared.wave.wave_index(),
+    };
     return ok(prepared.wave);
   });
   const result = attempt.ok ? attempt.value : attempt;

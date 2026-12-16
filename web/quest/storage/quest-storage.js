@@ -512,6 +512,9 @@ class QuestStorage {
   }
   retryCheckpoint(identity, capacity, validate, current = () => true) {
     const expired = () => fail("クエストの再挑戦操作が更新されました。");
+    const completed = snapshot => current() ? ok(snapshot) : {
+      ...expired(), code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED", savedWaveIndex:identity.wave_index,
+    };
     return this.#exclusive(async () => {
       if (!current()) return expired();
       const pending = await transaction(state => reduce(state, "pendingQuestEntry", identity), "readonly");
@@ -524,7 +527,7 @@ class QuestStorage {
         if (!current()) return {...expired(), paidContinuePending:true};
         const saved = await this.#recoverEntry();
         if (!saved.ok) return {...saved, exception:saved.exception, paidContinuePending:true};
-        return current() ? ok(snapshot) : expired();
+        return completed(snapshot);
       }
       const directory = await opfsDirectory([".cache"]);
       const restored = await recoverCheckpointWrite(directory);
@@ -546,7 +549,7 @@ class QuestStorage {
       if (!committed.ok) return committed;
       const saved = await this.#recoverEntry();
       if (!saved.ok) return {...saved, exception:saved.exception, paidContinuePending:true};
-      return current() ? ok(next.value.snapshot) : expired();
+      return completed(next.value.snapshot);
     });
   }
   async #recoverEntry() {
