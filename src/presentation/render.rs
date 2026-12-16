@@ -352,9 +352,10 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
         "hitPath" => hit_path(a),
         "wheel" => wheel(a),
         "size" => {
-            // Physical canvas extent = nearest integer(CSS extent * device pixel ratio).
-            let dpr = n(&a[2])?;
-            Ok(json!({"width":(n(&a[0])?*dpr+0.5).floor(),"height":(n(&a[1])?*dpr+0.5).floor()}))
+            let surface = Surface::from_css([n(&a[0])?, n(&a[1])?], n(&a[2])?)
+                .ok_or("Invalid canvas size")?;
+            let [width, height] = surface.framebuffer;
+            Ok(json!({"width":width,"height":height}))
         }
         _ => Err("Unknown render operation"),
     }
