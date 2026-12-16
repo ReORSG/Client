@@ -26,9 +26,10 @@
 | 肩書・BGMの追加採用 | 肩書を採用する場合の合成Character IDと配布辞書の対応、複数BGMから曲を明示選択する場合の登録名と切替条件のみ、追加判断が必要です。 [仕様の残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
 | ストーリー閲覧 | 出撃確定後の未読閲覧、終了・スキップ後の戦闘移行、中断時の先頭再開は確定済みです。既読の保存処理は存在します。起動ページ `AdvRedirectPage.html` の実HTML/JSに基づく `AdvPlayPagexxxxxx.html` へのローカル解決には、取込対象を増やさずに遷移先を供給できるかを利用者提供素材で照合する必要があります。照合が済むまで当該閲覧の起動・隔離・オフライン再生は未検証です。 [Client正本](../../Specifications/design/client/client.md#ストーリー閲覧) [IMP-09](../../Specifications/design/programming/undecided.md) |
 | Quest 分類・挑戦条件 | ストーリー4系列と通常Questの7桁IDの採番、端末タイムゾーンによる曜日判定、グランとチャレンジの同属性直前クリア判定、チャレンジの新規戦闘準備時の編成属性検証を実装しました。鍵を必要とする出撃は正式ItemIDとMasterでの解決契約の確認待ちです。クー館の個別QuestID割当は策定待ちで、残り時間の位置は実Scene照合待ちです。鍵の具体的入手経路は現行版では未採用です。騎士伝は保留対象です。 [Quest正本](../../Specifications/specification/game/quest.md) [QUEST-01](../../Specifications/design/programming/offline_remaining_issues.md) |
-| ストーリー全開放 | 閲覧解放状態と初回報酬資格の不可逆な失効を同じIndexedDB経済Transactionで確定する規則は確定済みです。既受領報酬は回収せず、全進行初期化で閲覧解放設定だけを戻します。ローカル保存正本はフィールド名・値域の詳細を閉じた保存契約に委ねていますが、現行の経済正本には該当フィールドがありません。既存レコードに証跡がない場合を既定値で補完すると不可逆制限が解除され得るため、正式なフィールドと既存レコードの復旧・移行条件の確認が必要です。影響は全開放の設定保存、ストーリー固有初回報酬、全Questの固定初回クリア報酬、全進行初期化です。 [ローカル保存正本](../../Specifications/design/client/local_asset_storage.md#所持モードストーリー全開放の永続管理) [STORY-03](../../Specifications/design/programming/offline_remaining_issues.md) |
 
 ## 本番データまたは受入資料で確認する事項
+
+ストーリー全開放は `story_unlock_all` と `first_reward_eligibility_lost` を経済正本の同一Transactionに保存します。全進行初期化で閲覧設定を戻しても資格失効は保持し、証跡が欠落した既存レコードは既定値で補完しません。全Questの固定初回クリア報酬はこの資格を参照します。固定素材を用いた閲覧から戦闘クリアまでの動作確認が残っています。 [ローカル保存正本](../../Specifications/design/client/local_asset_storage.md#所持モードストーリー全開放の永続管理) [STORY-03](../../Specifications/design/programming/offline_remaining_issues.md)
 
 Scene v2 のトグル表示とスライスを含む、実素材でのブラウザー描画・実機タップの照合が残っています。 [Scene JSON](../../Specifications/design/client/scene_json_schema.md)
 
