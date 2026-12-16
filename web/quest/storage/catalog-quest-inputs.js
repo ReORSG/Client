@@ -9,24 +9,27 @@ export async function verifyCatalogQuestCheckpoint(wasm, readCatalog, rememberWa
   {restore = false, current = () => true, beforeRestore} = {}) {
   const {marker, core} = readCatalog();
   if (!marker) return {...fail("再開に必要な検証済みゲームデータがありません。"), kind: "missing"};
+  const catalogCurrent = () => readCatalog().marker === marker;
+  const expired = () => verificationUnavailable(fail("クエストの再開操作が更新されました。"));
   const verified = await boundary(async () => {
+    if (!current()) return expired();
     const manifest = await readVerifiedCatalogManifest(marker, "checkpoint_manifest_missing");
-    if (!current()) return fail("クエストの再開操作が更新されました。");
-    if (readCatalog().marker !== marker) return verificationUnavailable(fail(QUEST_DATA_CHANGED));
+    if (!catalogCurrent()) return verificationUnavailable(fail(QUEST_DATA_CHANGED));
+    if (!current()) return expired();
     if (!manifest.ok) return manifest;
     const plan = JSON.parse(core.quest_checkpoint_inputs(checkpoint, DECODER.decode(manifest.value)));
     if (!plan.ok) return plan;
     if (plan.value.blocked) return {...plan.value.blocked, dataType:"game_assets"};
-    const input = await readCatalogQuestInputs(wasm, marker, plan.value, {resume: true, current});
-    if (!current()) return fail("クエストの再開操作が更新されました。");
+    const input = await readCatalogQuestInputs(wasm, marker, plan.value, {resume:true, current:() => current() && catalogCurrent()});
+    if (!catalogCurrent()) return verificationUnavailable(fail(QUEST_DATA_CHANGED));
+    if (!current()) return expired();
     if (!input.ok) return input;
     const {quest} = input.value;
-    if (readCatalog().marker !== marker) return verificationUnavailable(fail(QUEST_DATA_CHANGED));
     if (restore) {
       if (beforeRestore) {
         const capacity = await beforeRestore(plan.value.quest_id, plan.value.party);
-        if (!current()) return fail("クエストの再開操作が更新されました。");
-        if (readCatalog().marker !== marker) return verificationUnavailable(fail(QUEST_DATA_CHANGED));
+        if (!catalogCurrent()) return verificationUnavailable(fail(QUEST_DATA_CHANGED));
+        if (!current()) return expired();
         if (!capacity.ok) return capacity;
       }
       const wave = core.restore_quest_wave(checkpoint, quest);
