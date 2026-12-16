@@ -1,12 +1,13 @@
 import {boundary, digest, fail, ok, opfsDirectory} from "../../shared/io.js";
 
 import {rustCore} from "../../shared/rust-core.js";
+import {assetHash} from "../../data/storage/asset-blob.js";
 
 import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, offlineTransaction, deletionPolicy, generation,
   guardedWrite} from "../../data/storage/offline-store.js";
 
 import {checkpointDecoder, checkpointName, checkpointWriteJournal, checkpointRecoveryFailure,
-  optionalCheckpointBytes, readCheckpointBytes, readCheckpointText, recoverCheckpointWrite,
+  optionalCheckpointBytes, readBoundedCheckpointBytes, readCheckpointBytes, readCheckpointText, recoverCheckpointWrite,
   writeCheckpoint} from "./checkpoint-files.js";
 
 import {acquireQuestRunLock} from "./quest-run-lock.js";
@@ -379,7 +380,15 @@ class QuestStorage {
       if (!opened.value.ok) return opened.value;
       if (!opened.value.value) return ok({kind:"home"});
       const {directory, handle} = opened.value.value;
-      const read = await boundary(async () => (await handle.getFile()).arrayBuffer());
+      const openedFile = await boundary(() => handle.getFile());
+      if (!openedFile.ok) return checkpointRecoveryFailure(openedFile, "read_checkpoint");
+      const file = openedFile.value;
+      const read = await boundary(() => readBoundedCheckpointBytes(file));
+      if (read.code === "QUEST_CHECKPOINT_SIZE_LIMIT") {
+        const hashed = await boundary(() => assetHash(file));
+        return hashed.ok ? {...read, kind:"corrupt", checkpointDigest:hashed.value}
+          : checkpointRecoveryFailure(hashed, "hash_oversized_checkpoint");
+      }
       if (!read.ok) return checkpointRecoveryFailure(read, "read_checkpoint");
       const bytes = read.value;
       let text;
@@ -567,14 +576,14 @@ class QuestStorage {
       if (entry.value !== null) return fail("先に未完了のクエスト入場を復旧してください。");
       const directory = await opfsDirectory([".cache"]);
       const handle = await directory.getFileHandle("quest.json");
-      const bytes = await (await handle.getFile()).arrayBuffer();
-      if (typeof expectedDigest !== "string" || await digest(bytes) !== expectedDigest)
+      const file = await handle.getFile();
+      if (typeof expectedDigest !== "string" || await assetHash(file) !== expectedDigest)
         return fail("保存データが更新されました。再試行して確認してください。");
       let defeat;
       if (expectedKind !== undefined) {
         if (!["resume_confirmation", "defeat_confirmation"].includes(expectedKind))
           return fail("この保存状態では再開データを削除できません。");
-        const recovery = reduce(state.value, "recovery", checkpointDecoder.decode(bytes));
+        const recovery = reduce(state.value, "recovery", await readCheckpointText(file));
         if (!recovery.ok || recovery.value.kind !== expectedKind)
           return fail("保存データが更新されました。再試行して確認してください。");
         if (expectedKind === "defeat_confirmation") defeat = recovery.value.result;

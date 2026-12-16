@@ -57,10 +57,11 @@ function requireCheckpointSize(size) {
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) throw new Error(limit.error);
   if (size > limit.value)
-    throw new Error("クエストの再開データがサイズ上限を超えています。保存データは保持されます。");
+    throw Object.assign(new Error("クエストの再開データがサイズ上限を超えています。保存データは保持されます。"),
+      {supportCode:"QUEST_CHECKPOINT_SIZE_LIMIT"});
 }
 
-async function readBoundedCheckpointBytes(file) {
+export async function readBoundedCheckpointBytes(file) {
   requireCheckpointSize(file.size);
   return new Uint8Array(await file.arrayBuffer());
 }
