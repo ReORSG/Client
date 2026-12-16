@@ -4,13 +4,19 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 const INVALID_ENTRY: &str = "クエスト入場記録が不正です。保存データは保持されています。";
-const CONTINUE_ITEM_ID: u32 = 1;
+pub(super) const CONTINUE_ITEM_ID: u32 = 1;
 const CONTINUE_ITEM_COST: u64 = 1;
 const MILLISECONDS_PER_SECOND: u64 = 1000;
 const INVALID_KUU_ACCESS: &str = "クー館の有効期間の保存形式が不正です。";
 
 fn continue_costs() -> Value {
     json!([{"item_id":CONTINUE_ITEM_ID,"count":CONTINUE_ITEM_COST}])
+}
+
+pub(super) fn continue_quote(state: &Value) -> Result<Value, &'static str> {
+    let balance = integer(&state["balances"][CONTINUE_ITEM_ID.to_string()])
+        .ok_or("聖王石の残高を確認できません。")?;
+    Ok(json!({"balance":balance,"cost":CONTINUE_ITEM_COST}))
 }
 
 fn digest(text: &str) -> String {

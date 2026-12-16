@@ -130,6 +130,10 @@ export function acquireQuestSelectionLease() {
   });
 }
 
+export function readQuestContinueQuote() {
+  return offlineTransaction(state => ({answer:reduce(state, "questContinueQuote")}), false, {existingOnly:true});
+}
+
 export async function readQuestRecovery() {
   const existing = await boundary(() => offlineTransaction(state => ({answer: state !== undefined})));
   if (!existing.ok) return existing;

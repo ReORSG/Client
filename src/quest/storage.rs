@@ -398,7 +398,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
     if journal.is_some()
         && !matches!(
             operation,
-            "pendingReward" | "pendingQuestEntry" | "finishQuestEntry"
+            "pendingReward" | "pendingQuestEntry" | "finishQuestEntry" | "questContinueQuote"
         )
     {
         return Err("未完了のクエスト入場を復旧してください。".into());
@@ -429,10 +429,12 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             state["next_run_id"] = json!(id + 1);
             json!(id)
         }
+        "questContinueQuote" => entry::continue_quote(&state)?,
         "retryCheckpoint" | "commitRetryCheckpoint" => {
             let (journal, balance, revision) = entry::prepare_continue(&state, &a[0], &a[1])?;
+            let currency = entry::CONTINUE_ITEM_ID.to_string();
             let mut after_cost = state.clone();
-            after_cost["balances"]["1"] = json!(balance);
+            after_cost["balances"][&currency] = json!(balance);
             after_cost["offline_balance_revision"] = json!(revision);
             if let Some(failure) = reward_capacity::reward_capacity_failure(&after_cost, &a[2])? {
                 return Ok(json!({"capacity_failure":failure}));
@@ -441,7 +443,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
                 if a[3] != journal {
                     return Err("コンティニューの確認内容が変わりました。".into());
                 }
-                state["balances"]["1"] = json!(balance);
+                state["balances"][&currency] = json!(balance);
                 state["offline_balance_revision"] = json!(revision);
                 state["next_run_id"] = json!(journal["new_run_id"].as_u64().unwrap() + 1);
                 state["quest_entry_pending"] = journal.clone();

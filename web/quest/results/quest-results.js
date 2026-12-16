@@ -1,6 +1,6 @@
 import {boundary, fail, ok} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
-import {offlineTransaction} from "../../data/storage/offline-store.js";
+import {readQuestContinueQuote} from "../storage/quest-storage.js";
 import {waitForQuestAdmissionStage} from "../admission/quest-admission-loading.js";
 import {QuestDefeatView} from "./quest-defeat-view.js";
 import {QuestRewardView} from "./quest-reward-view.js";
@@ -52,14 +52,11 @@ export function installQuestResults(runtime, {enterQuestScene, questSceneTransit
         scene?.scene === "quest_battle" && battle?.hasSavedResult("defeat");
       if (!current())
         return fail("確定済みの敗北結果を確認できません。");
-      const balance = await boundary(() => offlineTransaction(state => ({
-        answer:state?.balances?.[1],
-      }), false, {existingOnly:true}));
+      const quote = await boundary(readQuestContinueQuote);
       if (!current()) return fail("確定済みの敗北結果を確認できません。");
-      if (!balance.ok) return balance;
-      if (!Number.isSafeInteger(balance.value) || balance.value < 0)
-        return fail("聖王石の残高を確認できません。");
-      defeatView.show(choices, balance.value);
+      if (!quote.ok) return quote;
+      if (!quote.value.ok) return quote.value;
+      defeatView.show(choices, quote.value.value);
       return ok(null);
     },
     async clear(reward, recoveryCurrent) {

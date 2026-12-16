@@ -1,8 +1,6 @@
 import {boundary, fail} from "../../shared/io.js";
 import {storageError} from "../../shared/user-error.js";
 
-const CONTINUE_SAINT_STONE_COST = 1;
-
 export class QuestDefeatView {
   #choice = null;
   #busy = false;
@@ -21,16 +19,15 @@ export class QuestDefeatView {
     this.decline.onclick = () => this.close();
   }
 
-  show(choices, balance) {
+  show(choices, quote) {
     this.#choice = choices;
     this.#busy = false;
     this.#deleted = false;
     this.#paidContinuePending = false;
-    this.#insufficient = choices !== null && balance < CONTINUE_SAINT_STONE_COST;
+    this.#insufficient = choices !== null && quote != null && quote.balance < quote.cost;
     this.panel.hidden = choices === null;
-    const cost = `聖王石（所持 ${balance} 個、必要 ${CONTINUE_SAINT_STONE_COST} 個）`;
-    this.status.textContent = balance === undefined ? "" :
-      this.#insufficient ? `${cost}が不足しています。` : cost;
+    const cost = quote ? `聖王石（所持 ${quote.balance} 個、必要 ${quote.cost} 個）` : "";
+    this.status.textContent = this.#insufficient ? `${cost}が不足しています。` : cost;
     this.decline.disabled = false;
     this.retry.disabled = this.#insufficient;
   }
