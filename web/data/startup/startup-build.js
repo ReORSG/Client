@@ -9,6 +9,11 @@ import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js"
 
 let validateDistributionSources;
 
+function changedServiceWorker() {
+  return {...fail("起動中にService Workerが切り替わりました。ページを開き直してください。"),
+    startupCode:"CLIENT_BUILD_MISMATCH", diagnostic:"service_worker_controller_changed"};
+}
+
 export async function prepareStartupBuild(initializeLocalSettings, signal) {
   if (!window.isSecureContext || !navigator.storage?.getDirectory || !navigator.serviceWorker)
     return {...fail("Missing secure context, local file storage or Service Worker support"),
@@ -26,8 +31,7 @@ export async function prepareStartupBuild(initializeLocalSettings, signal) {
   });
   signal?.throwIfAborted();
   if (startupBuild.value.controller !== navigator.serviceWorker.controller)
-    return {...fail("起動中にService Workerが切り替わりました。ページを開き直してください。"),
-      startupCode:"CLIENT_BUILD_MISMATCH", diagnostic:"service_worker_controller_changed"};
+    return changedServiceWorker();
   if (!wasmAttempt.ok) return {...wasmAttempt,
     exception:wasmAttempt.exception, logContext:{stage:"initialize_wasm", path:"pkg/reorsg_client.js"},
     startupCode: "WASM_INITIALIZE_FAILED",
@@ -60,5 +64,7 @@ export async function prepareStartupBuild(initializeLocalSettings, signal) {
     startupMessage:"使用中の素材辞書の参照情報を確認できませんでした。",
     logContext:{stage:"sync_active_dictionary_pointer", path:ACTIVE_DICTIONARY_PATH},
   };
+  if (startupBuild.value.controller !== navigator.serviceWorker.controller)
+    return changedServiceWorker();
   return ok({wasm, pageId, versioned, interrupted:startupBuild.value.interrupted, validateDistributionSources});
 }
