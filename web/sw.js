@@ -1194,11 +1194,17 @@ function interruptedTrial(state, pending, diagnostic, path) {
 
 async function superviseTrial({trialId, expiresAt}) {
   const expired = await new Promise(resolve => {
-    const timer = setTimeout(() => resolve(true), Math.max(0, Math.ceil(expiresAt - trialClock())));
+    let timer;
+    const checkDeadline = () => {
+      const remaining = expiresAt - trialClock();
+      if (remaining <= 0) resolve(true);
+      else timer = setTimeout(checkDeadline, Math.ceil(remaining));
+    };
     trialWatchdogs.set(trialId, () => {
       clearTimeout(timer);
       resolve(false);
     });
+    checkDeadline();
   });
   trialWatchdogs.delete(trialId);
   if (!expired) return;
