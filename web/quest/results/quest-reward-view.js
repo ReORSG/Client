@@ -82,7 +82,8 @@ export class QuestRewardView {
         }
         if (outcome.ok) {
           acknowledged = true;
-          this.#result = {...result, questCleanupError:outcome.value?.questCleanupError,
+          this.#result = {...result, ...outcome.value, return_context:outcome.value?.return_context,
+            questCleanupError:outcome.value?.questCleanupError,
             checkpointCleanupError:outcome.value?.checkpointCleanupError};
           if (outcome.value?.questCleanupError) {
             this.status.textContent = "報酬の確認は保存済みです。保存処理の終了を確認できませんでした。";
