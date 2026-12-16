@@ -76,6 +76,8 @@ export function createStartupManifestRequest() {
       })).then(result => {
         checkDeadline();
         const cached = result.ok && result.value.headers.has("X-ReORSG-Manifest-SHA256");
+        if (result.ok && (controller.signal.aborted || cached))
+          void result.value.body?.cancel().catch(() => {});
         finish(result.ok && !cached ? "response" : "failed");
         return result;
       });

@@ -85,12 +85,17 @@ export async function fetchBytes(path, {
       : updateRevision ? {"X-ReORSG-Update-Revision":updateRevision}
       : networkOnly ? {"X-ReORSG-Redownload":"1"} : {}})));
   if (!response.ok) return Object.assign(response, {kind:"network", path});
-  if (updateManifest && response.value.headers.has("X-ReORSG-Manifest-SHA256"))
+  if (updateManifest && response.value.headers.has("X-ReORSG-Manifest-SHA256")) {
+    void response.value.body?.cancel().catch(() => {});
     return {...fail("更新確認にはネットワークから取得した配布目録が必要です。"),
       diagnostic:"legacy_service_worker_response", path};
+  }
   const httpStatus = response.value.status;
-  if (!response.value.ok) return {...fail("配布データを取得できません: " + path),
-    kind:httpStatus === 404 ? "missing" : "network", path, httpStatus};
+  if (!response.value.ok) {
+    void response.value.body?.cancel().catch(() => {});
+    return {...fail("配布データを取得できません: " + path),
+      kind:httpStatus === 404 ? "missing" : "network", path, httpStatus};
+  }
   const bytes = await boundary(() => limit === null
     ? response.value.arrayBuffer().then(bytes => {
       signal?.throwIfAborted();
