@@ -306,6 +306,7 @@ function bootstrapPreparationFailure(prepared) {
     fixed_build_unavailable:"使用中の Build の固定配布が終了しているため、この世代は修復できません。",
     replacement_build_unavailable:"使用中の Build は修復できません。最新候補の配布目録も確認できませんでした。",
     fixed_build_manifest_conflict:"固定世代の目録が、照合元の目録の SHA-256 と一致しません。",
+    manifest_cache_write_unverified:"起動用の配布目録が正しく保存されたことを確認できませんでした。再試行してください。",
     published_build_manifest_request_failed:"公開中の配布目録を取得できませんでした。時間をおいて再試行してください。",
     fixed_build_manifest_request_failed:"固定世代の配布目録を取得できませんでした。時間をおいて再試行してください。",
     invalid_json:"配布目録をJSONとして読み込めませんでした。",

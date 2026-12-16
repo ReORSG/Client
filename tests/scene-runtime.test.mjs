@@ -1354,6 +1354,7 @@ test("Bootstrap checks a pinned replacement only when the active Build is no lon
   const active = {id:oldId,manifestHash:sha256(old)};
   const requests = [];
   const cached = [];
+  const cachedResponses = new Map();
   let state = {active};
   let oldStatus = 410;
   let oldBody = old;
@@ -1365,7 +1366,14 @@ test("Bootstrap checks a pinned replacement only when the active Build is no lon
       reorsgClientBuildState:async () => state,
       addEventListener:(type,handler) => handlers.set(type,handler)},
     URL,Response,TextDecoder,TextEncoder,Uint8Array,AbortController,crypto:webcrypto,
-    caches:{open:async name => ({async put(url,response) { cached.push([name,url,await response.text()]); }})},
+    caches:{open:async name => ({
+      match:async url => cachedResponses.get(name)?.get(url)?.clone(),
+      async put(url,response) {
+        if (!cachedResponses.has(name)) cachedResponses.set(name, new Map());
+        cachedResponses.get(name).set(url, response.clone());
+        cached.push([name,url,await response.text()]);
+      },
+    })},
     fetch:async url => {
       const path = String(url).slice(scope.length);
       requests.push(path);

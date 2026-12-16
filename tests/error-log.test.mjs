@@ -893,6 +893,7 @@ test("Bootstrap repair prepares only the persisted fixed Build with its recorded
   let published = raw;
   const requested = [];
   const stored = [];
+  const entries = new Map();
   const context = createContext({
     URL, Response, TextDecoder, TextEncoder, crypto:globalThis.crypto,
     self:{location:new URL("sw.js", root), registration:{scope:root}, addEventListener(){},
@@ -902,8 +903,10 @@ test("Bootstrap repair prepares only the persisted fixed Build with its recorded
       return new Response(published);
     },
     caches:{has:async name => name === "legacy", open:async name => ({
-      match:async () => name === "legacy" ? new Response(legacy) : undefined,
+      match:async url => name === "legacy" ? new Response(legacy) : entries.get(name)?.get(url)?.clone(),
       put:async (url, response) => {
+      if (!entries.has(name)) entries.set(name, new Map());
+      entries.get(name).set(url, response.clone());
       stored.push({name, url, body:await response.text()});
     }})},
   });

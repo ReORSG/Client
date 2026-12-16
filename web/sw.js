@@ -599,10 +599,7 @@ async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare", 
   }
   if (!release.raw) return release;
   signal?.throwIfAborted();
-  const cache = await caches.open(UPDATE_PREFIX + release.hash);
-  await cache.put(manifestUrl().href, new Response(release.raw, {
-    headers:{"Content-Type":"application/json", "X-ReORSG-Manifest-SHA256":release.hash},
-  }));
+  await cacheBootstrapManifest(release.hash, release.raw);
   if (!matchesBootstrapRecoveryBuild(await self.reorsgClientBuildState(), state.active))
     return {ok:false, reason:"active_build_changed"};
   signal?.throwIfAborted();
@@ -627,7 +624,7 @@ async function prepareInitialBootstrapInstall(clientId, signal, onManifestBounda
     const release = await fixedBootstrapRelease(signal, () => onManifestBoundary?.("headers"));
     signal?.throwIfAborted();
     const stage = {phase:"staged", id:release.manifest.client_build_id, manifestHash:release.hash};
-    await cacheInitialManifest(stage, release.raw);
+    await cacheBootstrapManifest(stage.manifestHash, release.raw);
     state = await self.reorsgClientBuildState(current => {
       signal?.throwIfAborted();
       if (available(current) && current.initialStage?.phase === "selecting")
@@ -647,7 +644,7 @@ async function prepareInitialBootstrapInstall(clientId, signal, onManifestBounda
     const fixed = await fixedActiveBootstrapRelease(stage, signal);
     if (!fixed.raw) return fixed;
     signal?.throwIfAborted();
-    await cacheInitialManifest(stage, fixed.raw);
+    await cacheBootstrapManifest(stage.manifestHash, fixed.raw);
   } else {
     await validateBootstrapManifestIdentity(manifest, `builds/${id}/${MANIFEST}`, undefined, {
       stage:"validate_manifest_schema", source:"cache", expected_sha256:hash,
@@ -659,11 +656,14 @@ async function prepareInitialBootstrapInstall(clientId, signal, onManifestBounda
   return {ok:true, id, hash};
 }
 
-async function cacheInitialManifest({manifestHash}, raw) {
+async function cacheBootstrapManifest(manifestHash, raw) {
   const cache = await caches.open(UPDATE_PREFIX + manifestHash);
   await cache.put(manifestUrl().href, new Response(raw, {headers:{
     "Content-Type":"application/json", "X-ReORSG-Manifest-SHA256":manifestHash,
   }}));
+  if (!await cachedManifest(cache, manifestHash))
+    throw bootstrapManifestFailure("manifest_cache_write_unverified", MANIFEST, undefined,
+      {stage:"verify_cached_manifest", expected_sha256:manifestHash});
 }
 
 async function fixedActiveBootstrapRelease({id, manifestHash:hash}, signal) {
