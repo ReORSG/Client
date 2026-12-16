@@ -112,9 +112,9 @@ export async function questBlocksDataSwitch() {
   if (await hasQuestCheckpoint()) return true;
   return offlineTransaction(state => {
     if (state === undefined) return {answer: false};
-    const pending = reduce(structuredClone(state), "pendingReward");
+    const pending = reduce(structuredClone(state), "questRecoveryPrecedesStory");
     if (!pending.ok) throw new Error(pending.error);
-    return {answer: pending.value !== null};
+    return {answer: pending.value};
   });
 }
 
