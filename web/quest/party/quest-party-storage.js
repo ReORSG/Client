@@ -119,6 +119,7 @@ export class QuestPartyStorage {
   }
 
   async saveCollection(parties, expectedRevision, replacementToken = null, editToken = null) {
+    if (this.#projectPlacement) return fail("現在の編成形式に対応した編集保存を利用できません。元の編成は保持されます。");
     if (!this.#validateCollectionChanges || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0 ||
         expectedRevision >= Number.MAX_SAFE_INTEGER) return fail("編成Revisionが不正です。");
     const replacement = this.#replacement;
@@ -156,6 +157,7 @@ export class QuestPartyStorage {
   }
 
   async beginEdit() {
+    if (this.#projectPlacement) return fail("現在の編成形式に対応した編集画面を利用できません。元の編成は保持されます。");
     if (this.#validateCollection) {
       const token = Symbol();
       const catalog = this.#catalogRevision();
@@ -216,6 +218,7 @@ export class QuestPartyStorage {
   }
 
   async beginUnsupportedPartyEdit() {
+    if (this.#projectPlacement) return fail("現在の編成形式での再編集を利用できません。元の編成は保持されます。");
     const token = Symbol();
     this.#replacement = {token};
     const result = await boundary(async () => {
