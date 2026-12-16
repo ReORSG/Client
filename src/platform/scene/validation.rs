@@ -1,6 +1,6 @@
 use crate::platform::response;
 use crate::ui::scene::ParsedTransition;
-use scene_logic::transition::RouteError;
+use scene_logic::transition::{RouteError, RouteEvaluation, RouteStep};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
@@ -57,46 +57,36 @@ pub fn resolve_transition(text: &str, condition_values: &str) -> String {
 
 #[wasm_bindgen]
 pub struct SceneRouteEvaluation {
-    definition: Result<Value, String>,
-    conditions: BTreeMap<String, bool>,
-    awaiting: Option<String>,
+    evaluation: Result<RouteEvaluation, String>,
 }
 
 #[wasm_bindgen]
 impl SceneRouteEvaluation {
     #[wasm_bindgen(constructor)]
     pub fn new(text: &str) -> Self {
-        Self {
-            definition: crate::serialization::json::parse(text),
-            conditions: BTreeMap::new(),
-            awaiting: None,
-        }
+        let evaluation = crate::serialization::json::parse(text).and_then(|definition| {
+            ParsedTransition::parse(&definition)
+                .map(|definition| definition.binding().evaluation())
+                .map_err(str::to_owned)
+        });
+        Self { evaluation }
     }
 
     pub fn step(&mut self) -> String {
-        let result = (|| {
-            let value = self.definition.as_ref().map_err(String::as_str)?;
-            let binding = ParsedTransition::parse(value)?;
-            match binding
-                .binding()
-                .resolve(|name| self.conditions.get(name).copied())
-            {
-                Ok(destination) => Ok(json!(destination.map(|name| name.as_str()))),
-                Err(RouteError::UnboundCondition(name)) => {
-                    self.awaiting = Some(name.to_owned());
-                    Ok(json!({"condition":name}))
-                }
-                Err(_) => Err("invalid conditional route"),
-            }
-        })();
-        response(result.map_err(str::to_owned))
+        response(
+            self.evaluation
+                .as_mut()
+                .map(|evaluation| match evaluation.step() {
+                    RouteStep::Condition(name) => json!({"condition":name}),
+                    RouteStep::Complete(destination) => json!(destination),
+                })
+                .map_err(|error| error.clone()),
+        )
     }
 
     pub fn submit(&mut self, condition: &str, value: bool) -> bool {
-        let Some(name) = self.awaiting.take_if(|name| name == condition) else {
-            return false;
-        };
-        self.conditions.insert(name, value);
-        true
+        self.evaluation
+            .as_mut()
+            .is_ok_and(|evaluation| evaluation.submit_for(condition, value))
     }
 }
