@@ -361,8 +361,9 @@ class QuestStorage {
       if (!entry.ok) return entry;
       if (state.value.quest_entry_pending != null) state.value.quest_entry_pending = null;
       if (state.value.story_defeat_decline_pending != null) {
-        const declined = await this.#recoverStoryDefeatDecline(state.value);
-        if (!declined.ok) return declined;
+        const attempt = await boundary(() => this.#recoverStoryDefeatDecline(state.value));
+        const declined = attempt.ok ? attempt.value : attempt;
+        if (!declined.ok) return Object.assign(declined, {code:"STORY_DEFEAT_DECLINE_RECOVERY_REQUIRED"});
       }
       const opened = await boundary(async () => {
         try {

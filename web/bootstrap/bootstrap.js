@@ -757,6 +757,9 @@ async function showQuestRecovery(recovery, autoReceive = true) {
     } else if (inspected.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED") {
       retryNotice = ["中断したクエスト保存を確認できませんでした。保存データを保持しています。",
         "クエスト保存の復旧を再試行"];
+    } else if (inspected.code === "STORY_DEFEAT_DECLINE_RECOVERY_REQUIRED") {
+      retryNotice = ["中断したクエスト撤退を確認できませんでした。保存データを保持しています。",
+        "クエスト撤退の復旧を再試行"];
     } else if (inspected.storyQuestUnverified) {
       retryNotice = ["復旧対象のクエストを確認できませんでした。保存データを保持しています。",
         "クエストの確認を再試行"];
