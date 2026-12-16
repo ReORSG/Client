@@ -5,6 +5,7 @@ mod catalog_validation;
 mod display_models;
 mod import_index;
 mod offline_economy;
+mod party_equipment;
 mod quest_wave;
 mod static_sources;
 

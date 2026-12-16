@@ -376,6 +376,7 @@ pub(crate) mod gacha_storage;
 pub(crate) use gacha_storage::error_code as gacha_error_code;
 mod metadata;
 pub mod party;
+pub mod party_equipment;
 pub mod party_storage;
 pub mod placement;
 pub mod progress;

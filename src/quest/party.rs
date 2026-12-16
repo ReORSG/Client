@@ -8,7 +8,7 @@ const SAVED_COLLECTION_SCHEMA: u64 = 5;
 const MAX_SAVED_PARTIES: usize = 8;
 pub const MAX_REVISION: u64 = MAX_SAFE_INTEGER;
 pub(crate) const UNSUPPORTED_SCHEMA: &str = "unsupported Quest party schema";
-const SLOT_COUNT: usize = 2;
+pub(super) const SLOT_COUNT: usize = 2;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -304,24 +304,28 @@ fn validate_members(
         if !formation.positions.contains_key(&member.position_no) {
             return Err("unoccupied Quest Formation position".into());
         }
-        let mut groups = [None; SLOT_COUNT];
-        for (slot, id) in member
-            .ability_ids
-            .iter()
-            .enumerate()
-            .filter(|(_, id)| **id != 0)
-        {
-            let ability = sources.abilities.get(id).ok_or("unknown Quest Ability")?;
-            let invalid = "invalid Quest Ability attribute or duplicate effect";
-            if !ability.allowed_attributes.contains(&character.attribute) {
-                return Err(invalid.into());
-            }
-            let group = Some(effect_group(ability)?);
-            if groups[..slot].contains(&group) {
-                return Err(invalid.into());
-            }
-            groups[slot] = group;
+        validate_abilities(character.attribute, &member.ability_ids, sources)?;
+    }
+    Ok(())
+}
+
+pub(super) fn validate_abilities(
+    attribute: u8,
+    abilities: &[u32; SLOT_COUNT],
+    sources: &crate::assets::game_assets::Sources,
+) -> Result<(), String> {
+    let mut groups = [None; SLOT_COUNT];
+    for (slot, id) in abilities.iter().enumerate().filter(|(_, id)| **id != 0) {
+        let ability = sources.abilities.get(id).ok_or("unknown Quest Ability")?;
+        let invalid = "invalid Quest Ability attribute or duplicate effect";
+        if !ability.allowed_attributes.contains(&attribute) {
+            return Err(invalid.into());
         }
+        let group = Some(effect_group(ability)?);
+        if groups[..slot].contains(&group) {
+            return Err(invalid.into());
+        }
+        groups[slot] = group;
     }
     Ok(())
 }

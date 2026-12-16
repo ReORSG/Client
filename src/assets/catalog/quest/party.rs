@@ -103,6 +103,27 @@ impl Catalog {
         serde_json::to_value(proposed).map_err(|error| error.to_string())
     }
 
+    pub fn prepare_quest_placement_and_equipment(
+        &self,
+        previous: &str,
+        proposed: &str,
+        economy: &Value,
+        expected: &crate::quest::party_storage::PlacementRevisions,
+        edits: &[crate::quest::party_equipment::EquipmentEdit],
+    ) -> Result<Value, String> {
+        use crate::quest::party_storage::SavedPlacementCollection;
+        let sources = self
+            .candidate
+            .as_ref()
+            .filter(|_| self.party_ready)
+            .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
+        let previous = SavedPlacementCollection::parse(previous)?;
+        let proposed = SavedPlacementCollection::parse(proposed)?;
+        crate::quest::party_equipment::prepare_placement_and_equipment(
+            &previous, &proposed, economy, sources, expected, edits,
+        )
+    }
+
     pub fn party(&self, text: &str) -> Result<Value, String> {
         let party = crate::quest::party::QuestPartyData::parse_saved(text)?;
         let candidate = self
