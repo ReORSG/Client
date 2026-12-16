@@ -17,7 +17,7 @@
 | キャラクター一覧・詳細 | Skill・UF・Tactics のアイコン対応表、編成選択がない場合の代表Ability値、リーダー表示の参照元が確定待ちです。 [UI-02〜03](../../Specifications/design/programming/ui_operation_findings.md) |
 | Quest 戦闘 HUD | 宝箱固有の非表示条件、単一のBoss HUDの選択・切替順、未確定の被弾表示フラグと特殊Clip、昏睡のMotion、Skill予約表示の組合せが確定待ちです。 [UI-17/21](../../Specifications/design/programming/ui_operation_findings.md) |
 | 個体売却・売却防止ロック | 従者としてのみ参照される個体の扱い、オンライン編成が未取得のときの売却可否、rank不明の追加取得時のロック処理が確定待ちです。価格・Gold・既知の禁止条件・既定SSRは確定しています。 [UI-18](../../Specifications/design/programming/ui_operation_findings.md) |
-| Quest 編成と出撃 | 初期Formationの正式ID、有効マスへのBP0個体の配置、BP0が配布対象外・5体超・同一基礎IDとなる場合、明示削除後の空枠再編集、Abilityのソート・フィルター項目が確定待ちです。 [UI-05〜07](../../Specifications/design/programming/ui_operation_findings.md) |
+| Quest 編成と出撃 | 初期編成はFormation ID 1の有効GridへBP0の3体を配置する契約で、異なる基礎IDとR・SR・SSRの正式rankを検証します。Ability候補の分類、比較キー・順序・初期値・選択方法は確定待ちです。 [ローカル保存正本](../../Specifications/design/client/local_asset_storage.md) [UI-07](../../Specifications/design/programming/ui_operation_findings.md) |
 | Quest 結果 | Quest名の正式供給元、一画面に収まらない明細、EpLv上昇演出の実体と帰還後に保持する選択状態が確定待ちです。 [UI-22/23](../../Specifications/design/programming/ui_operation_findings.md) |
 | QuestチェックポイントのSchema | Quest正本の型規則は同じ項目で「`schema_version=5`だけが正式形式」と「整数値`4`以外を拒否」の両方を指定しています。影響は `.cache/quest.json` の書込、再開、再挑戦および非対応Schemaの扱いです。正式に受理するSchema番号と旧Schemaの拒否条件を同じ記述に揃える必要があります。 [Quest正本・型規則](../../Specifications/specification/game/quest.md#オフライン用idの数値型規則) |
 | 未確定結果のストーリーQuestを明示破棄した場合の帰還記録 | ローカル保存正本は「再開しない」でのチェックポイント削除を認めていますが、結果未確定のRunに紐づくIndexedDBの帰還記録については、削除時の扱いと途中中断時の照合方法が明示されていません。現行の削除経路でチェックポイントだけが消えると、帰還記録が残り、次の未読ストーリー閲覧を開始できない場合があります。明示破棄とファイル欠落を区別し、同じRunの帰還記録を解除できる条件と確定順の確認が必要です。 [Quest帰還コンテキストと結果表示情報](../../Specifications/design/client/local_asset_storage.md#quest帰還コンテキストと結果表示情報) [ローカル保存正本](../../Specifications/design/client/local_asset_storage.md) |
@@ -32,7 +32,7 @@
 
 Scene v2 のトグル表示とスライスを含む、実素材でのブラウザー描画・実機タップの照合が残っています。 [Scene JSON](../../Specifications/design/client/scene_json_schema.md)
 
-前回出撃枠は開始Snapshotの確定と連動して保存し、利用できない枠は初期選択にしません。初期化済みの8枠は編成画面で切替・命名・編集でき、所持個体IDを保持して保存します。編成中のRankとMaster値の合計を表示し、Formation・Abilityの候補を同じSceneのスクロール可能な選択画面から適用します。初回8枠の自動作成、実素材を使用した候補カード・Formation補正の画像表示、出撃選択の実Scene結線は残っています。
+前回出撃枠は開始Snapshotの確定と連動して保存し、利用できない枠は初期選択にしません。初回所持モード確定時にRustで初期編成8枠を作成し、IndexedDBの初期化記録からOPFSへ反映・読戻しします。初期化済みの8枠は編成画面で切替・命名・編集でき、所持個体IDを保持して保存します。編成中のRankとMaster値の合計を表示し、Formation・Abilityの候補を同じSceneのスクロール可能な選択画面から適用します。固定配布での初回起動、実素材を使用した候補カード・Formation補正の画像表示、出撃選択の実Scene結線は検証が残っています。
 
 個体詳細と一覧の一括売却ロック、閾値設定、確認済みrankの追加取得時の自動ロック、一覧の表示切替は実装済みです。rank不明時には追加のロック判定を適用せず、扱いの確定を待ちます。売却実行はオンライン編成・従者の参照条件の確定待ちです。個体マーク、戦闘HUDのアトラス描画、同一Scene内のWave演出、EpLv上昇演出は接続と受入が残っています。旧 `receive_quest_rewards` をボタンとして登録した配布データは、自動受取に合わせて登録を確認する必要があります。
 
