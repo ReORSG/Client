@@ -409,8 +409,7 @@ impl View {
         let mut state = Self {
             scene_name: document.scene.clone(),
             order: layout
-                .layers
-                .iter()
+                .draw_order()
                 .map(|reference| reference.as_str().to_owned())
                 .collect(),
             ..Self::default()
@@ -429,7 +428,6 @@ impl View {
             .find(|(reference, _)| reference.as_str() == "background.main")
         {
             state.register(reference, node, None)?;
-            state.order.insert(0, reference.as_str().to_owned());
         }
         Ok(state)
     }
