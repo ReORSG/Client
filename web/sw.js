@@ -586,7 +586,7 @@ async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare", 
     return {ok:false, reason:"active_build_changed"};
   signal?.throwIfAborted();
   bootstrapRecoveryReaders.delete(clientId);
-  bootstrapInstallers.set(clientId, release.hash);
+  bootstrapInstallers.set(clientId, {hash:release.hash, base:state.active});
   return {ok:true, id:release.manifest.client_build_id, hash:release.hash,
     ...(replacing ? {replacing:true, previousId:state.active.id, previousHash:state.active.manifestHash} : {})};
 }
@@ -632,7 +632,7 @@ async function prepareInitialBootstrapInstall(clientId, signal, onManifestBounda
   }
   signal?.throwIfAborted();
   bootstrapRecoveryReaders.delete(clientId);
-  bootstrapInstallers.set(clientId, hash);
+  bootstrapInstallers.set(clientId, {hash, base:null});
   return {ok:true, id, hash};
 }
 
@@ -678,11 +678,19 @@ function matchesBootstrapRecoveryBuild({active, pending, preparing, dictionaryJo
     !pending && !preparing && !dictionaryJournal;
 }
 
+async function bootstrapInstallerCurrent(clientId, session) {
+  const current = !session.base ||
+    matchesBootstrapRecoveryBuild(await self.reorsgClientBuildState(), session.base);
+  return current && bootstrapInstallers.get(clientId) === session;
+}
+
 async function serveBootstrapInstallFile(clientId, hash, request) {
-  const install = bootstrapInstallers.get(clientId) === hash;
+  const session = bootstrapInstallers.get(clientId);
+  const install = session?.hash === hash;
   const recovery = bootstrapRecoveryReaders.get(clientId);
   const name = install ? UPDATE_PREFIX + hash : recovery?.manifestHash === hash ? recovery.cacheName : null;
   if (!name || (install && !await caches.has(name))) return Response.error();
+  if (install && !await bootstrapInstallerCurrent(clientId, session)) return Response.error();
   if (!install) {
     if (!matchesBootstrapRecoveryBuild(await self.reorsgClientBuildState(), recovery)) {
       bootstrapRecoveryReaders.delete(clientId);
@@ -709,7 +717,7 @@ async function serveBootstrapInstallFile(clientId, hash, request) {
     }
     return response ?? Response.error();
   }
-  if (verified) return verified;
+  if (verified) return await bootstrapInstallerCurrent(clientId, session) ? verified : Response.error();
   const state = await self.reorsgClientBuildState();
   const active = state.active;
   if (active?.id === manifest.client_build_id && active.manifestHash === hash &&
@@ -717,15 +725,16 @@ async function serveBootstrapInstallFile(clientId, hash, request) {
     const savedCache = await caches.open(active.cacheName).catch(() => null);
     const saved = savedCache && await verifiedBootEntry(savedCache, entry);
     if (!matchesBootstrapRecoveryBuild(await self.reorsgClientBuildState(), active)) return Response.error();
-    if (saved) return saved;
+    if (saved) return await bootstrapInstallerCurrent(clientId, session) ? saved : Response.error();
   }
+  if (!await bootstrapInstallerCurrent(clientId, session)) return Response.error();
   const source = bootstrapUrl(`builds/${manifest.client_build_id}/${relative}`);
   const received = await fetch(source, {cache:"no-store", mode:"same-origin", redirect:"error"});
   const bytes = await readBootstrapBytes(received, entry.size_bytes);
   if (!await matchesDistributionBytes(bytes, entry)) return Response.error();
   const response = new Response(bytes, {headers:{"Content-Type":received.headers.get("Content-Type") ?? "application/octet-stream"}});
   await cache.put(bootstrapUrl(relative), response.clone());
-  return response;
+  return await bootstrapInstallerCurrent(clientId, session) ? response : Response.error();
 }
 
 async function servePackageWorkerFile(hash, name) {
@@ -874,7 +883,8 @@ async function adoptFixedBuild(candidate, clientId, deadline) {
       candidate.cacheName !== UPDATE_PREFIX + candidate.manifestHash ||
       !Number.isSafeInteger(deadline) || Date.now() >= deadline)
     return {ok:false, reason:"initial_build_mismatch"};
-  if (bootstrapInstallers.get(clientId) !== candidate.manifestHash || !VERSION.test(candidate.dictionary?.manifest_sha256))
+  const session = bootstrapInstallers.get(clientId);
+  if (session?.hash !== candidate.manifestHash || session.base || !VERSION.test(candidate.dictionary?.manifest_sha256))
     return {ok:false, reason:"initial_build_mismatch"};
   const cache = await caches.open(candidate.cacheName);
   const manifest = await cachedManifest(cache, candidate.manifestHash);
