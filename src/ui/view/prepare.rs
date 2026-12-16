@@ -271,23 +271,24 @@ impl View {
         let entries: Vec<_> = priorities
             .into_iter()
             .map(|(reference, priority)| {
-                let role = match reference.split_once('.') {
-                    Some(("bgm", _)) => Role::Bgm,
-                    Some(("se", _)) => Role::Se,
-                    Some(("animation", _)) => Role::Animation,
-                    Some(("background", _)) => Role::Background,
+                let asset = AssetRef::parse(reference).ok_or("Invalid Scene binding reference")?;
+                let role = match asset.parts().0 {
+                    Kind::Bgm => Role::Bgm,
+                    Kind::Se => Role::Se,
+                    Kind::Animation => Role::Animation,
+                    Kind::Background => Role::Background,
                     _ => Role::Image,
                 };
-                (
+                Ok((
                     reference,
                     priority,
                     [Dependency {
                         path: reference,
                         role,
                     }],
-                )
+                ))
             })
-            .collect();
+            .collect::<Result<_, &'static str>>()?;
         let bindings = entries
             .iter()
             .map(|(reference, priority, dependencies)| {
