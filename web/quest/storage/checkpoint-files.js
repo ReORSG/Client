@@ -187,19 +187,24 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
   const requireCurrent = () => {
     if (current && !current()) throw cancellation;
   };
-  const cancelBeforeJournal = async () => {
+  const rejectBeforeJournal = async failure => {
     await removeCheckpointTemporaryFile(directory, checkpointPending, "QUEST_CHECKPOINT_PENDING_CLEANUP_FAILED");
-    return fail(expiredCheckpointWrite);
+    return failure;
   };
+  const cancelBeforeJournal = () => rejectBeforeJournal(fail(expiredCheckpointWrite));
   const staged = await boundary(() => writeFile(directory, checkpointPending, text, requireCurrent));
   if (staged.exception === cancellation) return cancelBeforeJournal();
   if (staged.exception?.ioStopUnconfirmed)
     return checkpointRecoveryFailure(staged, "cancel_checkpoint_stage", checkpointPending);
-  if (!staged.ok) return staged;
-  if (!await checkpointBytesMatch(directory, checkpointPending, expected))
-    return fail("再開データの保存検証に失敗しました");
-  const checked = await validate(text);
-  if (!checked.ok) return {...fail("再開データの保存検証に失敗しました"), ...checked};
+  if (!staged.ok) return rejectBeforeJournal(staged);
+  const verified = await boundary(async () => {
+    if (!await checkpointBytesMatch(directory, checkpointPending, expected))
+      return fail("再開データの保存検証に失敗しました");
+    const checked = await validate(text);
+    return checked.ok ? checked : {...fail("再開データの保存検証に失敗しました"), ...checked};
+  });
+  const checked = verified.ok ? verified.value : verified;
+  if (!checked.ok) return rejectBeforeJournal(checked);
   if (current && !current()) return cancelBeforeJournal();
   if (partyId != null) {
     const bound = await boundary(() => offlineTransaction((state, control) => {
@@ -212,7 +217,7 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
       return result.value === null ? {} : {state:result.value};
     }, true));
     if (bound.exception === cancellation) return cancelBeforeJournal();
-    if (!bound.ok) return bound;
+    if (!bound.ok) return rejectBeforeJournal(bound);
   }
   if (previousBytes !== null) {
     await writeFile(directory, checkpointBackup, previousBytes);
