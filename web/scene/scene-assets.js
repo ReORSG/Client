@@ -225,7 +225,7 @@ export class SceneAssets {
   async file(file, {signal} = {}) {
     return (await this.#resolveFile(file, signal)).blob;
   }
-  trackAssetReads(parentSignal, schedule) {
+  trackAssetReads(parentSignal, schedule, binding) {
     const controller = new AbortController();
     const {signal} = controller;
     const paths = new Set();
@@ -234,7 +234,7 @@ export class SceneAssets {
     const finish = () => parentSignal?.removeEventListener("abort", abort);
     if (parentSignal?.aborted) abort();
     else parentSignal?.addEventListener("abort", abort, {once:true});
-    this.#assetReads.set(signal, {paths, completed, schedule});
+    this.#assetReads.set(signal, {paths, completed, schedule, binding});
     const admission = this.#admissionAssets.get(parentSignal);
     if (admission) this.#admissionAssets.set(signal, admission);
     return {signal, paths, completed, finish, cancel() { abort(); finish(); }};
@@ -267,7 +267,7 @@ export class SceneAssets {
           signal?.throwIfAborted();
           return start();
         };
-        return reads?.schedule ? reads.schedule(file, checked) : checked();
+        return reads?.schedule ? reads.schedule(file, checked, reads.binding) : checked();
       };
       if (this.#readBuildAsset) {
         const asset = await read(() => this.#readBuildAsset("assets/" + path));

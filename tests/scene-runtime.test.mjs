@@ -1711,6 +1711,7 @@ test("concurrent Scene file reads start in shared plan order", async () => {
   assets.readFile = async () => new Blob([JSON.stringify({
     "optional.png":{path:"images/optional.png", paths:{}},
     "required.png":{path:"images/required.png", paths:{}},
+    "texture.png":{path:"images/texture.png", paths:{}},
   })]);
   await assets.paths("png");
   const started = [];
@@ -1719,15 +1720,17 @@ test("concurrent Scene file reads start in shared plan order", async () => {
     return new Blob(["fixture"]);
   };
   const schedule = sceneFileReadQueue([
-    {path:"images/required.png"}, {path:"images/optional.png"},
-  ]);
-  const bindings = [assets.trackAssetReads(undefined, schedule), assets.trackAssetReads(undefined, schedule)];
+    {path:"images/required.png", required:true}, {path:"images/optional.png", required:false},
+  ], new Set(["animation.critical"]));
+  const bindings = [assets.trackAssetReads(undefined, schedule),
+    assets.trackAssetReads(undefined, schedule, "animation.critical")];
   try {
     await Promise.all([
       assets.file("./assets/images/optional.png", {signal:bindings[0].signal}),
+      assets.file("./assets/images/texture.png", {signal:bindings[1].signal}),
       assets.file("./assets/images/required.png", {signal:bindings[1].signal}),
     ]);
-    assert.deepEqual(started, ["required.png", "optional.png"]);
+    assert.deepEqual(started, ["required.png", "texture.png", "optional.png"]);
   } finally {
     for (const binding of bindings) binding.finish();
   }

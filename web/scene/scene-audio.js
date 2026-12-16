@@ -104,7 +104,7 @@ export function prepareSceneAudio(state, reference) {
   const data = state.scene.assets[kind]?.[reference.slice(dot + 1)];
   if (!data) return;
   state.audioReads ??= new Map();
-  const reads = state.assets.trackAssetReads?.(state.signal, state.fileReadQueue);
+  const reads = state.assets.trackAssetReads?.(state.signal, state.fileReadQueue, reference);
   if (reads) state.audioReads.set(reference, reads);
   const signal = reads?.signal ?? state.signal;
   const current = () => !state.disposed && !signal?.aborted && state.audio.get(reference) === pending;

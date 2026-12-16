@@ -197,10 +197,10 @@ export class SceneView {
       signal?.throwIfAborted();
       const planArguments = [scene, selected.value, criticalOnly, this.requireVisibleAssets];
       const plan = this.logic(state, "loadPlan", ...planArguments);
-      state.fileReadQueue = sceneFileReadQueue(plan.declaredFiles ?? []);
       state.plannedReferences = new Set(plan.loadOrder);
       state.requiredReferences = new Set(plan.required);
       if (!criticalOnly && selected.value !== null) state.requiredReferences.add(selected.value);
+      state.fileReadQueue = sceneFileReadQueue(plan.declaredFiles ?? [], state.requiredReferences);
       state.stalePrefetch = new Map();
       if (assets.assetEvents === this.assets.assetEvents) this.#preparations.add(state);
       if (plan.groupVisibility) state.groupVisibility = new Map(plan.groupVisibility);
@@ -375,7 +375,7 @@ export class SceneView {
       const plan = this.command(state,"togglePlan",ref,state.scene);
       if (!plan.ok) return plan;
       const {required, declaredFiles} = plan.value;
-      const schedule = sceneFileReadQueue(declaredFiles);
+      const schedule = sceneFileReadQueue(declaredFiles, new Set(required));
       const loads = required.map(reference => {
         const child = state.models.get(reference);
         return {reference, child, pending:this.load(state, child, {retry:true, schedule})};
