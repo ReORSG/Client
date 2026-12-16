@@ -12,9 +12,11 @@ export async function prepareFile(cache, candidate, entry, scope, contentType, {
     return file ? verifiedBytes(file, entry, "static") : null;
   });
   signal?.throwIfAborted();
+  if (stored?.kind === "storage_full") throw stored.exception;
   const verifiedStored = stored?.ok ? stored.value : null;
   const cached = await boundary(() => verifyCachedStaticFile(cache, url, entry, "static", {signal}));
   signal?.throwIfAborted();
+  if (cached.kind === "storage_full") throw cached.exception;
   let collected = cached.ok ? cached.value : cached;
   if (!collected.ok) {
     if (verifiedStored?.ok) collected = verifiedStored;
@@ -25,6 +27,7 @@ export async function prepareFile(cache, candidate, entry, scope, contentType, {
           return old && await verifiedBytes(old, entry, "static");
         });
         signal?.throwIfAborted();
+        if (reusable.kind === "storage_full") throw reusable.exception;
         if (reusable.ok && reusable.value?.ok) collected = reusable.value;
       }
     }
