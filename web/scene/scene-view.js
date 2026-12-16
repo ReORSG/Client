@@ -198,10 +198,13 @@ export class SceneView {
       state.stalePrefetch = new Map();
       if (assets.assetEvents === this.assets.assetEvents) this.#preparations.add(state);
       if (plan.groupVisibility) state.groupVisibility = new Map(plan.groupVisibility);
-      for (const reference of plan.loadOrder) {
+      const startLoad = reference => {
         const model = state.models.get(reference);
         if (model) this.load(state, model);
         else prepareSceneAudio(state, reference);
+      };
+      for (const reference of plan.loadOrder) {
+        if (state.requiredReferences.has(reference)) startLoad(reference);
       }
       for (const ref of plan.required) {
         await (state.models.get(ref)?.pending ?? state.audio.get(ref));
@@ -233,6 +236,9 @@ export class SceneView {
       if (state.assetFailure) {
         await this.dispose(state);
         return state.assetFailure;
+      }
+      for (const reference of plan.loadOrder) {
+        if (!state.requiredReferences.has(reference)) startLoad(reference);
       }
       return ok(state);
     }catch(error){await this.dispose(state);return fail(error.message);}

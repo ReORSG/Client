@@ -3441,7 +3441,8 @@ test("Scene invalidation reloads only visuals that read the affected asset", asy
     const optional = await view.prepare({...scene,critical:[refs[1]],prefetch:[refs[0]]},{});
     assert.equal(optional.ok,true);
     await optional.value.models.get(refs[0]).pending;
-    assert.equal(decoded[beforeOptional].path, otherPath);
+    assert.deepEqual(decoded.slice(beforeOptional).map(entry => entry.path),
+      [otherPath, otherPath, path, pressedPath]);
     assert.ok(optional.value.ready.has(refs[0]));
     assets.assetEvents.dispatchEvent(invalidation);
     assert.equal(view.commit(optional.value).ok,true);
