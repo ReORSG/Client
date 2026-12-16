@@ -1293,12 +1293,14 @@ async function fetchDistributionFile(request, event) {
   const openClient = fixed && request.mode === "navigate" && !requested.search &&
     (fixed[2] === "" || fixed[2] === "index.html");
   if (fixed) {
-    if (openClient && (!cache || !manifest)) {
-      const {active} = await self.reorsgClientBuildState();
-      if (active?.id === Number(fixed[1]) && active.cacheName === name)
-        return Response.redirect(new URL("./?repair=build", scope).href, 302);
+    if (!isFixedManifest(manifest) || manifest.client_build_id !== Number(fixed[1])) {
+      if (openClient) {
+        const {active} = await self.reorsgClientBuildState();
+        if (active?.id === Number(fixed[1]) && active.cacheName === name)
+          return Response.redirect(new URL("./?repair=build", scope).href, 302);
+      }
+      return Response.error();
     }
-    if (!isFixedManifest(manifest) || manifest.client_build_id !== Number(fixed[1])) return Response.error();
     if (fixed[2] === "manifest.webmanifest") return Response.redirect(new URL(fixed[2], scope).href, 302);
     const logical = new URL(fixed[2] || "index.html", scope);
     if (!logical.href.startsWith(scope)) return Response.error();
