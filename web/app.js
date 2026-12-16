@@ -546,6 +546,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   });
   const {rewardView, defeatView, isEnteringDefeatRetry} = mountQuestResultViews(runtime, {
     current:isCurrentRuntime, getHomeVisit, returnToQuestSelect, restoreQuest,
+    returnHome:() => runtime.returnForQuestRecovery("home"),
     refreshGameData:() => prepareGameData(false), enterQuestScene, questSceneTransition, runAdmission,
   });
   const disposeLocal = runtime.disposeLocalControllers;

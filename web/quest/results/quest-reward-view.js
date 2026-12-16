@@ -16,17 +16,19 @@ export class QuestRewardView {
   #result = null;
   #action = null;
   #labelsRequest = null;
-  constructor(panel, itemLabel, onAcknowledged, characterChoices) {
+  constructor(panel, itemLabel, onAcknowledged, characterChoices, returnHome) {
     this.panel = panel;
     this.itemLabel = itemLabel;
     this.onAcknowledged = onAcknowledged;
     this.characterChoices = characterChoices;
+    this.returnHome = returnHome;
     this.title = panel.querySelector("#offline-quest-reward-title");
     this.status = panel.querySelector("#offline-quest-reward-status");
     this.items = panel.querySelector("#offline-quest-reward-items");
     this.reductions = panel.querySelector("#offline-quest-reward-reductions");
     this.reductionList = panel.querySelector("#offline-quest-reward-reductions-list");
     this.button = panel.querySelector("#offline-quest-reward-action");
+    this.home = returnHome ? panel.querySelector("#offline-quest-reward-home") : null;
     this.destroyed = false;
   }
 
@@ -36,6 +38,11 @@ export class QuestRewardView {
     this.#display = display;
     this.button.disabled = false;
     this.button.onclick = this.#action = null;
+    if (this.home) {
+      this.home.hidden = true;
+      this.home.disabled = false;
+      this.home.onclick = null;
+    }
     this.panel.hidden = result?.reward_applied !== true || result.reward_receipt_acknowledged === true;
     this.#result = this.panel.hidden ? null : result;
     if (this.panel.hidden) return;
@@ -54,6 +61,7 @@ export class QuestRewardView {
       if (readOnly || this.button.disabled) return fail("現在は報酬を操作できません。");
       const current = () => !this.destroyed && this.#display === display;
       this.button.disabled = true;
+      if (this.home) this.home.disabled = true;
       try {
         if (acknowledged) {
           return await this.#leaveAcknowledged(current, transition);
@@ -74,7 +82,10 @@ export class QuestRewardView {
         }
         return outcome;
       } finally {
-        if (current()) this.button.disabled = readOnly;
+        if (current()) {
+          this.button.disabled = readOnly;
+          if (this.home) this.home.disabled = false;
+        }
       }
     };
     this.button.onclick = () => this.#action?.();
@@ -98,8 +109,26 @@ export class QuestRewardView {
       this.status.textContent = storageError(outcome, "QUEST_REWARD_RETURN_FAILED",
         "報酬の確認は保存済みです。クエスト選択に戻れませんでした。");
       this.button.textContent = "クエスト選択へ戻る";
+      if (this.home) {
+        this.home.hidden = false;
+        this.home.onclick = () => this.#leaveForHome(current);
+      }
     }
     return outcome;
+  }
+
+  async #leaveForHome(current) {
+    if (!current() || this.button.disabled) return;
+    this.button.disabled = this.home.disabled = true;
+    const returned = await boundary(() => this.returnHome());
+    const outcome = returned.ok ? returned.value : returned;
+    if (!current()) return;
+    if (outcome.ok) this.show(null);
+    else {
+      this.status.textContent = storageError(outcome, "QUEST_REWARD_RETURN_FAILED",
+        "報酬の確認は保存済みです。ホームに戻れませんでした。");
+      this.button.disabled = this.home.disabled = false;
+    }
   }
 
   refreshItems() {
@@ -176,6 +205,7 @@ export class QuestRewardView {
     this.panel.hidden = true;
     this.button.disabled = false;
     this.button.onclick = null;
+    if (this.home) this.home.onclick = null;
     this.#action = null;
   }
 }
