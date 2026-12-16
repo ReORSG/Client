@@ -1100,8 +1100,23 @@ async function handleBuildMessage(event) {
   const clientId = event.source?.id;
   if (!clientId) return {ok:false, reason:"missing_client"};
   if (type === "client-build-status") {
-    const state = await self.reorsgClientBuildState();
+    let state = await self.reorsgClientBuildState();
+    const observed = state.pending;
+    if (observed && trialClock() >= observed.expiresAt) {
+      let peers;
+      state = await self.reorsgClientBuildState(current => {
+        const pending = current.pending;
+        if (!pending || pending.id !== observed.id || trialClock() < pending.expiresAt) return;
+        peers = current.preparing?.peers ?? [];
+        return interruptedTrial(current, pending, "candidate_startup_timeout");
+      });
+      if (peers) {
+        trialWatchdogs.get(observed.id)?.();
+        await notifyBuildPeers(peers, "client-build-reload");
+      }
+    }
     const trial = state.pending?.bootClient === clientId ? state.pending : null;
+    if (trial && trialClock() >= trial.expiresAt) return {ok:false, reason:"candidate_startup_timeout"};
     return {ok:true, active:trial?.candidate ?? state.active, pending:Boolean(trial), trialId:trial?.id,
       baseRevision:trial?.previousRevision};
   }
