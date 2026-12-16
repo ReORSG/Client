@@ -45,6 +45,9 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
     if (!recovered.ok) return recovered;
     if (recovered.value.kind !== "home") return fail("別のQuestの再開または報酬受け取りが必要です。");
     if (!active()) return fail("クエストの開始操作が更新されました。");
+    const allowed = await storage.checkNewAdmission(questId);
+    if (!allowed.ok) return allowed;
+    if (!active()) return fail("クエストの開始操作が更新されました。");
     const inputs = await readStartInputs();
     if (!inputs.ok) return inputs;
     if (!active()) return fail("クエストの開始操作が更新されました。");
