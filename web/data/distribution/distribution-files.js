@@ -35,6 +35,9 @@ export async function verifiedBytes(body, entry, kind) {
     expected_sha256:entry.sha256};
   if (actualSize !== entry.size_bytes) return {...corruptData(kind, entry.path, "size_mismatch"), logContext};
   const bytes = isBlob ? await body.arrayBuffer() : body;
+  if (bytes.byteLength !== entry.size_bytes)
+    return {...corruptData(kind, entry.path, "size_mismatch"),
+      logContext:{...logContext, actual_size:bytes.byteLength}};
   const actual = await digest(bytes);
   if (actual !== entry.sha256) return {...corruptData(kind, entry.path, "hash_mismatch"),
     logContext:{...logContext, actual_sha256:actual}};
