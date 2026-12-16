@@ -450,17 +450,17 @@ class QuestStorage {
     });
   }
   async #clearReceivedCheckpoint(state, result) {
-    let directory, file;
+    let directory, handle;
     try {
       directory = await opfsDirectory([".cache"]);
       const restored = await recoverCheckpointWrite(directory);
       if (!restored.ok) return restored;
-      file = await (await directory.getFileHandle("quest.json")).getFile();
+      handle = await directory.getFileHandle(checkpointName);
     } catch (error) {
       if (error.name === "NotFoundError") return ok(null);
       throw error;
     }
-    const checked = reduce(state, "recovery", await readCheckpointText(file));
+    const checked = reduce(state, "recovery", await readCheckpointText(await handle.getFile()));
     if (!checked.ok) throw new Error(checked.error);
     if (checked.value.kind !== "completed" ||
         checked.value.result.quest_run_id !== result.quest_run_id)
@@ -554,12 +554,9 @@ class QuestStorage {
         const directory = await opfsDirectory([".cache"], true);
         const restored = await recoverCheckpointWrite(directory);
         if (!restored.ok) return restored;
-        let previousBytes = null;
-        try {
-          previousBytes = await readCheckpointBytes(directory, "quest.json");
-        } catch (error) {
-          if (error.name !== "NotFoundError") throw error;
-        }
+        const previousRead = await boundary(() => optionalCheckpointBytes(directory, checkpointName));
+        if (!previousRead.ok) return checkpointRecoveryFailure(previousRead, "read_previous_checkpoint");
+        const previousBytes = previousRead.value;
         if (current && !current()) return fail(expiredCheckpointWrite);
         const previous = previousBytes === null ? null : checkpointDecoder.decode(previousBytes);
         const permitted = reduce(state.value, "canSave", text, previous);
