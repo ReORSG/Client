@@ -30,9 +30,15 @@ export async function acquireQuestRunLock(createStorage, name = QUEST_RUN_LOCK) 
             return request;
           },
         };
-        resolve(ok(await createStorage(lease)));
-        await done;
-        held = false;
+        try {
+          resolve(ok(await createStorage(lease)));
+          await done;
+        } finally {
+          closing = true;
+          if (pending === 0) release();
+          await done;
+          held = false;
+        }
       }));
     request.catch(exception => resolve({...fail(exception.message),
       code:exception.supportCode ?? "QUEST_LEASE_ACQUIRE_FAILED", exception}));
