@@ -201,7 +201,11 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     try {
       await navigator.locks.request("reorsg-client-build-check", {ifAvailable:!manual}, async lock => {
         if (!lock || activeBuild !== expected || startup?.signal.aborted) return;
-        startup?.start();
+        if (startup) {
+          if (!await automaticUpdatesEnabled() || activeBuild !== expected || startup.signal.aborted)
+            return;
+          startup.start();
+        }
         const startupChecks = startup ? await discoverStartupUpdates(expected, startup) : null;
         if (activeBuild !== expected || startupChecks?.every(result => result === null)) return;
         await inspect(manual, expected, startupChecks, candidate => { release = candidate; }, controller.signal);
