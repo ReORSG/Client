@@ -14,6 +14,7 @@ import {activateStagedRevision, deferredGameAssetsSwitch, publishCatalogCandidat
 import {stageCatalogCandidate} from "./game-assets-staging.js";
 import {describeCatalogFailure, validateCatalog} from "./game-assets-catalog-validation.js";
 import {repairFixedFeatureFiles} from "./game-assets-fixed-repair.js";
+import {isActiveBuildWritable} from "../client-build/client-build-storage.js";
 
 import {expectedManifest, sameAssetSource} from "./asset-source.js";
 
@@ -420,6 +421,10 @@ export class GameAssets {
           if (this.#questSession.activeWave) return deferredGameAssetsSwitch();
           const outcomes = await repairFixedFeatureFiles(this.#wasm, this.#clientBuild,
             {manifest:text, entries, failures, files, onProgress, signal, repairKinds});
+          const currentBuild = await isActiveBuildWritable(this.#clientBuild);
+          signal?.throwIfAborted();
+          if (!currentBuild) return {...fail("修復中に使用中のBuildが変更されました。"),
+            kind:"deferred", diagnostic:"active_build_changed"};
           for (const failure of outcomes) {
             if (failure.kind !== "invalid_published_data") continue;
             // Memoize byte or table-shape failures within this immutable Build. Missing references can become resolvable.
