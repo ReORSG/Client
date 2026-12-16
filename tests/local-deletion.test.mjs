@@ -503,11 +503,21 @@ function browser() {
 test("startup opens local storage without modifying legacy material import data", async t => {
   const env = browser();
   t.after(() => env.restore());
+  const documentDescriptor = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const listeners = new Map();
+  Object.defineProperty(globalThis, "document", {configurable:true, value:{
+    addEventListener(type, handler) { listeners.set(type, handler); },
+  }});
+  t.after(() => {
+    if (documentDescriptor) Object.defineProperty(globalThis, "document", documentDescriptor);
+    else delete globalThis.document;
+  });
   const stagedSource = "cache/temp/user_import/source-1";
   const placedMaterial = "assets/images/existing.png";
   env.files.set(stagedSource, "legacy staged bytes");
   env.files.set(placedMaterial, "legacy placed bytes");
   assert.equal((await prepareStartupLocalAssets()).ok, true);
+  assert.equal(typeof listeners.get("visibilitychange"), "function");
   assert.equal(env.files.get(stagedSource), "legacy staged bytes");
   assert.equal(env.files.get(placedMaterial), "legacy placed bytes");
   assert.deepEqual(env.writes, []);
