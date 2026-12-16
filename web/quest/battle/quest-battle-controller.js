@@ -496,7 +496,10 @@ export class QuestBattleController {
     if (!this.#nextWaveSaved) {
       const retire = objects => current() ? this.#display.retire(objects) : expired();
       const saved = await this.#assets.advanceQuestWave(this.#wave, this.#storage, retire, current);
-      if (!saved.ok) return saved;
+      if (!saved.ok) {
+        this.#savedWaveIndex = saved.savedWaveIndex ?? this.#savedWaveIndex;
+        return saved;
+      }
       this.#nextWaveSaved = true;
       this.#savedWaveIndex = this.#wave.wave_index?.();
     }

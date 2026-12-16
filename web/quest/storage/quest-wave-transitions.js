@@ -19,7 +19,11 @@ export async function advanceQuestWave(context, wave, storage, onRetired, curren
         context.readCatalog().core.prepare_next_quest_wave(wave);
       }
       if (!current()) return expired();
-      return context.saveWave(wave, storage, input, current);
+      const saved = await context.saveWave(wave, storage, input, current);
+      if (saved.ok && input.marker !== context.readCatalog().marker)
+        return {...fail(QUEST_DATA_CHANGED), code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED",
+          savedWaveIndex:wave.wave_index()};
+      return saved;
     });
     return advanced.ok ? advanced.value : advanced;
   } finally {
