@@ -35,7 +35,7 @@ async function inspectZip(archive, signal) {
   const hash = /\/__bootstrap_install\/([a-f0-9]{64})\//.exec(new URL(import.meta.url).pathname)?.[1];
   if (!scope || !hash) throw new Error("ZIP validation worker is unavailable");
   signal.throwIfAborted();
-  const worker = new Worker(new URL(`__package_worker/${hash}/user-zip-worker.js`, scope), {type:"module"});
+  const worker = new Worker(new URL(`__user_zip_worker/${hash}/user-zip-worker.js`, scope), {type:"module"});
   const cancel = () => worker.postMessage({type:"cancel"});
   try {
     return await new Promise((resolve, reject) => {

@@ -760,10 +760,11 @@ async function serveBootstrapInstallFile(clientId, hash, request) {
   return await bootstrapInstallerCurrent(clientId, session) ? response : Response.error();
 }
 
-async function servePackageWorkerFile(hash, name) {
+async function servePackageWorkerFile(hash, name, userImport = false) {
   const active = (await self.reorsgClientBuildState()).active;
   const activeMatch = active?.manifestHash === hash;
-  const localOnly = activeMatch && name.startsWith("user-zip-");
+  const localOnly = userImport || name.startsWith("user-zip-");
+  if (localOnly && !activeMatch) return Response.error();
   const cacheName = activeMatch ? active.cacheName : UPDATE_PREFIX + hash;
   if (!activeMatch && !await caches.has(cacheName)) return Response.error();
   const cache = await caches.open(cacheName).catch(error => {
@@ -1275,6 +1276,10 @@ async function activateDistribution(event) {
 }
 async function fetchDistributionFile(request, event) {
   const scope = new URL("./", self.location).href;
+  const userZip = request.url.startsWith(scope) &&
+    /^__user_zip_worker\/([a-f0-9]{64})\/(user-zip-worker\.js|user-zip-reader\.js|distribution_decoder\.js|distribution_decoder_bg\.wasm)$/
+      .exec(request.url.slice(scope.length));
+  if (userZip) return request.method === "GET" ? servePackageWorkerFile(userZip[1], userZip[2], true) : Response.error();
   const decoder = request.url.startsWith(scope) &&
     /^__package_worker\/([a-f0-9]{64})\/(package-worker\.js|package-stage\.js|package-extraction\.js|user-zip-worker\.js|user-zip-reader\.js|distribution_decoder\.js|distribution_decoder_bg\.wasm)$/
       .exec(request.url.slice(scope.length));
