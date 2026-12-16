@@ -83,7 +83,7 @@ export class LocalDeletion {
     await requireBuildWritesAllowed();
     await requireSettledAssetOperations(null, DELETION_ASSET_GUARD);
     requireSupportedCategories(control.pending.categories);
-    const journal=deletionPolicy("resume",control,[]);
+    const journal=deletionPolicy("resume",control,[],state);
     const results=[];
     for(const category of journal.categories)
       if(category.startsWith("currency:")||["history","episode"].includes(category))results.push({category,path:"IndexedDB",ok:true});

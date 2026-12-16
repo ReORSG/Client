@@ -1,5 +1,5 @@
 use super::categories;
-use super::paths::{category, parse_asset_allowlist, safe_deletion_path};
+use super::paths::{QUEST_PARTY_PATH, category, parse_asset_allowlist, safe_deletion_path};
 use crate::serialization::value::{positive_safe_u64, safe_u64};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -18,7 +18,7 @@ pub fn guard(control: &Value, expected: &Value) -> Result<Value, &'static str> {
     }
     Ok(json!(generation))
 }
-pub fn resume(control: &Value, allowed: &Value) -> Result<Value, &'static str> {
+pub fn resume(control: &Value, allowed: &Value, economy: &Value) -> Result<Value, &'static str> {
     positive_safe_u64(&control["generation"]).ok_or("Invalid deletion counter")?;
     let next =
         positive_safe_u64(&control["next_operation_id"]).ok_or("Invalid deletion counter")?;
@@ -62,6 +62,9 @@ pub fn resume(control: &Value, allowed: &Value) -> Result<Value, &'static str> {
         if !paths.contains(path) || !completed.insert(path) {
             return Err("Invalid deletion progress");
         }
+    }
+    if paths.contains(QUEST_PARTY_PATH) && !completed.contains(QUEST_PARTY_PATH) {
+        super::require_party_reset_available(economy, &selected)?;
     }
     let synced = journal["inventory_synced"]
         .as_bool()

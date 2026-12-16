@@ -211,7 +211,7 @@ pub fn local_deletion(method: &str, input: &str) -> String {
                 }
                 "prepare" => d::prepare(&a[0], &a[1], &a[2], &a[3], &a[4]),
                 "commit" => d::commit(a[0].clone(), a[1].clone(), &a[2], &a[3]),
-                "resume" => d::resume(&a[0], &a[1]),
+                "resume" => d::resume(&a[0], &a[1], &a[2]),
                 "progress" => {
                     d::progress(a[0].clone(), a[1].as_str().ok_or("Invalid completed path")?)
                 }

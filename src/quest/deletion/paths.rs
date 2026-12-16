@@ -1,6 +1,8 @@
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+pub(super) const QUEST_PARTY_PATH: &str = "settings/quest_party.json";
+
 const SETTINGS: [&str; 6] = [
     "settings/config_cfg_override.yaml",
     "config.cnf",
@@ -48,7 +50,7 @@ pub(super) fn category(path: &str, allowed: &BTreeSet<String>) -> Option<&'stati
     {
         return (name == "payload" && allowed.contains(path)).then_some("queued_imports");
     }
-    if path == "settings/quest_party.json" {
+    if path == QUEST_PARTY_PATH {
         Some("party")
     } else if path == ".cache/quest.json" {
         Some("checkpoint")
