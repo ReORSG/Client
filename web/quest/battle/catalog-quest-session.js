@@ -67,12 +67,16 @@ export class CatalogQuestSession {
     if (!resumed.ok || active()) return resumed;
     const {wave, storage} = resumed.value;
     this.#questWaves.delete(wave);
+    let savedWaveIndex;
     const cleanup = await boundary(async () => {
-      try { wave.free(); }
-      finally { await storage.release(); }
+      try {
+        try { savedWaveIndex = wave.wave_index(); }
+        finally { wave.free(); }
+      } finally { await storage.release(); }
     });
     const expired = fail(marker === this.#readMarker() ? "クエストの再開操作が更新されました。" : QUEST_DATA_CHANGED);
-    return cleanup.ok ? expired : {...expired, questCleanupError:cleanup.error};
+    const recovery = {...expired, savedWaveIndex, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"};
+    return cleanup.ok ? recovery : {...recovery, exception:cleanup.exception, questCleanupError:cleanup.error};
   }
   startQuestWave(questId, readStartInputs, options) {
     return startCatalogQuestWave({
