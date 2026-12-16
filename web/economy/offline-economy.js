@@ -263,6 +263,10 @@ async function checkStoryViewingInputs(target, economy, verifyTarget) {
 
 export function finishStoryQuestReturn(generation, runId, questId) {
   return boundary(() => withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    await offlineTransaction((_state, control) => {
+      deletionPolicy("guard", control, generation);
+      return {};
+    }, false, {existingOnly:true});
     if (await hasActiveQuestCheckpoint()) return false;
     return offlineTransaction((state, control) => {
       deletionPolicy("guard", control, generation);
