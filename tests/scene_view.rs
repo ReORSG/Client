@@ -6,6 +6,26 @@ fn scene() -> Value {
     json!({"version":2,"scene":"home","assets":{"ui":{"image":{},"button":{},"window":{},"toggle button":{"a":toggle("on"),"b":toggle("off")}},"animation":{},"background":{},"bgm":{},"se":{}},"asset_order":["ui.toggle button.a","ui.toggle button.b"],"critical":[],"prefetch":[],"scroll_groups":{"list":{"px":0,"py":0,"width":100,"height":80,"scroll_x":true,"scroll_y":false,"members":[]}}})
 }
 #[test]
+fn scene_view_rejects_invalid_envelopes_at_each_entry_point() {
+    for (field, invalid) in [("version", json!(1)), ("scene", json!("invalid/name"))] {
+        let mut definition = scene();
+        definition[field] = invalid;
+        assert_eq!(
+            View::validate_definition(&definition),
+            Err("Invalid Scene document")
+        );
+        assert_eq!(
+            View::critical_bindings(&definition),
+            Err("Invalid Scene document")
+        );
+        assert_eq!(
+            View::default().call("initialize", &json!([definition])),
+            Err("Invalid Scene document")
+        );
+    }
+}
+
+#[test]
 fn exclusive_toggles_and_scroll_events_are_atomic() {
     let mut definition = scene();
     let reference = "ui.toggle button.a";
@@ -211,6 +231,12 @@ fn scene_load_plan_keeps_prefetch_separate_from_first_display_requirements() {
         ])
     );
     assert_eq!(files["loadOrder"], json!([a, bgm, b, hidden]));
+    let mut wrong_scene = definition.clone();
+    wrong_scene["scene"] = json!("another_scene");
+    assert_eq!(
+        state.call("loadPlan", &json!([wrong_scene, bgm, false, false])),
+        Err("Invalid Scene document")
+    );
 
     let validation = state
         .call("loadPlan", &json!([input, bgm, true, false]))

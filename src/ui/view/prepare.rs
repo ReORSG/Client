@@ -420,8 +420,8 @@ impl View {
         Ok(())
     }
     pub(super) fn prepare(scene: &Value) -> Result<Self, &'static str> {
-        let document: SceneDocument =
-            serde_json::from_value(scene.clone()).map_err(|_| "Invalid Scene document")?;
+        let document =
+            SceneDocument::from_value(scene.clone(), None).map_err(|_| "Invalid Scene document")?;
         let layout = document.layout().map_err(layout_error)?;
         Self::prepare_document(&document, &layout)
     }
@@ -467,8 +467,8 @@ impl View {
     }
 
     pub fn critical_bindings(scene: &Value) -> Outcome {
-        let document: SceneDocument =
-            serde_json::from_value(scene.clone()).map_err(|_| "Invalid Scene document")?;
+        let document =
+            SceneDocument::from_value(scene.clone(), None).map_err(|_| "Invalid Scene document")?;
         Self::document_critical_bindings(&document)
     }
 
@@ -501,8 +501,8 @@ pub(super) fn scheduled_files(
     previously_visible: &BTreeSet<&str>,
     bgm: Option<&str>,
 ) -> Result<Vec<ScheduledFile>, &'static str> {
-    let document: SceneDocument =
-        serde_json::from_value(scene.clone()).map_err(|_| "Invalid Scene document")?;
+    let document = SceneDocument::from_value(scene.clone(), Some(ticket.scene().as_str()))
+        .map_err(|_| "Invalid Scene document")?;
     let layout = document.layout().map_err(layout_error)?;
     // The schedule orders work. Per-binding preparation still reports format and load failures.
     let files = document
