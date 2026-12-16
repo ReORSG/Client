@@ -1,5 +1,5 @@
 use scene_logic::audio::{
-    AudioError, BgmCommand, EffectCommand, OwnedAudio, OwnedTrack, Token, Volume,
+    AudioError, BgmCommand, EffectCommand, OwnedAudio, OwnedTrack, SceneMusic, Token, Volume,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -150,15 +150,20 @@ impl Mixer {
         self.effects
             .begin_scene()
             .map_err(|_| "Audio effect generation exhausted")?;
-        let changes_bgm =
-            |hash: Option<&Value>| silence || (!next_bgm.is_null() && hash != Some(next_bgm));
-        if next_bgm.is_null() || changes_bgm(self.pending.as_ref()) {
+        let change = if silence {
+            SceneMusic::Silence
+        } else if next_bgm.is_null() {
+            SceneMusic::Keep
+        } else {
+            SceneMusic::Track(next_bgm)
+        };
+        if !change.keeps_pending(self.pending.as_ref()) {
             self.clear_pending_music();
         }
         Ok(self
             .active
             .iter()
-            .filter(|(_, playback)| playback.kind != "bgm" || changes_bgm(Some(&playback.hash)))
+            .filter(|(_, playback)| playback.kind != "bgm" || change.stops_playing(&playback.hash))
             .map(|(id, _)| *id)
             .collect())
     }
