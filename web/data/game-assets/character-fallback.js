@@ -77,7 +77,7 @@ export class CharacterFallback {
       this.#entry = entry;
       return ok(null);
     }));
-    return result.ok ? result.value : {...result, path: CHARACTER_FALLBACK};
+    return result.ok ? result.value : {...result, exception:result.exception, path: CHARACTER_FALLBACK};
   }
 
   async #prepareBuildFallback(staticEntry, signal) {
@@ -122,20 +122,26 @@ export class CharacterFallback {
       signal?.throwIfAborted();
       const bitmap = await decodeImageBitmap(this.#wasm, "png", checked.value);
       if (!signal?.aborted && this.#entry === entry) {
-        registerAssetCheck?.(async () => {
-          signal?.throwIfAborted();
-          if (this.#entry !== entry) return corruptData("game_assets", CHARACTER_FALLBACK, "fallback_changed");
-          const verified = await this.#readVerifiedImage(entry);
-          signal?.throwIfAborted();
-          if (!verified.ok) return verified;
-          return this.#entry === entry ? ok(null) : corruptData("game_assets", CHARACTER_FALLBACK, "fallback_changed");
-        });
+        try {
+          registerAssetCheck?.(async () => {
+            signal?.throwIfAborted();
+            if (this.#entry !== entry) return corruptData("game_assets", CHARACTER_FALLBACK, "fallback_changed");
+            const verified = await this.#readVerifiedImage(entry);
+            signal?.throwIfAborted();
+            if (!verified.ok) return verified;
+            return this.#entry === entry ? ok(null) : corruptData("game_assets", CHARACTER_FALLBACK, "fallback_changed");
+          });
+        } catch (error) {
+          bitmap.close();
+          throw error;
+        }
         return ok(bitmap);
       }
       bitmap.close();
       signal?.throwIfAborted();
       return corruptData("game_assets", CHARACTER_FALLBACK, "fallback_changed");
     });
-    return result.ok ? result.value : corruptData("game_assets", CHARACTER_FALLBACK, result.error);
+    return result.ok ? result.value : {...corruptData("game_assets", CHARACTER_FALLBACK, result.error),
+      exception:result.exception};
   }
 }
