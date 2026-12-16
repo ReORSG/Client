@@ -1403,8 +1403,14 @@ async function fetchDistributionFile(request, event) {
   if (url.pathname.endsWith("/")) url.pathname += "index.html";
   const manifestLocation = manifestUrl();
   const cached = cache ? await readCachedManifest(cache, revision) : null;
-  const verifiedManifest = cached ?? (fixed
-    ? await readFixedManifest({id:Number(fixed[1]), manifestHash:revision}) : null);
+  let verifiedManifest = cached;
+  if (!verifiedManifest && fixed) {
+    verifiedManifest = await readFixedManifest({id:Number(fixed[1]), manifestHash:revision});
+  } else if (!verifiedManifest && requested.href.startsWith(scope) && typeof indexedDB !== "undefined") {
+    const {active} = await self.reorsgClientBuildState();
+    if (active?.cacheName === name && active.manifestHash === revision)
+      verifiedManifest = await readFixedManifest(active);
+  }
   const manifest = verifiedManifest?.manifest;
   const openClient = fixed && request.mode === "navigate" && !requested.search &&
     (fixed[2] === "" || fixed[2] === "index.html");
