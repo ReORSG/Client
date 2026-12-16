@@ -15,8 +15,20 @@ export async function startCatalogQuestWave(context, questId, readStartInputs, {
     {current, verifyParty, verifyResources, readClock, setStage, beforeAllocation}));
   const started = attempt.ok ? attempt.value : attempt;
   if (started.ok) {
-    await storage.finishSelection();
-    return ok({wave: started.value, storage});
+    const wave = started.value;
+    const finished = await boundary(() => storage.finishSelection());
+    if (finished.ok) return ok({wave, storage});
+    const savedWaveIndex = wave.wave_index();
+    context.waves.delete(wave);
+    const cleanup = await boundary(async () => {
+      try {
+        wave.free();
+      } finally {
+        await storage.release();
+      }
+    });
+    const failure = {...finished, savedWaveIndex};
+    return cleanup.ok ? failure : {...failure, questCleanupError:cleanup.error};
   }
   if (selectionStorage) return started;
   const released = await boundary(() => storage.release());
