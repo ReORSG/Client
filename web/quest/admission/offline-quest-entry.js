@@ -57,7 +57,7 @@ export function installOfflineQuestEntry(runtime, {
     const projectParty = async assetStorageLocked => {
       if (!selected()) return invalidSortie();
       const projected = await runtime.questParty.readPlacementForSortie(selection.generation, selection.partyId,
-        selection.revisions, {assetStorageLocked});
+        selection.revisions, {assetStorageLocked, questId});
       if (!projected.ok) return projected;
       if (projected.value?.revision !== selection.revisions.party_revision || !selected()) return invalidSortie();
       return projected;
@@ -166,16 +166,16 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
     if (!admission.ok) return admission;
     const ready = assets.questReady(questId);
     if (!ready.ok) return ready;
-    const saved = await runtime.questParty.readPlacementForSortie(generation);
+    const saved = await runtime.questParty.readPlacementForSortie(generation, undefined, undefined, {questId});
     if (!atOrigin()) return invalidSortie();
     if (!saved.ok) return saved;
     if (!saved.value?.available_ids.length) return fail("使用できる保存パーティがありません。");
-    const {collection, available_ids, owned_unit_settings_revision} = saved.value;
+    const {collection, eligible_ids, owned_unit_settings_revision} = saved.value;
     const revisions = {party_revision:collection.revision, owned_unit_settings_revision};
-    const ids = new Set(available_ids);
+    const ids = new Set(eligible_ids);
     const selectedPartyId = ids.has(admission.value) ? admission.value : 0;
     const opened = await openSelection({questId, selectedPartyId,
-      parties:collection.parties.filter(party => ids.has(party.party_id))});
+      parties:collection.parties.map(party => ({...party, eligible:ids.has(party.party_id)}))});
     if (!opened.ok) return opened;
     const selectionScene = runtime.active;
     if (!valid() || !selectionScene || selectionScene === origin) return invalidSortie();

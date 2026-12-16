@@ -226,32 +226,11 @@ impl Snapshot {
         quest_id: u32,
         sources: &crate::assets::game_assets::Sources,
     ) -> Result<(), String> {
-        use super::categories::{NormalQuestKind, NormalQuestNumber, challenge_party_matches};
-        use game_logic::model::CharacterAttribute;
-
-        let Some(number) = NormalQuestNumber::from_id(quest_id)
-            .filter(|number| number.kind == NormalQuestKind::Challenge)
-        else {
-            return Ok(());
-        };
-        let required = CharacterAttribute::try_from(u32::from(number.group))
-            .map_err(|error| error.to_string())?;
-        let attributes = self
-            .members
-            .iter()
-            .map(|member| {
-                let source = sources
-                    .characters
-                    .get(&member.character_id)
-                    .ok_or("Unknown Quest party member".to_owned())?;
-                CharacterAttribute::try_from(u32::from(source.attribute))
-                    .map_err(|error| error.to_string())
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        if !challenge_party_matches(required, &attributes) {
-            return Err("チャレンジクエストは対象属性のキャラクターのみで出撃できます。".into());
-        }
-        Ok(())
+        validate_quest_character_attributes(
+            quest_id,
+            self.members.iter().map(|member| member.character_id),
+            sources,
+        )
     }
 
     pub fn validate_structure(&self) -> Result<(), String> {
@@ -261,6 +240,37 @@ impl Snapshot {
     pub fn validate(&self, sources: &crate::assets::game_assets::Sources) -> Result<(), String> {
         validate_members(self.formation_id, &self.members, sources)
     }
+}
+
+pub(crate) fn validate_quest_character_attributes(
+    quest_id: u32,
+    characters: impl Iterator<Item = u32>,
+    sources: &crate::assets::game_assets::Sources,
+) -> Result<(), String> {
+    use super::categories::{NormalQuestKind, NormalQuestNumber, challenge_party_matches};
+    use game_logic::model::CharacterAttribute;
+
+    let Some(number) = NormalQuestNumber::from_id(quest_id)
+        .filter(|number| number.kind == NormalQuestKind::Challenge)
+    else {
+        return Ok(());
+    };
+    let required =
+        CharacterAttribute::try_from(u32::from(number.group)).map_err(|error| error.to_string())?;
+    let attributes = characters
+        .map(|character_id| {
+            let source = sources
+                .characters
+                .get(&character_id)
+                .ok_or("Unknown Quest party member".to_owned())?;
+            CharacterAttribute::try_from(u32::from(source.attribute))
+                .map_err(|error| error.to_string())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if !challenge_party_matches(required, &attributes) {
+        return Err("チャレンジクエストは対象属性のキャラクターのみで出撃できます。".into());
+    }
+    Ok(())
 }
 
 pub(super) fn validate_member_structure(members: &[Member]) -> Result<(), String> {

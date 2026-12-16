@@ -1698,9 +1698,10 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   let currentSettingsRevision = settingsRevision;
   runtime.questParty.readPlacementForSortie = async (generation, id, expected, options) => {
     assert.equal(generation,1);
+    assert.equal(options.questId,9);
     if (id === undefined) {
       events.push("collection checked");
-      return {ok:true,value:{collection:{revision,parties:[validParty,{party_id:9}]},available_ids:[4],
+      return {ok:true,value:{collection:{revision,parties:[validParty,{party_id:9}]},available_ids:[4,9],eligible_ids:[4],
         owned_unit_settings_revision:settingsRevision}};
     }
     events.push(options.assetStorageLocked ? "party rechecked with asset lock" : "party rechecked");
@@ -1734,7 +1735,7 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
     questPartyMessages:{}, sceneErrors:{}, showError:() => {},
   });
   const open = async context => {
-    assert.deepEqual(context,{questId:9,selectedPartyId:4,parties:[validParty]});
+    assert.deepEqual(context,{questId:9,selectedPartyId:4,parties:[{...validParty,eligible:true},{party_id:9,eligible:false}]});
     runtime.active = {scene:"fixture_sortie"};
     events.push("selection opened");
     return {ok:true};

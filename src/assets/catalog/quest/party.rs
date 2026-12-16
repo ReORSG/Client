@@ -43,6 +43,19 @@ impl Catalog {
         ranks: &std::collections::BTreeMap<u32, u8>,
         expected: Option<&crate::quest::party_storage::PlacementRevisions>,
     ) -> Result<Value, String> {
+        self.project_sortie_placement(text, economy, party_id, ranks, expected, None)
+    }
+
+    pub fn project_sortie_placement(
+        &self,
+        text: &str,
+        economy: &Value,
+        party_id: Option<u32>,
+        ranks: &std::collections::BTreeMap<u32, u8>,
+        expected: Option<&crate::quest::party_storage::PlacementRevisions>,
+        quest_id: Option<u32>,
+    ) -> Result<Value, String> {
+        use crate::quest::party::validate_quest_character_attributes;
         let saved = crate::quest::party_storage::SavedPlacementCollection::parse(text)?;
         if let Some(expected) = expected {
             saved.verify_revisions(economy, expected)?;
@@ -53,13 +66,37 @@ impl Catalog {
             .filter(|_| self.party_ready)
             .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
         if let Some(id) = party_id {
-            return serde_json::to_value(saved.project(id, economy, sources, ranks)?)
-                .map_err(|error| error.to_string());
+            let party = saved.project(id, economy, sources, ranks)?;
+            if let Some(quest) = quest_id {
+                validate_quest_character_attributes(
+                    quest,
+                    party.members.iter().map(|member| member.body.character_id),
+                    sources,
+                )?;
+            }
+            return serde_json::to_value(party).map_err(|error| error.to_string());
         }
-        Ok(
-            json!({"collection":saved,"available_ids":saved.available_ids(economy, sources, ranks)?,
-                "owned_unit_settings_revision":crate::quest::party_storage::owned_unit_settings_revision(economy)?}),
-        )
+        let available = saved.available_ids(economy, sources, ranks)?;
+        let mut result = json!({"collection":saved,"available_ids":available,
+            "owned_unit_settings_revision":crate::quest::party_storage::owned_unit_settings_revision(economy)?});
+        if let Some(quest) = quest_id {
+            let eligible: Vec<_> = saved
+                .parties
+                .iter()
+                .filter(|party| available.contains(&party.party_id))
+                .filter(|party| {
+                    validate_quest_character_attributes(
+                        quest,
+                        party.members.iter().map(|member| member.character_id),
+                        sources,
+                    )
+                    .is_ok()
+                })
+                .map(|party| party.party_id)
+                .collect();
+            result["eligible_ids"] = json!(eligible);
+        }
+        Ok(result)
     }
 
     pub fn validate_quest_party_changes(

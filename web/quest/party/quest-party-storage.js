@@ -156,16 +156,16 @@ export class QuestPartyStorage {
   }
 
   // The owning sortie request keeps the economy and party leases while this reads the fixed inputs.
-  async readPlacementForSortie(expectedGeneration, partyId, expectedRevisions, {assetStorageLocked = false} = {}) {
+  async readPlacementForSortie(expectedGeneration, partyId, expectedRevisions, {assetStorageLocked = false, questId} = {}) {
     if (!this.#projectPlacement || !Number.isSafeInteger(expectedGeneration) || expectedGeneration < 0)
       return conflict();
     if (partyId != null && expectedRevisions == null) return conflict();
-    const read = () => this.#readPlacement(expectedGeneration, partyId, expectedRevisions);
+    const read = () => this.#readPlacement(expectedGeneration, partyId, expectedRevisions, false, questId);
     const projected = await boundary(() => assetStorageLocked ? read() : withLocks(ASSET_STORAGE_WRITE_LOCKS, read));
     return projected.ok ? projected.value : projected;
   }
 
-  async #readPlacement(expectedGeneration, partyId, expectedRevisions, includeEquipment = false) {
+  async #readPlacement(expectedGeneration, partyId, expectedRevisions, includeEquipment = false, questId) {
     const saved = await readSavedQuestPlacementText();
     if (!saved.ok || saved.value === null) return saved;
     const state = await offlineTransaction((state, control) => {
@@ -173,7 +173,7 @@ export class QuestPartyStorage {
       requireSettledQuestPartyEdit(state);
       return {answer:state};
     }, false, {existingOnly:true});
-    const projected = await this.#projectPlacement(saved.value, state, partyId, {storageLocked:true, expectedRevisions});
+    const projected = await this.#projectPlacement(saved.value, state, partyId, {storageLocked:true, expectedRevisions, questId});
     if (projected.ok) {
       const names = verifySavedPlacementNames(projected.value?.collection ?? JSON.parse(saved.value));
       if (!names.ok) return names;

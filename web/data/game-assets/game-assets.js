@@ -167,7 +167,7 @@ export class GameAssets {
       () => this.#playerId(), kind, id, draws, quote, current,
       ids => readCharacterRarities(this.#characterAssets, ids, {storageLocked:true}));
   }
-  async projectSavedQuestPlacement(text, state, partyId, {storageLocked = false, expectedRevisions} = {}) {
+  async projectSavedQuestPlacement(text, state, partyId, {storageLocked = false, expectedRevisions, questId} = {}) {
     const core = this.#core;
     const marker = this.#published;
     const economy = JSON.stringify(state);
@@ -175,6 +175,8 @@ export class GameAssets {
     if (!ids.ok) return ids;
     const ranks = ids.value.length ? await readCharacterRarities(this.#characterAssets, ids.value, {storageLocked}) : [];
     if (core !== this.#core || marker !== this.#published) return fail("編成の検証中にゲームデータが変更されました。");
+    if (questId !== undefined) return JSON.parse(core.project_sortie_placement(text, economy, partyId,
+      JSON.stringify(Object.fromEntries(ranks)), JSON.stringify(expectedRevisions), questId));
     return JSON.parse(core.project_saved_quest_placement(text, economy, partyId,
       JSON.stringify(Object.fromEntries(ranks)), JSON.stringify(expectedRevisions)));
   }
