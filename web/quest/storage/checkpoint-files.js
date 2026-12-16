@@ -108,8 +108,8 @@ export async function removeCheckpointFileAndVerifyAbsent(directory, name, expec
   throw new Error("削除対象のクエスト再開データが残っています。");
 }
 
-function removeUncommittedCheckpoint(directory) {
-  return removeCheckpointFileAndVerifyAbsent(directory, checkpointName);
+function removeUncommittedCheckpoint(directory, expectedBytes) {
+  return removeCheckpointFileAndVerifyAbsent(directory, checkpointName, expectedBytes);
 }
 
 async function removeCheckpointTemporaryFile(directory, name, code) {
@@ -170,7 +170,7 @@ export async function recoverCheckpointWrite(directory) {
         throw new Error("復元した再開データの読戻しに失敗しました。");
     } else {
       await requireUnchangedEvidence();
-      if (action === "discard_empty") await removeUncommittedCheckpoint(directory);
+      if (action === "discard_empty") await removeUncommittedCheckpoint(directory, current);
     }
     const partyId = recovery.value.party_id;
     await finishCheckpointWrite(directory, marker, previous !== null, partyId,
@@ -278,16 +278,18 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
   const written = await boundary(() => writeFile(directory, checkpointName, text, requireCurrent));
   if (written.exception === cancellation) return cancelCheckpointClose(directory, journal, previousBytes);
   if (!written.ok) return checkpointRecoveryFailure(written, "write_checkpoint");
-  const readback = await boundary(() => checkpointBytesMatch(directory, "quest.json", expected));
+  const readback = await boundary(() => optionalCheckpointBytes(directory, checkpointName));
   if (!readback.ok) return checkpointRecoveryFailure(readback, "read_checkpoint");
-  if (!readback.value) {
+  if (!sameCheckpointBytes(readback.value, expected)) {
     const rollback = await boundary(async () => {
       if (previousBytes === null) {
-        await removeUncommittedCheckpoint(directory);
+        await removeUncommittedCheckpoint(directory, readback.value);
         return;
       }
-      await writeFile(directory, "quest.json", previousBytes);
-      if (!await checkpointBytesMatch(directory, "quest.json", previousBytes))
+      if (!sameCheckpointBytes(await optionalCheckpointBytes(directory, checkpointName), readback.value))
+        throw new Error("復元前にクエストの再開データが変更されました。保存データは保持されています。");
+      await writeFile(directory, checkpointName, previousBytes);
+      if (!await checkpointBytesMatch(directory, checkpointName, previousBytes))
         throw new Error("更新前の再開データの読戻し検証に失敗しました");
     });
     if (!rollback.ok) {
@@ -314,7 +316,7 @@ async function cancelCheckpointClose(directory, journal, previousBytes) {
     } else {
       const placeholder = await optionalCheckpointBytes(directory, checkpointName);
       // Creating the handle can leave an empty file even though close was never called.
-      if (placeholder?.length === 0) await removeUncommittedCheckpoint(directory);
+      if (placeholder?.length === 0) await removeUncommittedCheckpoint(directory, placeholder);
       else if (placeholder) throw new Error("未確定の再開データを確認できませんでした。");
     }
     await finishCheckpointWrite(directory, journal, previousBytes !== null);
