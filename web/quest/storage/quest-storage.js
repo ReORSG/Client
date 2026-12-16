@@ -528,8 +528,15 @@ class QuestStorage {
   }
   async #recoverEntry() {
     const result = await boundary(async () => {
-      const pending = await transaction(state => reduce(state, "pendingQuestEntry"), "readonly");
+      const pending = await transaction(state => {
+        if (state.quest_entry_pending != null && state.story_defeat_decline_pending != null)
+          return ok({conflictingStoryDecline:true});
+        return reduce(state, "pendingQuestEntry");
+      }, "readonly");
       if (!pending.ok || pending.value === null) return pending;
+      if (pending.value.conflictingStoryDecline)
+        return {...fail("未完了のクエスト入場と撤退が競合しています。保存データは保持されています。"),
+          diagnostic:"quest_entry_conflicts_with_story_decline"};
       const journal = pending.value;
       const directory = await opfsDirectory([".cache"]);
       const restored = await recoverCheckpointWrite(directory);
