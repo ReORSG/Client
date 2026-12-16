@@ -30,9 +30,15 @@ export async function retrySavedQuest(context, expectedDigest, current = () => t
 }
 async function saveQuestRetry(context, storage, identity, marker, current = () => true, beforeAllocation) {
   let prepared = null;
-  let adopted = false;
   const active = () => current() && marker === context.readMarker();
-  try {
+  const dispose = wave => {
+    try {
+      context.forgetWave(wave);
+    } finally {
+      wave.free();
+    }
+  };
+  const attempt = await boundary(async () => {
     const {quest_id, party} = identity;
     const capacity = cleared => context.questRewardCapacity(quest_id, JSON.stringify(party), cleared);
     const saved = await storage.retryCheckpoint(identity, capacity, async checkpoint => {
@@ -41,13 +47,10 @@ async function saveQuestRetry(context, storage, identity, marker, current = () =
       if (prepared?.text === checkpoint) return beforeAllocation?.verifyLocked?.() ?? ok(null);
       const restored = await context.verifyQuestCheckpoint(checkpoint, {restore:true, current:active});
       if (!restored.ok) return restored;
-      const first = prepared === null;
-      if (prepared) {
-        context.forgetWave(prepared.wave);
-        prepared.wave.free();
-      }
+      const previous = prepared;
       prepared = {text: checkpoint, wave: restored.value};
-      if (first && beforeAllocation) {
+      if (previous) dispose(previous.wave);
+      if (!previous && beforeAllocation) {
         if (!active()) return fail("クエストの再挑戦操作が更新されました。");
         const resources = await beforeAllocation(undefined, active, prepared.wave, true);
         if (!resources.ok) return resources;
@@ -58,14 +61,13 @@ async function saveQuestRetry(context, storage, identity, marker, current = () =
     }, active);
     if (!saved.ok) return saved;
     if (prepared?.text !== saved.value) return fail("再挑戦の保存データを確認できませんでした。");
-    adopted = true;
     return ok(prepared.wave);
-  } finally {
-    if (!adopted && prepared) {
-      context.forgetWave(prepared.wave);
-      prepared.wave.free();
-    }
-  }
+  });
+  const result = attempt.ok ? attempt.value : attempt;
+  if (result.ok || !prepared) return result;
+  const cleanup = await boundary(() => dispose(prepared.wave));
+  return cleanup.ok ? result : {...result, exception:result.exception ?? cleanup.exception,
+    questCleanupError:cleanup.error};
 }
 
 export async function retryQuestWave(context, wave, storage, current, beforeAllocation) {
