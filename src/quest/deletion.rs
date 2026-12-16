@@ -98,6 +98,9 @@ fn available(state: &Value) -> Result<(), &'static str> {
     if !state["quest_entry_pending"].is_null() {
         return Err("未完了のクエスト入場を復旧してからデータを削除してください。");
     }
+    if !state[super::progress::STORY_DEFEAT_DECLINE].is_null() {
+        return Err("未完了のクエスト撤退を復旧してからデータを削除してください。");
+    }
     economy::validate_reward_history(state)
 }
 

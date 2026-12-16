@@ -518,6 +518,23 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             Value::Null
         }
         "matchesCheckpoint" => resume::matches_checkpoint(a)?,
+        "prepareStoryDefeatDecline" => {
+            super::progress::prepare_story_defeat_decline(&mut state, &a[0])?;
+            Value::Null
+        }
+        "finishStoryDefeatDecline" => {
+            let generation = integer(&a[0]).ok_or("Invalid deletion generation")?;
+            super::progress::finish_story_defeat_decline(&mut state, generation)?;
+            Value::Null
+        }
+        "inspectStoryDefeatDecline" => {
+            let generation = integer(&a[0]).ok_or("Invalid deletion generation")?;
+            let marker = state[super::progress::STORY_DEFEAT_DECLINE].clone();
+            if !marker.is_null() {
+                super::progress::finish_story_defeat_decline(&mut state.clone(), generation)?;
+            }
+            marker
+        }
         _ => return Err("不正なQuest保存操作です".into()),
     };
     Ok(json!({"state":state,"answer":answer}))

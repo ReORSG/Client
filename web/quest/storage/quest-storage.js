@@ -1,7 +1,6 @@
 import {boundary, digest, fail, ok, opfsDirectory} from "../../shared/io.js";
 
 import {rustCore} from "../../shared/rust-core.js";
-import {reportError} from "../../shared/error-log.js";
 
 import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, offlineTransaction, deletionPolicy, generation,
   guardedWrite} from "../../data/storage/offline-store.js";
@@ -349,6 +348,10 @@ class QuestStorage {
       const entry = await this.#recoverEntry();
       if (!entry.ok) return entry;
       if (state.value.quest_entry_pending != null) state.value.quest_entry_pending = null;
+      if (state.value.story_defeat_decline_pending != null) {
+        const declined = await this.#recoverStoryDefeatDecline(state.value);
+        if (!declined.ok) return declined;
+      }
       const opened = await boundary(async () => {
         try {
           const directory = await opfsDirectory([".cache"]);
@@ -525,16 +528,18 @@ class QuestStorage {
         const directory = await opfsDirectory([".cache"]);
         const restored = await recoverCheckpointWrite(directory);
         if (!restored.ok) return restored;
-        const handle = await directory.getFileHandle("quest.json");
-        const matches = reduce(state.value, "matchesCheckpoint",
-          await readCheckpointText(await handle.getFile()), expectedRunId, wave);
+        const bytes = await readCheckpointBytes(directory, checkpointName);
+        const text = checkpointDecoder.decode(bytes);
+        const matches = reduce(state.value, "matchesCheckpoint", text, expectedRunId, wave);
         if (!matches.ok) return matches;
+        if (explicitlyDeclined && state.value.results?.[expectedRunId]?.outcome === "defeat") {
+          const decline = await this.#prepareStoryDefeatDecline(expectedRunId,
+            state.value.results[expectedRunId].quest_id, await digest(bytes));
+          if (!decline.ok) return decline;
+        }
         await directory.removeEntry("quest.json");
-        return ok(null);
+        return explicitlyDeclined ? this.#finishStoryDefeatDeclineIfPending() : ok(null);
       });
-      if (removed.ok && removed.value.ok && explicitlyDeclined && wave !== null) {
-        await this.#clearDeclinedStoryReturn(expectedRunId, wave.quest_id);
-      }
       return removed.ok ? removed.value : removed;
     });
   }
@@ -564,23 +569,48 @@ class QuestStorage {
       }
       if (await optionalCheckpointBytes(directory, checkpointWriteJournal))
         await directory.removeEntry(checkpointWriteJournal);
+      if (defeat) {
+        const prepared = await this.#prepareStoryDefeatDecline(defeat.quest_run_id, defeat.quest_id, expectedDigest);
+        if (!prepared.ok) return prepared;
+      }
       await directory.removeEntry("quest.json");
-      if (defeat) await this.#clearDeclinedStoryReturn(defeat.quest_run_id, defeat.quest_id);
-      return ok(null);
+      return defeat ? this.#finishStoryDefeatDeclineIfPending() : ok(null);
     });
   }
 
-  async #clearDeclinedStoryReturn(runId, questId) {
-    const cleared = await boundary(() => offlineTransaction((economy, control) => {
-      const epoch = deletionPolicy("guard", control, this.#generation);
-      const result = JSON.parse(rustCore().finish_offline_story_quest_return(
-        JSON.stringify(economy), JSON.stringify(epoch), JSON.stringify(runId), questId));
-      if (!result.ok) throw new Error(result.error);
-      return result.value === null ? {} : {state:result.value};
-    }, true, {existingOnly:true}));
-    if (!cleared.ok) reportError("STORY_RETURN_RECOVERY_FAILED", {
-      component:"quest", operation:"clear_declined_story_return",
-      detail:{diagnostic:cleared.code ?? cleared.reason}, exception:cleared.exception,
-    });
+  #prepareStoryDefeatDecline(runId, questId, sha256) {
+    return transaction(state => reduce(state, "prepareStoryDefeatDecline", {
+      run_id:runId, quest_id:questId, generation:this.#generation, sha256,
+    }));
+  }
+
+  #finishStoryDefeatDeclineIfPending() {
+    return transaction(state => state.story_defeat_decline_pending == null ? ok(null)
+      : reduce(state, "finishStoryDefeatDecline", this.#generation));
+  }
+
+  async #recoverStoryDefeatDecline(state) {
+    const pending = reduce(state, "inspectStoryDefeatDecline", this.#generation);
+    if (!pending.ok) return pending;
+    let directory;
+    try { directory = await opfsDirectory([".cache"]); }
+    catch (error) {
+      if (error.name !== "NotFoundError") throw error;
+      return this.#finishStoryDefeatDeclineIfPending();
+    }
+    if (await optionalCheckpointBytes(directory, checkpointWriteJournal))
+      return fail("撤退とクエストの保存処理が競合しています。保存データは保持されています。");
+    const bytes = await optionalCheckpointBytes(directory, checkpointName);
+    if (bytes !== null) {
+      if (await digest(bytes) !== pending.value.sha256)
+        return fail("撤退対象と現在の再開データが一致しません。保存データは保持されています。");
+      const checkpoint = reduce(state, "recovery", checkpointDecoder.decode(bytes));
+      if (!checkpoint.ok || checkpoint.value.kind !== "defeat_confirmation" ||
+          checkpoint.value.result.quest_run_id !== pending.value.run_id ||
+          checkpoint.value.result.quest_id !== pending.value.quest_id)
+        return fail("撤退対象の敗北結果を照合できません。保存データは保持されています。");
+      await directory.removeEntry(checkpointName);
+    }
+    return this.#finishStoryDefeatDeclineIfPending();
   }
 }

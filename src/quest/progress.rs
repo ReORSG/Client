@@ -327,6 +327,48 @@ fn acknowledged_pending_story_return(economy: &Value, generation: u64) -> Option
     .then_some(context.run_id)
 }
 
+pub(crate) const STORY_DEFEAT_DECLINE: &str = "story_defeat_decline_pending";
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct StoryDefeatDecline {
+    run_id: u64,
+    quest_id: u32,
+    generation: u64,
+    sha256: String,
+}
+
+pub(crate) fn prepare_story_defeat_decline(economy: &mut Value, value: &Value) -> Result<(), String> {
+    const INVALID: &str = "敗北したクエストの撤退記録を確認できません。";
+    let decline = StoryDefeatDecline::deserialize(value).map_err(|_| INVALID)?;
+    if !economy[STORY_DEFEAT_DECLINE].is_null()
+        || economy["results"][decline.run_id.to_string()]["outcome"] != "defeat"
+        || !crate::assets::browser_policy::hash(&value["sha256"])
+    {
+        return Err(INVALID.into());
+    }
+    if finish_story_quest_return(
+        &mut economy.clone(), decline.generation, decline.run_id, decline.quest_id,
+    ) {
+        economy[STORY_DEFEAT_DECLINE] = value.clone();
+    }
+    Ok(())
+}
+
+pub(crate) fn finish_story_defeat_decline(economy: &mut Value, generation: u64) -> Result<(), String> {
+    const INVALID: &str = "敗北したクエストの撤退記録を確認できません。";
+    let decline = StoryDefeatDecline::deserialize(&economy[STORY_DEFEAT_DECLINE]).map_err(|_| INVALID)?;
+    if decline.generation != generation
+        || economy["results"][decline.run_id.to_string()]["outcome"] != "defeat"
+        || !crate::assets::browser_policy::hash(&economy[STORY_DEFEAT_DECLINE]["sha256"])
+        || !finish_story_quest_return(economy, generation, decline.run_id, decline.quest_id)
+    {
+        return Err(INVALID.into());
+    }
+    economy[STORY_DEFEAT_DECLINE] = Value::Null;
+    Ok(())
+}
+
 pub fn clear_acknowledged_story_recovery(economy: &mut Value, generation: u64) -> bool {
     if !economy["quest_entry_pending"].is_null() {
         return false;
