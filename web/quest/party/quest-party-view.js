@@ -4,6 +4,11 @@ import {validPartyName} from "./quest-party-storage.js";
 
 const NO_DRAFT_ABILITIES = [0, 0];
 
+function abilitiesFor(edit, member) {
+  return edit.placementOnly ? edit.equipmentEdits.get(member.owned_instance_id) ??
+    edit.equipment?.[member.owned_instance_id] ?? NO_DRAFT_ABILITIES : member.ability_ids;
+}
+
 function draftIdentity({formation_id, members, party_name}) {
   return JSON.stringify([formation_id, party_name, members.map(member =>
     [member.owned_instance_id, member.character_id, member.position_no, member.ability_ids])]);
@@ -61,6 +66,7 @@ export class QuestPartyView {
       const edit = this.#edit;
       if (!edit?.dirty || edit.saving) return;
       edit.draft = edit.original;
+      edit.equipmentEdits.clear();
       edit.dirty = false;
       this.discard.hidden = true;
       this.formation.value = String(edit.draft.formation_id ?? "");
@@ -78,7 +84,7 @@ export class QuestPartyView {
     this.slot.onchange = () => {
       const edit = this.#edit;
       if (!edit?.collection) return;
-      if (!this.requestClose().ok || edit.conflict) {
+      if (edit.saving || edit.conflict || (draftIdentity(edit.draft) !== draftIdentity(edit.original) && !this.requestClose().ok)) {
         this.slot.value = String(edit.draft.party_id);
         return;
       }
@@ -88,7 +94,7 @@ export class QuestPartyView {
       const edit = this.#edit;
       if (!edit?.collection || edit.saving || edit.conflict) return;
       edit.draft = {...edit.draft, party_name:this.name.value};
-      edit.dirty = draftIdentity(edit.draft) !== draftIdentity(edit.original);
+      edit.dirty = edit.equipmentEdits.size > 0 || draftIdentity(edit.draft) !== draftIdentity(edit.original);
       this.#renderRows();
     };
   }
@@ -134,6 +140,8 @@ export class QuestPartyView {
     }
     Object.assign(edit, catalog.value, {replace, token:replace ? opened.value : opened.value.token});
     edit.placementOnly = opened.value.placementOnly === true;
+    edit.equipment = opened.value.equipment;
+    edit.equipmentEdits = new Map();
     if (opened.value.collection) {
       edit.collection = opened.value.collection;
       options(this.slot, edit.collection.parties.map(party => [
@@ -208,15 +216,22 @@ export class QuestPartyView {
       item.formation_id === (action.type === "formation" ? action.id : edit.draft.formation_id));
     const {formation_id, members} = edit.draft;
     // The shared draft editor uses a fixed two-slot shape for legacy edits.
-    const draftMembers = edit.placementOnly ? members.map(member => ({...member, ability_ids:NO_DRAFT_ABILITIES})) : members;
+    const draftMembers = edit.placementOnly ? members.map(member => ({...member, ability_ids:abilitiesFor(edit, member)})) : members;
     const result = JSON.parse(rustCore().quest_party_members_edit(
       JSON.stringify([{formation_id, members:draftMembers}, action, formation?.positions ?? []])));
     if (result.ok) {
       const edited = result.value;
+      if (edit.placementOnly && action.type === "equip") {
+        const member = edited.members.find(unit => unit.position_no === action.position);
+        const original = edit.equipment[member.owned_instance_id];
+        if (member.ability_ids.every((id, slot) => id === original[slot]))
+          edit.equipmentEdits.delete(member.owned_instance_id);
+        else edit.equipmentEdits.set(member.owned_instance_id, member.ability_ids);
+      }
       const placements = edit.placementOnly ? edited.members.map(({owned_instance_id, character_id, position_no}) =>
         ({owned_instance_id, character_id, position_no})) : edited.members;
       edit.draft = {...edit.draft, formation_id:edited.formation_id, members:placements};
-      edit.dirty = draftIdentity(edit.draft) !== draftIdentity(edit.original);
+      edit.dirty = edit.equipmentEdits.size > 0 || draftIdentity(edit.draft) !== draftIdentity(edit.original);
     }
     this.status.textContent = result.ok ? "" : result.error;
     if (result.code === "QUEST_PARTY_LAST_MEMBER") window.alert(result.error);
@@ -261,8 +276,10 @@ export class QuestPartyView {
       const name = document.createElement("span");
       name.textContent = actor?.label ?? `Character ID ${member.character_id}`;
       row.append(name);
-      if (available && !this.#edit.placementOnly) member.ability_ids.forEach((ability, slot) => {
-        const other = abilities.find(item => item.ability_id === member.ability_ids[1 - slot]);
+      const canEditEquipment = !this.#edit.placementOnly || this.#edit.equipment?.[member.owned_instance_id] !== undefined;
+      const equipped = abilitiesFor(this.#edit, member);
+      if (available && canEditEquipment) equipped.forEach((ability, slot) => {
+        const other = abilities.find(item => item.ability_id === equipped[1 - slot]);
         const compatible = abilities.filter(item => actor && item.ability_id !== 0 &&
           item.ability_id !== other?.ability_id && (!other?.effect_group || item.effect_group !== other.effect_group) &&
           item.allowed_attributes.includes(actor.attribute)).map(item => [
@@ -324,9 +341,11 @@ export class QuestPartyView {
     const snapshot = edit.draft;
     edit.saving = true;
     this.save.disabled = this.formation.disabled = this.members.disabled = true;
+    const equipment = [...edit.equipmentEdits].map(([owned_instance_id, quest_arena_ability_ids]) =>
+      ({owned_instance_id, quest_arena_ability_ids}));
     const result = await boundary(() => edit.collection
       ? this.storage.saveCollection(edit.collection.parties.map(party =>
-        party.party_id === snapshot.party_id ? snapshot : party), edit.collection.revision, null, edit.token)
+        party.party_id === snapshot.party_id ? snapshot : party), edit.collection.revision, null, edit.token, equipment)
       : edit.replace
       ? this.storage.saveUnsupportedPartyEdit(snapshot, edit.token)
       : this.storage.save(snapshot, edit.token));
@@ -342,6 +361,9 @@ export class QuestPartyView {
       }
       edit.replace = false;
       edit.original = snapshot;
+      for (const {owned_instance_id, quest_arena_ability_ids} of equipment)
+        edit.equipment[owned_instance_id] = quest_arena_ability_ids;
+      edit.equipmentEdits.clear();
       edit.dirty = false;
       this.discard.hidden = true;
       this.status.textContent = "編成を保存しました。";

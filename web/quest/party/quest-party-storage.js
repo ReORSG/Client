@@ -158,7 +158,7 @@ export class QuestPartyStorage {
     return projected.ok ? projected.value : projected;
   }
 
-  async #readPlacement(expectedGeneration, partyId, expectedRevisions) {
+  async #readPlacement(expectedGeneration, partyId, expectedRevisions, includeEquipment = false) {
     const saved = await readSavedQuestPlacementText();
     if (!saved.ok || saved.value === null) return saved;
     const state = await offlineTransaction((state, control) => {
@@ -171,6 +171,11 @@ export class QuestPartyStorage {
     if (projected.ok) {
       const names = verifySavedPlacementNames(projected.value?.collection ?? JSON.parse(saved.value));
       if (!names.ok) return names;
+      if (includeEquipment) {
+        const equipment = Object.fromEntries(Object.entries(state.owned_unit_settings).map(([id, settings]) =>
+          [id, settings.quest_arena_ability_ids]));
+        return ok({...projected.value, equipment});
+      }
     }
     return projected;
   }
@@ -257,14 +262,14 @@ export class QuestPartyStorage {
     const result = await boundary(async () => {
       const epoch = await generation();
       return this.#locked(async () => {
-        const saved = await this.#readPlacement(epoch);
+        const saved = await this.#readPlacement(epoch, undefined, undefined, Boolean(this.#preparePlacementAndEquipment));
         if (!saved.ok) return saved;
         if (!saved.value) return fail("初期化済みのクエスト編成がありません。");
         if (this.#edit?.token !== token || this.#catalogRevision() !== catalog) return conflict();
-        const {collection, owned_unit_settings_revision} = saved.value;
+        const {collection, owned_unit_settings_revision, equipment} = saved.value;
         this.#edit = {token, epoch, catalog, revision:collection.revision,
           settingsRevision:owned_unit_settings_revision};
-        return ok({token, collection, placementOnly:true});
+        return ok({token, collection, placementOnly:true, equipment});
       }, epoch);
     });
     return result.ok ? result.value : result;
