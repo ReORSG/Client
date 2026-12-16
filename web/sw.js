@@ -707,6 +707,15 @@ async function serveBootstrapInstallFile(clientId, hash, request) {
     return response ?? Response.error();
   }
   if (verified) return verified;
+  const state = await self.reorsgClientBuildState();
+  const active = state.active;
+  if (active?.id === manifest.client_build_id && active.manifestHash === hash &&
+      matchesBootstrapRecoveryBuild(state, active) && await caches.has(active.cacheName)) {
+    const savedCache = await caches.open(active.cacheName).catch(() => null);
+    const saved = savedCache && await verifiedBootEntry(savedCache, entry);
+    if (!matchesBootstrapRecoveryBuild(await self.reorsgClientBuildState(), active)) return Response.error();
+    if (saved) return saved;
+  }
   const source = bootstrapUrl(`builds/${manifest.client_build_id}/${relative}`);
   const received = await fetch(source, {cache:"no-store", mode:"same-origin", redirect:"error"});
   const bytes = await readBootstrapBytes(received, entry.size_bytes);
