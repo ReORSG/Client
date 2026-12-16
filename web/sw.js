@@ -14,11 +14,12 @@ const BOOTSTRAP_CACHE = "reorsg-bootstrap";
 const BOOTSTRAP_MANIFEST_LIMIT = 8_000_000;
 // Older recovery documents did not depend on a stylesheet.
 const BOOTSTRAP_STYLE = "bootstrap.css";
-const FIXED_BUILD_EXECUTABLE_TYPES = new Map([
+const FIXED_BUILD_VERIFIED_TYPES = new Map([
   ["html", "text/html; charset=utf-8"],
   ["javascript", "text/javascript"],
   ["wasm", "application/wasm"],
   ["css", "text/css"],
+  ["license", "text/plain; charset=utf-8"],
 ]);
 const FIXED_BUILD_SHELL = [
   ["./index.html", "html"],
@@ -125,7 +126,7 @@ async function verifiedBootEntry(cache, entry) {
 async function verifiedCachedBootResponse(response, entry) {
   const bytes = await readCachedBytes(response, entry.size_bytes);
   if (!bytes || !await matchesDistributionBytes(bytes, entry)) return null;
-  const contentType = FIXED_BUILD_EXECUTABLE_TYPES.get(entry.kind);
+  const contentType = FIXED_BUILD_VERIFIED_TYPES.get(entry.kind);
   if (!contentType || response.headers.get("Content-Type") === contentType) return response;
   const verified = new Response(response.body, {
     headers:response.headers, status:response.status, statusText:response.statusText,
@@ -182,7 +183,7 @@ async function restoreFixedEntry(cache, id, entry, persist = true) {
   const url = new URL(entry.path, self.registration.scope);
   const types = {html:"text/html; charset=utf-8", css:"text/css", js:"text/javascript", mjs:"text/javascript",
     wasm:"application/wasm", json:"application/json", webmanifest:"application/manifest+json"};
-  const type = types[path.split(".").at(-1)] ?? "application/octet-stream";
+  const type = FIXED_BUILD_VERIFIED_TYPES.get(entry.kind) ?? types[path.split(".").at(-1)] ?? "application/octet-stream";
   const response = new Response(bytes, {headers:{"Content-Type":type}});
   if (!persist) return response;
   await cache.put(url.href, response);
@@ -212,7 +213,7 @@ async function fixedBuildShellFailure(cache, manifest) {
   const missing = missingFixedEntry(manifest, FIXED_BUILD_SHELL);
   if (missing) return {reason:"required_shell_entry_missing", path:missing[0]};
   for (const entry of manifest.files) {
-    if (!FIXED_BUILD_EXECUTABLE_TYPES.has(entry.kind)) continue;
+    if (!FIXED_BUILD_VERIFIED_TYPES.has(entry.kind)) continue;
     const cached = await bootEntryVerified(cache, entry);
     const stored = await restoreFixedEntry(null, manifest.client_build_id, entry, false);
     if (!stored) return {reason:cached ? "opfs_shell_file_unverified" : "download_required", path:entry.path};
@@ -1341,7 +1342,7 @@ async function fetchDistributionFile(request, event) {
     return null;
   });
   if (saved) {
-    if (!fixed || !managed || !FIXED_BUILD_EXECUTABLE_TYPES.has(managed.kind)) return saved;
+    if (!fixed || !managed || !FIXED_BUILD_VERIFIED_TYPES.has(managed.kind)) return saved;
     const verified = await verifiedCachedBootResponse(saved, managed);
     if (verified) return verified;
   }
