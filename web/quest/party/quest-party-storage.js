@@ -78,12 +78,10 @@ export async function synchronizeInitialQuestParties(payload) {
 const conflict = () => ({...fail("編成の保存状態が変更されています。"), code:"QUEST_PARTY_CONFLICT"});
 
 async function readFile() {
-  const result = await boundary(async () => {
-    const directory = await opfsDirectory(["settings"]);
-    return (await directory.getFileHandle(FILE)).getFile();
-  });
+  const opened = await boundary(async () => (await opfsDirectory(["settings"])).getFileHandle(FILE));
+  if (!opened.ok && opened.exception?.name === "NotFoundError") return ok(null);
+  const result = opened.ok ? await boundary(() => opened.value.getFile()) : opened;
   if (result.ok) return result;
-  if (result.exception?.name === "NotFoundError") return ok(null);
   if (result.exception?.name === "TypeMismatchError")
     return {...fail("保存したクエスト編成の保存先がファイルまたはフォルダーの構成と一致しません。"),
       exception:result.exception, path:PARTY_FILE_PATH, code:"QUEST_PARTY_INVALID", diagnostic:"quest_party_file_path_invalid"};
