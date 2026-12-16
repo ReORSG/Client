@@ -26,6 +26,7 @@ import {installSceneRetry} from "../web/scene/scene-retry.js";
 import {createGameDataPreparation} from "../web/data/game-assets/game-data-preparation.js";
 import {titlePreparation} from "../web/data/startup/title-preparation.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
+import {sceneFileReadQueue} from "../web/scene/assets/file-read-queue.js";
 import {verifyBuildDictionaryCompatibility} from "../web/data/dictionary/build-dictionary-compatibility.js";
 import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../web/data/distribution/distribution.js";
 import {createDistributionScenes} from "../web/data/distribution/distribution-scenes.js";
@@ -1703,6 +1704,33 @@ test("shared Scene file reads track completion and cancellation per binding", as
   finishRead(new Blob(["current revision"]));
   await older;
   assert.equal(await (await current).text(), "current revision");
+});
+
+test("concurrent Scene file reads start in shared plan order", async () => {
+  const assets = new SceneAssets({localAssetSource:true});
+  assets.readFile = async () => new Blob([JSON.stringify({
+    "optional.png":{path:"images/optional.png", paths:{}},
+    "required.png":{path:"images/required.png", paths:{}},
+  })]);
+  await assets.paths("png");
+  const started = [];
+  assets.readFile = async parts => {
+    started.push(parts.at(-1));
+    return new Blob(["fixture"]);
+  };
+  const schedule = sceneFileReadQueue([
+    {path:"images/required.png"}, {path:"images/optional.png"},
+  ]);
+  const bindings = [assets.trackAssetReads(undefined, schedule), assets.trackAssetReads(undefined, schedule)];
+  try {
+    await Promise.all([
+      assets.file("./assets/images/optional.png", {signal:bindings[0].signal}),
+      assets.file("./assets/images/required.png", {signal:bindings[1].signal}),
+    ]);
+    assert.deepEqual(started, ["required.png", "optional.png"]);
+  } finally {
+    for (const binding of bindings) binding.finish();
+  }
 });
 
 test("Voice lookup uses the same validated dictionary as permitted asset paths", async () => {

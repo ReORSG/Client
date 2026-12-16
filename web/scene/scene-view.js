@@ -3,6 +3,7 @@ import {SceneInput} from "./scene-input.js";
 import {buildSceneNodes} from "./scene-drawing.js";
 import {playSceneVideo} from "./scene-video.js";
 import {fail, ok} from "../shared/io.js";
+import {sceneFileReadQueue} from "./assets/file-read-queue.js";
 import {activateSceneAudio, disposeSceneAudio, invalidateSceneAudio, playSceneAudio, prepareSceneAudio,
   prepareSceneBgm, switchSceneBgm} from "./scene-audio.js";
 import {disposeSceneVisuals, invalidateSceneModel, loadSceneModel} from "./scene-resources.js";
@@ -196,6 +197,7 @@ export class SceneView {
       signal?.throwIfAborted();
       const planArguments = [scene, selected.value, criticalOnly, this.requireVisibleAssets];
       const plan = this.logic(state, "loadPlan", ...planArguments);
+      state.fileReadQueue = sceneFileReadQueue(plan.declaredFiles ?? []);
       state.plannedReferences = new Set(plan.loadOrder);
       state.requiredReferences = new Set(plan.required);
       if (!criticalOnly && selected.value !== null) state.requiredReferences.add(selected.value);

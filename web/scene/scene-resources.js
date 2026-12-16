@@ -7,7 +7,7 @@ export async function loadSceneModel(view, state, model, assets) {
   let animation;
   let path = model.data.file;
   let committed = false;
-  const reads = assets.trackAssetReads?.(state.signal);
+  const reads = assets.trackAssetReads?.(state.signal, state.fileReadQueue);
   model.assetReads = reads;
   const signal = reads?.signal ?? state.signal;
   const cancelled = () => state.disposed || signal?.aborted;

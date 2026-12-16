@@ -225,7 +225,7 @@ export class SceneAssets {
   async file(file, {signal} = {}) {
     return (await this.#resolveFile(file, signal)).blob;
   }
-  trackAssetReads(parentSignal) {
+  trackAssetReads(parentSignal, schedule) {
     const controller = new AbortController();
     const {signal} = controller;
     const paths = new Set();
@@ -234,7 +234,7 @@ export class SceneAssets {
     const finish = () => parentSignal?.removeEventListener("abort", abort);
     if (parentSignal?.aborted) abort();
     else parentSignal?.addEventListener("abort", abort, {once:true});
-    this.#assetReads.set(signal, {paths, completed});
+    this.#assetReads.set(signal, {paths, completed, schedule});
     const admission = this.#admissionAssets.get(parentSignal);
     if (admission) this.#admissionAssets.set(signal, admission);
     return {signal, paths, completed, finish, cancel() { abort(); finish(); }};
@@ -261,14 +261,22 @@ export class SceneAssets {
       await requireSettledAssetOperations("./assets/" + path);
     signal?.throwIfAborted();
     try {
+      // Only the physical read is batched. Each consumer keeps its lock and verification.
+      const read = start => {
+        const checked = () => {
+          signal?.throwIfAborted();
+          return start();
+        };
+        return reads?.schedule ? reads.schedule(file, checked) : checked();
+      };
       if (this.#readBuildAsset) {
-        const asset = await this.#readBuildAsset("assets/" + path);
+        const asset = await read(() => this.#readBuildAsset("assets/" + path));
         signal?.throwIfAborted();
         if (!asset.blob.size) throw new Error("Empty asset: " + file);
         reads?.completed.add(canonical);
         return {...asset, path};
       }
-      const blob = await this.#readPhysicalAsset(canonical, path);
+      const blob = await read(() => this.#readPhysicalAsset(canonical, path));
       signal?.throwIfAborted();
       let hash = this.localAssetSource ? null : await verifyStoredAsset("./assets/" + path, blob, signal);
       const tracked = this.#admissionAssets.get(signal);
