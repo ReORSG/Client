@@ -91,11 +91,7 @@ async function cachedManifest(cache, revision) {
 
 async function readCachedManifest(cache, revision) {
   const marker = await cache.match(manifestUrl().href).catch(() => null);
-  if (!marker?.ok) {
-    void marker?.body?.cancel().catch(() => {});
-    return null;
-  }
-  const bytes = await readBootstrapBytes(marker, BOOTSTRAP_MANIFEST_LIMIT).catch(() => null);
+  const bytes = await readCachedBytes(marker, BOOTSTRAP_MANIFEST_LIMIT);
   if (!bytes || await sha256(bytes) !== revision) return null;
   const manifest = decodeStoredManifest(bytes);
   if (!manifest) return null;
@@ -105,9 +101,12 @@ async function readCachedManifest(cache, revision) {
 }
 
 async function readCachedBytes(response, limit) {
-  if (!response?.ok) return null;
+  if (!response?.ok) {
+    void response?.body?.cancel().catch(() => {});
+    return null;
+  }
   try {
-    return await readBootstrapBytes(response.clone(), limit);
+    return await readBootstrapBytes(response, limit);
   } catch {
     void response.body?.cancel().catch(() => {});
     return null;
@@ -148,17 +147,12 @@ async function verifiedBootEntry(cache, entry) {
 }
 async function verifiedCachedBootResponse(response, entry) {
   const bytes = await readCachedBytes(response, entry.size_bytes);
-  if (!bytes) return null;
-  if (!await matchesDistributionBytes(bytes, entry)) {
-    void response.body?.cancel().catch(() => {});
-    return null;
-  }
+  if (!bytes || !await matchesDistributionBytes(bytes, entry)) return null;
   const contentType = FIXED_BUILD_VERIFIED_TYPES.get(entry.kind);
-  if (!contentType || response.headers.get("Content-Type") === contentType) return response;
-  const verified = new Response(response.body, {
+  const verified = new Response(response.body === null ? null : bytes, {
     headers:response.headers, status:response.status, statusText:response.statusText,
   });
-  verified.headers.set("Content-Type", contentType);
+  if (contentType) verified.headers.set("Content-Type", contentType);
   return verified;
 }
 
