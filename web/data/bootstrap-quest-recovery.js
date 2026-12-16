@@ -127,9 +127,15 @@ async function inspectOfflineRecovery(control, active) {
 }
 
 async function inspectQuestRecovery(expectedGeneration) {
-  const quest = await readQuestRecovery();
+  const attempt = await boundary(readQuestRecovery);
+  if (!attempt.ok) return {...attempt, exception:attempt.exception, diagnostic:"quest_recovery_save_unverified"};
+  const quest = attempt.value;
   const resettable = !quest.ok && quest.kind === "corrupt" && Boolean(quest.checkpointDigest);
-  if (!quest.ok && !resettable) return quest;
+  if (!quest.ok && !resettable) {
+    if (quest.exception && !quest.diagnostic)
+      return {...quest, exception:quest.exception, diagnostic:"quest_recovery_save_unverified"};
+    return quest;
+  }
   const current = await verifyRecoveryGeneration(expectedGeneration);
   if (!current.ok) return current;
   if (resettable) return {...quest, saveGeneration:expectedGeneration};
