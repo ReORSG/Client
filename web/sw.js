@@ -19,6 +19,7 @@ const FIXED_BUILD_VERIFIED_TYPES = new Map([
   ["javascript", "text/javascript"],
   ["wasm", "application/wasm"],
   ["css", "text/css"],
+  ["web_app_manifest", "application/manifest+json"],
   ["license", "text/plain; charset=utf-8"],
 ]);
 const FIXED_BUILD_SHELL = [
