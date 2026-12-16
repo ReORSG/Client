@@ -165,7 +165,7 @@ async function verifyStoryRecoveryTarget(active, target, parties, economy) {
 }
 
 async function verifyStoryRecoveryParty(catalog, active, target, parties, economy) {
-  const {quest_id:questId, party_id:partyId, completed} = target;
+  const {party_id:partyId, completed} = target;
   // Completed story viewing permits reselection. Its verified story Quest has no attribute restriction.
   const selection = completed ? undefined : partyId;
   const ids = JSON.parse(catalog.saved_quest_follower_rank_ids(parties, economy, selection));
@@ -192,9 +192,7 @@ async function verifyStoryRecoveryParty(catalog, active, target, parties, econom
     const {available_ids:available} = projection.value;
     return ok({partyNeedsReview:!available.includes(partyId), hasPartyAlternatives:available.some(id => id !== partyId)});
   }
-  const {formation_id, members} = projection.value;
-  const admission = JSON.parse(catalog.validate_quest_admission_party(questId, JSON.stringify({formation_id, members})));
-  return ok({partyNeedsReview:!admission.ok, hasPartyAlternatives:false});
+  return ok({partyNeedsReview:false, hasPartyAlternatives:false});
 }
 
 function checkpointResetResult(outcome) {
