@@ -8,6 +8,7 @@ const repair = document.querySelector("#boot-repair");
 const replacementApply = document.querySelector("#boot-replacement-apply");
 const questRecovery = document.querySelector("#boot-quest-recovery");
 const questRewards = document.querySelector("#boot-quest-rewards");
+const questRetry = document.querySelector("#boot-quest-retry");
 const questAction = document.querySelector("#boot-quest-action");
 const BOOTSTRAP_PROTOCOL = 1;
 const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
@@ -123,6 +124,7 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
   replacementApply.hidden = true;
   replacement = null;
   questRecovery.hidden = true;
+  questRetry.hidden = true;
   questAction.hidden = true;
   renderQuestRewards();
   status.textContent = forceRecovery ? "修復する配布データを確認しています…" : "保存済みデータを確認中です。";
@@ -225,6 +227,7 @@ async function acquire(repairing, allowPartial = false, startupCheck = false) {
   repair.disabled = true;
   questRecovery.disabled = true;
   questAction.hidden = true;
+  questRetry.hidden = true;
   renderQuestRewards();
   retry.hidden = true;
   status.textContent = repairing ? "使用中の配布目録を確認しています…" : "初回の配布目録を確認しています…";
@@ -392,7 +395,7 @@ replacementApply.addEventListener("click", async () => {
 });
 async function withQuestRecoveryControls(work) {
   if (questAction.disabled || questRecovery.disabled) return;
-  const controls = [questAction, questRecovery, retry, install, repair, replacementApply];
+  const controls = [questAction, questRetry, questRecovery, retry, install, repair, replacementApply];
   const disabled = controls.map(control => control.disabled);
   for (const control of controls) control.disabled = true;
   try {
@@ -404,6 +407,7 @@ async function withQuestRecoveryControls(work) {
 
 questRecovery.addEventListener("click", () => withQuestRecoveryControls(async () => {
   questAction.hidden = true;
+  questRetry.hidden = true;
   renderQuestRewards();
   try {
     const controller = navigator.serviceWorker.controller;
@@ -727,6 +731,8 @@ function storyRecoveryEntryMessage(issue) {
 
 async function showQuestRecovery(recovery, autoReceive = true) {
   questAction.hidden = true;
+  questRetry.hidden = true;
+  questRetry.onclick = null;
   questAction.onclick = null;
   renderQuestRewards();
   const inspected = await recovery.inspect();
@@ -764,6 +770,10 @@ async function showQuestRecovery(recovery, autoReceive = true) {
       return;
     }
     status.textContent = inspected.error;
+    if (inspected.kind === "corrupt") {
+      questRetry.hidden = false;
+      questRetry.onclick = () => withQuestRecoveryControls(() => showQuestRecovery(recovery, false));
+    }
     if (inspected.kind === "corrupt" && inspected.checkpointDigest) {
       questAction.textContent = "再開データの初期化を確認";
       questAction.hidden = false;
