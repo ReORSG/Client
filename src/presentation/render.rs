@@ -113,8 +113,13 @@ fn draw(
         return Ok(None);
     };
     let [width, height] = clip.size;
-    let matrix = Affine(parse(&node["matrix"])?);
-    if width == 0.0 || height == 0.0 || matrix.unproject([0.0; 2]).is_none() {
+    let input = Affine(parse(&node["matrix"])?);
+    let draw = if node["drawMatrix"].is_null() {
+        input
+    } else {
+        Affine(parse(&node["drawMatrix"])?)
+    };
+    if width == 0.0 || height == 0.0 || draw.unproject([0.0; 2]).is_none() {
         return Ok(None);
     }
     // A fractional CSS extent can round down to an empty framebuffer axis.
@@ -137,8 +142,8 @@ fn draw(
         .map(|patch| scene_patch(patch, width, height))
         .collect::<Result<Vec<_>, _>>()?;
     let placement = Placement {
-        draw: matrix,
-        input: matrix,
+        draw,
+        input,
         local_bounds: SceneRect {
             origin: [-width / 2.0, -height / 2.0],
             size: [width, height],

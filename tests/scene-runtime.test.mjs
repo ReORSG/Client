@@ -3545,6 +3545,13 @@ test("Scene drawing keeps animated parts between their neighboring sprite layers
     assert.ok(uploaded[1][1][0] < uploaded[2][1][0]);
     assert.deepEqual(uploaded.map(parts => parts[2]), [[770,771], [776,1], [770,771], [770,771]]);
     assert.deepEqual(uploaded.map(parts => parts[3]), [[1,1,1,1], [1,0.5,0.25,0.75], [1,1,1,1], [1,1,1,1]]);
+    const shifted = {...below, drawMatrix:below.matrix.map((value, index) =>
+      index === 4 ? value + below.geometry.width + 1 : value)};
+    webgl.nodes = [shifted];
+    webgl.canvas.getBoundingClientRect = () => ({left:0, top:0, width:1280, height:720});
+    webgl.drawSprites();
+    assert.ok(uploaded.at(-1)[1][0] > uploaded[0][1][0]);
+    assert.equal(webgl.hit(shifted, 640 + below.matrix[4], 360 - below.matrix[5]), true);
   } finally {
     view.destroy();
   }

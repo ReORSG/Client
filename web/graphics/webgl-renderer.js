@@ -135,7 +135,7 @@ export class WebGLRenderer {
     const sprites = this.nodes.filter(node => node.visible !== false)
       .flatMap(node => node.layers ? node.layers.map(layer => ({...node, ...layer})) : [node]);
     if (!sprites.length) return;
-    const records = sprites.map(node => ({matrix:node.drawMatrix ?? node.matrix,
+    const records = sprites.map(node => ({matrix:node.matrix, drawMatrix:node.drawMatrix,
       geometry:node.geometry, clip:node.clip}));
     const plans = renderDrawGeometryBatch(records, this.view, {width:this.rect.width,height:this.rect.height},
       {width:this.canvas.width,height:this.canvas.height});
