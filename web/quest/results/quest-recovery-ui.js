@@ -220,8 +220,9 @@ export function installQuestRecoveryActions(runtime, {
     if (!canDiscardQuestData(failed) || !window.confirm(confirmation)) return;
     const expectedKind = defeated ? "defeat_confirmation" :
       failed.kind === "resume_verified" ? "resume_confirmation" : undefined;
-    const removed = await discardUnavailableCheckpoint(failed.checkpointDigest, expectedKind);
-    if (!current() || getHomeVisit() !== visit || runtime.questRecovery !== failed) return;
+    const stillCurrent = () => current() && getHomeVisit() === visit && runtime.questRecovery === failed;
+    const removed = await discardUnavailableCheckpoint(failed.checkpointDigest, expectedKind, stillCurrent);
+    if (!stillCurrent()) return;
     if (!removed.ok) {
       if (["QUEST_CHECKPOINT_RECOVERY_REQUIRED", "STORAGE_BUSY"].includes(removed.code)) {
         showQuestRecovery(removed);

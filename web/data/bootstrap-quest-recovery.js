@@ -28,7 +28,7 @@ export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
   const deletion = new LocalDeletion();
   return {
     inspect:() => recover(inspectOfflineRecovery, {allowCheckpointJournal:true}),
-    discard:(digest, kind, expectedGeneration) => recover(async control => {
+    discard:(digest, kind, expectedGeneration, current) => recover(async control => {
       if (expectedGeneration !== deletionPolicy("guard", control, null))
         return fail(CHECKPOINT_REVIEW_REQUIRED);
       const acquired = await acquireQuestLease();
@@ -36,7 +36,7 @@ export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
       try {
         if (await generation() !== expectedGeneration)
           return fail(CHECKPOINT_REVIEW_REQUIRED);
-        return await acquired.value.discardUnavailableCheckpoint(digest, kind);
+        return await acquired.value.discardUnavailableCheckpoint(digest, kind, current);
       } finally {
         await acquired.value.release();
       }

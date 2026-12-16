@@ -194,11 +194,11 @@ export async function resumeQuestCheckpoint(expectedDigest, restore, current = (
   return released.ok ? resumed : {...resumed, questCleanupError:released.error};
 }
 
-export async function discardUnavailableCheckpoint(expectedDigest, expectedKind) {
+export async function discardUnavailableCheckpoint(expectedDigest, expectedKind, current) {
   const acquired = await acquireQuestLease();
   if (!acquired.ok) return acquired;
   try {
-    return await acquired.value.discardUnavailableCheckpoint(expectedDigest, expectedKind);
+    return await acquired.value.discardUnavailableCheckpoint(expectedDigest, expectedKind, current);
   } finally {
     await acquired.value.release();
   }
@@ -613,8 +613,10 @@ class QuestStorage {
       return removed.ok ? removed.value : removed;
     });
   }
-  discardUnavailableCheckpoint(expectedDigest, expectedKind) {
+  discardUnavailableCheckpoint(expectedDigest, expectedKind, current = () => true) {
     return this.#exclusive(async () => {
+      const expired = () => fail("再開データの削除操作が更新されました。保存状態を確認し直してください。");
+      if (!current()) return expired();
       const state = await transaction(value => ok(structuredClone(value)), "readonly");
       if (!state.ok) return state;
       const pending = reduce(state.value, "pendingReward");
@@ -643,8 +645,9 @@ class QuestStorage {
           return fail("保存データが更新されました。再試行して確認してください。");
         if (expectedKind === "defeat_confirmation") defeat = recovery.value.result;
       }
+      if (!current()) return expired();
       if (defeat) {
-        const prepared = await this.#prepareStoryDefeatDecline(defeat.quest_run_id, defeat.quest_id, expectedDigest);
+        const prepared = await this.#prepareStoryDefeatDecline(defeat.quest_run_id, defeat.quest_id, expectedDigest, current);
         if (!prepared.ok) return prepared;
       }
       await removeCheckpointFileAndVerifyAbsent(directory, checkpointName);
@@ -652,10 +655,11 @@ class QuestStorage {
     });
   }
 
-  #prepareStoryDefeatDecline(runId, questId, sha256) {
-    return transaction(state => reduce(state, "prepareStoryDefeatDecline", {
-      run_id:runId, quest_id:questId, generation:this.#generation, sha256,
-    }));
+  #prepareStoryDefeatDecline(runId, questId, sha256, current = () => true) {
+    return transaction(state => {
+      if (!current()) return fail("再開データの削除操作が更新されました。保存状態を確認し直してください。");
+      return reduce(state, "prepareStoryDefeatDecline", {run_id:runId, quest_id:questId, generation:this.#generation, sha256});
+    });
   }
 
   #finishStoryDefeatDeclineIfPending() {
