@@ -384,6 +384,8 @@ export class SceneView {
       const changed=this.command(state,"toggle",ref,this.readiness(state,plan.value));if(!changed.ok)return changed;
       if(changed.value?.ready===false){
         const {missing:reference,missingPath:path}=changed.value;
+        const child=state.models.get(reference);
+        if(child)invalidateSceneModel(state,child,this.renderer);
         return {...fail(reference + ": resource unavailable"), code:"SCENE_ASSET_LOAD_FAILED",
           reference,path,scene:state.scene.scene};
       }

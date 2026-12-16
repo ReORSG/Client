@@ -3669,11 +3669,15 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   assert.equal(pendingToggle.reference,hiddenModel.ref);
   assert.equal(pendingToggle.path,pendingPath);
   assert.equal(view.current.models.get(refs[0]).on,true);
-  hiddenModel.assetReads.completed.add(pendingPath);
+  assert.equal(hiddenModel.pending,null);
+  assert.equal(hiddenModel.states.size,0);
   assert.equal(view.setButtonEnabled(refs[1],false).ok,true);
   assert.equal((await view.toggle(refs[1])).ok,false);
   assert.equal(view.setButtonEnabled(refs[1],true).ok,true);
-  assert.equal((await view.toggle(refs[1])).value,true);
+  const retry = view.toggle(refs[1]);
+  await new Promise(resolve => setImmediate(resolve));
+  finishHiddenImage(imageHandle());
+  assert.equal((await retry).value,true);
   assert.equal(renderer.nodes.some(node => node.ref === "ui.button.hidden"),true);
   const hidden = renderer.nodes.find(node => node.ref === "ui.button.hidden");
   const [pressedImage] = view.logic(view.current,"spriteNodes",[[hidden.ref,hidden.matrix]],hidden.ref);
