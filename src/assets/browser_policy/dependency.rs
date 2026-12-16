@@ -6,6 +6,8 @@ use scene_logic::{
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
 
+const CATALOG_ROOT: &str = "workspace/root/";
+
 pub fn resolve(reference: &str, base: &str, paths: &[Value]) -> Result<Value, &'static str> {
     let reference = checked_reference(reference)?;
     let paths = paths
@@ -80,7 +82,7 @@ impl DependencyResolver {
             Some(path) => {
                 let relative = path
                     .relative()
-                    .strip_prefix("workspace/")
+                    .strip_prefix(CATALOG_ROOT)
                     .ok_or("Invalid dependency path")?;
                 Ok(json!(format!("./assets/{relative}")))
             }
@@ -90,9 +92,8 @@ impl DependencyResolver {
 }
 
 fn scoped_path(path: AssetPath<'_>) -> String {
-    // Represent the Client asset root as a catalog folder so a first-level
-    // resource collection can resolve siblings without leaving that root.
-    format!("./assets/workspace/{}", path.relative())
+    // The catalog enables peer search below a two-component parent directory.
+    format!("./assets/{CATALOG_ROOT}{}", path.relative())
 }
 
 fn asset_path(path: &str) -> Result<AssetPath<'_>, &'static str> {

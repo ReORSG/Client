@@ -381,6 +381,16 @@ fn dictionary_cannot_grant_managed_or_traversing_paths() {
 }
 #[test]
 fn dependency_resolution_rejects_ambiguous_neighbor_folders() {
+    let root_paths = json!(["./assets/textures/hero.png"]);
+    assert_eq!(
+        resolve(
+            "hero.png",
+            "./assets/animation/unit.ExportJson",
+            root_paths.as_array().unwrap()
+        )
+        .unwrap(),
+        json!("./assets/textures/hero.png")
+    );
     let paths = json!([
         "./assets/unit/textures/hero.png",
         "./assets/unit/images/hero.png"
