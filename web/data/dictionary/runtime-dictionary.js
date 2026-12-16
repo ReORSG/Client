@@ -28,18 +28,19 @@ export async function readRuntimeDictionary(readFile, extension, {optional = fal
   const key = extension.toLowerCase();
   const directory = active ? [...GENERATIONS_PATH, String(active.generation_id)] : ["assets", "dict"];
   const path = [...directory, key, FILENAME];
+  const assetPath = path.join("/");
   let dictionary;
   try {dictionary=await readFile(path);}
   catch(error){
     if(error.name==="NotFoundError"){
       if(optional)return null;
       const message = localAssetSource
-        ? "素材辞書が見つかりません: Client/" + path.join("/")
-        : "素材辞書がブラウザー内の保存領域（OPFS）にありません: " + path.join("/");
-      throw Object.assign(new Error(message, {cause: error}), {supportCode: "ASSET_DICTIONARY_MISSING"});
+        ? "素材辞書が見つかりません: Client/" + assetPath
+        : "素材辞書がブラウザー内の保存領域（OPFS）にありません: " + assetPath;
+      throw Object.assign(new Error(message, {cause: error}), {supportCode:"ASSET_DICTIONARY_MISSING", assetPath});
     }
-    throw Object.assign(new Error("素材辞書を読み込めません: " + path.join("/"), {cause: error}),
-      {supportCode: "ASSET_DICTIONARY_READ_FAILED"});
+    throw Object.assign(new Error("素材辞書を読み込めません: " + assetPath, {cause: error}),
+      {supportCode:"ASSET_DICTIONARY_READ_FAILED", assetPath});
   }
   try {
     const text = await dictionaryText(dictionary, active?.files[key]);
@@ -55,7 +56,7 @@ export async function readRuntimeDictionary(readFile, extension, {optional = fal
       audio:null};
   }
   catch(error){
-    throw Object.assign(new Error("素材辞書の内容が不正です: " + path.join("/") + "（" + error.message + "）",
-      {cause: error}), {supportCode: "ASSET_DICTIONARY_INVALID"});
+    throw Object.assign(new Error("素材辞書の内容が不正です: " + assetPath + "（" + error.message + "）",
+      {cause: error}), {supportCode:"ASSET_DICTIONARY_INVALID", assetPath});
   }
 }

@@ -22,6 +22,7 @@ export async function prepareStartupDictionaries(options) {
   return {...prepared,
     exception:prepared.exception,
     path:prepared.path ?? prepared.exception?.assetPath,
+    diagnostic:prepared.diagnostic ?? prepared.code,
     startupCode: "ASSET_DICTIONARY_UNAVAILABLE",
     startupMessage: "素材辞書を準備できませんでした。配布データを再ダウンロードしてください。"};
 }
