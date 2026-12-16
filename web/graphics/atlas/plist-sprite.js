@@ -31,7 +31,10 @@ async function atlasSource(selected, assets, signal) {
 }
 async function readAtlas(source, assets, {bytes}, signal) {
   const parsed = parsePlistAtlas(bytes, source);
-  return {...parsed, frames:new Map(parsed.frames), structureBytes:bytes, texture:await atlasSource(parsed.texture, assets, signal)};
+  const frames = new Map(parsed.frames);
+  if (source.sprite !== undefined && !frames.has(source.sprite))
+    throw Object.assign(new Error("Unknown atlas sprite"), {assetPath:source.plist});
+  return {...parsed, frames, structureBytes:bytes, texture:await atlasSource(parsed.texture, assets, signal)};
 }
 export async function inspectPlistAtlas(source, assets, signal) {
   const atlas = await readAtlas(source, assets, await assets.bytes(source.plist, {signal}), signal);
@@ -48,8 +51,7 @@ export async function inspectPlistAtlas(source, assets, signal) {
 }
 export async function confirmPlistSpriteFiles(source, assets, signal) {
   plan("source", source);
-  const {frames} = await inspectPlistAtlas(source, assets, signal);
-  if (!frames.has(source.sprite)) throw new Error("Unknown atlas sprite");
+  await inspectPlistAtlas(source, assets, signal);
 }
 export async function loadPlistAtlas(source,assets,signal) {
   return decodeAssetBytes(assets, source.plist, "sprite_atlas", signal,

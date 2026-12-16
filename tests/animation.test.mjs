@@ -10,7 +10,7 @@ import {restoreSprite} from "../web/graphics/atlas/bitmap.js";
 import {dictionaryPaths} from "../web/scene/scene-assets.js";
 import {AnimationDependencies, confirmAnimationFiles, decodeAnimation, describeDisplayModel} from "../web/graphics/animation-assets.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
-import {confirmPlistSpriteFiles} from "../web/graphics/atlas/plist-sprite.js";
+import {confirmPlistSpriteFiles, decodePlistSprite} from "../web/graphics/atlas/plist-sprite.js";
 
 test("batched affine composition exactly matches individual WASM calls", () => {
   let seed = 12345;
@@ -68,6 +68,13 @@ test("plist startup preflight uses the atlas page name after same-stem candidate
   };
   await confirmPlistSpriteFiles(source, assets);
   assert.deepEqual(lookups, ["atlas/sheet.png", "atlas/sheet.jpg", "atlas/page.png"]);
+  const missing = {...source, sprite:"page.png/missing"};
+  const unopened = {...assets,
+    async canonicalAssetPath() { assert.fail("Missing sprite must be detected before resolving its texture"); },
+  };
+  for (const read of [confirmPlistSpriteFiles, decodePlistSprite]) {
+    await assert.rejects(read(missing, unopened), {message:"Unknown atlas sprite",assetPath:source.plist});
+  }
 });
 
 const fixture = () => ({armature_data:[{name:"body",bone_data:[
