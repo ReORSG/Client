@@ -149,10 +149,10 @@ export function acquireQuestSelectionLease() {
   });
 }
 
-export function readQuestContinueQuote(expectedGeneration = null) {
+export function readQuestContinueQuote(expectedGeneration = null, questId) {
   return offlineTransaction((state, control) => {
     deletionPolicy("guard", control, expectedGeneration);
-    return {answer:reduce(state, "questContinueQuote")};
+    return {answer:reduce(state, "questContinueQuote", questId)};
   }, false, {existingOnly:true});
 }
 

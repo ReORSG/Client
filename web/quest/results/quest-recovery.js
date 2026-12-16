@@ -64,7 +64,7 @@ export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRe
     const defeated = candidate.value.kind === "defeat_confirmation";
     let continueQuote;
     if (defeated && verified.ok) {
-      const attempt = await boundary(() => readQuestContinueQuote(candidate.saveGeneration));
+      const attempt = await boundary(() => readQuestContinueQuote(candidate.saveGeneration, candidate.value.result.quest_id));
       if (!stillCurrent()) return;
       continueQuote = attempt.ok ? attempt.value : attempt;
     }

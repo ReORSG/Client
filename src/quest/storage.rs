@@ -427,7 +427,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             state["next_run_id"] = json!(id + 1);
             json!(id)
         }
-        "questContinueQuote" => entry::continue_quote(&state)?,
+        "questContinueQuote" => entry::continue_quote(&state, &a[0])?,
         "retryCheckpoint" | "commitRetryCheckpoint" => {
             let (journal, balance, revision) = entry::prepare_continue(&state, &a[0], &a[1])?;
             let currency = entry::CONTINUE_ITEM_ID.to_string();

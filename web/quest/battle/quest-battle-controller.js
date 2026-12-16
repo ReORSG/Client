@@ -350,7 +350,7 @@ export class QuestBattleController {
           this.#defeatShown = true;
         }
         await this.#waitForPresentation();
-        const displayed = await this.#results?.defeat?.(choices);
+        const displayed = await this.#results?.defeat?.(choices, this.#wave.quest_id?.());
         if (displayed?.ok === false) return {...displayed, kind:"defeat_scene_pending"};
         this.signal.throwIfAborted();
         this.#finished = true;

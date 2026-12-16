@@ -57,14 +57,14 @@ export function installQuestResults(runtime, {enterQuestScene, questSceneTransit
         enteringDefeatRetry = false;
       }
     },
-    async defeat(choices) {
+    async defeat(choices, questId) {
       const scene = runtime.active;
       const battle = runtime.questBattle;
       const current = () => runtime.active === scene && runtime.questBattle === battle &&
         scene?.scene === "quest_battle" && battle?.hasSavedResult("defeat");
       if (!current())
         return fail("確定済みの敗北結果を確認できません。");
-      const quote = await boundary(readQuestContinueQuote);
+      const quote = await boundary(() => readQuestContinueQuote(null, questId));
       if (!current()) return fail("確定済みの敗北結果を確認できません。");
       if (!quote.ok) return quote;
       if (!quote.value.ok) return quote.value;

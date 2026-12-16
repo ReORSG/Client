@@ -7,7 +7,7 @@ export const canDiscardQuestData = result =>
 const cannotPayContinue = result => {
   if (result?.kind !== "defeat_verified") return false;
   const quote = result.continueQuote;
-  return !quote?.ok || quote.value.balance < quote.value.cost;
+  return !quote?.ok || Boolean(quote.value.unavailable_reason) || quote.value.balance < quote.value.cost;
 };
 
 export function mountQuestRecoveryUI(runtime, {getBattleEntry}) {
@@ -103,7 +103,9 @@ export function createQuestRecoveryUI(runtime, {
         questRecoveryStatus.textContent = "Wave " + result.waveIndex + " の保存データを確認しました。";
         if (defeated) {
           const quote = result.continueQuote;
-          if (quote?.ok) {
+          if (quote?.ok && quote.value.unavailable_reason) {
+            questRecoveryStatus.textContent += ` ${quote.value.unavailable_reason}`;
+          } else if (quote?.ok) {
             const {balance, cost} = quote.value;
             questRecoveryStatus.textContent += ` 聖王石（所持 ${balance} 個、必要 ${cost} 個）${cannotPay ? "が不足しています。" : "。"}`;
           } else {

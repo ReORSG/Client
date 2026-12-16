@@ -8,12 +8,16 @@ pub(super) const CONTINUE_ITEM_ID: u32 = 1;
 const CONTINUE_ITEM_COST: u64 = 1;
 const MILLISECONDS_PER_SECOND: u64 = 1000;
 const INVALID_KUU_ACCESS: &str = "クー館の有効期間の保存形式が不正です。";
+const GRAND_CONTINUE_UNAVAILABLE: &str = "グラン・キーによるコンティニューは準備中です。";
 
 fn continue_costs() -> Value {
     json!([{"item_id":CONTINUE_ITEM_ID,"count":CONTINUE_ITEM_COST}])
 }
 
-pub(super) fn continue_quote(state: &Value) -> Result<Value, &'static str> {
+pub(super) fn continue_quote(state: &Value, quest: &Value) -> Result<Value, &'static str> {
+    if !quest.is_null() && is_grand_quest(continue_quest_id(quest)?) {
+        return Ok(json!({"unavailable_reason": GRAND_CONTINUE_UNAVAILABLE}));
+    }
     let balance = integer(&state["balances"][CONTINUE_ITEM_ID.to_string()])
         .ok_or("聖王石の残高を確認できません。")?;
     Ok(json!({"balance":balance,"cost":CONTINUE_ITEM_COST}))
@@ -87,15 +91,8 @@ pub(super) fn prepare_continue(
         );
     }
     let (mut snapshot, new_run) = resume::retry_snapshot(state, previous, identity)?;
-    let quest_id = snapshot["quest_id"]
-        .as_u64()
-        .and_then(|id| u32::try_from(id).ok())
-        .filter(|&id| has_supported_quest_id_format(id))
-        .ok_or("保存済みWaveのQuest IDが不正です。保存データは保持されています。")?;
-    if NormalQuestNumber::from_id(quest_id)
-        .is_some_and(|number| number.kind == NormalQuestKind::GrandEscalier)
-    {
-        return Err("グラン・キーによるコンティニューは準備中です。");
+    if is_grand_quest(continue_quest_id(&snapshot["quest_id"])?) {
+        return Err(GRAND_CONTINUE_UNAVAILABLE);
     }
     // Remaining balance = the stored balance minus the confirmed Continue fee.
     let balance = integer(&state["balances"][CONTINUE_ITEM_ID.to_string()])
@@ -118,6 +115,19 @@ pub(super) fn prepare_continue(
         balance,
         revision,
     ))
+}
+
+fn continue_quest_id(quest: &Value) -> Result<u32, &'static str> {
+    quest
+        .as_u64()
+        .and_then(|id| u32::try_from(id).ok())
+        .filter(|&id| has_supported_quest_id_format(id))
+        .ok_or("保存済みWaveのQuest IDが不正です。保存データは保持されています。")
+}
+
+fn is_grand_quest(quest_id: u32) -> bool {
+    NormalQuestNumber::from_id(quest_id)
+        .is_some_and(|number| number.kind == NormalQuestKind::GrandEscalier)
 }
 
 pub(in crate::quest) fn kuu_access_times(
