@@ -8,7 +8,7 @@ export const checkpointName = "quest.json";
 const checkpointBackup = "quest.previous.json";
 const checkpointPending = "quest.pending.json";
 export const checkpointWriteJournal = "quest.write.json";
-const expiredCheckpointWrite = "クエストの開始操作が更新されました。";
+export const expiredCheckpointWrite = "クエストの開始操作が更新されました。";
 export const QUEST_CHECKPOINT_WRITE_PATH = ".cache/" + checkpointWriteJournal;
 
 export function hasQuestCheckpointEvidence() {

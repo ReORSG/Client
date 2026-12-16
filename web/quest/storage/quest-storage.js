@@ -7,7 +7,7 @@ import {assetHash} from "../../data/storage/asset-blob.js";
 import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, offlineTransaction, deletionPolicy, generation,
   guardedWrite} from "../../data/storage/offline-store.js";
 
-import {checkpointDecoder, checkpointName, checkpointWriteJournal, checkpointRecoveryFailure,
+import {checkpointDecoder, checkpointName, checkpointWriteJournal, checkpointRecoveryFailure, expiredCheckpointWrite,
   optionalCheckpointBytes, readBoundedCheckpointBytes, readCheckpointBytes, readCheckpointText, recoverCheckpointWrite,
   writeCheckpoint} from "./checkpoint-files.js";
 
@@ -559,10 +559,12 @@ class QuestStorage {
   }
   saveCheckpoint(text, validate, confirm = null, current, newQuestId, partyId, checkProgress) {
     return this.#exclusive(async () => {
+      if (current && !current()) return fail(expiredCheckpointWrite);
       const validated = await validate(text);
       if (!validated.ok) return validated;
       const state = await transaction(value => ok(structuredClone(value)), "readonly");
       if (!state.ok) return state;
+      if (current && !current()) return fail(expiredCheckpointWrite);
       const result = await boundary(async () => {
         const directory = await opfsDirectory([".cache"], true);
         const restored = await recoverCheckpointWrite(directory);
@@ -573,6 +575,7 @@ class QuestStorage {
         } catch (error) {
           if (error.name !== "NotFoundError") throw error;
         }
+        if (current && !current()) return fail(expiredCheckpointWrite);
         const previous = previousBytes === null ? null : checkpointDecoder.decode(previousBytes);
         const permitted = reduce(state.value, "canSave", text, previous);
         if (!permitted.ok) return permitted;
