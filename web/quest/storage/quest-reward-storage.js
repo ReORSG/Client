@@ -34,8 +34,11 @@ async function updateWhileLocked(storage, runId, acknowledge, confirmedRecovery,
   const recovery = await storage.readPendingReward();
   if (!current()) return expiredRewardAction();
   if (!recovery.ok) return recovery;
-  if (recovery.value?.result.quest_run_id !== runId)
-    return storage.readAppliedReward(runId, acknowledge);
+  if (recovery.value?.result.quest_run_id !== runId) {
+    const applied = await storage.readAppliedReward(runId, acknowledge);
+    if (!applied.ok || !acknowledge || recovery.value !== null || !current()) return applied;
+    return verifyRewardCleanup(storage, runId, applied);
+  }
   if (!acknowledge && recovery.value.result.reward_applied !== true && confirmedRecovery === null) {
     const plan = await storage.rewardRecoveryPlan(runId);
     if (!current()) return expiredRewardAction();
@@ -54,6 +57,10 @@ async function updateWhileLocked(storage, runId, acknowledge, confirmedRecovery,
       ? storage.receive(runId, current)
       : storage.receiveRecovered(runId, confirmedRecovery, current));
   if (!updated.ok) return updated;
+  return verifyRewardCleanup(storage, runId, updated);
+}
+
+async function verifyRewardCleanup(storage, runId, updated) {
   const checked = await storage.recoveryState({rewardRunId:runId});
   if (!checked.ok) {
     // The reward transaction already committed, so report the follow-up failure separately.
