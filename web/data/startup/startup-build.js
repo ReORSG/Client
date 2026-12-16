@@ -25,6 +25,9 @@ export async function prepareStartupBuild(initializeLocalSettings, signal) {
     return module;
   });
   signal?.throwIfAborted();
+  if (startupBuild.value.controller !== navigator.serviceWorker.controller)
+    return {...fail("起動中にService Workerが切り替わりました。ページを開き直してください。"),
+      startupCode:"CLIENT_BUILD_MISMATCH", diagnostic:"service_worker_controller_changed"};
   if (!wasmAttempt.ok) return {...wasmAttempt,
     exception:wasmAttempt.exception, logContext:{stage:"initialize_wasm", path:"pkg/reorsg_client.js"},
     startupCode: "WASM_INITIALIZE_FAILED",

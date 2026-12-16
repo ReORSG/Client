@@ -9,7 +9,8 @@ import {verifyBuildDictionary} from "./client-build-dictionary-journal.js";
 import {matchesClientBuild} from "./client-build-storage.js";
 
 export async function resolveStartupBuild(pageId) {
-  if (!navigator.serviceWorker?.controller)
+  const controller = navigator.serviceWorker?.controller;
+  if (!controller)
     return {...fail("ページがService Workerの制御下にありません。"),
       diagnostic:"service_worker_uncontrolled", startupCode:"CLIENT_BUILD_CONTROL_UNAVAILABLE",
       startupMessage:"インターネットに接続して初回準備画面を開き、案内に従ってページを開き直してください。"};
@@ -30,19 +31,20 @@ export async function resolveStartupBuild(pageId) {
     return {...fail("初回準備画面でClient Buildを取得してください。"),
       startupCode:"CLIENT_BUILD_ACTIVE_MISSING"};
   }
-  const resolved = await requestBuildWorker("client-build-status");
+  const resolved = await requestBuildWorker("client-build-status", {}, controller);
   const running = resolved?.active;
   const latest = await reorsgClientBuildState();
   const sameTrial = trial ? latest.pending?.id === trial.id &&
     latest.pending.previousRevision === trial.previousRevision : !latest.pending;
   const current = trial ? latest.pending?.candidate : latest.active;
-  if (!resolved?.ok || running?.id !== pageId || !matchesClientBuild(running, expected) ||
+  if (controller !== navigator.serviceWorker.controller || !resolved?.ok ||
+      running?.id !== pageId || !matchesClientBuild(running, expected) ||
       !sameTrial || !matchesClientBuild(current, expected) ||
       Boolean(trial) !== resolved.pending ||
       (trial && (trial.id !== resolved.trialId || trial.previousRevision !== resolved.baseRevision)))
     return {...fail("起動中のページと保存済みClient Buildが一致しません。ページを再読み込みしてください。"),
       startupCode:"CLIENT_BUILD_MISMATCH"};
-  return ok({...resolved, interrupted:latest.interrupted});
+  return ok({...resolved, controller, interrupted:latest.interrupted});
 }
 
 export function recordActiveClientVersion(buildId, clientVersion, interrupted) {
