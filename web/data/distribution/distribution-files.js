@@ -99,10 +99,12 @@ export function sceneDistributionPath(name) {
   return "assets/scene/" + name + ".json";
 }
 
-export async function verifyCachedStaticFile(cache, url, entry, kind, missing = "missing_cached_file") {
+export async function verifyCachedStaticFile(cache, url, entry, kind, {missing = "missing_cached_file", signal} = {}) {
+  signal?.throwIfAborted();
   const response = await cache.match(url);
+  signal?.throwIfAborted();
   if (!response) return missingData(kind, entry.path, missing);
-  return verifyCachedStaticResponse(response, entry, kind);
+  return verifyCachedStaticResponse(response, entry, kind, signal);
 }
 
 export async function verifyCachedStaticResponse(response, entry, kind, signal) {
@@ -111,7 +113,9 @@ export async function verifyCachedStaticResponse(response, entry, kind, signal) 
   const read = await readBoundedBody(response, entry.size_bytes, undefined, signal);
   if (!read.ok) return {...corruptData(kind, entry.path, read.diagnostic),
     logContext:{stage:"read_cached_file", source:"cache", expected_size:entry.size_bytes, actual_size:read.actualSize}};
-  return verifiedBytes(read.value.buffer, entry, kind);
+  const verified = await verifiedBytes(read.value.buffer, entry, kind);
+  signal?.throwIfAborted();
+  return verified;
 }
 
 export async function readVerifiedScene(cache, files, baseUrl, name, signal) {
@@ -119,7 +123,8 @@ export async function readVerifiedScene(cache, files, baseUrl, name, signal) {
   const path = sceneDistributionPath(name);
   const entry = files instanceof Map ? files.get(path) : files.find(file => file.path === path);
   if (!entry) return corruptData("scene", path, "unlisted_scene");
-  const result = await verifyCachedStaticFile(cache, new URL("./" + path, baseUrl), entry, "scene", "missing_file");
+  const result = await verifyCachedStaticFile(cache, new URL("./" + path, baseUrl), entry, "scene",
+    {missing:"missing_file", signal});
   signal?.throwIfAborted();
   return result;
 }

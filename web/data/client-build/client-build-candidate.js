@@ -29,7 +29,7 @@ async function retainOrCacheManifest(cache, url, candidate, entry, repairActive,
     if (existing.ok && existing.value?.ok) return existing.value;
   }
   await cacheDistributionManifest(cache, url, candidate.bytes, entry.sha256);
-  return verifyCachedStaticFile(cache, url, entry, "manifest");
+  return verifyCachedStaticFile(cache, url, entry, "manifest", {signal});
 }
 
 function validateBuildMarkers(candidate, contents) {

@@ -65,7 +65,7 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
     for (const entry of entries) {
       signal?.throwIfAborted();
       if (reuseCache) {
-        const cached = await boundary(() => verifyCachedStaticFile(cache, new URL(entry.path, scope), entry, "static"));
+        const cached = await boundary(() => verifyCachedStaticFile(cache, new URL(entry.path, scope), entry, "static", {signal}));
         signal?.throwIfAborted();
         if (cached.ok && cached.value.ok) continue;
       }

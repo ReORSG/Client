@@ -13,7 +13,7 @@ export async function prepareFile(cache, candidate, entry, scope, contentType, {
   });
   signal?.throwIfAborted();
   const verifiedStored = stored?.ok ? stored.value : null;
-  const cached = await boundary(() => verifyCachedStaticFile(cache, url, entry, "static"));
+  const cached = await boundary(() => verifyCachedStaticFile(cache, url, entry, "static", {signal}));
   signal?.throwIfAborted();
   let collected = cached.ok ? cached.value : cached;
   if (!collected.ok) {
@@ -43,7 +43,7 @@ export async function prepareFile(cache, candidate, entry, scope, contentType, {
     }
     signal?.throwIfAborted();
     await cacheStaticFile(cache, url, collected.value, contentType);
-    collected = await verifyCachedStaticFile(cache, url, entry, "static");
+    collected = await verifyCachedStaticFile(cache, url, entry, "static", {signal});
     if (!collected.ok) return {...collected, logContext:{...collected.logContext, stage:"verify_cached_file",
       expected_size:entry.size_bytes, expected_sha256:entry.sha256}};
   }
