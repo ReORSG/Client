@@ -3249,8 +3249,11 @@ test("Scene audio uses explicit BGM selection and invalidates old effects after 
   finishOld({hash:"old"});
   assert.equal((await older).ok, false);
   assert.equal((await view.switchBgm("unknown")).ok, false);
-  const explicit = await view.prepare(scene, {}, {bgm:"old"});
+  const withPrefetch = {...scene, assets:{...scene.assets, se:{warm:{file:"warm"}}}, prefetch:["se.warm"]};
+  const beforeExplicit = reads.length;
+  const explicit = await view.prepare(withPrefetch, {}, {bgm:"old"});
   assert.equal(explicit.ok, true, explicit.error);
+  assert.deepEqual(reads.slice(beforeExplicit), ["old","warm"]);
   assert.deepEqual(calls, [["commit",null],["prepare","new"],["bgm","new"],["prepare","old"]]);
   assert.equal(view.commit(explicit.value).ok, true);
   assert.equal(isInitialBgmCurrent(),true);

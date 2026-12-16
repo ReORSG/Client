@@ -109,7 +109,7 @@ impl View {
         let visibility = require_visible.then(|| self.visibility()).transpose()?;
         let visible = visible_references(visibility.as_ref());
         let required_bgm = bgm.as_str().filter(|_| require_visible);
-        let optional_bgm = bgm.as_str().filter(|_| !critical_only);
+        let selected_bgm = bgm.as_str().filter(|_| !critical_only);
         // The first-download preview prioritizes the dependencies it needs to display.
         let prefetch = !critical_only && !require_visible;
         let prefetched: Vec<_> = scene["prefetch"]
@@ -169,10 +169,10 @@ impl View {
             .iter()
             .copied()
             .chain(prefetched)
-            .chain(optional_bgm)
+            .chain(selected_bgm)
             .filter(|reference| {
                 matches!(reference.split_once('.'), Some(("bgm" | "se", _)))
-                    && (optional_bgm == Some(*reference)
+                    && (selected_bgm == Some(*reference)
                         || plan
                             .resources()
                             .get(reference)
@@ -190,6 +190,7 @@ impl View {
             .iter()
             .copied()
             .filter(|name| resources.contains(name))
+            .chain(selected_bgm)
             .chain(models.iter().map(|name| name.as_str()))
             .chain(audio.iter().copied())
             .filter(|name| scheduled.insert(*name))
