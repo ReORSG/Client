@@ -287,6 +287,17 @@ export async function clearAcknowledgedStoryRecovery() {
   return ["STORAGE_BUSY", "STORAGE_LOCK_UNAVAILABLE"].includes(result.code) ? ok(null) : result;
 }
 
+let kuuObservationStart;
+
+function readKuuClocks() {
+  const wall = Date.now();
+  const elapsed = performance.now();
+  kuuObservationStart ??= {wall, elapsed};
+  // Estimated epoch time = wall time at the first observation + monotonic time since that observation.
+  const monotonic = kuuObservationStart.wall + Math.floor(elapsed - kuuObservationStart.elapsed);
+  return {wall, monotonic};
+}
+
 export function observeSavedKuuAccess() {
   return boundary(async () => {
     const canObserve = (state, control) => state?.kuu_access != null &&
@@ -300,8 +311,7 @@ export function observeSavedKuuAccess() {
       if (!await ready()) return;
       await offlineTransaction((state, control) => {
         if (!canObserve(state, control)) return {};
-        const wall = Date.now();
-        const monotonic = Math.floor(performance.timeOrigin + performance.now());
+        const {wall, monotonic} = readKuuClocks();
         const {state:observed} = economyOperation(state, "observeKuuAccess", wall, monotonic);
         return observed.kuu_access.last_observed_ms === state.kuu_access.last_observed_ms ? {} : {state:observed};
       }, true);
