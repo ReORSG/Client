@@ -46,7 +46,8 @@ function* armatureDisplays(model) {
 }
 async function loadArmatureImages(model,deps) {
   // File probes handle particle dependencies separately from sprite frames.
-  const displays = [...armatureDisplays(model)].filter(display => !deps.inspect || display.type !== 2);
+  const displays = [...armatureDisplays(model)].filter(display =>
+    display.type === 0 || (!deps.inspect && display.type === 2));
   if (!displays.length) return;
   const textures = plan("textureBatch", displays.map(display => display.name), [...model.textures.values()]);
   for (const [index, d] of displays.entries()) {

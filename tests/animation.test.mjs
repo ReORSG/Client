@@ -102,6 +102,7 @@ test("Rust animation assets select unique frames and apply pivot and UV correcti
   assert.equal(result.value.geometry.patches[0].u1,0.25);
 
   const source = {...fixture(),config_file_path:[]};
+  source.armature_data[0].bone_data.push({name:"unsupported",display_data:[{displayType:99}]});
   const bytes = new TextEncoder().encode(JSON.stringify(source));
   const decoded = [];
   const closed = [];
@@ -165,6 +166,7 @@ test("Rust animation assets select unique frames and apply pivot and UV correcti
   }});
   const prepared = await decodeAnimation(annotated, withParticle(particlePlist));
   assert.ok(prepared.images.includes(bitmap));
+  assert.equal(prepared.evaluate(0).nodes.length, 2);
   prepared.dispose();
   assert.equal(particleClosed, 1);
   await assert.rejects(decodeAnimation({
