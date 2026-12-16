@@ -252,14 +252,8 @@ fn quest_admission_restriction(
         }
         NormalQuestKind::Challenge | NormalQuestKind::GrandEscalier => {
             let is_grand = number.kind == NormalQuestKind::GrandEscalier;
-            if number.number > 1 {
-                // The prerequisite is stage or floor N - 1 in the same attribute group.
-                let previous = NormalQuestNumber {
-                    number: number.number - 1,
-                    ..number
-                }
-                .quest_id()
-                .ok_or("Invalid prerequisite Quest ID")?;
+            if let Some(previous) = number.prior_attribute_stage() {
+                let previous = previous.quest_id().ok_or("Invalid prerequisite Quest ID")?;
                 if !quest_cleared(state, &json!(previous))? {
                     return Ok(Some(if is_grand {
                         "QUEST_GRAND_FLOOR_LOCKED"

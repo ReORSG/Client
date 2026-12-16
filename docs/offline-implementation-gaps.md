@@ -51,7 +51,7 @@ Scene v2の座標を1280×720等倍に変更し、可変幅ボタンと押下縮
 
 GameAssets `4678205` で HTTPS テスト用の配布ビルドを確認しました。Quest 0 のルートに必須の `clear_rewards` がないため、配布検証で停止しました。固定報酬なしの Quest は空配列を明示します。 [Quest 入力設計](../../Specifications/design/game/quest_json_ai_spec.md)
 
-通常起動時にガチャの直接結線と Controller の Registry 初期化を行います。Quest遷移辞書の各ボタンについて、曜日の一致、クリア状態、固定初回報酬、受取済みアイコンの判定を取得できます。Questの実登録名・条件と表示キーの対応は未確定です。実ブラウザーでの検証は残っています。 [Scene Asset Manifest](../../Specifications/design/client/scene_asset_manifest.md) [Quest遷移辞書](../../Specifications/design/game/quest_route_dictionary.md)
+通常起動時にガチャの直接結線と Controller の Registry 初期化を行います。Quest遷移辞書の各ボタンについて、曜日の一致、チャレンジ・グランの段階解放、クリア状態、固定初回報酬、受取済みアイコンの判定を取得できます。Questの実登録名・条件と表示キーの対応は未確定です。実ブラウザーでの検証は残っています。 [Scene Asset Manifest](../../Specifications/design/client/scene_asset_manifest.md) [Quest遷移辞書](../../Specifications/design/game/quest_route_dictionary.md)
 
 | 項目 | 確認したいこと |
 | --- | --- |

@@ -189,6 +189,19 @@ pub struct NormalQuestNumber {
 }
 
 impl NormalQuestNumber {
+    /// Stage or floor N requires N - 1 in the same attribute group.
+    pub(crate) fn prior_attribute_stage(self) -> Option<Self> {
+        const FIRST_STAGE_OR_FLOOR: u16 = 1;
+        (matches!(
+            self.kind,
+            NormalQuestKind::Challenge | NormalQuestKind::GrandEscalier
+        ) && self.number > FIRST_STAGE_OR_FLOOR)
+            .then(|| Self {
+                number: self.number - 1,
+                ..self
+            })
+    }
+
     pub fn quest_id(self) -> Option<u32> {
         let valid = match self.kind {
             NormalQuestKind::Daily => self.group <= 6 && (1..=4).contains(&self.number),

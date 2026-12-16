@@ -163,14 +163,20 @@ impl Catalog {
                 let cleared = flags.contains_key(&format!("{id}.json"));
                 let received_icon = cleared || progress.first_reward_eligibility_lost;
                 let rewards = sources.rewards.get(&id);
-                let weekday_available = NormalQuestNumber::from_id(quest_id)
+                let number = NormalQuestNumber::from_id(quest_id);
+                let weekday_available = number
                     .filter(|number| number.kind == NormalQuestKind::Daily)
                     .map(|number| number.group == weekday);
+                let stage_unlocked = number
+                    .filter(|number| matches!(number.kind, NormalQuestKind::Challenge | NormalQuestKind::GrandEscalier))
+                    .map(|number| number.prior_attribute_stage().is_none_or(|previous| {
+                        previous.quest_id().is_some_and(|id| flags.contains_key(&format!("{id}.json")))
+                    }));
                 (
                     key.clone(),
                     json!({"quest_id":quest_id,"cleared":cleared,
                 "first_reward_received_icon":received_icon,
-                "clear_rewards":rewards,"weekday_available":weekday_available}),
+                "clear_rewards":rewards,"weekday_available":weekday_available,"stage_unlocked":stage_unlocked}),
                 )
             })
             .collect();
