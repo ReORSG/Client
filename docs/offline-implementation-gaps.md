@@ -12,8 +12,7 @@
 | --- | --- |
 | 共通表示 | 全方向でSHOW_ALLの描画・入力範囲を適用します。余白素材の採用・配置・欠落時表示は確定待ちです。 [UI-28](../../Specifications/design/programming/ui_operation_findings.md) |
 | Scene の付属テキスト | Scene 読み込み時にラベルの構造とフォント参照を検証します。描画にはプロジェクトフォントの配布・照合方法と、Tools と共有するフォントエンジンおよび字形処理の確定が必要です。 |
-| 初回所持モード・ゲーム進行全体の初期化 | 3モードの初期配布計算は実装済みです。タイトル前の確認画面と設定の接続には、経済正本でのモードの保存キーと初期値が必要です。両コンプリートモードの追加取得・売却は許可済みです。追加取得時のLv・限界突破の初期値、売却操作、全初期化の対象・採番・旧ReceiptとRunの扱いは確定待ちです。 [MODE-02](../../Specifications/design/programming/offline_remaining_issues.md) |
-| 画面操作と復旧 | 戦闘開始・操作・結果・復帰はUI-19〜23、設定内の試行音量・モデル選択・入力調停はUI-24・26・27、他タブによる正本失効とOS離脱時の復旧はUI-29〜30で追跡します。所持も初回ガチャ残高も再開可能Runもなくなった場合の復旧はSPEC-01の判断待ちです。 [残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
+| 画面操作と復旧 | 戦闘開始・操作・結果・復帰はUI-19〜23、設定内の試行音量・モデル選択・入力調停はUI-24・26・27、他タブによる正本失効とOS離脱時の復旧はUI-29〜30で追跡します。 [残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
 | キャラクター一覧・詳細 | Skill・UF・Tactics のアイコン対応表、編成選択がない場合の代表Ability値、リーダー表示の参照元が確定待ちです。 [UI-02〜03](../../Specifications/design/programming/ui_operation_findings.md) |
 | Quest 戦闘 HUD | 宝箱固有の非表示条件、単一のBoss HUDの選択・切替順、未確定の被弾表示フラグと特殊Clip、昏睡のMotion、Skill予約表示の組合せが確定待ちです。 [UI-17/21](../../Specifications/design/programming/ui_operation_findings.md) |
 | 個体売却・売却防止ロック | 従者としてのみ参照される個体の扱い、オンライン編成が未取得のときの売却可否、rank不明の追加取得時のロック処理が確定待ちです。価格・Gold・既知の禁止条件・既定SSRは確定しています。 [UI-18](../../Specifications/design/programming/ui_operation_findings.md) |
@@ -29,7 +28,9 @@
 
 ## 本番データまたは受入資料で確認する事項
 
-ストーリー全開放は `story_unlock_all` と `first_reward_eligibility_lost` を経済正本の同一Transactionに保存します。全進行初期化で閲覧設定を戻しても資格失効は保持し、証跡が欠落した既存レコードは既定値で補完しません。全Questの固定初回クリア報酬はこの資格を参照します。固定素材を用いた閲覧から戦闘クリアまでの動作確認が残っています。 [ローカル保存正本](../../Specifications/design/client/local_asset_storage.md#所持モードストーリー全開放の永続管理) [STORY-03](../../Specifications/design/programming/offline_remaining_issues.md)
+ストーリー全開放は `story_unlock_all` と `first_reward_eligibility_lost` を経済正本の同一Transactionに保存します。全Questの固定初回クリア報酬はこの資格を参照し、証跡が欠落した既存レコードは既定値で補完しません。全進行初期化で閲覧設定を戻しつつ資格失効・単調採番を保持する契約は確定済みで、明示初期化とその復旧の実装が残っています。固定素材を用いた閲覧から戦闘クリアまでの動作確認も残っています。 [ローカル保存正本](../../Specifications/design/client/local_asset_storage.md#所持モードストーリー全開放の永続管理) [STORY-03](../../Specifications/design/programming/offline_remaining_issues.md)
+
+全所持削除は、正式MasterのBP0 3体を新しい個体IDで再配布し、初期リーダーと8編成も再構成する契約です。現行経済正本では、この連動処理が実装されるまで全所持削除を拒否します。所持ゼロなどの不正状態を自動で再生成する救済は採用されていません。 [ローカル保存正本](../../Specifications/design/client/local_asset_storage.md) [SPEC-01](../../Specifications/design/client/data_corruption_recovery.md#所持ゼロ回復不能とされた状態の判定spec-01)
 
 Scene v2 のトグル表示とスライスを含む、実素材でのブラウザー描画・実機タップの照合が残っています。 [Scene JSON](../../Specifications/design/client/scene_json_schema.md)
 
