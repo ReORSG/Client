@@ -33,7 +33,7 @@
 
 ストーリー全開放は `story_unlock_all` と `first_reward_eligibility_lost` を経済正本の同一Transactionに保存します。全Questの固定初回クリア報酬はこの資格を参照し、証跡が欠落した既存レコードは既定値で補完しません。全進行初期化で閲覧設定を戻しつつ資格失効・単調採番を保持する契約は確定済みで、明示初期化とその復旧の実装が残っています。固定素材を用いた閲覧から戦闘クリアまでの動作確認も残っています。 [ローカル保存正本](../../Specifications/design/client/local_asset_storage.md#所持モードストーリー全開放の永続管理) [STORY-03](../../Specifications/design/programming/offline_remaining_issues.md)
 
-全所持削除は、正式MasterのBP0 3体を新しい個体IDで再配布し、初期リーダーと8編成も再構成します。検証済みSchema 6からの操作は、経済正本と編成の復旧Journalを同時に確定し、OPFSに反映します。旧編成が欠落・破損してRevisionを照合できない場合の明示削除と再生成には、旧Revisionの扱いと採番の起点の確認が必要です。編成のみの削除には現在の所持を使った初期8枠の再生成が残っています。所持ゼロなどの不正状態を自動で再生成する救済は採用されていません。 [ローカル保存正本](../../Specifications/design/client/local_asset_storage.md) [SPEC-01](../../Specifications/design/client/data_corruption_recovery.md#所持ゼロ回復不能とされた状態の判定spec-01)
+全所持削除は、正式MasterのBP0 3体を新しい個体IDで再配布し、初期リーダーと8編成を再構成します。編成のみの削除では、現在の所持に対象の3体が一意に存在する場合に、初期8枠を同じ削除Journalで再構成します。旧編成が欠落・破損してRevisionを照合できない場合は、旧Revisionの扱いと再生成時の採番の起点の確認が必要です。所持ゼロなどの不正状態を自動で再生成する救済は採用されていません。 [ローカル保存正本](../../Specifications/design/client/local_asset_storage.md) [SPEC-01](../../Specifications/design/client/data_corruption_recovery.md#所持ゼロ回復不能とされた状態の判定spec-01)
 
 Scene v2 のトグル表示とスライスを含む、実素材でのブラウザー描画・実機タップの照合が残っています。 [Scene JSON](../../Specifications/design/client/scene_json_schema.md)
 

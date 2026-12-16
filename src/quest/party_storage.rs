@@ -535,6 +535,30 @@ pub fn prepare_ownership_reset(
     })
 }
 
+pub fn prepare_placement_reset(
+    economy: &Value,
+    placement_text: &str,
+    sources: &Sources,
+    ranks: &BTreeMap<u32, u8>,
+) -> Result<InitialQuestEconomy, String> {
+    if economy.get("initial_party_pending").is_some()
+        || ProgressStatus::from_economy(economy)?.ownership_mode.is_none()
+    {
+        return Err("初回準備の完了後に編成を初期化してください。".into());
+    }
+    let inventory = super::storage::economy_inventory(economy)?
+        .as_array()
+        .ok_or("Invalid Quest inventory")?;
+    initial_leader(sources, inventory, ranks)?;
+    let current = SavedPlacementCollection::parse(placement_text)?;
+    let revision = revision(&json!(current.revision))?;
+    let party_payload = initial_quest_parties(sources, economy, revision + 1)?;
+    Ok(InitialQuestEconomy {
+        economy: economy.clone(),
+        party_payload,
+    })
+}
+
 fn default_unit_settings(inventory: &[Value]) -> Value {
     let unequipped = json!(OwnedUnitSettings::default());
     Value::Object(
@@ -658,34 +682,51 @@ pub fn initial_quest_parties(
 }
 
 pub fn verify_initial_party_journal(economy: &Value, payload: &Value) -> Result<(), &'static str> {
-    verify_default_party_journal(economy, payload, false)
+    verify_default_party_journal(economy, payload, DefaultPartyJournal::Initial)
 }
 
 pub(crate) fn verify_ownership_reset_party_journal(
     economy: &Value,
     payload: &Value,
 ) -> Result<(), &'static str> {
-    verify_default_party_journal(economy, payload, true)
+    verify_default_party_journal(economy, payload, DefaultPartyJournal::OwnershipReset)
+}
+
+pub(crate) fn verify_placement_reset_party_journal(
+    economy: &Value,
+    payload: &Value,
+) -> Result<(), &'static str> {
+    verify_default_party_journal(economy, payload, DefaultPartyJournal::PlacementReset)
+}
+
+#[derive(PartialEq, Eq)]
+enum DefaultPartyJournal {
+    Initial,
+    OwnershipReset,
+    PlacementReset,
 }
 
 fn verify_default_party_journal(
     economy: &Value,
     payload: &Value,
-    ownership_reset: bool,
+    kind: DefaultPartyJournal,
 ) -> Result<(), &'static str> {
     const INVALID_JOURNAL: &str = "初期クエスト編成の復旧データが破損しています。";
     let progress = ProgressStatus::from_economy(economy)?;
-    let settings = owned_unit_settings(economy)?;
-    let default_settings = OwnedUnitSettings::default();
-    if (!ownership_reset && economy[UNIT_SETTINGS_REVISION] != INITIAL_UNIT_SETTINGS_REVISION)
-        || settings.values().any(|entry| *entry != default_settings)
-    {
-        return Err(INVALID_JOURNAL);
+    if kind != DefaultPartyJournal::PlacementReset {
+        let settings = owned_unit_settings(economy)?;
+        let default_settings = OwnedUnitSettings::default();
+        if (kind == DefaultPartyJournal::Initial
+            && economy[UNIT_SETTINGS_REVISION] != INITIAL_UNIT_SETTINGS_REVISION)
+            || settings.values().any(|entry| *entry != default_settings)
+        {
+            return Err(INVALID_JOURNAL);
+        }
     }
     SavedPlacementCollection::read(payload)?;
     if payload.as_object().is_none_or(|root| root.len() != 3)
         || payload["schema_version"] != PLACEMENT_SCHEMA_VERSION
-        || (!ownership_reset && payload["revision"] != INITIAL_PARTY_REVISION)
+        || (kind == DefaultPartyJournal::Initial && payload["revision"] != INITIAL_PARTY_REVISION)
     {
         return Err(INVALID_JOURNAL);
     }
@@ -709,7 +750,8 @@ fn verify_default_party_journal(
     let inventory = super::storage::owned_inventory(economy)?
         .as_array()
         .ok_or(INVALID_JOURNAL)?;
-    if (ownership_reset || progress.ownership_mode == Some(OwnershipMode::Standard))
+    if (kind == DefaultPartyJournal::OwnershipReset
+        || (kind == DefaultPartyJournal::Initial && progress.ownership_mode == Some(OwnershipMode::Standard)))
         && inventory
             .iter()
             .filter(|slot| slot["owned_instance_id"] != 0)
@@ -743,7 +785,7 @@ fn verify_default_party_journal(
         }
         previous = Some((id, position));
     }
-    if !members.iter().any(|member| {
+    if kind != DefaultPartyJournal::PlacementReset && !members.iter().any(|member| {
         member["character_id"] == leader.character_id
             && member["owned_instance_id"] == leader.owned_instance_id
     }) {

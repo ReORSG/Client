@@ -179,6 +179,10 @@ export class GameAssets {
     return this.#withOwnershipCollections("standard", storageLocked, (core, _modeJson, collections) =>
       core.prepare_ownership_reset(JSON.stringify(state), placement, collections));
   }
+  preparePlacementReset(state, placement, {storageLocked = false} = {}) {
+    return this.#withOwnershipCollections("standard", storageLocked, (core, _modeJson, collections) =>
+      core.prepare_placement_reset(JSON.stringify(state), placement, collections));
+  }
   async #withOwnershipCollections(mode, storageLocked, prepare) {
     const prepared = await boundary(async () => {
       const core = this.#core;

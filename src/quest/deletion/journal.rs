@@ -36,13 +36,14 @@ pub fn resume_with_economy(
     let selected = categories(&journal["categories"])?;
     let resetting_party = !journal["party_reset"].is_null();
     if resetting_party {
-        if !selected.contains("ownership") {
+        let party = &journal["party_reset"];
+        if selected.contains("ownership") {
+            super::super::party_storage::verify_ownership_reset_party_journal(economy, party)?;
+        } else if selected.contains("party") {
+            super::super::party_storage::verify_placement_reset_party_journal(economy, party)?;
+        } else {
             return Err("Unconfirmed Quest party reset");
         }
-        super::super::party_storage::verify_ownership_reset_party_journal(
-            economy,
-            &journal["party_reset"],
-        )?;
     }
     let mut paths = BTreeSet::new();
     let mut allowlist = None;

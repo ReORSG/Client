@@ -22,8 +22,9 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
   const localDataUI = installLocalDataUI(view, {
     stopVoice: () => runtime.questVoice.stop(),
     itemBalances: state => runtime.gameAssets.itemBalances(state),
-    prepareOwnershipReset: (state, placement) =>
-      runtime.gameAssets.prepareOwnershipReset(state, placement, {storageLocked:true}),
+    prepareOwnershipReset: (state, placement, resetOwnership) => resetOwnership
+      ? runtime.gameAssets.prepareOwnershipReset(state, placement, {storageLocked:true})
+      : runtime.gameAssets.preparePlacementReset(state, placement, {storageLocked:true}),
   });
   const {deletionUI} = localDataUI;
   runtime.localSettingsBusy = () => displaySettings.busy || deletionUI.busy;

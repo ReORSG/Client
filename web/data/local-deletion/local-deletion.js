@@ -47,12 +47,13 @@ export class LocalDeletion {
       return {files:await inspectDeletionPath(".cache/" + checkpointName), selection};
     let reset = null;
     const categories = [...selection.categories];
-    if (categories.includes("ownership") && this.prepareOwnershipReset && state?.progress_initialized === true) {
+    const resetOwnership = categories.includes("ownership");
+    if ((resetOwnership || categories.includes("party")) && this.prepareOwnershipReset && state?.progress_initialized === true) {
       await requireSynchronizedInventory(state);
       const placement = await readSavedQuestPlacementText();
       if (!placement.ok || placement.value === null)
         throw new Error(placement.error ?? "保存済み編成の確認が必要です。");
-      const prepared = await this.prepareOwnershipReset(state, placement.value);
+      const prepared = await this.prepareOwnershipReset(state, placement.value, resetOwnership);
       if (!prepared.ok) throw new Error(prepared.error);
       reset = prepared.value;
       if (!categories.includes("party")) categories.push("party");

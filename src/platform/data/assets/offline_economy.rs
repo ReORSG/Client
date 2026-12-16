@@ -112,6 +112,15 @@ impl GameAssetsCore {
         })();
         crate::platform::response(result)
     }
+    pub fn prepare_placement_reset(&self, state: &str, placement: &str, collections: &str) -> String {
+        let result = (|| {
+            let economy = crate::serialization::json::parse_value(state)?;
+            let collections = crate::serialization::json::parse(collections)?;
+            let payload = self.0.prepare_placement_reset(&economy, placement, &collections)?;
+            serde_json::to_value(payload).map_err(|error| error.to_string())
+        })();
+        crate::platform::response(result)
+    }
     pub fn item_balances(&self, state: &str) -> String {
         let result =
             crate::serialization::json::parse(state).and_then(|state| self.0.item_balances(&state));

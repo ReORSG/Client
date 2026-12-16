@@ -178,7 +178,7 @@ pub fn prepare_with_ownership_reset(
         return Err("Invalid deletion operation ID");
     }
     let selected = categories(&selection["categories"])?;
-    let reset = ownership_reset(state, &selected, reset)?;
+    let reset = checked_party_reset(state, &selected, reset)?;
     let allowed = parse_asset_allowlist(allowed)?;
     let paths: BTreeSet<String> = serde_json::from_value(selection["assetPaths"].clone())
         .map_err(|_| "Invalid selected asset paths")?;
@@ -261,11 +261,11 @@ pub fn prepare_with_ownership_reset(
         );
     }
     Ok(
-        json!({"generation":generation,"selection":selection,"categories":selected,"files":confirmed,"summary":summary,"state":state,"ownership_reset":reset}),
+        json!({"generation":generation,"selection":selection,"categories":selected,"files":confirmed,"summary":summary,"state":state,"party_reset_plan":reset}),
     )
 }
 
-fn ownership_reset<'a>(
+fn checked_party_reset<'a>(
     state: &Value,
     selected: &BTreeSet<String>,
     reset: &'a Value,
@@ -294,6 +294,20 @@ fn ownership_reset<'a>(
         if preserved != *state {
             return Err("Ownership reset would change unrelated saved progress");
         }
+        return Ok(Some(reset));
+    }
+    if !reset.is_null()
+        && selected.contains("party")
+        && !selected.contains("ownership")
+        && super::progress::has_progress_fields(state)
+    {
+        if reset["economy"] != *state {
+            return Err("Quest party reset would change unrelated saved progress");
+        }
+        super::party_storage::verify_placement_reset_party_journal(
+            state,
+            &reset["party_payload"],
+        )?;
         return Ok(Some(reset));
     }
     require_party_reset_available(state, selected)?;
@@ -344,7 +358,7 @@ pub fn commit(
         return Err("Deletion already in progress");
     }
     let selected = categories(&confirmed["categories"])?;
-    let reset = ownership_reset(&state, &selected, &confirmed["ownership_reset"])?;
+    let reset = checked_party_reset(&state, &selected, &confirmed["party_reset_plan"])?;
     let generation = counter(&control["generation"])?;
     let next_generation = generation + 1;
     let id = counter(&control["next_operation_id"])?;
