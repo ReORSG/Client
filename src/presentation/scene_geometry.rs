@@ -51,11 +51,50 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
         "buttonImageStates" => button_image_states(a)
             .map(|_| Value::Null)
             .map_err(|_| "expected idle and on push states"),
+        "imageStateSources" => Ok(json!(image_state_sources(
+            a.as_str().ok_or("Invalid Scene image kind")?,
+            &args[1],
+        )?)),
         "backgroundGeometry" => background(a),
         "windowGeometry" => window(a, &args[1]),
         "portraitRect" => super::geometry::portrait_rect(a, &args[1], &args[2]),
         _ => Err("unknown scene geometry operation"),
     }
+}
+
+pub(crate) fn image_state_sources<'a>(
+    kind: &str,
+    data: &'a Value,
+) -> Result<Vec<(&'static str, Vec<&'a Value>)>, &'static str> {
+    let repeated = kind == "button" && data.get("repeat_width").is_some();
+    let states = match kind {
+        "button" => {
+            button_image_states(data).map_err(|_| "expected idle and on push states")?;
+            ["idle", "on push"]
+        }
+        "toggle button" => ["off", "on"],
+        _ => return Ok(vec![("normal", vec![data])]),
+    };
+    states
+        .into_iter()
+        .map(|state| {
+            let image = data["state"]
+                .get(state)
+                .filter(|image| !image.is_null())
+                .ok_or("Missing Scene image state")?;
+            if !repeated && image["source"].is_null() && image["uv"].is_null() {
+                return Err("Missing Scene image state");
+            }
+            let mut parts = vec![image];
+            if repeated {
+                parts.push(&image["repeat"]);
+                if image["edge_layout"]["mode"] == "separate" {
+                    parts.push(&image["edge_layout"]["right"]);
+                }
+            }
+            Ok((state, parts))
+        })
+        .collect()
 }
 
 pub(crate) fn transform(data: &Value, scale_in_geometry: bool) -> Outcome {

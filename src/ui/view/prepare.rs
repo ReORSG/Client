@@ -463,28 +463,15 @@ fn critical_sources(kind: Kind, data: &Value) -> Result<Vec<&Value>, &'static st
     if kind == Kind::Button {
         button_appearance(data, PathUse::Runtime).map_err(|_| "Invalid Scene button appearance")?;
     }
-    if matches!(kind, Kind::Button | Kind::Toggle) {
-        let mut sources = Vec::new();
-        for state in image_states(if kind == Kind::Button {
-            "button"
-        } else {
-            "toggle button"
-        }) {
-            let image = &data["state"][state];
-            if kind == Kind::Toggle && image["source"].is_null() && image["uv"].is_null() {
-                return Err("Missing Scene toggle image state");
-            }
-            sources.push(image);
-            if kind == Kind::Button && data.get("repeat_width").is_some() {
-                sources.push(&image["repeat"]);
-                if image["edge_layout"]["mode"] == "separate" {
-                    sources.push(&image["edge_layout"]["right"]);
-                }
-            }
-        }
-        return Ok(sources);
-    }
-    Ok(vec![data])
+    let kind = match kind {
+        Kind::Button => "button",
+        Kind::Toggle => "toggle button",
+        _ => return Ok(vec![data]),
+    };
+    Ok(scene_geometry::image_state_sources(kind, data)?
+        .into_iter()
+        .flat_map(|(_, parts)| parts)
+        .collect())
 }
 
 pub(super) fn visible_references(visibility: Option<&Value>) -> BTreeSet<&str> {
