@@ -221,10 +221,14 @@ export function installQuestRecoveryActions(runtime, {
     const expectedKind = defeated ? "defeat_confirmation" :
       failed.kind === "resume_verified" ? "resume_confirmation" : undefined;
     const removed = await discardUnavailableCheckpoint(failed.checkpointDigest, expectedKind);
-    if (!current() || getHomeVisit() !== visit) return;
+    if (!current() || getHomeVisit() !== visit || runtime.questRecovery !== failed) return;
     if (!removed.ok) {
+      if (["QUEST_CHECKPOINT_RECOVERY_REQUIRED", "STORAGE_BUSY"].includes(removed.code)) {
+        showQuestRecovery(removed);
+        return;
+      }
       questRecoveryStatus.textContent = userError("QUEST_RESUME_DELETE_FAILED",
-        "クエストの保存データを削除できませんでした。", removed.error);
+        "クエストの保存データを削除できませんでした。", removed.error, {exception:removed.exception});
       return;
     }
     if (await restoreQuest()) await prepareGameData(false);

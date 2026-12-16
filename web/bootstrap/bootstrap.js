@@ -881,10 +881,12 @@ async function showQuestRecovery(recovery, autoReceive = true) {
     if (!current()) return;
     if (!completed.ok) {
       showQuestActionFailure("apply_quest_recovery", completed);
-      if (completed.kind === "read_only_recovery") {
+      if (completed.kind === "read_only_recovery" || completed.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED") {
         questAction.hidden = true;
         questAction.onclick = null;
       }
+      if (completed.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED")
+        offerQuestInspectionRetry(recovery, "クエスト保存の復旧を再試行");
     } else if (kind === "reward" && completed.value?.questCleanupError) {
       questAction.hidden = true;
       questAction.onclick = null;
