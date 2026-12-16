@@ -606,6 +606,15 @@ pub fn verify_initial_party_journal(economy: &Value, payload: &Value) -> Result<
     let inventory = super::storage::owned_inventory(economy)?
         .as_array()
         .ok_or(INVALID_JOURNAL)?;
+    if progress.ownership_mode == Some(OwnershipMode::Standard)
+        && inventory
+            .iter()
+            .filter(|slot| slot["owned_instance_id"] != 0)
+            .count()
+            != INITIAL_MEMBER_COUNT
+    {
+        return Err(INVALID_JOURNAL);
+    }
     let mut bases = BTreeSet::new();
     let mut previous = None;
     for member in members {
