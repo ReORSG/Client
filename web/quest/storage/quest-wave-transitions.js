@@ -87,7 +87,9 @@ export async function abandonDefeatedQuest(context, wave, storage, current) {
     if (removed.ok) {
       context.forgetWave(wave);
       context.detachClock(wave);
-      await storage.release();
+      const released = await boundary(() => storage.release());
+      if (!released.ok) return {...released, exception:released.exception,
+        code:"QUEST_WITHDRAWAL_LOCK_RELEASE_FAILED", withdrawalCommitted:true, questCleanupError:released.error};
     }
     return removed;
   } finally {

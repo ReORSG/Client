@@ -151,11 +151,11 @@ export class QuestBattleController {
       const wave = this.#wave;
       const current = () => !this.signal.aborted && this.#wave === wave && this.#assets.questForeground;
       const removed = await this.#assets.abandonDefeatedQuest(wave, this.#storage, current);
-      if (!removed.ok) return removed;
+      if (!removed.ok && !removed.withdrawalCommitted) return removed;
       this.#freeWave();
       this.#outcome = null;
       this.#endingPreparation = false;
-      return ok("abandoned");
+      return removed.ok ? ok("abandoned") : removed;
     } finally {
       this.#endWork();
     }

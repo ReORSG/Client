@@ -58,9 +58,9 @@ export class QuestDefeatView {
       if (retry) return choices.retry(transition);
       if (!this.#deleted) {
         const abandoned = await choices.decline();
-        if (!abandoned.ok) return abandoned;
         if (this.#choice !== choices) return abandoned;
-        this.#deleted = true;
+        this.#deleted = abandoned.ok || abandoned.withdrawalCommitted === true;
+        if (!abandoned.ok) return abandoned;
       }
       if (home) return this.returnHome();
       return transition ? transition(["quest_select"]) : this.leave();
@@ -78,7 +78,9 @@ export class QuestDefeatView {
         : storageError(result, "QUEST_DEFEAT_ACTION_FAILED",
           result.paidContinuePending
             ? `コンティニューは支払い済みです。もう一度コンティニューを選ぶと保存を復旧します。 ${result.error}`
-            : retry ? result.error : returnFailure);
+            : result.withdrawalCommitted
+              ? "撤退は保存済みです。クエストの実行権を解放できたか確認できませんでした。"
+              : retry ? result.error : returnFailure);
       this.#busy = false;
       this.retry.disabled = this.#deleted || this.#continueBlocked;
       this.decline.disabled = this.#paidContinuePending;
