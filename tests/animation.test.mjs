@@ -471,6 +471,16 @@ test("embedded plist textures cross WASM as raw bytes", () => {
   assert.throws(() => core.inflate_embedded_texture(damaged), /Invalid gzip embedded texture/);
   assert.throws(() => core.verify_xml_particle_texture(particle(damaged), "./assets/particle.plist"),
     /Invalid gzip embedded texture/);
+  for (const [payload, error] of [[gzip,null], [empty,"Empty gzip embedded texture"],
+    [damaged,"Invalid gzip embedded texture"]]) {
+    const atlas = dict({
+      frames:dict({hero:dict({frame:element("string","{2,3,4,8}")})}),
+      metadata:dict({textureImageData:element("data",payload.toString("base64"))}),
+    });
+    const [result] = core.read_xml_plist_atlas(JSON.stringify(atlas),
+      JSON.stringify({...source,verifyEmbedded:true}));
+    assert.equal(JSON.parse(result).error ?? null, error);
+  }
 });
 
 test("shared atlas restoration drives canvas copies and rejects sprites outside the texture", async () => {

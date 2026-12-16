@@ -37,7 +37,8 @@ async function readAtlas(source, assets, {bytes}, signal) {
   return {...parsed, frames, structureBytes:bytes, texture:await atlasSource(parsed.texture, assets, signal)};
 }
 export async function inspectPlistAtlas(source, assets, signal) {
-  const atlas = await readAtlas(source, assets, await assets.bytes(source.plist, {signal}), signal);
+  const atlas = await readAtlas({...source, verifyEmbedded:true}, assets,
+    await assets.bytes(source.plist, {signal}), signal);
   signal?.throwIfAborted();
   const {texture} = atlas;
   if (texture.file) {

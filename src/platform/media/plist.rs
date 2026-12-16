@@ -191,10 +191,15 @@ fn read_atlas(
     let frames = fields.get("frames").ok_or("Plist is not a sprite atlas")?;
     let (extent, frame_plan) = crate::presentation::atlas::frame_plan(frames)?;
     let (texture, bytes) = match texture {
-        AtlasTexture::Embedded(bytes) => (
-            json!({"embedded":null}),
-            Some(js_sys::Uint8Array::from(bytes.as_ref())),
-        ),
+        AtlasTexture::Embedded(bytes) => {
+            if source["verifyEmbedded"] == true {
+                super::embedded_texture::verify(&bytes)?;
+            }
+            (
+                json!({"embedded":null}),
+                Some(js_sys::Uint8Array::from(bytes.as_ref())),
+            )
+        }
         AtlasTexture::External(candidates) => (external_texture(candidates, file, frames)?, None),
     };
     Ok((
