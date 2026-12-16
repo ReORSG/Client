@@ -14,6 +14,11 @@ export async function prepareStartupBuild(initializeLocalSettings, signal) {
     return {...fail("Missing secure context, local file storage or Service Worker support"),
       startupCode: "BROWSER_UNSUPPORTED",
       startupMessage: "オフライン保存に対応したブラウザーで、HTTPSのアドレスを開いてください。"};
+  const pageId = Number(document.querySelector('meta[name="client-build-id"]')?.content);
+  const startupBuild = await resolveStartupBuild(pageId);
+  signal?.throwIfAborted();
+  if (!startupBuild.ok) return startupBuild;
+  if (startupBuild.value?.pending) return fail("試験起動中はゲームを開始できません。");
   const wasmAttempt = await boundary(async () => {
     const module = await import("../../pkg/reorsg_client.js");
     await module.default();
@@ -25,11 +30,6 @@ export async function prepareStartupBuild(initializeLocalSettings, signal) {
     startupCode: "WASM_INITIALIZE_FAILED",
     startupMessage: "ゲームの実行に必要な WebAssembly を読み込めませんでした。ページを再読み込みしてください。"};
   const wasm = wasmAttempt.value;
-  const pageId = Number(document.querySelector('meta[name="client-build-id"]')?.content);
-  const startupBuild = await resolveStartupBuild(pageId);
-  signal?.throwIfAborted();
-  if (!startupBuild.ok) return startupBuild;
-  if (startupBuild.value?.pending) return fail("試験起動中はゲームを開始できません。");
   const versioned = startupBuild.value.active;
   selectClientBuild(versioned);
   validateDistributionSources ??= (files, unavailable, scenePaths) =>

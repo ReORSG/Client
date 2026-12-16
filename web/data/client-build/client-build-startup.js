@@ -9,7 +9,11 @@ import {verifyBuildDictionary} from "./client-build-dictionary-journal.js";
 import {matchesClientBuild} from "./client-build-storage.js";
 
 export async function resolveStartupBuild(pageId) {
-  if (!navigator.serviceWorker?.controller || typeof indexedDB === "undefined")
+  if (!navigator.serviceWorker?.controller)
+    return {...fail("ページがService Workerの制御下にありません。"),
+      diagnostic:"service_worker_uncontrolled", startupCode:"CLIENT_BUILD_CONTROL_UNAVAILABLE",
+      startupMessage:"インターネットに接続して初回準備画面を開き、案内に従ってページを開き直してください。"};
+  if (typeof indexedDB === "undefined")
     return {...fail("保存済みのClient Buildを確認できません。"),
       startupCode:"CLIENT_BUILD_CONTROL_UNAVAILABLE",
       startupMessage:"保存済みのClient Buildを確認できません。ページを開き直してください。"};
