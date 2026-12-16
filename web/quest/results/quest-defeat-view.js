@@ -1,6 +1,8 @@
 import {boundary, fail} from "../../shared/io.js";
 import {storageError} from "../../shared/user-error.js";
 
+const CONTINUE_SAINT_STONE_COST = 1;
+
 export class QuestDefeatView {
   #choice = null;
   #busy = false;
@@ -24,10 +26,11 @@ export class QuestDefeatView {
     this.#busy = false;
     this.#deleted = false;
     this.#paidContinuePending = false;
-    this.#insufficient = choices !== null && balance === 0;
+    this.#insufficient = choices !== null && balance < CONTINUE_SAINT_STONE_COST;
     this.panel.hidden = choices === null;
-    this.status.textContent = balance === undefined ? "" : this.#insufficient
-      ? "聖王石が不足しています（所持 0 個、必要 1 個）。" : `聖王石の所持数 ${balance} 個`;
+    const cost = `聖王石（所持 ${balance} 個、必要 ${CONTINUE_SAINT_STONE_COST} 個）`;
+    this.status.textContent = balance === undefined ? "" :
+      this.#insufficient ? `${cost}が不足しています。` : cost;
     this.decline.disabled = false;
     this.retry.disabled = this.#insufficient;
   }
