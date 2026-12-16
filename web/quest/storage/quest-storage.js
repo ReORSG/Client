@@ -85,7 +85,7 @@ async function transaction(change, mode = "readwrite", options) {
     if (["QUEST_START_REWARD_CAPACITY", "QUEST_REWARD_PLAN_CHANGED", "QUEST_REWARD_READ_ONLY_RECOVERY",
       "QUEST_REWARD_ACTION_EXPIRED", "QUEST_DAILY_UNAVAILABLE", "QUEST_GRAND_FLOOR_LOCKED",
       "QUEST_CHALLENGE_STAGE_LOCKED", "QUEST_GRAND_KEY_UNAVAILABLE", "QUEST_KUU_KEY_UNAVAILABLE",
-      "QUEST_STORY_VIEWING_REQUIRED", "QUEST_STORY_PREDECESSOR_UNCLEARED"].includes(answer.code))
+      "QUEST_STORY_VIEWING_REQUIRED", "QUEST_STORY_PREDECESSOR_UNCLEARED", "QUEST_STORY_UNLOCK_UNVERIFIED"].includes(answer.code))
       return {answer};
     if(!answer.ok)throw new Error(answer.error);
     return {state,answer};
@@ -534,7 +534,7 @@ class QuestStorage {
           const weekday = questWeekday();
           if (weekday !== admissionWeekday) {
             admissionWeekday = weekday;
-            const admission = checkNewAdmission(state.value, newQuestId, weekday);
+            const admission = checkNewAdmission(state.value, newQuestId, weekday, partyId ?? null, this.#generation);
             admissionFailure = admission.ok ? null : admission;
           }
           return !admissionFailure;
