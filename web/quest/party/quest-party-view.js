@@ -2,6 +2,8 @@ import {boundary, fail} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {validPartyName} from "./quest-party-storage.js";
 
+const NO_DRAFT_ABILITIES = [0, 0];
+
 function draftIdentity({formation_id, members, party_name}) {
   return JSON.stringify([formation_id, party_name, members.map(member =>
     [member.owned_instance_id, member.character_id, member.position_no, member.ability_ids])]);
@@ -131,6 +133,7 @@ export class QuestPartyView {
       return opened;
     }
     Object.assign(edit, catalog.value, {replace, token:replace ? opened.value : opened.value.token});
+    edit.placementOnly = opened.value.placementOnly === true;
     if (opened.value.collection) {
       edit.collection = opened.value.collection;
       options(this.slot, edit.collection.parties.map(party => [
@@ -204,10 +207,15 @@ export class QuestPartyView {
     const formation = edit.formations.find(item =>
       item.formation_id === (action.type === "formation" ? action.id : edit.draft.formation_id));
     const {formation_id, members} = edit.draft;
+    // The shared draft editor uses a fixed two-slot shape for legacy edits.
+    const draftMembers = edit.placementOnly ? members.map(member => ({...member, ability_ids:NO_DRAFT_ABILITIES})) : members;
     const result = JSON.parse(rustCore().quest_party_members_edit(
-      JSON.stringify([{formation_id, members}, action, formation?.positions ?? []])));
+      JSON.stringify([{formation_id, members:draftMembers}, action, formation?.positions ?? []])));
     if (result.ok) {
-      edit.draft = {...edit.draft, ...result.value};
+      const edited = result.value;
+      const placements = edit.placementOnly ? edited.members.map(({owned_instance_id, character_id, position_no}) =>
+        ({owned_instance_id, character_id, position_no})) : edited.members;
+      edit.draft = {...edit.draft, formation_id:edited.formation_id, members:placements};
       edit.dirty = draftIdentity(edit.draft) !== draftIdentity(edit.original);
     }
     this.status.textContent = result.ok ? "" : result.error;
@@ -253,7 +261,7 @@ export class QuestPartyView {
       const name = document.createElement("span");
       name.textContent = actor?.label ?? `Character ID ${member.character_id}`;
       row.append(name);
-      if (available) member.ability_ids.forEach((ability, slot) => {
+      if (available && !this.#edit.placementOnly) member.ability_ids.forEach((ability, slot) => {
         const other = abilities.find(item => item.ability_id === member.ability_ids[1 - slot]);
         const compatible = abilities.filter(item => actor && item.ability_id !== 0 &&
           item.ability_id !== other?.ability_id && (!other?.effect_group || item.effect_group !== other.effect_group) &&

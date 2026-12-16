@@ -83,6 +83,10 @@ export class GameAssets {
   validateQuestPartyChanges(previous, text, economy) {
     return JSON.parse(this.#core.validate_quest_party_changes(previous ?? undefined, text, JSON.stringify(economy ?? null)));
   }
+  validateQuestPlacementChanges(previous, text, economy, expected) {
+    return JSON.parse(this.#core.validate_quest_placement_changes(previous, text,
+      JSON.stringify(economy ?? null), JSON.stringify(expected)));
+  }
   async questPartyCharacterAbilities(options = {}) {
     const [economy, names] = await Promise.all([
       offlineTransaction(state => ({answer:state}), false, {existingOnly:true}),

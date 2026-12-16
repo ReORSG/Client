@@ -50,10 +50,14 @@ export async function hasSavedQuestParties() {
 export async function readSavedQuestPlacementText() {
   const saved = await readFile();
   if (!saved.ok || saved.value === null) return saved;
+  return readPlacementText(saved.value);
+}
+
+async function readPlacementText(file) {
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
-  if (saved.value.size > limit.value) return fail("quest_party_collection_too_large");
-  return ok(new TextDecoder("utf-8", {fatal:true}).decode(await saved.value.arrayBuffer()));
+  if (file.size > limit.value) return fail("quest_party_collection_too_large");
+  return ok(new TextDecoder("utf-8", {fatal:true}).decode(await file.arrayBuffer()));
 }
 
 // Validators use the currently verified GameAssets; missing masters are never empty equipment.
@@ -63,15 +67,17 @@ export class QuestPartyStorage {
   #validateCollection;
   #validateCollectionChanges;
   #projectPlacement;
+  #validatePlacementChanges;
   #edit = null;
   #replacement = null;
   constructor(validate, catalogRevision = () => null, validateCollection = null, validateCollectionChanges = null,
-    projectPlacement = null) {
+    projectPlacement = null, validatePlacementChanges = null) {
     this.#validate = validate;
     this.#catalogRevision = catalogRevision;
     this.#validateCollection = validateCollection;
     this.#validateCollectionChanges = validateCollectionChanges;
     this.#projectPlacement = projectPlacement;
+    this.#validatePlacementChanges = validatePlacementChanges;
   }
 
   async #locked(work, epoch) {
@@ -124,6 +130,8 @@ export class QuestPartyStorage {
   }
 
   async saveCollection(parties, expectedRevision, replacementToken = null, editToken = null) {
+    if (this.#projectPlacement && this.#validatePlacementChanges && replacementToken === null)
+      return this.#savePlacements(parties, expectedRevision, editToken);
     if (this.#projectPlacement) return fail("現在の編成形式に対応した編集保存を利用できません。元の編成は保持されます。");
     if (!this.#validateCollectionChanges || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0 ||
         expectedRevision >= Number.MAX_SAFE_INTEGER) return fail("編成Revisionが不正です。");
@@ -162,6 +170,7 @@ export class QuestPartyStorage {
   }
 
   async beginEdit() {
+    if (this.#projectPlacement && this.#validatePlacementChanges) return this.#beginPlacementEdit();
     if (this.#projectPlacement) return fail("現在の編成形式に対応した編集画面を利用できません。元の編成は保持されます。");
     if (this.#validateCollection) {
       const token = Symbol();
@@ -193,6 +202,60 @@ export class QuestPartyStorage {
       }, epoch);
     });
     return result.ok ? result.value : result;
+  }
+
+  async #beginPlacementEdit() {
+    const token = Symbol();
+    const catalog = this.#catalogRevision();
+    this.#edit = {token};
+    const result = await boundary(async () => {
+      const epoch = await generation();
+      return this.#locked(async () => {
+        const saved = await this.#readPlacement(epoch);
+        if (!saved.ok) return saved;
+        if (!saved.value) return fail("初期化済みのクエスト編成がありません。");
+        if (this.#edit?.token !== token || this.#catalogRevision() !== catalog) return conflict();
+        const {collection, owned_unit_settings_revision} = saved.value;
+        this.#edit = {token, epoch, catalog, revision:collection.revision,
+          settingsRevision:owned_unit_settings_revision};
+        return ok({token, collection, placementOnly:true});
+      }, epoch);
+    });
+    return result.ok ? result.value : result;
+  }
+
+  async #savePlacements(parties, expectedRevision, token) {
+    const edit = this.#edit;
+    if (!edit || token !== edit.token || expectedRevision !== edit.revision) return conflict();
+    const currentEdit = () => this.#edit === edit && this.#catalogRevision() === edit.catalog;
+    return this.#saveLocked(edit.epoch, currentEdit, async () => {
+      const previous = await readFile();
+      if (!previous.ok) return previous;
+      if (!previous.value) return conflict();
+      const text = await readPlacementText(previous.value);
+      if (!text.ok) return text;
+      const state = await offlineTransaction((state, control) => {
+        deletionPolicy("guard", control, edit.epoch);
+        if (state?.quest_entry_pending != null || state?.story_defeat_decline_pending != null)
+          throw new Error("未完了のクエスト保存を復旧してください。");
+        return {answer:state};
+      }, false, {existingOnly:true});
+      const current = await boundary(() => JSON.parse(text.value));
+      if (current.ok && current.value?.schema_version === rustCore().quest_party_collection_schema_version() &&
+          (current.value.revision !== edit.revision || state?.owned_unit_settings_revision !== edit.settingsRevision))
+        return conflict();
+      const expected = {party_revision:edit.revision, owned_unit_settings_revision:edit.settingsRevision};
+      const validate = candidate => this.#validatePlacementChanges(text.value, candidate, state, expected);
+      const schema = rustCore().quest_party_collection_schema_version();
+      const proposed = validate(JSON.stringify({schema_version:schema, revision:expectedRevision + 1, parties}));
+      if (!proposed.ok) return proposed;
+      const names = verifySavedPlacementNames(proposed.value);
+      if (!names.ok) return names;
+      const saved = await this.#commit(proposed.value, previous.value, currentEdit, validate);
+      if (saved.ok && this.#edit === edit) this.#edit = {...edit, revision:saved.value.revision};
+      else if (saved.kind === "recovery_required" && this.#edit === edit) this.#edit = null;
+      return saved;
+    });
   }
 
   async snapshot() {
