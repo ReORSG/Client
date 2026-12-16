@@ -128,11 +128,13 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       clientVersion:versioned ? identity.client_version : null, readScene, repairScene};
     if (activeBuild) {
       distribution.publicationFailures = [...unavailable.values(), ...collected.cacheFailures];
-      distribution.publication = {stored:manifest.files.length - distribution.publicationFailures.length,
-        total:manifest.files.length};
+      if (verified.value.manifestCacheFailure) distribution.publicationFailures.push(verified.value.manifestCacheFailure);
       const manifestEntry = {path:manifestPath, size_bytes:manifestBytes.byteLength, sha256:manifestHash};
+      const publicationEntries = [manifestEntry, ...manifest.files];
+      distribution.publication = {stored:publicationEntries.length - distribution.publicationFailures.length,
+        total:publicationEntries.length};
       distribution.verifyPublication = (checkSignal, onVerificationProgress) =>
-        verifyActiveDistribution(activeBuild, [manifestEntry, ...manifest.files], cache, baseUrl, checkSignal,
+        verifyActiveDistribution(activeBuild, publicationEntries, cache, baseUrl, checkSignal,
           onVerificationProgress);
     }
     if (reuseActive) {

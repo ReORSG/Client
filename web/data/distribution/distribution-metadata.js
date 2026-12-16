@@ -48,6 +48,7 @@ export async function readDistributionManifest({
   let downloaded;
   let savedManifestHash;
   let cacheToRestore;
+  let manifestCacheFailure;
   if (reuseActive) {
     const activeCache = await caches.open(activeName).catch(error => {
       if (!activeBuild || networkOnly) throw error;
@@ -64,6 +65,7 @@ export async function readDistributionManifest({
       downloaded = read.ok ? read.value : read;
     }
     if (activeBuild) {
+      if (!activeCache) manifestCacheFailure = missingData("manifest", manifestPath, "missing_cached_file");
       if (downloaded?.ok && await digest(downloaded.value) === activeBuild.manifestHash) {
         if (savedManifestHash !== activeBuild.manifestHash) {
           savedManifestHash = activeBuild.manifestHash;
@@ -156,12 +158,15 @@ export async function readDistributionManifest({
     });
     signal?.throwIfAborted();
     const {restored, readback} = attempt.ok ? attempt.value : {};
-    if (networkOnly && (!readback?.ok || readback.value.byteLength !== downloaded.value.byteLength ||
+    if (!readback?.ok || readback.value.byteLength !== downloaded.value.byteLength ||
         restored.headers.get(manifestHashHeader) !== manifestHash ||
-        await digest(readback.value) !== manifestHash))
-      return {...corrupt("manifest_cache_readback_failed", "verify_restored_manifest",
+        await digest(readback.value) !== manifestHash) {
+      manifestCacheFailure = {...corrupt("manifest_cache_readback_failed", "verify_restored_manifest",
         {expected_sha256:manifestHash}), exception:attempt.exception ?? readback?.exception};
+      if (networkOnly) return manifestCacheFailure;
+    }
+    signal?.throwIfAborted();
   }
   return ok({bytes: downloaded.value, manifestHash, identity: identity.value, manifest, planned: planned.value,
-    files, versioned, buildMetadata});
+    files, versioned, buildMetadata, manifestCacheFailure});
 }
