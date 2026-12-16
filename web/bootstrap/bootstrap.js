@@ -771,6 +771,7 @@ async function showQuestRecovery(recovery, autoReceive = true) {
     }
     status.textContent = inspected.error;
     if (inspected.kind === "corrupt") {
+      questRetry.textContent = "保存状態の確認を再試行";
       questRetry.hidden = false;
       questRetry.onclick = () => withQuestRecoveryControls(() => showQuestRecovery(recovery, false));
     }
@@ -808,6 +809,12 @@ async function showQuestRecovery(recovery, autoReceive = true) {
       receiveFailure = completed;
     }
     summary = received ? "確定済みの報酬は受け取り済みです。" : "受け取り待ちの確定報酬があります。";
+    if (received && result.checkpointCleanupError) {
+      summary += "\n再開データの削除を完了できませんでした。\n" + result.checkpointCleanupError;
+      questRetry.textContent = "再開データの後処理を再試行";
+      questRetry.hidden = false;
+      questRetry.onclick = () => withQuestRecoveryControls(() => showQuestRecovery(recovery, false));
+    }
     questAction.textContent = received ? "受取済みの報酬を確認する" : "報酬の受取を再試行";
     renderQuestRewards(result);
     action = current => recoverQuestReward(recovery, result.quest_run_id, received, current, saveGeneration);
