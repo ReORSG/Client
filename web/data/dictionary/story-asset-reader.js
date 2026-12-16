@@ -18,15 +18,23 @@ async function readDictionaryBytes(parts, signal) {
   return new Uint8Array(bytes);
 }
 
+function verifiedDictionaryRecord(active) {
+  const text = JSON.stringify(active);
+  const checked = assetPolicy("dictionaryGeneration", text);
+  if (!checked.ok) throw Object.assign(new Error(checked.error), {reason:checked.error});
+  return {text, generation:BigInt(checked.value.generation_id)};
+}
+
 // The caller holds the active Build and asset-storage locks for this inspection.
 export async function verifyStoredStoryEntry(active) {
   await requireSettledAssetOperations();
-  const root = [...GENERATIONS_PATH, String(active.generation_id)];
+  const {text, generation} = verifiedDictionaryRecord(active);
+  const root = [...GENERATIONS_PATH, String(generation)];
   const manifest = await readDictionaryBytes([...root, manifestName]);
   const bytes = await readDictionaryBytes([...root, "html", FILENAME]);
-  const dictionary = rustCore().StoryDictionary.for_entry(bytes, JSON.stringify(active), manifest);
+  const dictionary = rustCore().StoryDictionary.for_entry(bytes, text, manifest);
   try {
-    const paths = dictionary.entry_candidate_paths(BigInt(active.generation_id));
+    const paths = dictionary.entry_candidate_paths(generation);
     const {verifiedDigests} = await readStoryCandidates(paths);
     dictionary.verify_entry(verifiedDigests);
   } finally {
@@ -75,12 +83,12 @@ export async function withVerifiedStoryAsset({basename, extension, approvedPaths
     const active = build?.dictionary;
     if (!active || !await isActiveBuildWritable(build)) return fail("使用中の素材辞書を確認できません。");
     const revision = localRevision();
-    const generation = BigInt(active.generation_id);
+    const {text, generation} = verifiedDictionaryRecord(active);
     const root = [...GENERATIONS_PATH, String(generation)];
     const manifest = await readDictionaryBytes([...root, manifestName], signal);
     const bytes = await readDictionaryBytes([...root, extension, FILENAME], signal);
     signal?.throwIfAborted();
-    const dictionary = new StoryDictionary(bytes, extension, JSON.stringify(active), manifest, [...approvedPaths]);
+    const dictionary = new StoryDictionary(bytes, extension, text, manifest, [...approvedPaths]);
     try {
       const {files, verifiedDigests} = await readStoryCandidates(dictionary.candidate_paths(basename, generation), signal);
       const reference = dictionary.resolve_verified_asset(basename, generation, BigInt(revision), verifiedDigests);
