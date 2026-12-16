@@ -3,6 +3,7 @@ import {corruptData, missingData} from "../../data/distribution/distribution-err
 import {DECODER, readCatalogEntryBytes, readVerifiedCatalogManifest} from "../../data/game-assets/game-assets-files.js";
 
 export const QUEST_DATA_CHANGED = "Questの検証済みデータが更新されました。";
+const verificationUnavailable = failure => ({...failure, exception:failure.exception, kind:"checkpoint_verification_failed"});
 
 export async function verifyCatalogQuestCheckpoint(wasm, readCatalog, rememberWave, checkpoint,
   {restore = false, current = () => true, beforeRestore} = {}) {
@@ -11,7 +12,7 @@ export async function verifyCatalogQuestCheckpoint(wasm, readCatalog, rememberWa
   const verified = await boundary(async () => {
     const manifest = await readVerifiedCatalogManifest(marker, "checkpoint_manifest_missing");
     if (!current()) return fail("クエストの再開操作が更新されました。");
-    if (readCatalog().marker !== marker) return fail(QUEST_DATA_CHANGED);
+    if (readCatalog().marker !== marker) return verificationUnavailable(fail(QUEST_DATA_CHANGED));
     if (!manifest.ok) return manifest;
     const plan = JSON.parse(core.quest_checkpoint_inputs(checkpoint, DECODER.decode(manifest.value)));
     if (!plan.ok) return plan;
@@ -20,12 +21,12 @@ export async function verifyCatalogQuestCheckpoint(wasm, readCatalog, rememberWa
     if (!current()) return fail("クエストの再開操作が更新されました。");
     if (!input.ok) return input;
     const {quest} = input.value;
-    if (readCatalog().marker !== marker) return fail(QUEST_DATA_CHANGED);
+    if (readCatalog().marker !== marker) return verificationUnavailable(fail(QUEST_DATA_CHANGED));
     if (restore) {
       if (beforeRestore) {
         const capacity = await beforeRestore(plan.value.quest_id, plan.value.party);
         if (!current()) return fail("クエストの再開操作が更新されました。");
-        if (readCatalog().marker !== marker) return fail(QUEST_DATA_CHANGED);
+        if (readCatalog().marker !== marker) return verificationUnavailable(fail(QUEST_DATA_CHANGED));
         if (!capacity.ok) return capacity;
       }
       const wave = core.restore_quest_wave(checkpoint, quest);
@@ -34,7 +35,7 @@ export async function verifyCatalogQuestCheckpoint(wasm, readCatalog, rememberWa
     }
     return JSON.parse(core.verify_quest_resume(checkpoint, quest));
   });
-  return verified.ok ? verified.value : verified;
+  return verified.ok ? verified.value : verificationUnavailable(verified);
 }
 
 async function readQuestInput(entry, clientBuildId) {

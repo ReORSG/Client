@@ -55,6 +55,10 @@ export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRe
       return;
     }
     const verified = attempt.value;
+    if (!verified.ok && verified.kind === "checkpoint_verification_failed") {
+      showQuestRecovery(verified);
+      return;
+    }
     const defeated = candidate.value.kind === "defeat_confirmation";
     let continueQuote;
     if (defeated && verified.ok) {
