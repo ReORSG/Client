@@ -18,21 +18,27 @@ export async function startCatalogQuestWave(context, questId, readStartInputs, {
     const wave = started.value;
     const finished = await boundary(() => storage.finishSelection());
     if (finished.ok) return ok({wave, storage});
-    const savedWaveIndex = wave.wave_index();
+    let savedWaveIndex;
     context.waves.delete(wave);
     const cleanup = await boundary(async () => {
       try {
-        wave.free();
+        try {
+          savedWaveIndex = wave.wave_index();
+        } finally {
+          wave.free();
+        }
       } finally {
         await storage.release();
       }
     });
-    const failure = {...finished, savedWaveIndex};
+    const failure = {...finished, exception:finished.exception, savedWaveIndex,
+      code:savedWaveIndex === undefined ? "QUEST_CHECKPOINT_RECOVERY_REQUIRED" : finished.code};
     return cleanup.ok ? failure : {...failure, questCleanupError:cleanup.error};
   }
   if (selectionStorage) return started;
   const released = await boundary(() => storage.release());
-  return released.ok ? started : {...started, questCleanupError:released.error};
+  return released.ok ? started : {...started, exception:started.exception ?? released.exception,
+    questCleanupError:released.error};
 }
 async function prepareQuestStart(context, questId, readStartInputs, storage, {current, verifyParty, verifyResources, readClock, setStage, beforeAllocation}) {
   const marker = context.readCatalog().marker;
