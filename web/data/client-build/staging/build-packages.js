@@ -96,17 +96,20 @@ async function readVerifiedManifest(active) {
   if (!file || !limit.ok || file.size > limit.value) return null;
   const bytes = await file.arrayBuffer();
   if (await digest(bytes) !== active.manifestHash) return null;
-  const manifest = assetPolicy("distributedBuildManifest", new TextDecoder().decode(bytes));
-  return manifest.ok ? manifest.value : null;
+  const manifest = assetPolicy("distributedBuildManifest", new TextDecoder("utf-8", {fatal:true}).decode(bytes));
+  return manifest.ok && manifest.value.client_build_id === active.id ? manifest.value : null;
 }
 
 export async function readFixedBuildEntry(build, entry, signal, cachedManifestScope) {
   const path = entry.path.replace(/^\.\//, "");
-  let manifest = await readVerifiedManifest(build);
+  const stored = await boundary(() => readVerifiedManifest(build));
+  signal?.throwIfAborted();
+  let manifest = stored.ok ? stored.value : null;
   if (!manifest && cachedManifestScope) {
     const cached = await readFixedClientBuild(build, signal, cachedManifestScope);
     if (cached.ok) manifest = cached.value.generation;
   }
+  if (!manifest && !stored.ok) return {...stored, exception:stored.exception, path};
   const file = manifest?.files.find(item => item.path === "./" + path);
   if (!file) return {...fail("固定 Build の対象ファイルを確認できません。"), path, diagnostic:"missing_fixed_manifest_entry"};
   if (file.size_bytes !== entry.size_bytes || file.sha256 !== entry.sha256)
