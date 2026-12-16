@@ -112,17 +112,16 @@ fn draw(
     }
     let scroll_clip = scene_clip(node)?;
     let viewport = view.viewport();
-    let Some(clip) = viewport.surface_clip(scroll_clip) else {
+    if viewport.surface_clip(scroll_clip).is_none() {
         return Ok(None);
-    };
-    let [width, height] = clip.size;
+    }
     let input = Affine(parse(&node["matrix"])?);
     let draw = if node["drawMatrix"].is_null() {
         input
     } else {
         Affine(parse(&node["drawMatrix"])?)
     };
-    if width == 0.0 || height == 0.0 || draw.unproject([0.0; 2]).is_none() {
+    if draw.unproject([0.0; 2]).is_none() {
         return Ok(None);
     }
     // A fractional CSS extent can round down to an empty framebuffer axis.
