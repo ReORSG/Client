@@ -16,6 +16,7 @@ import {verifyStoredStoryEntry} from "./dictionary/story-asset-reader.js";
 import {matchesClientBuild} from "./client-build/client-build-storage.js";
 
 const CHECKPOINT_REVIEW_REQUIRED = "保存状態が変更されました。再開データを確認し直してください。";
+const UNRELATED_STORY_RECOVERY_FILE_KINDS = new Set(["scene_json", "gacha_json", "repository_data", "asset_dictionary"]);
 
 export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
   const {active:preparedBuild} = await reorsgClientBuildState();
@@ -141,7 +142,7 @@ async function verifyStoryRecoveryTarget(active, target, parties, economy) {
   if (!raw.ok) return raw;
   const parsed = parseGameAssetsManifest(wasm, raw.value);
   if (!parsed.ok) return parsed;
-  const entries = parsed.value.files.filter(entry => entry.kind !== "scene_json");
+  const entries = parsed.value.files.filter(entry => !UNRELATED_STORY_RECOVERY_FILE_KINDS.has(entry.kind));
   const saved = await collectSavedEntries(wasm, null, entries, marker, () => {});
   if (!saved.ok) return saved;
   const catalog = new wasm.GameAssetsCore();
