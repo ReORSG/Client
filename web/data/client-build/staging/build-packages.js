@@ -2,7 +2,7 @@ import {assetPolicy, boundary, digest, fail, fetchBytes, ok, readOpfsFileIfPrese
 import {assetMatches} from "../../storage/asset-blob.js";
 import {matchingPackage, readPackageEntry, withFixedPackage} from "../../distribution/packages/fixed-package-source.js";
 import {verifyCachedStaticFile} from "../../distribution/distribution-files.js";
-import {readFixedClientBuild} from "../client-build-manifests.js";
+import {readCachedRepairClientBuild} from "../client-build-manifests.js";
 import {buildStorageParts, selectedClientBuild} from "../client-build-storage.js";
 
 export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBytes, onProgress, prior, repairActive}) {
@@ -116,7 +116,7 @@ export async function readFixedBuildEntry(build, entry, signal, cachedManifestSc
   signal?.throwIfAborted();
   let manifest = stored.ok ? stored.value : null;
   if (!manifest && cachedManifestScope) {
-    const cached = await readFixedClientBuild(build, signal, cachedManifestScope);
+    const cached = await readCachedRepairClientBuild(build, cachedManifestScope, signal);
     if (cached.ok) manifest = cached.value.generation;
   }
   if (!manifest && !stored.ok) return {...stored, exception:stored.exception, path};
