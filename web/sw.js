@@ -550,9 +550,12 @@ async function downloadBootstrap(cache) {
 }
 
 async function publishBootstrap(cache, hash, raw, files) {
-  const marker = await cache.match(manifestUrl().href);
-  const current = marker?.headers.get("X-ReORSG-Manifest-SHA256");
+  const markerUrl = manifestUrl().href;
+  const marker = await cache.match(markerUrl);
+  const hashHeader = "X-ReORSG-Manifest-SHA256";
+  const current = marker?.headers.get(hashHeader);
   const staged = [];
+  let publishing = false;
   try {
     for (const [path, {entry, response}] of files) {
       const url = bootstrapCacheUrl(hash, path);
@@ -562,8 +565,28 @@ async function publishBootstrap(cache, hash, raw, files) {
         throw Object.assign(new Error("Bootstrap staged file could not be verified"), {path:entry.path});
     }
     // Publish the reference only after the entire recovery set has been written.
-    await cache.put(manifestUrl().href, new Response(raw, {headers:{"X-ReORSG-Manifest-SHA256":hash}}));
+    publishing = true;
+    await cache.put(markerUrl, new Response(raw, {headers:{[hashHeader]:hash}}));
+    const published = await readCachedManifest(cache, hash);
+    void published?.response.body?.cancel().catch(() => {});
+    if (published?.response.headers.get(hashHeader) !== hash)
+      throw Object.assign(new Error("Bootstrap manifest could not be verified after publishing"), {path:MANIFEST});
   } catch (error) {
+    if (publishing) {
+      try {
+        if (marker) await cache.put(markerUrl, marker);
+        else await cache.delete(markerUrl);
+        const restored = await cache.match(markerUrl);
+        const restoredHash = restored?.headers.get(hashHeader);
+        void restored?.body?.cancel().catch(() => {});
+        if (restoredHash !== current || Boolean(restored) !== Boolean(marker))
+          throw new Error("Bootstrap manifest rollback could not be verified");
+      } catch {
+        // The marker may still reference the staged files.
+        console.warn("BOOTSTRAP_MARKER_RESTORE_FAILED");
+        throw error;
+      }
+    }
     if (current !== hash) {
       const cleanup = await Promise.allSettled(staged.map(url => cache.delete(url)));
       if (cleanup.some(result => result.status === "rejected"))
