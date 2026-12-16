@@ -473,14 +473,18 @@ pub fn check_story_quest_admission(economy: &Value, quest_id: &Value) -> Result<
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn check_story_sortie_party(
+pub(crate) fn check_story_sortie_selection(
     economy: &Value,
     party_id: &Value,
+    generation: &Value,
 ) -> Result<(), &'static str> {
     if economy[STORY_JOURNAL].is_null() {
         return Ok(());
     }
     let journal = StoryViewingJournal::read(economy)?;
+    if generation.as_u64() != Some(journal.target.generation) {
+        return Err("現在の保存とストーリー閲覧の復旧記録が一致しません。");
+    }
     if party_id.as_u64() != Some(journal.target.party_id) {
         return Err("ストーリー閲覧に対応する保存パーティを確認してください。");
     }

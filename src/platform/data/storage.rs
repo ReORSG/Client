@@ -234,7 +234,9 @@ pub fn quest_storage(state: &str, operation: &str, args: &str) -> String {
             if operation == "questAdmissionRestriction" {
                 crate::quest::progress::check_story_quest_admission(&state, &args[0])?;
                 if let Some(party_id) = args.get(2) {
-                    crate::quest::progress::check_story_sortie_party(&state, party_id)?;
+                    crate::quest::progress::check_story_sortie_selection(
+                        &state, party_id, &args[3],
+                    )?;
                 }
             }
             let mut result = crate::quest::storage::apply(state, operation, &args)?;

@@ -53,8 +53,8 @@ export function questWeekday(now = new Date(), getTimeZone = () => Intl.DateTime
   return new Date(now.getTime() + 9 * 60 * 60 * 1000).getUTCDay();
 }
 
-function checkNewAdmission(state, questId, weekday = questWeekday(), ...selectedParty) {
-  const restriction = reduce(state, "questAdmissionRestriction", questId, weekday, ...selectedParty);
+function checkNewAdmission(state, questId, weekday = questWeekday(), ...sortieSelection) {
+  const restriction = reduce(state, "questAdmissionRestriction", questId, weekday, ...sortieSelection);
   if (!restriction.ok || restriction.value === null) return restriction;
   const code = restriction.value;
   const messages = {
@@ -227,7 +227,7 @@ class QuestStorage {
       if (!checked.ok) return checked;
       return transaction(state => {
         if (!current()) return fail("クエストの開始操作が更新されました。");
-        const admission = checkNewAdmission(state, questId, undefined, partyId);
+        const admission = checkNewAdmission(state, questId, undefined, partyId, this.#generation);
         return admission.ok ? withClearStatus(state, questId, capacity, bounds => reduce(state, "allocateRun", bounds))
           : admission;
       });
