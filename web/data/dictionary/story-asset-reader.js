@@ -1,4 +1,4 @@
-import {assetPolicy, boundary, fail, ok, readOpfsFileIfPresent} from "../../shared/io.js";
+import {assetPolicy, boundary, fail, ok, opfsDirectory} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {assetHash, assetMatches} from "../storage/asset-blob.js";
 import {verifyStoredAsset} from "../storage/asset-verification.js";
@@ -14,7 +14,7 @@ async function readStoryStorage(path, read) {
     if (error.name === "TypeMismatchError")
       throw Object.assign(new Error("ストーリー用の保存先がファイルまたはフォルダーの構成と一致しません。", {cause:error}),
         {supportCode:"STORY_ASSET_STORAGE_PATH_INVALID", assetPath:path});
-    if (["NotAllowedError", "NotReadableError", "SecurityError"].includes(error.name))
+    if (["NotAllowedError", "NotFoundError", "NotReadableError", "SecurityError"].includes(error.name))
       throw Object.assign(new Error("ストーリー用のファイルを保存領域から読み込めません。", {cause:error}),
         {supportCode:"STORY_ASSET_STORAGE_READ_FAILED", assetPath:path});
     throw error;
@@ -22,7 +22,17 @@ async function readStoryStorage(path, read) {
 }
 
 function readStoryFile(parts) {
-  return readStoryStorage(storyStoragePath(parts), () => readOpfsFileIfPresent(parts));
+  return readStoryStorage(storyStoragePath(parts), async () => {
+    let handle;
+    try {
+      const directory = await opfsDirectory(parts.slice(0, -1));
+      handle = await directory.getFileHandle(parts.at(-1));
+    } catch (error) {
+      if (error.name === "NotFoundError") return null;
+      throw error;
+    }
+    return handle.getFile();
+  });
 }
 
 function storyStoragePath(parts) {
