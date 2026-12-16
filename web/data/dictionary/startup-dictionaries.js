@@ -17,7 +17,10 @@ const DICTIONARY_STARTUP_MESSAGES = {
 export async function prepareStartupDictionaries(options) {
   const attempt = await boundary(() => prepareDictionaries(options));
   const prepared = attempt.ok ? attempt.value : attempt;
-  if (prepared.ok) return prepared;
+  return prepared.ok ? prepared : describeStartupDictionaryFailure(prepared);
+}
+
+export function describeStartupDictionaryFailure(prepared) {
   if (prepared.code === STARTUP_DICTIONARY_BUILD_CHANGED ||
       prepared.reason === "dictionary_generation_changed" || prepared.diagnostic === "dictionary_generation_changed") {
     return {...prepared, exception:prepared.exception, kind:"deferred",

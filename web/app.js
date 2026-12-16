@@ -20,7 +20,7 @@ import {createStartupProgress, showStartupDistributionStatus, showStartupRecover
 import {checkGameDataRevision as checkPublishedGameDataRevision} from "./data/game-assets/game-data-revision.js";
 import {createGameDataStatus} from "./data/game-assets/game-data-status.js";
 import {createGameDataPreparation} from "./data/game-assets/game-data-preparation.js";
-import {prepareStartupDictionaries, requireStartupDictionarySnapshot} from "./data/dictionary/startup-dictionaries.js";
+import {describeStartupDictionaryFailure, prepareStartupDictionaries, requireStartupDictionarySnapshot} from "./data/dictionary/startup-dictionaries.js";
 import {installDictionaryMaintenance} from "./data/dictionary/dictionary-maintenance-ui.js";
 import {installDictionarySettingsUI} from "./data/dictionary/dictionary-settings-ui.js";
 import {prepareStartupLocalAssets} from "./data/startup/startup-local-assets.js";
@@ -346,10 +346,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   if (!pendingDeletion) {
     const dictionaries = await boundary(() => requireStartupDictionarySnapshot(sceneAssets, signal, versioned));
     signal.throwIfAborted();
-    if (!dictionaries.ok) return Object.assign(dictionaries, {
-      path:dictionaries.exception?.assetPath,
-      startupCode:"ASSET_DICTIONARY_UNAVAILABLE",
-      startupMessage:"タイトル画面で使用する素材辞書を読み込めませんでした。",
+    if (!dictionaries.ok) return Object.assign(describeStartupDictionaryFailure(dictionaries), {
       logContext:{stage:"prepare_title_dictionaries"},
     });
     signal.throwIfAborted();

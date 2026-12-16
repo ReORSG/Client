@@ -49,8 +49,10 @@ export function gameDataError(failure, fallbackCode, fallbackMessage) {
     return userError(failure.code ?? "ASSET_IMPORT_RECOVERY_REQUIRED", writerStopMessage, detail);
   }
   const sceneCode = failure.code ?? failure.startupCode;
-  if (Object.hasOwn(sceneDataMessages, sceneCode))
-    return userError(sceneCode, sceneDataMessages[sceneCode], detail);
+  if (Object.hasOwn(sceneDataMessages, sceneCode)) {
+    const startupMessage = failure.startupCode === "ASSET_DICTIONARY_UNAVAILABLE" ? failure.startupMessage : undefined;
+    return userError(sceneCode, startupMessage ?? sceneDataMessages[sceneCode], detail);
+  }
   if (failure.code === "CLIENT_DISTRIBUTION_MANIFEST_MISSING")
     return userError(failure.code, failure.startupMessage, detail);
   if (failure.code === "CLIENT_BUILD_UPDATE_REQUIRED")
