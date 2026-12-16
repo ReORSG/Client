@@ -227,9 +227,7 @@ impl StoryAssetIndex {
                     });
                 }
             }
-            if !groups.is_empty() {
-                index.insert(dictionary_name_key(name).into_owned(), groups);
-            }
+            index.insert(dictionary_name_key(name).into_owned(), groups);
         }
         Ok(Self {
             generation: None,
@@ -306,15 +304,22 @@ impl StoryAssetIndex {
 
     fn groups_for_basename(&self, basename: &str) -> Result<&[StoryAssetGroup], &'static str> {
         let key = dictionary_name_key(basename);
-        let valid_extension = key
-            .rsplit_once('.')
-            .is_some_and(|(_, extension)| supported_story_extension(extension));
-        if !valid_asset_basename(basename) || !valid_extension {
+        if !valid_asset_basename(basename) {
             return Err("invalid_story_asset_name");
         }
-        self.entries
+        if !key
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| supported_story_extension(extension))
+        {
+            return Err("unsupported_story_asset_extension");
+        }
+        let groups = self
+            .entries
             .get(key.as_ref())
-            .map(Vec::as_slice)
-            .ok_or("unavailable_story_asset")
+            .ok_or("unregistered_story_asset")?;
+        if groups.is_empty() {
+            return Err("invalid_story_asset_path");
+        }
+        Ok(groups)
     }
 }

@@ -700,12 +700,16 @@ function assetResultRow(entry, index, labels, choices) {
 
 function storyRecoveryEntryMessage(issue) {
   switch (issue) {
+    case "unregistered_story_asset":
+      return "ストーリーの起動ページが素材辞書に登録されていません。";
     case "unavailable_story_asset":
       return "素材辞書と一致するストーリーの起動ページが保存されていません。";
     case "ambiguous_story_asset":
       return "異なる内容のストーリー起動ページが複数あり、使用するページを特定できません。";
     case "ASSET_LOCAL_HASH_MISMATCH":
       return "保存済みのストーリー起動ページが検証記録と一致しません。";
+    case "invalid_story_asset_path":
+      return "素材辞書に登録されたストーリーの起動ページの保存先を使用できません。";
     case "story_dictionary_manifest_mismatch":
     case "story_dictionary_file_mismatch":
       return "ストーリー用の素材辞書が有効な配布版の検証情報と一致しません。";
