@@ -103,7 +103,8 @@ export function installOfflineQuestEntry(runtime, {
             "QUEST_PUBLISHED_DATA_INVALID", "QUEST_BATTLE_SCENE_NOT_CONFIGURED", "QUEST_SKILL_BLOCKED_SPEC",
             "QUEST_SORTIE_CHANGED", "QUEST_ROUTE_DICTIONARY_UNAVAILABLE",
             "QUEST_DAILY_UNAVAILABLE", "QUEST_GRAND_FLOOR_LOCKED", "QUEST_GRAND_KEY_UNAVAILABLE",
-            "QUEST_STORY_VIEWING_REQUIRED", "QUEST_STORY_PREDECESSOR_UNCLEARED", "QUEST_PARTY_EDIT_RECOVERY_REQUIRED"].includes(started.code)
+            "QUEST_STORY_VIEWING_REQUIRED", "QUEST_STORY_PREDECESSOR_UNCLEARED", "QUEST_STORY_UNLOCK_UNVERIFIED",
+            "QUEST_PARTY_EDIT_RECOVERY_REQUIRED"].includes(started.code)
           ? started.error : "クエストを開始できませんでした。");
       showError(started.sceneRecoveryError || started.questCleanupError
         ? {start:started.error, restore:started.sceneRecoveryError, cleanup:started.questCleanupError}
@@ -174,11 +175,11 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
     if (!atOrigin()) return invalidSortie();
     if (!recovery.ok) return recovery;
     if (recovery.value.kind !== "home") return fail("先に保存済みのクエストや報酬を確認してください。");
+    const ready = assets.questReady(questId);
+    if (!ready.ok) return ready;
     const admission = await storage.checkNewAdmission(questId, undefined, state => assets.checkStoryQuestProgress(state, questId));
     if (!atOrigin()) return invalidSortie();
     if (!admission.ok) return admission;
-    const ready = assets.questReady(questId);
-    if (!ready.ok) return ready;
     const saved = await runtime.questParty.readPlacementForSortie(generation, undefined, undefined, {questId});
     if (!atOrigin()) return invalidSortie();
     if (!saved.ok) return saved;
@@ -223,6 +224,8 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, storage
         return invalidSortie();
       if (expiredAdmission) return expiredAdmission;
       starting = boundary(async () => {
+        const ready = runtime.gameAssets.questReady(questId);
+        if (!ready.ok) return ready;
         const permitted = await storage.checkNewAdmission(questId, partyId,
           state => runtime.gameAssets.checkStoryQuestProgress(state, questId));
         if (!valid() || runtime.active !== selectionScene) return invalidSortie();
