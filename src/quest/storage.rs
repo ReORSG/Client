@@ -5,6 +5,7 @@ use crate::serialization::{
 use serde_json::{Value, json};
 
 mod entry;
+pub(super) use entry::kuu_access_times;
 mod resume;
 mod reward_capacity;
 mod rewards;

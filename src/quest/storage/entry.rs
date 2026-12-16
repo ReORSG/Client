@@ -6,6 +6,8 @@ use sha2::{Digest, Sha256};
 const INVALID_ENTRY: &str = "クエスト入場記録が不正です。保存データは保持されています。";
 const CONTINUE_ITEM_ID: u32 = 1;
 const CONTINUE_ITEM_COST: u64 = 1;
+const MILLISECONDS_PER_SECOND: u64 = 1000;
+const INVALID_KUU_ACCESS: &str = "クー館の有効期間の保存形式が不正です。";
 
 fn continue_costs() -> Value {
     json!([{"item_id":CONTINUE_ITEM_ID,"count":CONTINUE_ITEM_COST}])
@@ -112,28 +114,34 @@ pub(super) fn prepare_continue(
     ))
 }
 
+pub(in crate::quest) fn kuu_access_times(state: &Value) -> Result<Option<(u64, u64)>, &'static str> {
+    let access = state.get("kuu_access").ok_or(INVALID_KUU_ACCESS)?;
+    if access.is_null() {
+        return Ok(None);
+    }
+    let start = integer(&access["started_at_ms"]).ok_or(INVALID_KUU_ACCESS)?;
+    let expires = integer(&access["expires_at_ms"]).ok_or(INVALID_KUU_ACCESS)?;
+    let observed = integer(&access["last_observed_ms"]).ok_or(INVALID_KUU_ACCESS)?;
+    // The expiry is the start time plus the specified access duration in milliseconds.
+    let milliseconds =
+        super::super::categories::COU_MANOR_DURATION_SECONDS * MILLISECONDS_PER_SECOND;
+    if start.checked_add(milliseconds) != Some(expires)
+        || start > observed
+        || access.as_object().is_none_or(|fields| fields.len() != 3)
+    {
+        return Err(INVALID_KUU_ACCESS);
+    }
+    Ok(Some((expires, observed)))
+}
+
 pub(super) fn observe_kuu_access(
     state: &mut Value,
     wall: &Value,
     monotonic: &Value,
 ) -> Result<Value, &'static str> {
-    let access = state
-        .get_mut("kuu_access")
-        .ok_or("クー館の有効期間の保存形式が不正です。")?;
-    if access.is_null() {
+    let Some((expires, observed)) = kuu_access_times(state)? else {
         return Ok(json!(0));
-    }
-    let invalid = "クー館の有効期間の保存形式が不正です。";
-    let start = integer(&access["started_at_ms"]).ok_or(invalid)?;
-    let expires = integer(&access["expires_at_ms"]).ok_or(invalid)?;
-    let observed = integer(&access["last_observed_ms"]).ok_or(invalid)?;
-    let milliseconds = super::super::categories::COU_MANOR_DURATION_SECONDS * 1000;
-    if start.checked_add(milliseconds) != Some(expires)
-        || start > observed
-        || access.as_object().is_none_or(|fields| fields.len() != 3)
-    {
-        return Err(invalid);
-    }
+    };
     let wall = integer(wall).ok_or("端末の時刻を取得できません。")?;
     let monotonic = integer(monotonic).ok_or("経過時刻を取得できません。")?;
     let now = if wall < observed {
@@ -141,7 +149,7 @@ pub(super) fn observe_kuu_access(
     } else {
         wall.max(monotonic).max(observed)
     };
-    access["last_observed_ms"] = json!(now);
+    state["kuu_access"]["last_observed_ms"] = json!(now);
     // Remaining seconds = ceil(max(0, expires - now) / 1000).
-    Ok(json!(expires.saturating_sub(now).div_ceil(1000)))
+    Ok(json!(expires.saturating_sub(now).div_ceil(MILLISECONDS_PER_SECOND)))
 }

@@ -41,6 +41,7 @@ pub struct ProgressStatus {
 
 impl ProgressStatus {
     pub fn from_economy(economy: &Value) -> Result<Self, &'static str> {
+        super::storage::kuu_access_times(economy)?;
         let initialized = economy["progress_initialized"].as_bool().ok_or(INVALID)?;
         let story_unlock_all = economy["story_unlock_all"].as_bool().ok_or(INVALID)?;
         let first_reward_eligibility_lost = economy["first_reward_eligibility_lost"]
