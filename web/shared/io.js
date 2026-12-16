@@ -1,6 +1,8 @@
 import {rustCore} from "./rust-core.js";
 import {fixedBuildScope} from "./distribution-url.js";
 
+const HTTP_MISSING_STATUSES = new Set([404, 410]);
+
 export const ok = value => ({ok: true, value});
 export const fail = error => ({ok: false, error: String(error)});
 export async function boundary(work) {
@@ -94,7 +96,7 @@ export async function fetchBytes(path, {
   if (!response.value.ok) {
     void response.value.body?.cancel().catch(() => {});
     return {...fail("配布データを取得できません: " + path),
-      kind:httpStatus === 404 ? "missing" : "network", path, httpStatus};
+      kind:HTTP_MISSING_STATUSES.has(httpStatus) ? "missing" : "network", path, httpStatus};
   }
   const bytes = await boundary(() => limit === null
     ? response.value.arrayBuffer().then(bytes => {
