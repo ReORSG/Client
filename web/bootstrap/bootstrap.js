@@ -775,6 +775,9 @@ async function showQuestRecovery(recovery, autoReceive = true) {
     } else if (inspected.code === "STORY_DEFEAT_DECLINE_RECOVERY_REQUIRED") {
       retryNotice = ["中断したクエスト撤退を確認できませんでした。保存データを保持しています。",
         "クエスト撤退の復旧を再試行"];
+    } else if (inspected.storyQuestUnverified && inspected.code === "QUEST_PARTY_INVALID") {
+      retryNotice = ["復旧対象のストーリーに使う保存済み編成が不正です。保存データを保持しています。",
+        "編成の保存状態を再確認"];
     } else if (inspected.storyQuestUnverified) {
       retryNotice = ["復旧対象のクエストを確認できませんでした。保存データを保持しています。",
         "クエストの確認を再試行"];

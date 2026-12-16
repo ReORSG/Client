@@ -107,6 +107,12 @@ export async function readSavedQuestPlacementText() {
   return readPlacementText(saved.value);
 }
 
+export function classifySavedPlacementFailure(text, failure) {
+  const structure = JSON.parse(rustCore().validate_saved_quest_placement(text));
+  return structure.ok ? failure : {...structure, code:"QUEST_PARTY_INVALID", path:PARTY_FILE_PATH,
+    diagnostic:"quest_party_collection_invalid"};
+}
+
 async function readPlacementText(file) {
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
@@ -189,11 +195,7 @@ export class QuestPartyStorage {
       return {answer:state};
     }, false, {existingOnly:true});
     const projected = await this.#projectPlacement(saved.value, state, partyId, {storageLocked:true, expectedRevisions, questId});
-    if (!projected.ok) {
-      const structure = JSON.parse(rustCore().validate_saved_quest_placement(saved.value));
-      return structure.ok ? projected : {...structure, code:"QUEST_PARTY_INVALID", path:PARTY_FILE_PATH,
-        diagnostic:"quest_party_collection_invalid"};
-    }
+    if (!projected.ok) return classifySavedPlacementFailure(saved.value, projected);
     const names = verifySavedPlacementNames(projected.value?.collection ?? JSON.parse(saved.value));
     if (!names.ok) return names;
     if (includeEquipment) {
