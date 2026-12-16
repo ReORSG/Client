@@ -3363,6 +3363,7 @@ test("Scene drawing keeps animated parts between their neighboring sprite layers
       images:parts,
       evaluate:() => ({finished:true, nodes:parts.map((image, index) => ({
         image, matrix:[1,0,0,1,index * 2.5,0],
+        ...(index === 0 ? {tint:[1,0.5,0.25,0.75], blend:[776,1]} : {}),
       }))}),
       dispose(){},
     }),
@@ -3390,11 +3391,23 @@ test("Scene drawing keeps animated parts between their neighboring sprite layers
     webgl.nodes = [below, {...below, clip:{...below.clip, x:1000}},
       {layers:[{...partA, geometry:below.geometry}, {...partB, geometry:below.geometry}]}, above];
     const uploaded = [];
-    webgl.drawSprite = (node, plan) => uploaded.push([node.image.name, plan.patches[0].vertices]);
+    let imageName, vertices, blend, tint;
+    webgl.uniforms = {tint:"tint", patchUV:"uv"};
+    webgl.texture = image => image.name;
+    webgl.gl = {
+      enable(){}, scissor(){}, bindBuffer(){}, uniform1i(){},
+      blendFunc(...factors) { blend = factors; },
+      uniform4fv(name, value) { if (name === "tint") tint = value; },
+      bindTexture(_target, name) { imageName = name; },
+      bufferData(_target, value) { vertices = value; },
+      drawArrays() { uploaded.push([imageName, vertices, blend, tint]); },
+    };
     webgl.drawSprites();
     assert.deepEqual(uploaded.map(([name]) => name), ["below", "part-a", "part-b", "above"]);
     assert.ok(uploaded.every(([, vertices]) => vertices instanceof Float32Array && vertices.length === 24));
     assert.ok(uploaded[1][1][0] < uploaded[2][1][0]);
+    assert.deepEqual(uploaded.map(parts => parts[2]), [[770,771], [776,1], [770,771], [770,771]]);
+    assert.deepEqual(uploaded.map(parts => parts[3]), [[1,1,1,1], [1,0.5,0.25,0.75], [1,1,1,1], [1,1,1,1]]);
   } finally {
     view.destroy();
   }
