@@ -218,10 +218,12 @@ async function writeStartupCache(cache, url, response) {
 }
 
 async function fixedBuildShellFailure(cache, manifest) {
-  const missing = missingFixedEntry(manifest, FIXED_BUILD_SHELL);
+  const required = [...FIXED_BUILD_SHELL, ...FIXED_BUILD_STARTUP_SCENES];
+  const missing = missingFixedEntry(manifest, required);
   if (missing) return {reason:"required_shell_entry_missing", path:missing[0]};
+  const startupScenes = new Set(FIXED_BUILD_STARTUP_SCENES.map(([path]) => path));
   for (const entry of manifest.files) {
-    if (!FIXED_BUILD_VERIFIED_TYPES.has(entry.kind)) continue;
+    if (!FIXED_BUILD_VERIFIED_TYPES.has(entry.kind) && !startupScenes.has(entry.path)) continue;
     const cached = await bootEntryVerified(cache, entry);
     const stored = await restoreFixedEntry(null, manifest.client_build_id, entry, false);
     if (!stored) return {reason:cached ? "opfs_shell_file_unverified" : "download_required", path:entry.path};
