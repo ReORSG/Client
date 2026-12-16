@@ -156,8 +156,35 @@ impl Catalog {
         mode: crate::quest::progress::OwnershipMode,
         collections: &BTreeMap<u32, String>,
     ) -> Result<crate::quest::party_storage::InitialQuestEconomy, String> {
-        let required = self.initial_ownership_rank_ids(mode)?;
-        let ranks = required
+        let ranks = self.ownership_ranks(mode, collections)?;
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Validated masters are unavailable")?;
+        crate::quest::party_storage::prepare_initial_quest_economy(sources, mode, &ranks)
+    }
+
+    pub fn prepare_ownership_reset(
+        &self,
+        economy: &Value,
+        placement: &str,
+        collections: &BTreeMap<u32, String>,
+    ) -> Result<crate::quest::party_storage::InitialQuestEconomy, String> {
+        use crate::quest::progress::OwnershipMode;
+        let ranks = self.ownership_ranks(OwnershipMode::Standard, collections)?;
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Validated masters are unavailable")?;
+        crate::quest::party_storage::prepare_ownership_reset(economy, placement, sources, &ranks)
+    }
+
+    fn ownership_ranks(
+        &self,
+        mode: crate::quest::progress::OwnershipMode,
+        collections: &BTreeMap<u32, String>,
+    ) -> Result<BTreeMap<u32, u8>, String> {
+        self.initial_ownership_rank_ids(mode)?
             .into_iter()
             .map(|id| {
                 collections
@@ -168,12 +195,7 @@ impl Catalog {
                         format!("Missing or invalid official rank for base Character {id}")
                     })
             })
-            .collect::<Result<BTreeMap<_, _>, _>>()?;
-        let sources = self
-            .candidate
-            .as_ref()
-            .ok_or("Validated masters are unavailable")?;
-        crate::quest::party_storage::prepare_initial_quest_economy(sources, mode, &ranks)
+            .collect()
     }
     pub fn item_balances(&self, state: &Value) -> Result<Value, String> {
         use crate::quest::data::MAX_OFFLINE_AMOUNT;

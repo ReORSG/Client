@@ -171,7 +171,15 @@ export class GameAssets {
       JSON.stringify(Object.fromEntries(ranks)), JSON.stringify(expectedRevisions)));
   }
   initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
-  async prepareInitialOwnership(mode, {storageLocked = false} = {}) {
+  prepareInitialOwnership(mode, {storageLocked = false} = {}) {
+    return this.#withOwnershipCollections(mode, storageLocked, (core, modeJson, collections) =>
+      core.prepare_initial_ownership(modeJson, collections));
+  }
+  prepareOwnershipReset(state, placement, {storageLocked = false} = {}) {
+    return this.#withOwnershipCollections("standard", storageLocked, (core, _modeJson, collections) =>
+      core.prepare_ownership_reset(JSON.stringify(state), placement, collections));
+  }
+  async #withOwnershipCollections(mode, storageLocked, prepare) {
     const prepared = await boundary(async () => {
       const core = this.#core;
       const published = this.#published;
@@ -180,8 +188,8 @@ export class GameAssets {
       if (!ids.ok) throw new Error(ids.error);
       const collections = await readInitialOwnershipCollections(this.#characterAssets, ids.value, {storageLocked});
       if (core !== this.#core || published !== this.#published)
-        throw new Error("初回配布の準備中にゲームデータが変更されました。");
-      return JSON.parse(core.prepare_initial_ownership(modeJson, JSON.stringify(collections)));
+        throw new Error("キャラクター配布の準備中にゲームデータが変更されました。");
+      return JSON.parse(prepare(core, modeJson, JSON.stringify(collections)));
     });
     return prepared.ok ? prepared.value : prepared;
   }
