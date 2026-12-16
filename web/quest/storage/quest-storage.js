@@ -42,6 +42,8 @@ function withClearStatus(state, questId, calculate, apply) {
 }
 
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const JST_OFFSET_HOURS = 9;
+const MILLISECONDS_PER_HOUR = 60 * 60 * 1000;
 
 export function questWeekday(now = new Date(), getTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone) {
   try {
@@ -54,7 +56,7 @@ export function questWeekday(now = new Date(), getTimeZone = () => Intl.DateTime
     // An unavailable or invalid device timezone uses JST.
   }
   // JST calendar date = UTC timestamp + 9 hours (no daylight saving).
-  return new Date(now.getTime() + 9 * 60 * 60 * 1000).getUTCDay();
+  return new Date(now.getTime() + JST_OFFSET_HOURS * MILLISECONDS_PER_HOUR).getUTCDay();
 }
 
 function checkNewAdmission(state, questId, weekday = questWeekday(), ...sortieSelection) {

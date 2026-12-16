@@ -246,7 +246,7 @@ fn quest_admission_restriction(
         NormalQuestKind::Daily => {
             let weekday = weekday
                 .as_u64()
-                .filter(|day| *day <= 6)
+                .filter(|day| *day <= u64::from(NormalQuestNumber::LAST_WEEKDAY_INDEX))
                 .ok_or("Invalid Quest weekday")?;
             Ok((weekday != u64::from(number.group)).then_some("QUEST_DAILY_UNAVAILABLE"))
         }

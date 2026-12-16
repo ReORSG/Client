@@ -216,6 +216,8 @@ pub struct NormalQuestNumber {
 }
 
 impl NormalQuestNumber {
+    pub const LAST_WEEKDAY_INDEX: u8 = 6;
+
     /// Stage or floor N requires N - 1 in the same attribute group.
     pub(crate) fn prior_attribute_stage(self) -> Option<Self> {
         const FIRST_STAGE_OR_FLOOR: u16 = 1;
@@ -231,7 +233,9 @@ impl NormalQuestNumber {
 
     pub fn quest_id(self) -> Option<u32> {
         let valid = match self.kind {
-            NormalQuestKind::Daily => self.group <= 6 && (1..=4).contains(&self.number),
+            NormalQuestKind::Daily => {
+                self.group <= Self::LAST_WEEKDAY_INDEX && (1..=4).contains(&self.number)
+            }
             NormalQuestKind::CouManor => self.group == 0 && (1..=999).contains(&self.number),
             NormalQuestKind::Challenge => self.group <= 3 && (1..=10).contains(&self.number),
             NormalQuestKind::GrandEscalier => self.group <= 3 && (1..=60).contains(&self.number),

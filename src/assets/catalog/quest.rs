@@ -174,8 +174,7 @@ impl Catalog {
         use crate::quest::categories::{NormalQuestKind, NormalQuestNumber};
         use crate::quest::{progress::ProgressStatus, storage::quest_clear_flags};
 
-        const LAST_WEEKDAY_INDEX: u8 = 6;
-        if weekday > LAST_WEEKDAY_INDEX {
+        if weekday > NormalQuestNumber::LAST_WEEKDAY_INDEX {
             return Err("Invalid Quest weekday".into());
         }
         let progress = ProgressStatus::from_economy(economy)?;
