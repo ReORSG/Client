@@ -64,6 +64,9 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
     if (!inputs.ok) return inputs;
     if (!active()) return fail("クエストの開始操作が更新されました。");
     const {party_snapshot, party_revision, settings, partyId} = inputs.value;
+    const selected = await storage.checkNewAdmission(questId, partyId ?? null);
+    if (!selected.ok) return selected;
+    if (!active()) return fail("クエストの開始操作が更新されました。");
     const partyText = JSON.stringify(party_snapshot);
     const admission = JSON.parse(context.readCatalog().core.validate_quest_admission_party(questId, partyText));
     if (!admission.ok) return admission;

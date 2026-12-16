@@ -235,9 +235,10 @@ class QuestStorage {
       });
     });
   }
-  checkNewAdmission(questId) {
+  checkNewAdmission(questId, partyId) {
     return this.#exclusive(() => transaction(state => {
-      const admitted = checkNewAdmission(state, questId);
+      const admitted = partyId === undefined ? checkNewAdmission(state, questId)
+        : checkNewAdmission(state, questId, undefined, partyId, this.#generation);
       return admitted.ok ? ok(state.last_quest_party_id ?? 0) : admitted;
     }, "readonly"));
   }
