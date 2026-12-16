@@ -144,23 +144,26 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
   const questId = routes.value[routeKey];
   const valid = () => current() && runtime.gameAssets === assets && assets.questCatalogRevision === catalog &&
     getGeneration() === generation;
+  const atOrigin = () => valid() && runtime.active === origin;
   const acquired = await acquireSelection();
   if (!acquired.ok) return acquired;
   const storage = acquired.value;
   let retained = false;
   try {
-    if (!valid() || runtime.active !== origin) return invalidSortie();
-    const ready = assets.questReady(questId);
-    if (!ready.ok) return ready;
+    if (!atOrigin()) return invalidSortie();
     const recovery = await storage.recoveryState();
+    if (!atOrigin()) return invalidSortie();
     if (!recovery.ok) return recovery;
     if (recovery.value.kind !== "home") return fail("先に保存済みのクエストや報酬を確認してください。");
     const admission = await storage.checkNewAdmission(questId);
+    if (!atOrigin()) return invalidSortie();
     if (!admission.ok) return admission;
+    const ready = assets.questReady(questId);
+    if (!ready.ok) return ready;
     const saved = await runtime.questParty.readCollection();
+    if (!atOrigin()) return invalidSortie();
     if (!saved.ok) return saved;
     if (!saved.value?.available_ids.length) return fail("使用できる保存パーティがありません。");
-    if (!valid() || runtime.active !== origin) return invalidSortie();
     const {collection, available_ids} = saved.value;
     const ids = new Set(available_ids);
     const selectedPartyId = ids.has(admission.value) ? admission.value : 0;
