@@ -403,7 +403,9 @@ class QuestStorage {
         return {...pending, saveGeneration:this.#generation};
       }
       if (rewardRunId !== undefined) {
-        if (state.value.quest_entry_pending != null || state.value.story_defeat_decline_pending != null) return ok(null);
+        if (state.value.quest_entry_pending != null || state.value.story_defeat_decline_pending != null)
+          return checkpointRecoveryFailure(fail("未完了のクエスト保存があるため、再開データの削除を保留しました。"),
+            "defer_checkpoint_cleanup_after_reward", checkpointName);
         const receipt = reduce(state.value, "readAppliedReward", rewardRunId, true);
         return receipt.ok ? this.#clearReceivedCheckpoint(state.value, receipt.value, false) : receipt;
       }
