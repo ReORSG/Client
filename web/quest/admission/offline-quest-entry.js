@@ -170,12 +170,11 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
     if (!atOrigin()) return invalidSortie();
     if (!saved.ok) return saved;
     if (!saved.value?.available_ids.length) return fail("使用できる保存パーティがありません。");
-    const {collection, eligible_ids, owned_unit_settings_revision} = saved.value;
+    const {collection, eligible_ids, owned_unit_settings_revision, sortie_parties} = saved.value;
     const revisions = {party_revision:collection.revision, owned_unit_settings_revision};
     const ids = new Set(eligible_ids);
     const selectedPartyId = ids.has(admission.value) ? admission.value : 0;
-    const opened = await openSelection({questId, selectedPartyId,
-      parties:collection.parties.map(party => ({...party, eligible:ids.has(party.party_id)}))});
+    const opened = await openSelection({questId, selectedPartyId, parties:sortie_parties});
     if (!opened.ok) return opened;
     const selectionScene = runtime.active;
     if (!valid() || !selectionScene || selectionScene === origin) return invalidSortie();

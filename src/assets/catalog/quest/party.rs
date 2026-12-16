@@ -3,6 +3,25 @@ use serde_json::{Value, json};
 
 const CANDIDATE_COLUMNS: usize = 3;
 
+fn sortie_party(
+    party: &crate::quest::party_storage::SavedPlacementParty,
+    economy: &Value,
+    available: bool,
+    eligible: bool,
+) -> Value {
+    let members: Vec<_> = party.members.iter().map(|member| {
+        // Only a projected party has verified ownership, equipment and Master references.
+        let equipment = if available {
+            &economy["owned_unit_settings"][member.owned_instance_id.to_string()]["quest_arena_ability_ids"]
+        } else {
+            &Value::Null
+        };
+        json!({"character_id":member.character_id,"position_no":member.position_no,"ability_ids":equipment})
+    }).collect();
+    json!({"party_id":party.party_id,"party_name":party.party_name,
+        "formation_id":party.formation_id,"members":members,"eligible":eligible})
+}
+
 impl Catalog {
     pub(crate) const PARTY_MASTERS_UNAVAILABLE: &str = "編成を検証するMasterが未取得です。";
 
@@ -95,6 +114,18 @@ impl Catalog {
                 .map(|party| party.party_id)
                 .collect();
             result["eligible_ids"] = json!(eligible);
+            result["sortie_parties"] = json!(
+                saved
+                    .parties
+                    .iter()
+                    .map(|party| sortie_party(
+                        party,
+                        economy,
+                        available.contains(&party.party_id),
+                        eligible.contains(&party.party_id)
+                    ))
+                    .collect::<Vec<_>>()
+            );
         }
         Ok(result)
     }

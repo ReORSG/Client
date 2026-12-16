@@ -1687,6 +1687,7 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   assert.equal(questWeekday(new Date(tokyoMidnight.getTime() - 1), () => undefined), 0);
   assert.equal(questWeekday(tokyoMidnight, () => "UTC"), 0);
   const validParty = {party_id:4,party_name:"Fixture",formation_id:3,members:[]};
+  const sortieParties = [{...validParty,eligible:true}, {party_id:9,eligible:false}];
   const select = {scene:"quest_select"};
   runtime.active = select;
   const events = [];
@@ -1702,7 +1703,7 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
     if (id === undefined) {
       events.push("collection checked");
       return {ok:true,value:{collection:{revision,parties:[validParty,{party_id:9}]},available_ids:[4,9],eligible_ids:[4],
-        owned_unit_settings_revision:settingsRevision}};
+        owned_unit_settings_revision:settingsRevision,sortie_parties:sortieParties}};
     }
     events.push(options.assetStorageLocked ? "party rechecked with asset lock" : "party rechecked");
     assert.equal(id,4);
@@ -1735,7 +1736,7 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
     questPartyMessages:{}, sceneErrors:{}, showError:() => {},
   });
   const open = async context => {
-    assert.deepEqual(context,{questId:9,selectedPartyId:4,parties:[{...validParty,eligible:true},{party_id:9,eligible:false}]});
+    assert.deepEqual(context,{questId:9,selectedPartyId:4,parties:sortieParties});
     runtime.active = {scene:"fixture_sortie"};
     events.push("selection opened");
     return {ok:true};
