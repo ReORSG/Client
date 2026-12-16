@@ -564,11 +564,8 @@ fn applied_reward_display(mut result: Value) -> Value {
     let participant_limit_reported =
         result["episode_display_issue"] == EPISODE_PARTICIPANT_LIMIT_ISSUE;
     let awards = result.get("episode_pt_by_character_id").cloned();
-    let fixed_participants = result["episode_points_at_finalization"]
-        .as_object()
-        .filter(|participants| {
-            participant_order(&result["episode_participant_order"], participants).is_some()
-        })
+    let fixed_participants = episode_points(&result["episode_points_at_finalization"])
+        .ok()
         .map(|participants| participants.keys().cloned().collect::<BTreeSet<_>>());
     let Some(summary) = result["episode_summary"].as_object_mut() else {
         if let Some(fields) = result.as_object_mut() {
@@ -609,6 +606,7 @@ fn applied_reward_display(mut result: Value) -> Value {
         if let Some(previous) = previous {
             row["previous_level"] = json!(super::displayed_episode_level(previous));
         } else if let Some(fields) = row.as_object_mut() {
+            invalid_previous |= fixed_participants.is_some();
             invalid_previous |= fields.remove("previous_points").is_some();
             invalid_previous |= fields.remove("previous_level").is_some();
         }
