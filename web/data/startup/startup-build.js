@@ -47,7 +47,7 @@ export async function prepareStartupBuild(initializeLocalSettings, signal) {
     signal?.throwIfAborted();
     await recoverBuildDictionary({locked:true});
     signal?.throwIfAborted();
-    return boundary(() => syncActiveBuildDictionary(versioned));
+    return boundary(() => syncActiveBuildDictionary(versioned, signal));
   }));
   signal?.throwIfAborted();
   if (!dictionaryRecovery.ok) return {...dictionaryRecovery,

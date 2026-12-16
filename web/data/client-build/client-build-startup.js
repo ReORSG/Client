@@ -78,13 +78,13 @@ export function recordActiveClientVersion(buildId, clientVersion, interrupted) {
 }
 
 // The caller holds the asset writer locks through journal recovery and pointer synchronization.
-export async function syncActiveBuildDictionary(build) {
+export async function syncActiveBuildDictionary(build, signal) {
   if (!build) return;
   await verifyAssetWriterStopped(ACTIVE_DICTIONARY_PATH);
   const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
   if (pending || preparing || dictionaryJournal || !matchesClientBuild(active, build))
     throw new Error("使用中の素材辞書が変更されました。");
-  await syncDictionaryPointer(active.dictionary ?? null);
+  await syncDictionaryPointer(active.dictionary ?? null, signal);
 }
 
 async function logInterruptedBuild(interrupted) {

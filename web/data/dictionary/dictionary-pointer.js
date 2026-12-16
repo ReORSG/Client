@@ -26,7 +26,8 @@ export async function readRuntimeDictionaryPointer(readFile) {
 }
 
 // The caller holds the asset writer locks and has verified the durable Active reference.
-export async function syncDictionaryPointer(record) {
+export async function syncDictionaryPointer(record, signal) {
+  signal?.throwIfAborted();
   const checked = policy("dictionaryGeneration", JSON.stringify(record));
   const directory = ["assets", "dict"];
   const path = [...directory, ACTIVE_RECORD_FILENAME];
@@ -44,9 +45,15 @@ export async function syncDictionaryPointer(record) {
     }
     return await digest(stored) === expected;
   };
-  if (await matches()) return;
-  await writeFile(await opfsDirectory(directory), ACTIVE_RECORD_FILENAME, bytes);
-  if (!await matches())
+  const alreadyCurrent = await matches();
+  signal?.throwIfAborted();
+  if (alreadyCurrent) return;
+  const target = await opfsDirectory(directory);
+  signal?.throwIfAborted();
+  await writeFile(target, ACTIVE_RECORD_FILENAME, bytes, () => signal?.throwIfAborted());
+  const confirmed = await matches();
+  signal?.throwIfAborted();
+  if (!confirmed)
     throw Object.assign(new Error("使用中の素材辞書の参照情報を保存後に確認できませんでした。"),
       {supportCode:"DICTIONARY_POINTER_SYNC_FAILED", assetPath:ACTIVE_DICTIONARY_PATH});
 }

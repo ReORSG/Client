@@ -116,7 +116,7 @@ export async function repairSavedDictionaryRelease({
           diagnostic:saved.ok ? "dictionary_manifest_readback_failed" : "dictionary_manifest_repair_failed"};
     }
     signal?.throwIfAborted();
-    if (expectedBuild) await syncDictionaryPointer(await readActive());
+    if (expectedBuild) await syncDictionaryPointer(await readActive(), signal);
     return ok(null);
   });
 }
