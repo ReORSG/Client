@@ -194,11 +194,11 @@ export async function resumeQuestCheckpoint(expectedDigest, restore, current = (
   return released.ok ? resumed : {...resumed, questCleanupError:released.error};
 }
 
-export async function discardUnavailableCheckpoint(expectedDigest, expectedKind, current) {
+export async function discardUnavailableCheckpoint(expectedDigest, expectedKind, current, expectedGeneration) {
   const acquired = await acquireQuestLease();
   if (!acquired.ok) return acquired;
   try {
-    return await acquired.value.discardUnavailableCheckpoint(expectedDigest, expectedKind, current);
+    return await acquired.value.discardUnavailableCheckpoint(expectedDigest, expectedKind, current, expectedGeneration);
   } finally {
     await acquired.value.release();
   }
@@ -421,7 +421,7 @@ class QuestStorage {
       const read = await boundary(() => readBoundedCheckpointBytes(file));
       if (read.code === "QUEST_CHECKPOINT_SIZE_LIMIT") {
         const hashed = await boundary(() => assetHash(file));
-        return hashed.ok ? {...read, kind:"corrupt", checkpointDigest:hashed.value}
+        return hashed.ok ? {...read, kind:"corrupt", checkpointDigest:hashed.value, saveGeneration:this.#generation}
           : checkpointRecoveryFailure(hashed, "hash_oversized_checkpoint");
       }
       if (!read.ok) return checkpointRecoveryFailure(read, "read_checkpoint");
@@ -431,13 +431,13 @@ class QuestStorage {
         text = checkpointDecoder.decode(bytes);
       } catch {
         return {...fail("再開データの UTF-8 が不正です。保存データを保持しました。"),
-          kind:"corrupt", checkpointDigest:await digest(bytes)};
+          kind:"corrupt", checkpointDigest:await digest(bytes), saveGeneration:this.#generation};
       }
       const recovered = reduce(state.value, "recovery", text);
       if (!recovered.ok || ["resume_confirmation", "defeat_confirmation"].includes(recovered.value.kind)) {
         const checkpointDigest = await digest(bytes);
-        return recovered.ok ? {...recovered, checkpointDigest} :
-          {...recovered, kind:recovered.kind??"corrupt", checkpointDigest};
+        return {...recovered, ...(recovered.ok ? {} : {kind:recovered.kind ?? "corrupt"}),
+          checkpointDigest, saveGeneration:this.#generation};
       }
       if (recovered.value.kind !== "completed") return recovered;
       const result = recovered.value.result;
@@ -613,10 +613,12 @@ class QuestStorage {
       return removed.ok ? removed.value : removed;
     });
   }
-  discardUnavailableCheckpoint(expectedDigest, expectedKind, current = () => true) {
+  discardUnavailableCheckpoint(expectedDigest, expectedKind, current = () => true, expectedGeneration) {
     return this.#exclusive(async () => {
       const expired = () => fail("再開データの削除操作が更新されました。保存状態を確認し直してください。");
       if (!current()) return expired();
+      if (expectedGeneration !== undefined && expectedGeneration !== this.#generation)
+        return fail("保存状態が変更されました。再開データを確認し直してください。");
       const state = await transaction(value => ok(structuredClone(value)), "readonly");
       if (!state.ok) return state;
       const pending = reduce(state.value, "pendingReward");

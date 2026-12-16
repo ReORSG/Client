@@ -67,14 +67,16 @@ export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRe
       continueQuote = attempt.ok ? attempt.value : attempt;
     }
     const dependencyFailure = verified.dataType === "game_assets" || verified.kind === "missing";
+    const saveIdentity = candidate.saveGeneration === undefined ? {} : {saveGeneration:candidate.saveGeneration};
     showQuestRecovery(verified.ok ? {
       kind: defeated ? "defeat_verified" : "resume_verified",
-      waveIndex: verified.value.wave_index, checkpointDigest: candidate.checkpointDigest,
+      waveIndex: verified.value.wave_index, checkpointDigest: candidate.checkpointDigest, ...saveIdentity,
       ...(defeated ? {continueQuote} : {}),
     } : {
       ...verified, kind: ["unsupported", "missing"].includes(verified.kind) ? verified.kind : "corrupt",
       ...(dependencyFailure ? {kind: verified.kind === "invalid_published_data" ? verified.kind : "missing"} : {}),
       checkpointDigest: dependencyFailure || verified.kind === "unsupported" ? undefined : candidate.checkpointDigest,
+      ...saveIdentity,
     });
   };
   return {

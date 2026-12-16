@@ -221,7 +221,7 @@ export function installQuestRecoveryActions(runtime, {
     const expectedKind = defeated ? "defeat_confirmation" :
       failed.kind === "resume_verified" ? "resume_confirmation" : undefined;
     const stillCurrent = () => current() && getHomeVisit() === visit && runtime.questRecovery === failed;
-    const removed = await discardUnavailableCheckpoint(failed.checkpointDigest, expectedKind, stillCurrent);
+    const removed = await discardUnavailableCheckpoint(failed.checkpointDigest, expectedKind, stillCurrent, failed.saveGeneration);
     if (!stillCurrent()) return;
     if (!removed.ok) {
       if (["QUEST_CHECKPOINT_RECOVERY_REQUIRED", "STORAGE_BUSY"].includes(removed.code)) {
