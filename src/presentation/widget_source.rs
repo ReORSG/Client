@@ -1,7 +1,6 @@
 use super::{Outcome, animation_source::list};
 use scene_logic::export::{ExportDocument, WidgetSourceError};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 
 pub const FIELDS: [(&str, &str); 6] = [
     ("positionx", "x"),
@@ -11,24 +10,6 @@ pub const FIELDS: [(&str, &str); 6] = [
     ("rotation", "rotation"),
     ("opacity", "opacity"),
 ];
-fn identifiers(v: &Value, track: bool) -> Vec<String> {
-    let text = |v: &Value| {
-        v.as_str()
-            .map(str::to_owned)
-            .unwrap_or_else(|| v.to_string())
-    };
-    let mut ids = Vec::new();
-    if let Some(name) = v.get("name") {
-        let id = text(name);
-        if !id.is_empty() {
-            ids.push(id);
-        }
-    }
-    if let Some(tag) = v.get(if track { "ActionTag" } else { "actiontag" }) {
-        ids.push(format!("tag:{}", text(tag)));
-    }
-    ids
-}
 fn authored_nodes(root: &Value) -> Vec<(&Value, Option<usize>)> {
     let mut pending = vec![(root, None)];
     let mut authored = Vec::new();
@@ -100,18 +81,13 @@ pub fn parse(root: &Value) -> Outcome {
         _ => "Invalid widget document",
     })?;
     let [width, height] = model.layout;
-    let mut ids: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     // Shared bindings retain authored preorder even though child draw order
     // is sorted by Z. Keep the original options in the browser-facing model.
     let nodes: Vec<_> = authored_nodes(&root["widgetTree"])
         .into_iter()
         .zip(&model.nodes)
-        .enumerate()
-        .map(|(index, ((raw, parent), node))| {
+        .map(|((raw, parent), node)| {
             let options = raw.get("options").filter(|value| !value.is_null());
-            for id in identifiers(&raw["options"], false) {
-                ids.entry(id).or_default().push(index);
-            }
             let base = node.state;
             json!({
                 "parent":parent, "options":options.cloned().unwrap_or_else(|| json!({})),
@@ -130,18 +106,13 @@ pub fn parse(root: &Value) -> Outcome {
             .as_str()
             .ok_or("Missing or duplicate UI action")?;
         let action = model.action(&document, name).map_err(action_error)?;
-        let mut tracks = Vec::new();
-        for track in list(&raw["actionnodelist"])? {
-            // The shared action validates unique targets. Retain authored track
-            // order and original tween codes in the existing browser model.
-            let node = identifiers(track, true)
-                .iter()
-                .filter_map(|id| ids.get(id))
-                .flatten()
-                .next()
-                .ok_or("Missing widget track")?;
-            tracks.push(json!([node, frames(track)?]));
-        }
+        let raw_tracks = list(&raw["actionnodelist"])?;
+        let tracks = action
+            .track_indices()
+            .iter()
+            .zip(raw_tracks)
+            .map(|(node, track)| Ok(json!([node, frames(track)?])))
+            .collect::<Result<Vec<_>, &'static str>>()?;
         actions.push(json!([name,{"duration":action.duration,"unit":action.unit,
             "loop":action.looping,"tracks":tracks}]));
     }
