@@ -33,6 +33,7 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
   };
 
   async function prepareGroup(descriptor, entries) {
+    signal?.throwIfAborted();
     if (repairActive && await copyVerified(entries, candidate.id, true)) return ok(null);
     const marker = new URL(`__verified_package/${descriptor.path}`, scope);
     const reference = await boundary(async () => (await cache.match(marker))?.text());
@@ -46,7 +47,9 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
       if (priorManifest.kind === "storage_full") throw priorManifest.exception;
       if (priorManifest.ok && matchingPackage(priorManifest.value, descriptor, entries) &&
           await copyVerified(entries, active.id)) {
+        signal?.throwIfAborted();
         await cache.put(marker, new Response(descriptor.sha256));
+        signal?.throwIfAborted();
         return ok(null);
       }
     }
@@ -62,7 +65,11 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
         await cacheEntry(entry, await readPackageEntry(directory, entry));
       }
     });
-    if (result.ok) await cache.put(marker, new Response(descriptor.sha256));
+    signal?.throwIfAborted();
+    if (result.ok) {
+      await cache.put(marker, new Response(descriptor.sha256));
+      signal?.throwIfAborted();
+    }
     return result;
   }
 
@@ -84,6 +91,7 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
       signal?.throwIfAborted();
       await cacheEntry(entry, file);
     }
+    signal?.throwIfAborted();
     return true;
   }
 
