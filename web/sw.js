@@ -1267,16 +1267,17 @@ async function cacheForClient(event) {
   if (event.request.mode === "navigate" && event.resultingClientId && state.pending) {
     const observed = state.pending;
     const trialId = new URL(event.request.url).searchParams.get("client_trial");
-    const expired = trialClock() >= observed.expiresAt;
-    const lost = observed.bootClient && (event.replacesClientId === observed.bootClient ||
+    const lost = trialClock() < observed.expiresAt && observed.bootClient && (event.replacesClientId === observed.bootClient ||
       !await self.clients.get(observed.bootClient));
     let peers;
     state = await self.reorsgClientBuildState(current => {
       const pending = current.pending;
-      if (!pending || pending.id !== observed.id || pending.bootClient !== observed.bootClient) return;
-      if (expired || lost || !pending.candidate) {
+      if (!pending || pending.id !== observed.id) return;
+      const timedOut = trialClock() >= pending.expiresAt;
+      if (!timedOut && pending.bootClient !== observed.bootClient) return;
+      if (timedOut || lost || !pending.candidate) {
         peers = current.preparing?.peers;
-        return interruptedTrial(current, pending, expired ? "candidate_startup_timeout" : "candidate_startup_interrupted");
+        return interruptedTrial(current, pending, timedOut ? "candidate_startup_timeout" : "candidate_startup_interrupted");
       }
       if (trialId === pending.id && !pending.bootClient &&
           (!event.replacesClientId || event.replacesClientId === pending.owner))
