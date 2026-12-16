@@ -333,7 +333,8 @@ class QuestStorage {
         if (!journal.ok) return journal;
         if (journal.value?.previous_sha256 === continueFromDigest) {
           const {old_run_id, quest_id} = journal.value;
-          return {...ok({kind:"paid_continue", result:{quest_run_id:old_run_id, quest_id}}),
+          const {wave_index} = state.value.results[old_run_id];
+          return {...ok({kind:"paid_continue", result:{quest_run_id:old_run_id, quest_id, wave_index}}),
             checkpointDigest:continueFromDigest};
         }
         if (journal.value) return ok({kind:"quest_entry_pending"});
@@ -412,11 +413,10 @@ class QuestStorage {
     const expired = () => fail("クエストの再挑戦操作が更新されました。");
     return this.#exclusive(async () => {
       if (!current()) return expired();
-      const pending = await transaction(state => reduce(state, "pendingQuestEntry"), "readonly");
+      const pending = await transaction(state => reduce(state, "pendingQuestEntry", identity), "readonly");
       if (!pending.ok) return pending;
       if (pending.value !== null) {
-        const {old_run_id, quest_id, snapshot} = pending.value;
-        if (old_run_id !== identity.quest_run_id || quest_id !== identity.quest_id) return expired();
+        const {snapshot} = pending.value;
         const prepared = await validate(snapshot);
         if (!prepared.ok) return {...prepared, paidContinuePending:true};
         if (!current()) return {...expired(), paidContinuePending:true};

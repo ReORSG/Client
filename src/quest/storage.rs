@@ -438,7 +438,20 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             }
             journal
         }
-        "pendingQuestEntry" => journal.cloned().unwrap_or(Value::Null),
+        "pendingQuestEntry" => {
+            if let Some(entry) = journal
+                && !a[0].is_null()
+            {
+                let defeated = &state["results"][entry["old_run_id"].to_string()];
+                if entry["old_run_id"] != a[0]["quest_run_id"]
+                    || entry["quest_id"] != a[0]["quest_id"]
+                    || defeated["wave_index"] != a[0]["wave_index"]
+                {
+                    return Err("クエストの再挑戦操作が更新されました。".into());
+                }
+            }
+            journal.cloned().unwrap_or(Value::Null)
+        }
         "observeKuuAccess" => entry::observe_kuu_access(&mut state, &a[0], &a[1])?,
         "setOwnedSaleLocks" => sale_locks::set_owned_sale_locks(&mut state, &a[0], &a[1], &a[2])?,
         "autoSaleLockRank" => sale_locks::auto_sale_lock_rank(&state)?.clone(),
