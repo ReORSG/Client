@@ -44,6 +44,11 @@ export async function verifiedBytes(body, entry, kind) {
 export async function staticInventory(cache, version, baseUrl) {
   const response = await cache.match(new URL("./" + staticManifestPath, baseUrl));
   if (!response) throw new Error("対象の起動用配布目録が見つかりません。");
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => {});
+    throw Object.assign(new Error("起動用配布目録のキャッシュ応答が不正です。"),
+      {reason:"cached_http_error", path:staticManifestPath, httpStatus:response.status});
+  }
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) throw new Error(limit.error);
   const read = await readBoundedBody(response, limit.value);
@@ -108,8 +113,11 @@ export async function verifyCachedStaticFile(cache, url, entry, kind, {missing =
 }
 
 export async function verifyCachedStaticResponse(response, entry, kind, signal) {
-  if (!response.ok) return {...corruptData(kind, entry.path, "cached_http_error"),
-    logContext:{stage:"read_cached_file", source:"cache", http_status:response.status}};
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => {});
+    return {...corruptData(kind, entry.path, "cached_http_error"),
+      logContext:{stage:"read_cached_file", source:"cache", http_status:response.status}};
+  }
   const read = await readBoundedBody(response, entry.size_bytes, undefined, signal);
   if (!read.ok) return {...corruptData(kind, entry.path, read.diagnostic),
     logContext:{stage:"read_cached_file", source:"cache", expected_size:entry.size_bytes, actual_size:read.actualSize}};
