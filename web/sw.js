@@ -261,13 +261,13 @@ self.addEventListener("message", event => {
   if (["bootstrap-prepare", "bootstrap-repair-prepare", "bootstrap-replacement-prepare"].includes(event.data?.type) &&
       event.data.protocol === BOOTSTRAP_PROTOCOL) {
     const port = event.ports[0];
-    const controller = event.data.type === "bootstrap-prepare" ? new AbortController() : null;
-    if (port && controller) port.onmessage = message => {
+    const controller = new AbortController();
+    if (port) port.onmessage = message => {
       if (message.data?.type === "abort") controller.abort();
     };
     const onManifestBoundary = event.data.manifestHeaders === true
       ? stage => port?.postMessage({type:"bootstrap-manifest-boundary", stage}) : undefined;
-    event.waitUntil(prepareBootstrapInstall(event.source?.id, event.data.type, controller?.signal, onManifestBoundary).then(
+    event.waitUntil(prepareBootstrapInstall(event.source?.id, event.data.type, controller.signal, onManifestBoundary).then(
       result => port?.postMessage(result),
       error => port?.postMessage(error.bootstrapFailure ?? {ok:false, reason:bootstrapFailureReason(error)}))
       .finally(() => port?.close?.()));
@@ -591,7 +591,7 @@ async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare", 
     : await fixedActiveBootstrapRelease(state.active, signal);
   const replacing = release.reason === "fixed_build_unavailable";
   if (replacing) {
-    try { release = await fixedBootstrapRelease(); }
+    try { release = await fixedBootstrapRelease(signal); }
     catch (error) { return error.bootstrapFailure ?? {ok:false, reason:"replacement_build_unavailable"}; }
     if (release.manifest.client_build_id === state.active.id)
       return {ok:false, reason:release.hash === state.active.manifestHash

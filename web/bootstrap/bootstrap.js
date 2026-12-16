@@ -218,7 +218,7 @@ function startInitialAcquisition() {
 async function acquire(repairing, allowPartial = false, startupCheck = false) {
   if (install.disabled) return;
   initialAcquisitionPending = false;
-  const download = repairing ? null : new AbortController();
+  const download = new AbortController();
   initialDownload = download;
   const signal = download?.signal;
   if (download) {
@@ -243,7 +243,7 @@ async function acquire(repairing, allowPartial = false, startupCheck = false) {
     const controller = navigator.serviceWorker.controller;
     if (!controller) throw new Error("起動用の Service Worker が準備中です。準備ができたら再試行してください。");
     if (!repairing && initialPrepared?.controller === controller) prepared = initialPrepared.prepared;
-    else if (repairing) prepared = await requestBootstrap(controller, "bootstrap-repair-prepare");
+    else if (repairing) prepared = await requestBootstrap(controller, "bootstrap-repair-prepare", undefined, signal);
     else {
       status.textContent = "ダウンロードチェック中";
       const timeout = startupCheck ? STARTUP_UPDATE_CHECK_TIMEOUT_MS : null;
@@ -255,9 +255,11 @@ async function acquire(repairing, allowPartial = false, startupCheck = false) {
     signal?.throwIfAborted();
     let result = await acquirePrepared(prepared, repairing, signal, allowPartial);
     if (repairing && !prepared?.replacing && !result.ok && [404, 410].includes(result.httpStatus)) {
-      prepared = await requestBootstrap(controller, "bootstrap-replacement-prepare", BOOTSTRAP_RECOVERY_TIMEOUT_MS);
-      result = await acquirePrepared(prepared, repairing);
+      prepared = await requestBootstrap(controller, "bootstrap-replacement-prepare", BOOTSTRAP_RECOVERY_TIMEOUT_MS, signal);
+      signal.throwIfAborted();
+      result = await acquirePrepared(prepared, repairing, signal);
     }
+    signal.throwIfAborted();
     if (!result.ok) {
       initialPrepared = null;
       showAcquisitionFailure(result, prepared);
@@ -282,8 +284,9 @@ async function acquire(repairing, allowPartial = false, startupCheck = false) {
     await boot(false, !repairing && result.value?.complete === true);
   } catch (exception) {
     if (signal?.aborted) {
-      install.textContent = "初回データの取得を再開";
-      status.textContent = "初回データの取得を中止しました。取得済みデータは再開時に検証します。";
+      if (!repairing) install.textContent = "初回データの取得を再開";
+      status.textContent = repairing ? "修復を中止しました。取得済みデータは再開時に検証します。"
+        : "初回データの取得を中止しました。取得済みデータは再開時に検証します。";
     } else {
       initialPrepared = null;
       showAcquisitionFailure(exception, prepared);

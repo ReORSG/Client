@@ -1364,7 +1364,7 @@ test("Bootstrap checks a pinned replacement only when the active Build is no lon
     self:{location:new URL("sw.js",scope),registration:{scope},
       reorsgClientBuildState:async () => state,
       addEventListener:(type,handler) => handlers.set(type,handler)},
-    URL,Response,TextDecoder,TextEncoder,Uint8Array,crypto:webcrypto,
+    URL,Response,TextDecoder,TextEncoder,Uint8Array,AbortController,crypto:webcrypto,
     caches:{open:async name => ({async put(url,response) { cached.push([name,url,await response.text()]); }})},
     fetch:async url => {
       const path = String(url).slice(scope.length);
