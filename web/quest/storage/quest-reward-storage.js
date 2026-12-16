@@ -1,4 +1,5 @@
 import {fail, ok} from "../../shared/io.js";
+import {reportError} from "../../shared/error-log.js";
 import {acquireQuestLease, expiredRewardAction} from "./quest-storage.js";
 import {generation} from "../../data/storage/offline-store.js";
 
@@ -45,7 +46,17 @@ async function updateWhileLocked(storage, runId, acknowledge, confirmedRecovery,
       : storage.receiveRecovered(runId, confirmedRecovery, current));
   if (!updated.ok) return updated;
   const checked = await storage.recoveryState();
-  const checkpointCleanupError = checked.ok ? checked.value?.result?.checkpointCleanupError : checked.error;
-  return checkpointCleanupError ? ok({...updated.value, checkpointCleanupError,
-    checkpointCleanupReported:checked.ok && checked.value?.result?.checkpointCleanupReported === true}) : updated;
+  if (!checked.ok) {
+    // The reward transaction already committed, so report the follow-up failure separately.
+    reportError(checked.code ?? "QUEST_REWARD_CHECKPOINT_CLEANUP_FAILED", {
+      component:"quest", operation:"verify_after_quest_reward", exception:checked.exception,
+      occurrence:checked.exception ?? checked,
+      detail:{...checked.logContext, diagnostic:checked.diagnostic, path:checked.path,
+        quest_id:updated.value.quest_id, run_id:runId},
+    });
+    return ok({...updated.value, checkpointCleanupError:checked.error, checkpointCleanupReported:true});
+  }
+  const warning = checked.value?.result;
+  return warning?.checkpointCleanupError ? ok({...updated.value, checkpointCleanupError:warning.checkpointCleanupError,
+    checkpointCleanupReported:warning.checkpointCleanupReported === true}) : updated;
 }
