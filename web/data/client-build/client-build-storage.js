@@ -8,8 +8,9 @@ export function selectClientBuild(build) { selectedBuild = build; }
 export function selectedClientBuild() { return selectedBuild; }
 
 export function matchesClientBuild(current, build) {
-  return current != null && current.id === build.id && current.manifestHash === build.manifestHash &&
+  return current != null && build != null && current.id === build.id && current.manifestHash === build.manifestHash &&
     current.cacheName === build.cacheName && current.active_revision === build.active_revision &&
+    current.gameAssetsHash === build.gameAssetsHash &&
     current.dictionary?.dictionary_version === build.dictionary?.dictionary_version &&
     current.dictionary?.generation_id === build.dictionary?.generation_id &&
     current.dictionary?.manifest_sha256 === build.dictionary?.manifest_sha256;

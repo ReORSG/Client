@@ -3,6 +3,7 @@ import {allocateLocalId, ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/
 import {applyDictionaryObsoleteFiles} from "../dictionary/dictionary-relocation-files.js";
 import {dictionaryObsoletePaths} from "../dictionary/dictionary-relocation-recovery.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "../storage/asset-writer-state.js";
+import {matchesClientBuild} from "./client-build-storage.js";
 
 function matchesDictionary(dictionary, expected) {
   return dictionary && expected && dictionary.generation_id === expected.generation_id &&
@@ -14,9 +15,7 @@ function requireCurrentRecovery(state, journal, active) {
   const current = state.active;
   const currentJournal = state.dictionaryJournal;
   if (state.pending || !currentJournal || currentJournal.id !== journal.id ||
-      currentJournal.owner !== journal.owner || !current || current.id !== active.id ||
-      current.manifestHash !== active.manifestHash || current.cacheName !== active.cacheName ||
-      current.active_revision !== active.active_revision || !matchesDictionary(current.dictionary, active.dictionary))
+      currentJournal.owner !== journal.owner || !matchesClientBuild(current, active))
     throw new Error("復旧中に使用中のBuildまたは素材辞書の更新記録が変更されました。");
 }
 
