@@ -27,6 +27,16 @@ function checkedInventory(state) {
   return economyOperation(state, "economyInventory").answer;
 }
 
+export async function requireSynchronizedInventory(state) {
+  const handle = await inventoryCopy();
+  const copy = await handle?.getFile();
+  const expected = JSON.stringify(checkedInventory(state));
+  if (!copy || copy.size !== new TextEncoder().encode(expected).byteLength || await copy.text() !== expected) {
+    throw Object.assign(new Error("所持データを同期してから削除をやり直してください。"),
+      {supportCode:"OFFLINE_INVENTORY_SYNC_REQUIRED"});
+  }
+}
+
 function validateOfflineProgress(state) {
   const result = JSON.parse(rustCore().validate_offline_progress(JSON.stringify(state)));
   if (!result.ok) throw Object.assign(new Error(result.error), {supportCode:"OFFLINE_PROGRESS_INCOMPATIBLE"});

@@ -3,6 +3,7 @@ import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js
 import {QUEST_CHECKPOINT_WRITE_PATH} from "../../quest/storage/quest-storage.js";
 import {checkpointName, readCheckpointText} from "../../quest/storage/checkpoint-files.js";
 import {assetPolicy} from "../../shared/io.js";
+import {requireSynchronizedInventory} from "../../economy/offline-economy.js";
 import {readSavedQuestPlacementText} from "../../quest/party/quest-party-storage.js";
 import {INVENTORY, QUEST_PARTY, file, inspectDeletionFiles, inspectDeletionPath, removeConfirmedFile,
   syncDeletionInventory, syncResetParties} from "./local-deletion-files.js";
@@ -47,6 +48,7 @@ export class LocalDeletion {
     let reset = null;
     const categories = [...selection.categories];
     if (categories.includes("ownership") && this.prepareOwnershipReset && state?.progress_initialized === true) {
+      await requireSynchronizedInventory(state);
       const placement = await readSavedQuestPlacementText();
       if (!placement.ok || placement.value === null)
         throw new Error(placement.error ?? "保存済み編成の確認が必要です。");
