@@ -34,6 +34,7 @@ const FIXED_BUILD_STARTUP_SCENES = [
   ["./assets/scene/scene_downloading.json", "scene_json"],
   ["./assets/scene/scene_index.json", "scene_index"],
 ];
+const FIXED_BUILD_CHARACTER_FALLBACK = ["./assets/fallback_assets/character.png", "fallback_asset"];
 const BOOTSTRAP_FILES = new Map([
   ["index.html", "./bootstrap/index.html"],
   ["bootstrap.js", "./bootstrap/bootstrap.js"],
@@ -190,7 +191,7 @@ async function restoreFixedEntry(cache, id, entry, persist = true) {
   if (!bytes || !await matchesDistributionBytes(bytes, entry)) return null;
   const url = new URL(entry.path, self.registration.scope);
   const types = {html:"text/html; charset=utf-8", css:"text/css", js:"text/javascript", mjs:"text/javascript",
-    wasm:"application/wasm", json:"application/json", webmanifest:"application/manifest+json"};
+    wasm:"application/wasm", json:"application/json", webmanifest:"application/manifest+json", png:"image/png"};
   const type = FIXED_BUILD_VERIFIED_TYPES.get(entry.kind) ?? types[path.split(".").at(-1)] ?? "application/octet-stream";
   const response = new Response(bytes, {headers:{"Content-Type":type}});
   if (!persist) return response;
@@ -218,12 +219,12 @@ async function writeStartupCache(cache, url, response) {
 }
 
 async function fixedBuildShellFailure(cache, manifest) {
-  const required = [...FIXED_BUILD_SHELL, ...FIXED_BUILD_STARTUP_SCENES];
+  const required = [...FIXED_BUILD_SHELL, ...FIXED_BUILD_STARTUP_SCENES, FIXED_BUILD_CHARACTER_FALLBACK];
   const missing = missingFixedEntry(manifest, required);
   if (missing) return {reason:"required_shell_entry_missing", path:missing[0]};
-  const startupScenes = new Set(FIXED_BUILD_STARTUP_SCENES.map(([path]) => path));
+  const requiredPaths = new Set(required.map(([path]) => path));
   for (const entry of manifest.files) {
-    if (!FIXED_BUILD_VERIFIED_TYPES.has(entry.kind) && !startupScenes.has(entry.path)) continue;
+    if (!FIXED_BUILD_VERIFIED_TYPES.has(entry.kind) && !requiredPaths.has(entry.path)) continue;
     const cached = await bootEntryVerified(cache, entry);
     const stored = await restoreFixedEntry(null, manifest.client_build_id, entry, false);
     if (!stored) return {reason:cached ? "opfs_shell_file_unverified" : "download_required", path:entry.path};
