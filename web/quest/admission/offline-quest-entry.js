@@ -54,20 +54,25 @@ export function installOfflineQuestEntry(runtime, {
     const visit = getHomeVisit();
     const selected = () => runtime.gameAssets.questCatalogRevision === revision && !partyView.editing &&
       (selection?.current() ?? true);
+    const projectParty = async assetStorageLocked => {
+      if (!selected()) return invalidSortie();
+      const projected = await runtime.questParty.readPlacementForSortie(selection.generation, selection.partyId,
+        selection.revisions, {assetStorageLocked});
+      if (!projected.ok) return projected;
+      if (projected.value?.revision !== selection.revisions.party_revision || !selected()) return invalidSortie();
+      return projected;
+    };
     const checked = await boundary(async () => {
       if (!selection) return runtime.questParty.snapshot();
-      if (!selected()) return invalidSortie();
-      const projected = await runtime.questParty.readCollection(selection.partyId);
+      const projected = await projectParty(false);
       if (!projected.ok) return projected;
-      const party = projected.value;
-      if (!party || party.revision !== selection.partyRevision || !selected()) return invalidSortie();
-      const {formation_id, members, revision:party_revision} = party;
+      const {formation_id, members, revision:party_revision} = projected.value;
       return ok({party_snapshot:{formation_id, members}, party_revision, partyId:selection.partyId});
     });
     const entrance = checked.ok ? checked.value : checked;
     const started = !entrance.ok ? entrance : await enterQuest((canEnter, admission, beforeAllocation) => {
       const resources = admission?.resources;
-      const verifyParty = revision => runtime.questParty.checkStartRevision(revision);
+      const verifyParty = revision => selection ? projectParty(true) : runtime.questParty.checkStartRevision(revision);
       resources?.registerAssetCheck(() => verifyParty(entrance.value.party_revision));
       return runtime.gameAssets.startQuestWave(questId, async () => {
         const settings = await readStartSettings();
@@ -93,7 +98,7 @@ export function installOfflineQuestEntry(runtime, {
           ["QUEST_START_REWARD_CAPACITY", "QUEST_DATA_MISSING", "QUEST_DATA_UNAVAILABLE",
             "QUEST_PUBLISHED_DATA_INVALID", "QUEST_BATTLE_SCENE_NOT_CONFIGURED", "QUEST_SKILL_BLOCKED_SPEC",
             "QUEST_DAILY_UNAVAILABLE", "QUEST_GRAND_FLOOR_LOCKED", "QUEST_GRAND_KEY_UNAVAILABLE",
-            "QUEST_STORY_VIEWING_REQUIRED"].includes(started.code)
+            "QUEST_STORY_VIEWING_REQUIRED", "QUEST_PARTY_EDIT_RECOVERY_REQUIRED"].includes(started.code)
           ? started.error : "クエストを開始できませんでした。");
       showError(started.sceneRecoveryError || started.questCleanupError
         ? {start:started.error, restore:started.sceneRecoveryError, cleanup:started.questCleanupError}
@@ -165,7 +170,8 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
     if (!atOrigin()) return invalidSortie();
     if (!saved.ok) return saved;
     if (!saved.value?.available_ids.length) return fail("使用できる保存パーティがありません。");
-    const {collection, available_ids} = saved.value;
+    const {collection, available_ids, owned_unit_settings_revision} = saved.value;
+    const revisions = {party_revision:collection.revision, owned_unit_settings_revision};
     const ids = new Set(available_ids);
     const selectedPartyId = ids.has(admission.value) ? admission.value : 0;
     const opened = await openSelection({questId, selectedPartyId,
@@ -174,7 +180,7 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
     const selectionScene = runtime.active;
     if (!valid() || !selectionScene || selectionScene === origin) return invalidSortie();
     const session = sortieSession({runtime, valid, selectionScene, ids, storage, startQuest,
-      questId, catalog, partyRevision:collection.revision, onClosed});
+      questId, catalog, generation, revisions, onClosed});
     retained = true;
     return ok(session);
   } finally {
@@ -182,7 +188,7 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
   }
 }
 
-function sortieSession({runtime, valid, selectionScene, ids, storage, startQuest, questId, catalog, partyRevision, onClosed}) {
+function sortieSession({runtime, valid, selectionScene, ids, storage, startQuest, questId, catalog, generation, revisions, onClosed}) {
   let starting = null;
   let cancelling = null;
   let releasing = null;
@@ -195,7 +201,7 @@ function sortieSession({runtime, valid, selectionScene, ids, storage, startQuest
       if (closed || starting || cancelling || releasing || !valid() || runtime.active !== selectionScene || !ids.has(partyId))
         return invalidSortie();
       starting = startQuest(questId, catalog, continueTransition,
-        {partyId, partyRevision, storage, current:() => !closed && valid()});
+        {partyId, generation, revisions, storage, current:() => !closed && valid()});
       try {
         const result = await starting;
         if ((result.ok && result.value != null) || (!result.ok && result.savedWaveIndex !== undefined)) close();

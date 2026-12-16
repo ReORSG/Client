@@ -1694,14 +1694,20 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
     checkNewAdmission:async () => ({ok:true,value:4}),
     release:async () => { events.push("released"); }};
   const revision = 7;
-  runtime.questParty.readPlacementForSortie = async generation => {
+  const settingsRevision = 3;
+  let currentSettingsRevision = settingsRevision;
+  runtime.questParty.readPlacementForSortie = async (generation, id, expected, options) => {
     assert.equal(generation,1);
-    events.push("collection checked");
-    return {ok:true,value:{collection:{revision,parties:[validParty,{party_id:9}]},available_ids:[4]}};
-  };
-  runtime.questParty.readCollection = async id => {
-    events.push("party rechecked");
+    if (id === undefined) {
+      events.push("collection checked");
+      return {ok:true,value:{collection:{revision,parties:[validParty,{party_id:9}]},available_ids:[4],
+        owned_unit_settings_revision:settingsRevision}};
+    }
+    events.push(options.assetStorageLocked ? "party rechecked with asset lock" : "party rechecked");
     assert.equal(id,4);
+    assert.deepEqual(expected,{party_revision:revision,owned_unit_settings_revision:settingsRevision});
+    if (currentSettingsRevision !== expected.owned_unit_settings_revision)
+      return {ok:false,error:"Equipment changed"};
     return {ok:true,value:{formation_id:3,members:[],revision}};
   };
   gameAssets.questRoutes = () => ({ok:true,value:{"exact route":9}});
@@ -1710,6 +1716,7 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
     assert.equal(id,9);
     assert.equal(options.selectionStorage,storage);
     assert.deepEqual(await read(),{ok:true,value:{party_snapshot:{formation_id:3,members:[]},party_revision:7,partyId:4,settings:{}}});
+    assert.equal((await options.verifyParty(revision)).ok,true);
     events.push("battle got lease");
     return {ok:true,value:{wave:{},storage}};
   };
@@ -1737,11 +1744,14 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   const selected = await runtime.prepareOfflineQuestSortie("exact route",open);
   assert.equal(selected.ok,true);
   assert.equal((await selected.value.start(9)).ok,false);
+  currentSettingsRevision++;
+  assert.equal((await selected.value.start(4)).ok,false);
+  currentSettingsRevision = settingsRevision;
   assert.equal((await selected.value.start(4)).ok,true);
   assert.equal((await selected.value.start(4)).ok,false);
   await runtime.disposeOfflineQuestSortie();
   assert.deepEqual(events,["leased","collection checked","released","leased","collection checked",
-    "selection opened","party rechecked","battle got lease"]);
+    "selection opened","party rechecked","party rechecked","party rechecked with asset lock","battle got lease"]);
 });
 
 test("Quest recovery returns through the title only after the saved state can be checked", async t => {
