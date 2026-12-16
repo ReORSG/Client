@@ -148,7 +148,9 @@ export class QuestBattleController {
       return fail("現在は再挑戦を取り消せません。");
     this.#busy = true;
     try {
-      const removed = await this.#assets.abandonDefeatedQuest(this.#wave, this.#storage);
+      const wave = this.#wave;
+      const current = () => !this.signal.aborted && this.#wave === wave && this.#assets.questForeground;
+      const removed = await this.#assets.abandonDefeatedQuest(wave, this.#storage, current);
       if (!removed.ok) return removed;
       this.#freeWave();
       this.#outcome = null;

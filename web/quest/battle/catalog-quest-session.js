@@ -151,7 +151,7 @@ export class CatalogQuestSession {
   retrySavedQuest(expectedDigest, current, beforeAllocation, expectedGeneration) {
     return retrySavedQuest(this.#questStorageContext(), expectedDigest, current, beforeAllocation, expectedGeneration);
   }
-  abandonDefeatedQuest(wave, storage) {
-    return abandonDefeatedQuest(this.#questStorageContext(), wave, storage);
+  abandonDefeatedQuest(wave, storage, current) {
+    return abandonDefeatedQuest(this.#questStorageContext(), wave, storage, current);
   }
 }

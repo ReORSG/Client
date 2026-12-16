@@ -16,6 +16,8 @@ import {requireSettledQuestPartyEdit} from "../party/quest-party-storage.js";
 
 export {QUEST_CHECKPOINT_WRITE_PATH} from "./checkpoint-files.js";
 
+const checkpointDiscardExpired = () => fail("再開データの削除操作が更新されました。保存状態を確認し直してください。");
+
 function reduce(state, operation, ...args) {
   const result = JSON.parse(rustCore().quest_storage(JSON.stringify(state), operation, JSON.stringify(args)));
   if (!result.ok) return result;
@@ -608,23 +610,26 @@ class QuestStorage {
       return result.ok ? result.value : result;
     });
   }
-  deleteCheckpoint(expectedRunId, explicitlyDeclined = false, wave = null) {
+  deleteCheckpoint(expectedRunId, explicitlyDeclined = false, wave = null, current = () => true) {
     return this.#exclusive(async () => {
+      if (!current()) return checkpointDiscardExpired();
       const state = await transaction(value => ok(structuredClone(value)), "readonly");
       if (!state.ok) return state;
       const permitted = reduce(state.value, "canDelete", expectedRunId, explicitlyDeclined);
       if (!permitted.ok) return permitted;
       const removed = await boundary(async () => {
         const directory = await opfsDirectory([".cache"]);
+        if (!current()) return checkpointDiscardExpired();
         const restored = await recoverCheckpointWrite(directory);
         if (!restored.ok) return restored;
         const bytes = await readCheckpointBytes(directory, checkpointName);
         const text = checkpointDecoder.decode(bytes);
         const matches = reduce(state.value, "matchesCheckpoint", text, expectedRunId, wave);
         if (!matches.ok) return matches;
+        if (!current()) return checkpointDiscardExpired();
         if (explicitlyDeclined && state.value.results?.[expectedRunId]?.outcome === "defeat") {
           const decline = await this.#prepareStoryDefeatDecline(expectedRunId,
-            state.value.results[expectedRunId].quest_id, await digest(bytes));
+            state.value.results[expectedRunId].quest_id, await digest(bytes), current);
           if (!decline.ok) return decline;
         }
         await removeCheckpointFileAndVerifyAbsent(directory, checkpointName);
@@ -635,8 +640,7 @@ class QuestStorage {
   }
   discardUnavailableCheckpoint(expectedDigest, expectedKind, current = () => true, expectedGeneration) {
     return this.#exclusive(async () => {
-      const expired = () => fail("再開データの削除操作が更新されました。保存状態を確認し直してください。");
-      if (!current()) return expired();
+      if (!current()) return checkpointDiscardExpired();
       if (expectedGeneration !== undefined && expectedGeneration !== this.#generation)
         return fail("保存状態が変更されました。再開データを確認し直してください。");
       const state = await transaction(value => ok(structuredClone(value)), "readonly");
@@ -667,7 +671,7 @@ class QuestStorage {
           return fail("保存データが更新されました。再試行して確認してください。");
         if (expectedKind === "defeat_confirmation") defeat = recovery.value.result;
       }
-      if (!current()) return expired();
+      if (!current()) return checkpointDiscardExpired();
       if (defeat) {
         const prepared = await this.#prepareStoryDefeatDecline(defeat.quest_run_id, defeat.quest_id, expectedDigest, current);
         if (!prepared.ok) return prepared;
@@ -679,7 +683,7 @@ class QuestStorage {
 
   #prepareStoryDefeatDecline(runId, questId, sha256, current = () => true) {
     return transaction(state => {
-      if (!current()) return fail("再開データの削除操作が更新されました。保存状態を確認し直してください。");
+      if (!current()) return checkpointDiscardExpired();
       return reduce(state, "prepareStoryDefeatDecline", {run_id:runId, quest_id:questId, generation:this.#generation, sha256});
     });
   }

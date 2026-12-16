@@ -328,8 +328,8 @@ export class GameAssets {
   retrySavedQuest(expectedDigest, current, beforeAllocation, expectedGeneration) {
     return this.#questSession.retrySavedQuest(expectedDigest, current, beforeAllocation, expectedGeneration);
   }
-  abandonDefeatedQuest(wave, storage) {
-    return this.#questSession.abandonDefeatedQuest(wave, storage);
+  abandonDefeatedQuest(wave, storage, current) {
+    return this.#questSession.abandonDefeatedQuest(wave, storage, current);
   }
   updateEnemyDisplay(saved, selection) {
     return JSON.parse(this.#core.update_enemy_display(saved, JSON.stringify(selection), this.#displayModels.active()));
