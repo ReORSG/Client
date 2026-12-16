@@ -193,6 +193,8 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     }
     checking = true;
     const controller = new AbortController();
+    const abortStartupCheck = () => controller.abort(startup.signal.reason);
+    startup?.signal.addEventListener("abort", abortStartupCheck, {once:true});
     if (!manual) automaticRequest = controller;
     const expected = activeBuild;
     let release;
@@ -207,7 +209,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
           startup.start();
         }
         const startupChecks = startup ? await discoverStartupUpdates(expected, startup) : null;
-        if (activeBuild !== expected || startupChecks?.every(result => result === null)) return;
+        if (controller.signal.aborted || activeBuild !== expected || startupChecks?.every(result => result === null)) return;
         await inspect(manual, expected, startupChecks, candidate => { release = candidate; }, controller.signal);
       });
     } catch (exception) {
@@ -216,6 +218,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
         logFailure({exception}, "check_lock", expected);
       }
     } finally {
+      startup?.signal.removeEventListener("abort", abortStartupCheck);
       abandonStartupCheck(startup);
       checking = false;
       if (automaticRequest === controller) automaticRequest = undefined;
