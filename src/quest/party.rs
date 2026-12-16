@@ -221,6 +221,39 @@ impl QuestPartyData {
 }
 
 impl Snapshot {
+    pub(crate) fn validate_quest_attribute(
+        &self,
+        quest_id: u32,
+        sources: &crate::assets::game_assets::Sources,
+    ) -> Result<(), String> {
+        use super::categories::{NormalQuestKind, NormalQuestNumber, challenge_party_matches};
+        use game_logic::model::CharacterAttribute;
+
+        let Some(number) = NormalQuestNumber::from_id(quest_id)
+            .filter(|number| number.kind == NormalQuestKind::Challenge)
+        else {
+            return Ok(());
+        };
+        let required = CharacterAttribute::try_from(u32::from(number.group))
+            .map_err(|error| error.to_string())?;
+        let attributes = self
+            .members
+            .iter()
+            .map(|member| {
+                let source = sources
+                    .characters
+                    .get(&member.character_id)
+                    .ok_or("Unknown Quest party member".to_owned())?;
+                CharacterAttribute::try_from(u32::from(source.attribute))
+                    .map_err(|error| error.to_string())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if !challenge_party_matches(required, &attributes) {
+            return Err("チャレンジクエストは対象属性のキャラクターのみで出撃できます。".into());
+        }
+        Ok(())
+    }
+
     pub fn validate_structure(&self) -> Result<(), String> {
         validate_member_structure(&self.members)
     }

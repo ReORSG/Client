@@ -59,6 +59,7 @@ function checkNewAdmission(state, questId, weekday = questWeekday()) {
   const messages = {
     QUEST_DAILY_UNAVAILABLE:"現在の曜日には挑戦できません。",
     QUEST_GRAND_FLOOR_LOCKED:"同じ属性の直前階の報酬を受け取ると解放されます。",
+    QUEST_CHALLENGE_STAGE_LOCKED:"同じ属性の直前段階の報酬を受け取ると解放されます。",
     QUEST_GRAND_KEY_UNAVAILABLE:"グラン・キーによる出撃は準備中です。",
     QUEST_KUU_KEY_UNAVAILABLE:"クー館の鍵による出撃は準備中です。",
   };
@@ -72,7 +73,7 @@ async function transaction(change, mode = "readwrite", questEntryRecovery = fals
     const answer=change(state);
     if (["QUEST_START_REWARD_CAPACITY", "QUEST_REWARD_PLAN_CHANGED", "QUEST_REWARD_READ_ONLY_RECOVERY",
       "QUEST_REWARD_ACTION_EXPIRED", "QUEST_DAILY_UNAVAILABLE", "QUEST_GRAND_FLOOR_LOCKED",
-      "QUEST_GRAND_KEY_UNAVAILABLE", "QUEST_KUU_KEY_UNAVAILABLE"].includes(answer.code))
+      "QUEST_CHALLENGE_STAGE_LOCKED", "QUEST_GRAND_KEY_UNAVAILABLE", "QUEST_KUU_KEY_UNAVAILABLE"].includes(answer.code))
       return {answer};
     if(!answer.ok)throw new Error(answer.error);
     return {state,answer};

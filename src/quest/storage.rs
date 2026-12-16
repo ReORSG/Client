@@ -248,22 +248,27 @@ fn quest_admission_restriction(
                 .ok_or("Invalid Quest weekday")?;
             Ok((weekday != u64::from(number.group)).then_some("QUEST_DAILY_UNAVAILABLE"))
         }
-        NormalQuestKind::GrandEscalier => {
+        NormalQuestKind::Challenge | NormalQuestKind::GrandEscalier => {
+            let is_grand = number.kind == NormalQuestKind::GrandEscalier;
             if number.number > 1 {
+                // The prerequisite is stage or floor N - 1 in the same attribute group.
                 let previous = NormalQuestNumber {
                     number: number.number - 1,
                     ..number
                 }
                 .quest_id()
-                .ok_or("Invalid previous Quest floor")?;
+                .ok_or("Invalid prerequisite Quest ID")?;
                 if !quest_cleared(state, &json!(previous))? {
-                    return Ok(Some("QUEST_GRAND_FLOOR_LOCKED"));
+                    return Ok(Some(if is_grand {
+                        "QUEST_GRAND_FLOOR_LOCKED"
+                    } else {
+                        "QUEST_CHALLENGE_STAGE_LOCKED"
+                    }));
                 }
             }
-            Ok(Some("QUEST_GRAND_KEY_UNAVAILABLE"))
+            Ok(is_grand.then_some("QUEST_GRAND_KEY_UNAVAILABLE"))
         }
         NormalQuestKind::CouManor => Ok(Some("QUEST_KUU_KEY_UNAVAILABLE")),
-        _ => Ok(None),
     }
 }
 

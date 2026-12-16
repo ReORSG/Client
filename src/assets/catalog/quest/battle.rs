@@ -3,6 +3,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 impl Catalog {
+    pub fn validate_quest_admission_party(&self, quest_id: u32, party: &str) -> Result<(), String> {
+        let snapshot: crate::quest::party::Snapshot = crate::serialization::json::parse(party)?;
+        let sources = self.verified_quest_sources()?;
+        snapshot.validate(sources)?;
+        snapshot.validate_quest_attribute(quest_id, sources)
+    }
+
     pub fn prepare_initial_quest_wave(
         &self,
         input: &str,

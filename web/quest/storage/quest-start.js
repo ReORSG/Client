@@ -49,6 +49,9 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
     if (!inputs.ok) return inputs;
     if (!active()) return fail("クエストの開始操作が更新されました。");
     const {party_snapshot, party_revision, settings, partyId} = inputs.value;
+    const partyText = JSON.stringify(party_snapshot);
+    const admission = JSON.parse(context.readCatalog().core.validate_quest_admission_party(questId, partyText));
+    if (!admission.ok) return admission;
     const party = {schema_version:3, ...party_snapshot, revision:party_revision};
     const capacity = cleared => context.questRewardCapacity(questId, JSON.stringify(party), cleared);
     const verify = async () => {
@@ -56,7 +59,7 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
       return partyCheck.ok && verifyResources ? verifyResources() : partyCheck;
     };
     if (beforeAllocation) {
-      const candidates = JSON.parse(context.readCatalog().core.quest_admission_resources(questId, JSON.stringify(party_snapshot)));
+      const candidates = JSON.parse(context.readCatalog().core.quest_admission_resources(questId, partyText));
       if (!candidates.ok) return candidates;
       const prepared = await beforeAllocation(candidates.value, active);
       if (!prepared.ok) return prepared;

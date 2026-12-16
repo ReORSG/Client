@@ -344,6 +344,13 @@ impl GameAssetsCore {
     pub fn quest_admission_resources(&self, quest_id: u32, party: &str) -> String {
         crate::platform::response(self.0.quest_admission_resources(quest_id, party))
     }
+    pub fn validate_quest_admission_party(&self, quest_id: u32, party: &str) -> String {
+        crate::platform::response(
+            self.0
+                .validate_quest_admission_party(quest_id, party)
+                .map(|()| serde_json::Value::Null),
+        )
+    }
     pub fn quest_voice_references(&self, wave: &QuestWaveCore) -> String {
         crate::platform::response(self.0.quest_voice_references(&wave.wave))
     }
