@@ -158,7 +158,11 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
     if (!activeRegistration?.active) return offerBootstrapReload();
     if (activeRegistration.scope !== parent.href)
       throw new Error("起動用の Service Worker の範囲が一致しません。");
-    const state = await requestBootstrap(activeRegistration.active, "bootstrap-state", BOOTSTRAP_RECOVERY_TIMEOUT_MS);
+    const worker = activeRegistration.active;
+    const previousController = navigator.serviceWorker.controller;
+    const state = await requestBootstrap(worker, "bootstrap-state", BOOTSTRAP_RECOVERY_TIMEOUT_MS);
+    const controller = navigator.serviceWorker.controller;
+    if (controller !== worker && (controller || previousController)) return offerBootstrapReload();
     if (!state?.ok) {
       if (state?.reason !== "active_build_update_in_progress")
         reportBootFailure("check_active_build", state ?? {reason:"bootstrap_worker_response_missing"});
