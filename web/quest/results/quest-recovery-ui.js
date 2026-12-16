@@ -46,13 +46,14 @@ export function createQuestRecoveryUI(runtime, {
     const interruptedWrite = result?.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED";
     const storageBusy = result?.code === "STORAGE_BUSY";
     const pendingCleanup = result?.kind === "checkpoint_cleanup_pending";
+    const verificationFailed = result?.kind === "checkpoint_verification_failed";
     const pendingRewardScene = result?.kind === "reward_scene_pending";
     const pendingRewardReceipt = result?.kind === "reward_receive_pending";
     const invalidReward = result?.kind === "reward_recovery_required";
     const defeated = result?.kind === "defeat_verified";
     const canEnter = defeated || result?.kind === "resume_verified";
     questRecoveryPanel.hidden = !storageBusy && !interruptedWrite && !pendingCleanup && !pendingRewardScene && !pendingRewardReceipt && !invalidReward &&
-      !canEnter && !["corrupt", "unsupported", "missing", "invalid_published_data"].includes(result?.kind);
+      !verificationFailed && !canEnter && !["corrupt", "unsupported", "missing", "invalid_published_data"].includes(result?.kind);
     questRecoveryTitle.textContent = pendingRewardScene || pendingRewardReceipt || invalidReward ? "クエスト報酬" : pendingCleanup ? "受取済み報酬の後処理"
       : interruptedWrite ? "Quest の保存を復旧"
       : defeated ? "クエスト失敗"
@@ -77,6 +78,10 @@ export function createQuestRecoveryUI(runtime, {
       } else if (pendingCleanup) {
         questRecoveryStatus.textContent = userError(result.code,
           "報酬は受取・確認済みです。残っている再開データの整理を再試行してください。", result.error);
+      } else if (verificationFailed) {
+        questRecoveryStatus.textContent = userError(result.code ?? "QUEST_CHECKPOINT_VERIFICATION_FAILED",
+          "再開データを確認できませんでした。保存データは保持されています。", result.error,
+          {exception:result.exception, occurrence:result.exception ?? result});
       } else if (pendingRewardReceipt) {
         questRecoveryStatus.textContent = userError(result.code ?? "QUEST_REWARD_RECEIVE_FAILED",
           "クエスト報酬を自動で受け取れませんでした。", result.error, {exception:result.exception});

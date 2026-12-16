@@ -47,9 +47,14 @@ export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRe
     const visit = getHomeVisit();
     if (!visit || !candidate) return;
     const request = ++verifyRequest;
-    const verified = await runtime.gameAssets.verifyQuestCheckpoint(candidate.value.checkpoint);
+    const attempt = await boundary(() => runtime.gameAssets.verifyQuestCheckpoint(candidate.value.checkpoint));
     const stillCurrent = () => current() && getHomeVisit() === visit && resumeCandidate === candidate && verifyRequest === request;
     if (!stillCurrent()) return;
+    if (!attempt.ok) {
+      showQuestRecovery({...attempt, exception:attempt.exception, kind:"checkpoint_verification_failed"});
+      return;
+    }
+    const verified = attempt.value;
     const defeated = candidate.value.kind === "defeat_confirmation";
     let continueQuote;
     if (defeated && verified.ok) {
