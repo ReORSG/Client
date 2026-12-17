@@ -316,7 +316,7 @@ fn title_gameplay_button(button: &Value) -> bool {
                     | "quest_select"
                     | "loading"
                     | "quest_battle"
-                    | "result_quest"
+                    | "quest_result"
             )
         )
     };

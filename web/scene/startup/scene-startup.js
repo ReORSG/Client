@@ -92,7 +92,7 @@ export async function prepareSceneRuntime(wasm, distribution, {
     if (["loading", "quest_battle"].includes(name) && !questController)
       return fail("クエストの開始処理が必要です。");
     if (runtime.questBattle && !runtime.questBattle.completed &&
-        !(questController && ["loading", "quest_battle", "result_quest"].includes(name)))
+        !(questController && ["loading", "quest_battle", "quest_result"].includes(name)))
       return fail("クエストの戦闘中は画面を切り替えられません。");
     return ok(null);
   };

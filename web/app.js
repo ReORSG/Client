@@ -421,7 +421,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     return saved.value?.available_ids.length ? ready :
       {...fail("使用できる保存パーティがありません。編成を確認してください。"), code:"QUEST_PARTY_NOT_CONFIGURED"};
   };
-  const repairResultScene = () => distribution.value.repairScene("result_quest", (bytes, name) =>
+  const repairResultScene = () => distribution.value.repairScene("quest_result", (bytes, name) =>
     decodeScene(wasm, bytes, name, {fatal:true}));
   const localControllers = installLocalControllers(runtime, view, audio, showError, {
     openSettings, assetSettings, repairResultScene,

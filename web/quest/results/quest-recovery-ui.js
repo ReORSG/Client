@@ -64,7 +64,7 @@ export function createQuestRecoveryUI(runtime, {
     questRecoveryRetry.hidden = (canEnter && !cannotPay) || result?.resultDownloadInvalid === true;
     questRecoveryRetry.textContent = storyRecovery ? "保存状態の復旧画面を開く"
       : interruptedWrite ? "復旧を再試行"
-      : pendingRewardScene && result.retryScene === "result_quest" ? "結果画面を再取得して表示"
+      : pendingRewardScene && result.retryScene === "quest_result" ? "結果画面を再取得して表示"
         : result?.kind === "invalid_published_data" ? "修正版を確認"
         : result?.kind === "missing" ? "ゲームデータを再ダウンロード" : "再試行";
     questResume.hidden = !canEnter;
@@ -173,7 +173,7 @@ export function installQuestRecoveryActions(runtime, {
     }
     if (recovery?.kind === "reward_scene_pending") {
       if (recovery.resultDownloadInvalid) return;
-      if (recovery.retryScene === "result_quest" && repairResultScene) {
+      if (recovery.retryScene === "quest_result" && repairResultScene) {
         const visit = getHomeVisit();
         const repaired = await repairResultScene();
         if (!current() || getHomeVisit() !== visit || runtime.questRecovery !== recovery) return;

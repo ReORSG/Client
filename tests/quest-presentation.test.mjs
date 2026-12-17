@@ -1212,7 +1212,7 @@ test("Quest defeat and retry keep their durable saves through Scene failures", a
 
 test("Quest retry keeps the restored Wave when its admission expires during display setup", async () => {
   const ok = value => ({ok:true,value});
-  const origin = {scene:"result_quest"};
+  const origin = {scene:"quest_result"};
   const runtime = {active:origin};
   let now = 0;
   let saves = 0;
@@ -1270,10 +1270,10 @@ test("Quest retry keeps the restored Wave when its admission expires during disp
   assert.equal((await controller.update()).value, "defeat");
   assert.equal((await choices.retry()).error, "Battle Scene unavailable");
   assert.deepEqual(events, []);
-  assert.deepEqual([runtime.active.scene, saves, clocks], ["result_quest", 0, 0]);
+  assert.deepEqual([runtime.active.scene, saves, clocks], ["quest_result", 0, 0]);
   sceneUnavailable = false;
   assert.equal((await choices.retry()).code, "QUEST_LOADING_TIMEOUT");
-  assert.deepEqual([runtime.active.scene, saves, clocks], ["result_quest", 1, 0]);
+  assert.deepEqual([runtime.active.scene, saves, clocks], ["quest_result", 1, 0]);
   assert.equal((await choices.retry()).ok, true);
   assert.deepEqual([runtime.active.scene, saves, clocks], ["quest_battle", 1, 1]);
   assert.deepEqual(events, ["prepare resources", "allocate and save"]);
@@ -1281,7 +1281,7 @@ test("Quest retry keeps the restored Wave when its admission expires during disp
 
 test("a finalized Quest clear retries only the result Scene and preserves the diagnostic", async () => {
   const runtime = {};
-  const resultFailure = {ok:false,error:"result Scene unavailable",code:"SCENE_DATA_MISSING",retryScene:"result_quest"};
+  const resultFailure = {ok:false,error:"result Scene unavailable",code:"SCENE_DATA_MISSING",retryScene:"quest_result"};
   const reward = {quest_id:10, quest_run_id:1, reward_applied:false};
   const receipt = {...reward, reward_applied:true};
   let receives = 0;
@@ -1292,7 +1292,7 @@ test("a finalized Quest clear retries only the result Scene and preserves the di
   const displayed = [];
   installQuestResults(runtime, {
     async enterQuestScene(name, stage) {
-      assert.equal(name,"result_quest");
+      assert.equal(name,"quest_result");
       assert.equal(stage().canCommit(),true);
       return ++transitions === 1 ? resultFailure : {ok:true};
     },
@@ -1973,7 +1973,7 @@ test("Home Quest recovery retries a busy lease without offering deletion", async
 });
 
 test("Home Quest recovery repairs a missing result Scene before reopening a saved reward", async () => {
-  const pending = {kind:"reward_scene_pending", retryScene:"result_quest"};
+  const pending = {kind:"reward_scene_pending", retryScene:"quest_result"};
   const runtime = {questRecovery:pending};
   const retry = {};
   const calls = [];
@@ -1990,7 +1990,7 @@ test("Home Quest recovery repairs a missing result Scene before reopening a save
   await retry.onclick();
   assert.deepEqual(calls, ["repair", "restore"]);
   repaired = {ok:false, kind:"invalid_published_data", error:"Invalid result Scene",
-    path:"assets/scene/result_quest.json", diagnostic:"scene version or name mismatch"};
+    path:"assets/scene/quest_result.json", diagnostic:"scene version or name mismatch"};
   await retry.onclick();
   await retry.onclick();
   assert.deepEqual(calls, ["repair", "restore", "repair"]);

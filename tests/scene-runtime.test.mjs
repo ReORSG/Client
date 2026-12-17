@@ -3163,7 +3163,7 @@ test("Scene Action prevents unauthorized or duplicate authored transitions", () 
 
 test("an authored Quest entry returns to its origin when the deadline expires after the battle Scene commit", async () => {
   const authorization = Symbol();
-  const names = ["loading", "quest_battle", "quest_select", "result_quest"];
+  const names = ["loading", "quest_battle", "quest_select", "quest_result"];
   const scenes = names.map(scene_name => ({
     scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0, 12), 16),
   }));
@@ -3193,7 +3193,7 @@ test("an authored Quest entry returns to its origin when the deadline expires af
   assert.equal(runtime.registerCondition("ready", () => true).ok, true);
   const enterScene = (name, stage) => runtime.transition(name, "version", 1, authorization, stage);
   assert.equal((await enterScene("quest_select")).ok, true);
-  assert.equal((await enterScene("result_quest", () => ({ok:true}))).code, "QUEST_SCENE_ENTRY_REQUIRED");
+  assert.equal((await enterScene("quest_result", () => ({ok:true}))).code, "QUEST_SCENE_ENTRY_REQUIRED");
   assert.equal((await enterScene("loading")).code, "QUEST_SCENE_ENTRY_REQUIRED");
   const loadingStage = Object.assign(() => ({ok:true}), {
     signal:new AbortController().signal, beforeDrawDeadline:() => true,

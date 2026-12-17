@@ -84,7 +84,7 @@ export function installQuestResults(runtime, {enterQuestScene, questSceneTransit
         reward = reward.saveGeneration === undefined ? received.value : {...received.value, saveGeneration:reward.saveGeneration};
       }
       if (!current()) return fail("確定済みのクエスト結果を確認できません。");
-      const entered = await enterQuestScene("result_quest", () => ({...ok(null), canCommit:current}));
+      const entered = await enterQuestScene("quest_result", () => ({...ok(null), canCommit:current}));
       if (entered.ok) rewardView.show(reward);
       return entered;
     },

@@ -20,7 +20,7 @@ export function installHomeRewardGate(view, runtime) {
   const checkEntry = view.checkEntry;
   view.checkEntry = async (name, signal) => {
     signal?.throwIfAborted();
-    if (runtime.active?.scene === "home" && !["home", "title", "result_quest"].includes(name)) {
+    if (runtime.active?.scene === "home" && !["home", "title", "quest_result"].includes(name)) {
       const recovery = await readQuestRecovery();
       signal?.throwIfAborted();
       if (!recovery.ok) return recovery;
@@ -84,7 +84,7 @@ export function installOfflineSceneActions(runtime, {
         questSelection.startSelected((questId, revision) => runtime.startOfflineQuest(questId, revision,
           continueTransition && ((scene, authorization, stage) =>
             continueTransition(scene, authorization ?? questSceneTransition, stage))))],
-      ["close_quest_result", ["result_quest", "quest_battle"], ({continueTransition}) => closeResult(continueTransition)],
+      ["close_quest_result", ["quest_result", "quest_battle"], ({continueTransition}) => closeResult(continueTransition)],
       ["retry_quest", "quest_battle", ({continueTransition}) => retryQuest(continueTransition)],
     ];
     for (const [action, scene, execute, staysOnScene] of handlers) {
