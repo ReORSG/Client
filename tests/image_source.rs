@@ -5,7 +5,13 @@ use serde_json::json;
 fn atlas_source_rejects_invalid_storage_and_ambiguous_textures() {
     let source = json!({"type":"plist_sprite","plist":"./assets/a.plist","sprite":"frame"});
     assert!(dispatch("source", &json!([source])).is_ok());
-    for texture in [json!(null), json!("unknown"), json!(1)] {
+    for texture in [
+        json!(null),
+        json!("unknown"),
+        json!(1),
+        json!("embedded"),
+        json!("external"),
+    ] {
         let mut invalid = source.clone();
         invalid["texture"] = texture;
         assert!(dispatch("source", &json!([invalid])).is_err());

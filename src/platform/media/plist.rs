@@ -1,6 +1,6 @@
 use super::particle::ParticleAsset;
 use scene_logic::{
-    asset::{AssetPath, PathUse, TextureStorage},
+    asset::{AssetPath, PathUse},
     atlas::{
         AtlasTexture, ExternalTextures, ParticleSourceError, ParticleTexture, ParticleTextureError,
         TextureError, atlas_page_names, particle_texture_source, plist_texture,
@@ -165,26 +165,19 @@ fn read_atlas(
         .as_str()
         .and_then(|path| AssetPath::new(path, PathUse::Runtime).ok())
         .ok_or("Invalid plist source")?;
-    let storage = match source.get("texture") {
-        None => None,
-        Some(value) if value == "embedded" => Some(TextureStorage::Embedded),
-        Some(value) if value == "external" => Some(TextureStorage::External),
-        Some(_) => return Err("Invalid plist source"),
-    };
+    if source.get("texture").is_some() {
+        return Err("Invalid plist source");
+    }
     let image = source
         .get("image")
         .map(|value| value.as_str().ok_or("Unsafe external atlas reference"))
         .transpose()?;
-    let texture =
-        plist_texture(&plist, file, storage, image, None).map_err(|error| match error {
-            TextureError::StorageMismatch => {
-                "Atlas storage disagrees with explicit external source"
-            }
-            TextureError::EmbeddedMissing => "Embedded atlas image missing",
-            TextureError::InvalidEmbedded => "Invalid embedded atlas image",
-            TextureError::InvalidReference => "Unsafe external atlas reference",
-            TextureError::Lookup(_) => "External atlas reference is unresolved or ambiguous",
-        })?;
+    let texture = plist_texture(&plist, file, None, image, None).map_err(|error| match error {
+        TextureError::StorageMismatch | TextureError::EmbeddedMissing => "Invalid atlas texture",
+        TextureError::InvalidEmbedded => "Invalid embedded atlas image",
+        TextureError::InvalidReference => "Unsafe external atlas reference",
+        TextureError::Lookup(_) => "External atlas reference is unresolved or ambiguous",
+    })?;
     let Plist::Object(fields) = plist.as_ref() else {
         return Err("Plist is not a sprite atlas");
     };

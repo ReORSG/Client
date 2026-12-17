@@ -474,14 +474,14 @@ test("embedded plist textures cross WASM as raw bytes", () => {
     frames:dict({hero:dict({frame:element("string","{2,3,4,8}")})}),
     metadata:dict({textureImageData:element("data","AAEC/w==")}),
   });
-  const source = {type:"plist_sprite",plist:"./assets/ui/hero.plist",sprite:"hero",texture:"embedded"};
+  const source = {type:"plist_sprite",plist:"./assets/ui/hero.plist",sprite:"hero"};
   const [metadata, bytes] = core.read_xml_plist_atlas(JSON.stringify(tree), JSON.stringify(source));
   assert.deepEqual(bytes, Uint8Array.of(0,1,2,255));
   const plan = JSON.parse(metadata).value;
   assert.deepEqual(plan.extent,[6,11]);
   assert.deepEqual(plan.texture,{embedded:null});
   const [mismatch] = core.read_xml_plist_atlas(JSON.stringify(tree), JSON.stringify({...source,texture:"external"}));
-  assert.equal(JSON.parse(mismatch).error,"Atlas storage disagrees with explicit external source");
+  assert.equal(JSON.parse(mismatch).error,"Invalid plist source");
   const gzip = gzipSync(bytes);
   assert.deepEqual(core.inflate_embedded_texture(gzip), bytes);
   assert.equal(core.inflate_embedded_texture(bytes), undefined);

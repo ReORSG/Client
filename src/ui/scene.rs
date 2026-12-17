@@ -134,6 +134,7 @@ impl Scene {
     }
 
     pub(crate) fn decode_value(value: Value, expected_name: Option<&str>) -> Result<Self, String> {
+        crate::assets::image_source::validate_scene_plist_sources(&value)?;
         SceneDocument::from_value(value, expected_name).map(Self)
     }
 
