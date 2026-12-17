@@ -196,7 +196,7 @@ function writeStoryViewing(runLease, economyLease, target, isCurrentStory, prepa
     }))));
 }
 
-export function renewStoryViewing(runLease, economyLease, previous, target, isCurrentStory) {
+export function renewStoryViewing(runLease, economyLease, previous, target, isCurrentStory, expectedCompleted) {
   const request = JSON.stringify(target);
   const expectedGeneration = target.generation;
   const requireCurrent = () => {
@@ -211,7 +211,7 @@ export function renewStoryViewing(runLease, economyLease, previous, target, isCu
         deletionPolicy("guard", control, expectedGeneration);
         requireCurrent();
         const result = JSON.parse(rustCore().renew_offline_story_viewing(
-          JSON.stringify(state ?? null), previous, request));
+          JSON.stringify(state ?? null), previous, request, expectedCompleted));
         if (!result.ok) throw new Error(result.error);
         return {state:result.value.state, answer:result.value.completed};
       }, true);

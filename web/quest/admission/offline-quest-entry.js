@@ -125,9 +125,9 @@ export function installOfflineQuestEntry(runtime, {
 function installSortie(runtime, {current, getGeneration, acquireSelection, startQuest, returnSortieHome, openQuestStartupRecovery}) {
   let pendingSortie;
   let disposed = false;
-  runtime.prepareOfflineQuestSortie = async (routeKey, openSelection) => {
+  const prepare = async options => {
     if (disposed || pendingSortie) return invalidSortie();
-    const request = boundary(() => prepareSortie(runtime, {routeKey, openSelection, getGeneration, acquireSelection, startQuest,
+    const request = boundary(() => prepareSortie(runtime, {...options, getGeneration, acquireSelection, startQuest,
       returnSortieHome, openQuestStartupRecovery,
       current:() => !disposed && current(), onClosed:() => { if (pendingSortie === request) pendingSortie = null; }}))
       .then(result => result.ok ? result.value : result);
@@ -136,6 +136,8 @@ function installSortie(runtime, {current, getGeneration, acquireSelection, start
     if (!outcome.ok) pendingSortie = null;
     return outcome;
   };
+  runtime.prepareOfflineQuestSortie = (routeKey, openSelection) => prepare({routeKey, openSelection});
+  runtime.prepareOfflineStoryRecovery = openSelection => prepare({recoverInterruptedStory:true, openSelection});
   runtime.disposeOfflineQuestSortie = async () => {
     disposed = true;
     const outcome = await pendingSortie;
@@ -151,7 +153,7 @@ function invalidSortie() {
   return {...fail("出撃の選択状態が変わりました。クエストを選び直してください。"), code:"QUEST_SORTIE_CHANGED"};
 }
 
-async function prepareSortie(runtime, {routeKey, openSelection, current, getGeneration, acquireSelection, startQuest,
+async function prepareSortie(runtime, {routeKey, openSelection, recoverInterruptedStory = false, current, getGeneration, acquireSelection, startQuest,
   returnSortieHome, openQuestStartupRecovery, onClosed}) {
   const origin = runtime.active;
   const assets = runtime.gameAssets;
@@ -159,14 +161,18 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
   const generation = getGeneration();
   const routes = assets.questRoutes();
   if (!routes.ok) return routes;
-  if (!current() || origin?.scene !== "quest_select" || typeof routeKey !== "string" ||
-      !Object.hasOwn(routes.value, routeKey) || typeof openSelection !== "function") return invalidSortie();
-  const questId = routes.value[routeKey];
+  if (!current() || !origin || typeof openSelection !== "function") return invalidSortie();
+  if (!recoverInterruptedStory && (origin.scene !== "quest_select" || typeof routeKey !== "string" ||
+      !Object.hasOwn(routes.value, routeKey))) return invalidSortie();
+  let questId = routes.value[routeKey];
+  let interruptedStory = null;
+  let recoveryLaunch = null;
   const checkRoute = () => {
     const latest = assets.questRoutes();
     if (!latest.ok) return latest;
-    return Object.hasOwn(latest.value, routeKey) && latest.value[routeKey] === questId
-      ? ok(null) : invalidSortie();
+    const matches = recoverInterruptedStory ? Object.values(latest.value).includes(questId)
+      : Object.hasOwn(latest.value, routeKey) && latest.value[routeKey] === questId;
+    return matches ? ok(null) : invalidSortie();
   };
   const valid = () => current() && runtime.gameAssets === assets && assets.questCatalogRevision === catalog &&
     getGeneration() === generation;
@@ -180,12 +186,20 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
     const recovery = await storage.recoveryState({includeStory:true});
     if (!atOrigin()) return invalidSortie();
     if (!recovery.ok) return recovery;
-    if (recovery.value.kind === "story_viewing_pending")
+    if (recoverInterruptedStory) {
+      if (recovery.value.kind !== "story_viewing_pending" || recovery.value.completed) return invalidSortie();
+      const saved = await storage.readInterruptedStoryViewing((state, id) => assets.checkStoryViewingProgress(state, id));
+      if (!atOrigin()) return invalidSortie();
+      if (!saved.ok) return saved;
+      ({target:interruptedStory, launch:recoveryLaunch} = saved.value);
+      questId = interruptedStory.quest_id;
+    } else if (recovery.value.kind === "story_viewing_pending") {
       return {...fail("先に保存済みのストーリー閲覧を復旧してください。"), code:"QUEST_STORY_VIEWING_RECOVERY_REQUIRED"};
-    if (recovery.value.kind !== "home") return fail("先に保存済みのクエストや報酬を確認してください。");
+    } else if (recovery.value.kind !== "home") return fail("先に保存済みのクエストや報酬を確認してください。");
     const ready = assets.questReady(questId);
     if (!ready.ok) return ready;
-    const admission = await storage.checkNewAdmission(questId, undefined, state => assets.checkStoryQuestProgress(state, questId));
+    const admission = interruptedStory ? ok(interruptedStory.party_id)
+      : await storage.checkNewAdmission(questId, undefined, state => assets.checkStoryQuestProgress(state, questId));
     if (!atOrigin()) return invalidSortie();
     if (!admission.ok) return admission;
     const saved = await runtime.questParty.readPlacementForSortie(generation, undefined, undefined, {questId});
@@ -197,13 +211,16 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
     const {collection, eligible_ids, owned_unit_settings_revision, sortie_parties} = saved.value;
     const revisions = {party_revision:collection.revision, owned_unit_settings_revision};
     const ids = new Set(eligible_ids);
+    if (interruptedStory && !ids.has(interruptedStory.party_id))
+      return {...fail("途中のストーリー閲覧に対応する保存パーティを確認できません。"), code:"QUEST_PARTY_INVALID"};
     const selectedPartyId = ids.has(admission.value) ? admission.value : 0;
-    const opened = await openSelection({questId, selectedPartyId, parties:sortie_parties});
+    const opened = await openSelection({questId, selectedPartyId, parties:sortie_parties,
+      ...(interruptedStory ? {recoverySelection:structuredClone(interruptedStory.selection), storyLaunch:recoveryLaunch} : {})});
     if (!opened.ok) return opened;
     const selectionScene = runtime.active;
     if (!valid() || !selectionScene || selectionScene === origin) return invalidSortie();
     const session = sortieSession({runtime, valid, checkRoute, selectionScene, ids, selectedPartyId, storage, startQuest,
-      questId, catalog, generation, revisions, current, returnSortieHome, openQuestStartupRecovery, onClosed});
+      questId, catalog, generation, revisions, current, returnSortieHome, openQuestStartupRecovery, onClosed, interruptedStory});
     retained = true;
     return ok(session);
   } finally {
@@ -215,7 +232,7 @@ const SORTIE_RETURN_INVALID = new Set(["SCENE_RETURN_FRAME_MISSING", "SCENE_RETU
   "QUEST_PARTY_NOT_CONFIGURED", "QUEST_PARTY_INVALID", "QUEST_ROUTE_DICTIONARY_UNAVAILABLE", "QUEST_SORTIE_CHANGED"]);
 
 function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selectedPartyId, storage, startQuest, questId, catalog, generation, revisions,
-  current, returnSortieHome, openQuestStartupRecovery, onClosed}) {
+  current, returnSortieHome, openQuestStartupRecovery, onClosed, interruptedStory}) {
   let starting = null;
   let cancelling = null;
   let releasing = null;
@@ -232,43 +249,57 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
   const close = () => { closed = true; completionController?.invalidate(); onClosed(); };
   const releaseStorage = () => releasing ??= storage.release().then(() => { close(); return ok(null); })
     .finally(() => { releasing = null; });
+  const beginViewing = async (selection, viewerCurrent) => {
+    if (closed || closing || starting || cancelling || releasing || homeOffered || expiredAdmission || viewingWrite || storyTarget ||
+        !valid() || runtime.active !== selectionScene || !ids.has(selectedPartyId) || typeof viewerCurrent !== "function")
+      return invalidSortie();
+    const partyId = selectedPartyId;
+    const storyCurrent = () => !closed && !closing && valid() && runtime.active === selectionScene && viewerCurrent();
+    viewingWrite = boundary(async () => {
+      const route = checkRoute();
+      if (!route.ok) return route;
+      const ready = runtime.gameAssets.questReady(questId);
+      if (!ready.ok) return ready;
+      if (interruptedStory) {
+        const recovered = await storage.readInterruptedStoryViewing((state, id) => runtime.gameAssets.checkStoryViewingProgress(state, id));
+        if (!recovered.ok) return recovered;
+        if (JSON.stringify(recovered.value.target) !== JSON.stringify(interruptedStory)) return invalidSortie();
+      } else {
+        const admission = await storage.checkNewAdmission(questId, partyId,
+          state => runtime.gameAssets.checkStoryQuestProgress(state, questId));
+        if (admission.code !== "QUEST_STORY_VIEWING_REQUIRED") return admission.ok ? invalidSortie() : admission;
+      }
+      const party = await runtime.questParty.readPlacementForSortie(generation, partyId, revisions, {questId});
+      if (!party.ok) return party;
+      if (party.value?.revision !== revisions.party_revision || !storyCurrent()) return invalidSortie();
+      const currentRoute = checkRoute();
+      if (!currentRoute.ok) return currentRoute;
+      return interruptedStory ? storage.restartStoryViewing(interruptedStory, storyCurrent)
+        : storage.beginStoryViewing(questId, partyId, selection, storyCurrent);
+    }).then(result => result.ok ? result.value : result);
+    try {
+      const result = await viewingWrite;
+      if (result.ok) storyTarget = result.value;
+      return result;
+    } finally {
+      viewingWrite = null;
+    }
+  };
   const session = {
     get selectedPartyId() { return selectedPartyId; },
     selectParty(partyId) {
       if (closed || closing || starting || cancelling || releasing || homeOffered || expiredAdmission || !valid() ||
-          viewingWrite || storyTarget || runtime.active !== selectionScene || !ids.has(partyId)) return invalidSortie();
+          viewingWrite || storyTarget || runtime.active !== selectionScene || !ids.has(partyId) ||
+          (interruptedStory && partyId !== interruptedStory.party_id)) return invalidSortie();
       selectedPartyId = partyId;
       return ok(selectedPartyId);
     },
     // The trusted viewer calls this only after validating its materials and isolation.
-    async beginStoryViewing(selection, viewerCurrent) {
-      if (closed || closing || starting || cancelling || releasing || homeOffered || expiredAdmission || viewingWrite || storyTarget ||
-          !valid() || runtime.active !== selectionScene || !ids.has(selectedPartyId) || typeof viewerCurrent !== "function")
-        return invalidSortie();
-      const partyId = selectedPartyId;
-      const storyCurrent = () => !closed && !closing && valid() && runtime.active === selectionScene && viewerCurrent();
-      viewingWrite = boundary(async () => {
-        const route = checkRoute();
-        if (!route.ok) return route;
-        const ready = runtime.gameAssets.questReady(questId);
-        if (!ready.ok) return ready;
-        const admission = await storage.checkNewAdmission(questId, partyId,
-          state => runtime.gameAssets.checkStoryQuestProgress(state, questId));
-        if (admission.code !== "QUEST_STORY_VIEWING_REQUIRED") return admission.ok ? invalidSortie() : admission;
-        const party = await runtime.questParty.readPlacementForSortie(generation, partyId, revisions, {questId});
-        if (!party.ok) return party;
-        if (party.value?.revision !== revisions.party_revision || !storyCurrent()) return invalidSortie();
-        const currentRoute = checkRoute();
-        if (!currentRoute.ok) return currentRoute;
-        return storage.beginStoryViewing(questId, partyId, selection, storyCurrent);
-      }).then(result => result.ok ? result.value : result);
-      try {
-        const result = await viewingWrite;
-        if (result.ok) storyTarget = result.value;
-        return result;
-      } finally {
-        viewingWrite = null;
-      }
+    beginStoryViewing(selection, viewerCurrent) {
+      return interruptedStory ? Promise.resolve(invalidSortie()) : beginViewing(selection, viewerCurrent);
+    },
+    restartStoryViewing(viewerCurrent) {
+      return interruptedStory ? beginViewing(interruptedStory.selection, viewerCurrent) : Promise.resolve(invalidSortie());
     },
     // The adapter must verify the actual normal-end or official-skip operation before normalizing the notice.
     bindStoryCompletion({source, verifyNotice, viewerCurrent, stopViewer, continueTransition}) {
@@ -305,6 +336,7 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
       if (closed || closing || starting || cancelling || releasing || homeOffered || !valid() || runtime.active !== selectionScene || !ids.has(partyId))
         return invalidSortie();
       if (viewingWrite || (storyTarget && (!storyCompleted || !storyViewerStopped || partyId !== storyTarget.party_id))) return invalidSortie();
+      if (interruptedStory && !storyTarget) return invalidSortie();
       if (expiredAdmission) return expiredAdmission;
       selectedPartyId = partyId;
       starting = boundary(async () => {

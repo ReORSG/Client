@@ -42,12 +42,21 @@ pub fn finish_offline_story_quest_return(
 }
 
 #[wasm_bindgen]
-pub fn renew_offline_story_viewing(state: &str, previous: &str, target: &str) -> String {
+pub fn renew_offline_story_viewing(
+    state: &str,
+    previous: &str,
+    target: &str,
+    expected_completed: Option<bool>,
+) -> String {
     let result = (|| {
         let mut economy = crate::serialization::json::parse_value(state)?;
         let target = crate::serialization::json::parse(target)?;
-        let completed =
-            crate::quest::progress::renew_story_viewing_request(&mut economy, previous, target)?;
+        let completed = crate::quest::progress::renew_story_viewing_request_for_phase(
+            &mut economy,
+            previous,
+            target,
+            expected_completed,
+        )?;
         Ok(serde_json::json!({"state":economy,"completed":completed}))
     })();
     crate::platform::response(result)
@@ -125,6 +134,25 @@ pub fn read_offline_story_recovery(state: &str, generation: &str) -> String {
         let economy = crate::serialization::json::parse_value(state)?;
         let generation = crate::serialization::json::parse(generation)?;
         crate::quest::progress::inspect_story_viewing_recovery(&economy, generation)
+    })();
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
+pub fn read_offline_story_viewing_target(state: &str, generation: &str) -> String {
+    let result = (|| {
+        let economy = crate::serialization::json::parse_value(state)?;
+        let generation = crate::serialization::json::parse(generation)?;
+        let mut recovery = crate::quest::progress::story_viewing_recovery(&economy, generation)?;
+        if recovery["completed"] == false {
+            use crate::assets::browser_policy::{STORY_ENTRY_FILENAME, STORY_INDEX};
+            recovery["launch"] = serde_json::json!({
+                "basename":STORY_ENTRY_FILENAME,
+                "sid":recovery["target"]["sid"],
+                "story_index":STORY_INDEX,
+            });
+        }
+        Ok::<_, String>(recovery)
     })();
     crate::platform::response(result)
 }

@@ -617,13 +617,25 @@ pub fn renew_story_viewing_request(
     previous_request: &str,
     target: StoryViewingTarget,
 ) -> Result<bool, String> {
+    renew_story_viewing_request_for_phase(economy, previous_request, target, None)
+}
+
+pub fn renew_story_viewing_request_for_phase(
+    economy: &mut Value,
+    previous_request: &str,
+    target: StoryViewingTarget,
+    expected_completed: Option<bool>,
+) -> Result<bool, String> {
     let mut journal = recoverable_story_viewing(economy, target.generation)?
         .ok_or("再開できるストーリー閲覧の復旧記録がありません。")?;
     if !target.is_valid()
         || journal.target.request_id != previous_request
         || target.request_id == previous_request
         || target.sid != journal.target.sid
-        || (!journal.completed && target.party_id != journal.target.party_id)
+        || expected_completed.is_some_and(|completed| completed != journal.completed)
+        || (!journal.completed
+            && (target.party_id != journal.target.party_id
+                || target.selection != journal.target.selection))
     {
         return Err("ストーリー閲覧の再開要求と復旧記録が一致しません。".into());
     }

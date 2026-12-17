@@ -3,7 +3,7 @@ import {reportError} from "../../shared/error-log.js";
 
 import {rustCore} from "../../shared/rust-core.js";
 import {assetHash} from "../../data/storage/asset-blob.js";
-import {clearAcknowledgedStoryRecovery, saveStoryViewing} from "../../economy/offline-economy.js";
+import {clearAcknowledgedStoryRecovery, renewStoryViewing, saveStoryViewing} from "../../economy/offline-economy.js";
 
 import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, offlineTransaction, deletionPolicy, generation,
   guardedWrite} from "../../data/storage/offline-store.js";
@@ -83,6 +83,15 @@ export function checkStoryQuestProgress(core, state, questId) {
   if (checked.error === "QUEST_STORY_UNLOCK_UNVERIFIED")
     return {...fail("対象の話の解放条件を確認できないため、出撃できません。"), code:checked.error};
   return checked;
+}
+
+export function checkStoryViewingProgress(core, state, questId) {
+  const checked = JSON.parse(core.story_quest_viewing_unlocked(JSON.stringify(state), questId));
+  if (!checked.ok) return checked;
+  if (checked.value === true) return ok(null);
+  if (checked.value === false)
+    return {...fail("前の話をクリアしてから閲覧してください。"), code:"QUEST_STORY_PREDECESSOR_UNCLEARED"};
+  return {...fail("対象の話の解放条件を確認できないため、閲覧できません。"), code:"QUEST_STORY_UNLOCK_UNVERIFIED"};
 }
 
 async function transaction(change, mode = "readwrite", options) {
@@ -281,6 +290,38 @@ class QuestStorage {
       request_id:crypto.randomUUID(), selection:structuredClone(selection)};
     const saved = await this.saveStoryViewing(target, false, current);
     return saved.ok ? ok(target) : saved;
+  }
+  readInterruptedStoryViewing(checkProgress) {
+    if (!this.#economy || !this.#party) return Promise.resolve(fail("ストーリー閲覧の復旧に必要な排他がありません。"));
+    return this.#exclusive(async () => {
+      if (await hasQuestCheckpoint()) return fail("クエストの保存を先に復旧してください。");
+      return transaction(state => {
+        const recovery = JSON.parse(rustCore().read_offline_story_viewing_target(JSON.stringify(state), JSON.stringify(this.#generation)));
+        if (!recovery.ok) return recovery;
+        if (recovery.value?.completed !== false) return fail("途中のストーリー閲覧記録を確認できません。");
+        const target = recovery.value.target;
+        const permitted = checkProgress(state, target.quest_id);
+        return permitted.ok ? ok({target, launch:recovery.value.launch}) : permitted;
+      }, "readonly");
+    });
+  }
+  async restartStoryViewing(previous, current) {
+    if (this.#closing || this.#pending || !this.#economy || !this.#party || this.#storyTarget !== null ||
+        previous?.generation !== this.#generation || typeof current !== "function")
+      return fail("ストーリー閲覧の再開操作が更新されました。");
+    const target = {...structuredClone(previous), request_id:crypto.randomUUID()};
+    const request = JSON.stringify(target);
+    this.#pending = boundary(() => renewStoryViewing(this.#lease, this.#economy, previous.request_id, target,
+      value => !this.#closing && current(value), false));
+    try {
+      const saved = await this.#pending;
+      const result = saved.ok ? saved.value : saved;
+      if (!result.ok) return result;
+      this.#storyTarget = request;
+      return ok(target);
+    } finally {
+      this.#pending = null;
+    }
   }
   async saveStoryViewing(target, completed, current) {
     if (this.#closing || this.#pending || !this.#economy || !this.#party ||
