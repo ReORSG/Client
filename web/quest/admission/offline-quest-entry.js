@@ -2,6 +2,7 @@ import {boundary, fail, ok} from "../../shared/io.js";
 import {enterQuestSession} from "./quest-entry.js";
 import {readQuestStartSettings} from "./quest-start-settings.js";
 import {acquireQuestSelectionLease} from "../storage/quest-storage.js";
+import {createStoryCompletionController} from "./story-completion.js";
 
 export function installOfflineQuestEntry(runtime, {
   partyView, current, getHomeVisit, getGeneration, checkReady, getBattleEntry,
@@ -138,7 +139,10 @@ function installSortie(runtime, {current, getGeneration, acquireSelection, start
   runtime.disposeOfflineQuestSortie = async () => {
     disposed = true;
     const outcome = await pendingSortie;
-    if (outcome?.ok) await outcome.value.release(true);
+    if (outcome?.ok) {
+      const released = await outcome.value.release(true);
+      if (!released.ok) throw Object.assign(new Error(released.error), {cause:released.exception});
+    }
   };
 
 }
@@ -215,6 +219,7 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
   let starting = null;
   let cancelling = null;
   let releasing = null;
+  let closing = false;
   let closed = false;
   let homeOffered = false;
   let startupRecoveryOffered = false;
@@ -222,24 +227,26 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
   let viewingWrite = null;
   let storyTarget = null;
   let storyCompleted = false;
-  const close = () => { closed = true; onClosed(); };
+  let storyViewerStopped = false;
+  let completionController = null;
+  const close = () => { closed = true; completionController?.invalidate(); onClosed(); };
   const releaseStorage = () => releasing ??= storage.release().then(() => { close(); return ok(null); })
     .finally(() => { releasing = null; });
   const session = {
     get selectedPartyId() { return selectedPartyId; },
     selectParty(partyId) {
-      if (closed || starting || cancelling || releasing || homeOffered || expiredAdmission || !valid() ||
+      if (closed || closing || starting || cancelling || releasing || homeOffered || expiredAdmission || !valid() ||
           viewingWrite || storyTarget || runtime.active !== selectionScene || !ids.has(partyId)) return invalidSortie();
       selectedPartyId = partyId;
       return ok(selectedPartyId);
     },
     // The trusted viewer calls this only after validating its materials and isolation.
     async beginStoryViewing(selection, viewerCurrent) {
-      if (closed || starting || cancelling || releasing || homeOffered || expiredAdmission || viewingWrite || storyTarget ||
+      if (closed || closing || starting || cancelling || releasing || homeOffered || expiredAdmission || viewingWrite || storyTarget ||
           !valid() || runtime.active !== selectionScene || !ids.has(selectedPartyId) || typeof viewerCurrent !== "function")
         return invalidSortie();
       const partyId = selectedPartyId;
-      const storyCurrent = () => !closed && valid() && runtime.active === selectionScene && viewerCurrent();
+      const storyCurrent = () => !closed && !closing && valid() && runtime.active === selectionScene && viewerCurrent();
       viewingWrite = boundary(async () => {
         const route = checkRoute();
         if (!route.ok) return route;
@@ -263,27 +270,41 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
         viewingWrite = null;
       }
     },
-    async completeStoryViewing(target, viewerCurrent) {
-      if (closed || starting || cancelling || releasing || viewingWrite || storyCompleted || !storyTarget ||
-          target?.request_id !== storyTarget.request_id || typeof viewerCurrent !== "function" || !valid())
+    // The adapter must verify the actual normal-end or official-skip operation before normalizing the notice.
+    bindStoryCompletion({source, verifyNotice, viewerCurrent, stopViewer, continueTransition}) {
+      if (closed || closing || starting || cancelling || releasing || viewingWrite || storyCompleted || !storyTarget || completionController ||
+          !source || typeof verifyNotice !== "function" || typeof viewerCurrent !== "function" || typeof stopViewer !== "function" || !valid())
         return invalidSortie();
-      viewingWrite = boundary(() => storage.saveStoryViewing(target, true, () => !closed && valid() && viewerCurrent()))
-        .then(result => result.ok ? result.value : result);
-      try {
-        const result = await viewingWrite;
-        if (result.ok) storyCompleted = true;
-        return result;
-      } finally {
-        viewingWrite = null;
-      }
+      const storyCurrent = () => !closed && !closing && valid() && runtime.active === selectionScene;
+      completionController = createStoryCompletionController({
+        requestId:storyTarget.request_id, source, verifyNotice, current:storyCurrent, viewerCurrent,
+        commit:async () => {
+          viewingWrite = boundary(() => storage.saveStoryViewing(storyTarget, true, () => storyCurrent() && viewerCurrent()))
+            .then(result => result.ok ? result.value : result);
+          try {
+            const result = await viewingWrite;
+            if (result.ok) storyCompleted = true;
+            return result;
+          } finally {
+            viewingWrite = null;
+          }
+        },
+        stop:async () => {
+          const result = await stopViewer();
+          if (result.ok) storyViewerStopped = true;
+          return result;
+        },
+        start:() => session.startSelected(continueTransition),
+      });
+      return ok(completionController);
     },
     startSelected(continueTransition) {
       return session.start(selectedPartyId, continueTransition);
     },
     async start(partyId, continueTransition) {
-      if (closed || starting || cancelling || releasing || homeOffered || !valid() || runtime.active !== selectionScene || !ids.has(partyId))
+      if (closed || closing || starting || cancelling || releasing || homeOffered || !valid() || runtime.active !== selectionScene || !ids.has(partyId))
         return invalidSortie();
-      if (viewingWrite || (storyTarget && (!storyCompleted || partyId !== storyTarget.party_id))) return invalidSortie();
+      if (viewingWrite || (storyTarget && (!storyCompleted || !storyViewerStopped || partyId !== storyTarget.party_id))) return invalidSortie();
       if (expiredAdmission) return expiredAdmission;
       selectedPartyId = partyId;
       starting = boundary(async () => {
@@ -310,7 +331,7 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
       }
     },
     async cancel(returnToOrigin) {
-      if (closed || starting || cancelling || releasing || !current() || runtime.active !== selectionScene ||
+      if (closed || closing || starting || cancelling || releasing || !current() || runtime.active !== selectionScene ||
           viewingWrite || storyTarget || typeof returnToOrigin !== "function") return invalidSortie();
       const checkReturnPlacement = () => !closed && valid() && runtime.active === selectionScene
         ? runtime.questParty.readPlacementForSortie(generation) : invalidSortie();
@@ -336,7 +357,7 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
       }
     },
     async returnHome() {
-      if (!homeOffered || closed || starting || cancelling || releasing || !current() || runtime.active !== selectionScene)
+      if (!homeOffered || closed || closing || starting || cancelling || releasing || !current() || runtime.active !== selectionScene)
         return invalidSortie();
       cancelling = boundary(async () => {
         const returned = await returnSortieHome();
@@ -357,7 +378,7 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
       }
     },
     async openStartupRecovery() {
-      if (!startupRecoveryOffered || closed || starting || cancelling || releasing || !current() || runtime.active !== selectionScene)
+      if (!startupRecoveryOffered || closed || closing || starting || cancelling || releasing || !current() || runtime.active !== selectionScene)
         return invalidSortie();
       const result = await boundary(async () => {
         await releaseStorage();
@@ -366,10 +387,14 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
       return result.ok ? result.value : result;
     },
     async release(wait = false) {
-      if ((starting || cancelling || viewingWrite) && !wait) return fail("クエストの出撃操作が終わるまでお待ちください。");
+      if ((starting || cancelling || viewingWrite || completionController?.busy) && !wait) return fail("クエストの出撃操作が終わるまでお待ちください。");
+      closing = true;
+      completionController?.invalidate();
       if (starting) await boundary(() => starting);
       if (cancelling) await cancelling;
       if (viewingWrite) await viewingWrite;
+      const stopped = await completionController?.stopAndWait();
+      if (stopped && !stopped.ok) return stopped;
       if (closed) return ok(null);
       return releaseStorage();
     },
