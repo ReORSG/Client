@@ -606,7 +606,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   });
   questRecoveryUI.installActions({
     current: isCurrentRuntime, getHomeVisit,
-    restoreQuest, checkGameDataRevision, prepareGameData, showError, repairResultScene,
+    restoreQuest, checkGameDataRevision, prepareGameData, showError, repairResultScene, openQuestStartupRecovery,
     enterQuest:(...args) => runRepairableSceneAction(() => enterQuest(...args)),
   });
   const runRepairableSceneAction = installSceneRetry(view, {

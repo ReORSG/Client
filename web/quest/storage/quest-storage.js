@@ -160,7 +160,7 @@ export function readQuestContinueQuote(expectedGeneration = null, questId) {
   }, false, {existingOnly:true});
 }
 
-export async function readQuestRecovery() {
+export async function readQuestRecovery({includeStory = false} = {}) {
   const acquired = await acquireQuestLease();
   if (!acquired.ok) return acquired;
   const storage = acquired.value;
@@ -173,7 +173,7 @@ export async function readQuestRecovery() {
       return {answer:state !== undefined};
     });
     if (!existing && !await hasQuestCheckpoint()) return ok({kind:"home"});
-    return storage.recoveryState();
+    return storage.recoveryState({includeStory});
   });
   return closeQuestRecoveryLease(storage, attempt.ok ? attempt.value : attempt);
 }
@@ -376,7 +376,7 @@ class QuestStorage {
       return result;
     });
   }
-  recoveryState({continueFromDigest, expectedGeneration, rewardRunId} = {}) {
+  recoveryState({continueFromDigest, expectedGeneration, rewardRunId, includeStory = false} = {}) {
     return this.#exclusive(async () => {
       if (expectedGeneration !== undefined && expectedGeneration !== this.#generation)
         return fail("保存状態が変更されました。再開データを確認し直してください。");
@@ -442,7 +442,18 @@ class QuestStorage {
       });
       if (!opened.ok) return checkpointRecoveryFailure(opened, "open_checkpoint");
       if (!opened.value.ok) return opened.value;
-      if (!opened.value.value) return ok({kind:"home"});
+      if (!opened.value.value) {
+        if (includeStory) {
+          const story = await transaction(value => JSON.parse(rustCore().read_offline_story_recovery(
+            JSON.stringify(value), JSON.stringify(this.#generation))), "readonly");
+          if (!story.ok) return {...story, exception:story.exception, kind:"story_viewing_recovery_unverified"};
+          if (story.value.kind === "story") return ok({kind:"story_viewing_pending",
+            questId:story.value.quest_id, completed:story.value.completed});
+          if (story.value.kind !== "none") return {...fail("ストーリーとクエストの保存状態を再確認してください。"),
+            kind:"story_viewing_recovery_unverified"};
+        }
+        return ok({kind:"home"});
+      }
       const {directory, handle} = opened.value.value;
       const openedFile = await boundary(() => handle.getFile());
       if (!openedFile.ok) return checkpointRecoveryFailure(openedFile, "read_checkpoint");

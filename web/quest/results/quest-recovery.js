@@ -2,7 +2,7 @@ import {boundary} from "../../shared/io.js";
 import {readQuestContinueQuote, readQuestRecovery} from "../storage/quest-storage.js";
 
 export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRecovery, showError,
-  readRecovery = readQuestRecovery}) {
+  readRecovery = () => readQuestRecovery({includeStory:true})}) {
   let resumeCandidate = null;
   let restoreRequest = 0;
   let verifyRequest = 0;
@@ -21,8 +21,12 @@ export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRe
     if (!recovery.ok) {
       showQuestRecovery(recovery);
       if (!["QUEST_CHECKPOINT_RECOVERY_REQUIRED", "STORAGE_BUSY"].includes(recovery.code) && recovery.kind !== "checkpoint_cleanup_pending" &&
-          !["corrupt", "unsupported", "reward_recovery_required"].includes(recovery.kind))
+          !["corrupt", "unsupported", "reward_recovery_required", "story_viewing_recovery_unverified"].includes(recovery.kind))
         showError(recovery.error, "クエストの続きから再開できませんでした。", "QUEST_RESUME_FAILED");
+      return false;
+    }
+    if (recovery.value.kind === "story_viewing_pending") {
+      showQuestRecovery(recovery.value);
       return false;
     }
     if (recovery.value.kind !== "reward") {

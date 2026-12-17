@@ -50,17 +50,20 @@ export function createQuestRecoveryUI(runtime, {
     const pendingRewardScene = result?.kind === "reward_scene_pending";
     const pendingRewardReceipt = result?.kind === "reward_receive_pending";
     const invalidReward = result?.kind === "reward_recovery_required";
+    const storyRecovery = ["story_viewing_pending", "story_viewing_recovery_unverified"].includes(result?.kind);
     const defeated = result?.kind === "defeat_verified";
     const canEnter = defeated || result?.kind === "resume_verified";
     questRecoveryPanel.hidden = !storageBusy && !interruptedWrite && !pendingCleanup && !pendingRewardScene && !pendingRewardReceipt && !invalidReward &&
-      !verificationFailed && !canEnter && !["corrupt", "unsupported", "missing", "invalid_published_data"].includes(result?.kind);
+      !verificationFailed && !storyRecovery && !canEnter && !["corrupt", "unsupported", "missing", "invalid_published_data"].includes(result?.kind);
     questRecoveryTitle.textContent = pendingRewardScene || pendingRewardReceipt || invalidReward ? "クエスト報酬" : pendingCleanup ? "受取済み報酬の後処理"
       : interruptedWrite ? "Quest の保存を復旧"
+      : storyRecovery ? "ストーリーの保存データ"
       : defeated ? "クエスト失敗"
       : canEnter ? "Quest の保存データ" : "Quest の再開データを利用できません";
     const cannotPay = cannotPayContinue(result);
     questRecoveryRetry.hidden = (canEnter && !cannotPay) || result?.resultDownloadInvalid === true;
-    questRecoveryRetry.textContent = interruptedWrite ? "復旧を再試行"
+    questRecoveryRetry.textContent = storyRecovery ? "保存状態の復旧画面を開く"
+      : interruptedWrite ? "復旧を再試行"
       : pendingRewardScene && result.retryScene === "result_quest" ? "結果画面を再取得して表示"
         : result?.kind === "invalid_published_data" ? "修正版を確認"
         : result?.kind === "missing" ? "ゲームデータを再ダウンロード" : "再試行";
@@ -70,7 +73,11 @@ export function createQuestRecoveryUI(runtime, {
     questRecoveryDelete.textContent = defeated ? "撤退" : canEnter ? "再開しない" : "保存データを削除";
     questRecoveryStatus.textContent = "";
     if (!questRecoveryPanel.hidden) {
-      if (storageBusy) {
+      if (storyRecovery) {
+        questRecoveryStatus.textContent = result.kind === "story_viewing_pending"
+          ? (result.completed ? "閲覧完了後の出撃準備が残っています。" : "途中のストーリー閲覧が保存されています。")
+          : "ストーリーの保存状態を確認できませんでした。";
+      } else if (storageBusy) {
         questRecoveryStatus.textContent = "ほかのタブでクエストを実行しています。その操作が終わってから再試行してください。";
       } else if (invalidReward) {
         questRecoveryStatus.textContent = userError(result.code,
@@ -132,7 +139,7 @@ export function createQuestRecoveryUI(runtime, {
 
 export function installQuestRecoveryActions(runtime, {
   current, getHomeVisit, getBattleEntry, questRecoveryStatus, questRecoveryRetry, questRecoveryDelete, questResume,
-  restoreQuest, checkGameDataRevision, showQuestRecovery, prepareGameData, enterQuest, showError, repairResultScene,
+  restoreQuest, checkGameDataRevision, showQuestRecovery, prepareGameData, enterQuest, showError, repairResultScene, openQuestStartupRecovery,
 }) {
   let questRecoveryBusy = false;
   const runQuestRecovery = async work => {
@@ -155,6 +162,11 @@ export function installQuestRecoveryActions(runtime, {
   };
   questRecoveryRetry.onclick = () => runQuestRecovery(async () => {
     const recovery = runtime.questRecovery;
+    if (["story_viewing_pending", "story_viewing_recovery_unverified"].includes(recovery?.kind)) {
+      if (openQuestStartupRecovery) await openQuestStartupRecovery();
+      else await restoreQuest();
+      return;
+    }
     if (["reward_recovery_required", "reward_receive_pending"].includes(recovery?.kind)) {
       await restoreQuest();
       return;
