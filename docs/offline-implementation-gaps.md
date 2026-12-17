@@ -32,6 +32,8 @@
 
 ## 本番データまたは受入資料で確認する事項
 
+勝利結果の現行HTML表示では報酬と参加者の累計を利用可能な横幅に応じて複数列に配置します。正式Sceneの表示枠・名称素材・画面内の収まりは実Sceneと対応端末で確認する必要があります。ストーリーの `storyTitle` 抽出は検証済み該当話HTMLとの対応が必要であり、通常Questの正式名称も選択Sceneからの引継ぎが未接続です。 [Quest画面正本](../../Specifications/design/client/quest_scene.md)
+
 クー館の鍵について、別管理GameAssets `2f9a292` の `data/item/offline_item_master.csv` に「クー館の鍵」という名称の行は確認できました。ただし[OfflineItem Master正本](../../Specifications/design/game/offline_item_master_csv.md)は開発者指定の正式な名称／用途のビルド入力（QUEST-02/03）から完全一致で解決する契約です。Client固定配布との照合および正式な用途指定が未確認のため、この行を鍵消費処理へ自動採用しません。期限観測の起動・前景復帰処理は実装済みで、鍵使用確認と残り時間を表示するScene位置は照合待ちです。
 
 グランの各Questに必要な鍵数はRustの既存階別費用関数から `quest_route_progress` の `grand_key_required` で取得できます。別管理GameAssetsのMasterに属性別と思われるグラン・キーの名称は存在しますが、属性と正式用途の結び付けはQUEST-03の入力待ちです。残高・不足数の計算、消費確定、コンティニュー費用への接続と残高・確認UIは、その正式対応とScene位置の確認後に行います。 [Quest正本](../../Specifications/specification/game/quest.md#グランの費用確定) [OfflineItem Master正本](../../Specifications/design/game/offline_item_master_csv.md)
