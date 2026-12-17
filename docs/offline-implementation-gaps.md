@@ -32,6 +32,8 @@
 
 ## 本番データまたは受入資料で確認する事項
 
+編成編集の候補選択では、既存の `ownedCharacterCard` Resolverで合成CharacterIDのカード画像を読み込み、候補を3列で表示します。正式な `unit_single` 9スライス・配置座標・Clipと、Formation候補の配置可能マス・各マス補正に対応する画像の登録名は実Sceneと素材の対応確認待ちです。 [Quest画面正本](../../Specifications/design/client/quest_scene.md#編成候補一覧パーティ管理formation切替)
+
 通常起動で出撃Controllerが登録されている場合、Quest辞書に登録されたボタンから通常のScene遷移や固定Actionへ進む経路を遮断します。専用出撃パーティ選択Sceneの実名と開始・取消操作を確認できるまで、対象ボタンは専用Scene未準備のエラーを返します。確定後に同じ辞書キーを既存 `prepareOfflineQuestSortie` の入場処理へ結線し、三つのLock取得と再検証後にSceneをpushする必要があります。 [Quest画面正本](../../Specifications/design/client/quest_scene.md)
 
 Quest選択の分類・階層切替は、Scene共通のトグル・表示切替・スクロール処理を利用します。別管理のローカルGameAssets `2f9a292` の `scene/quest_select.json` では `tab_story` が初期ONで、他の分類タブと同じ排他グループにあります。`tab_weekly` には表示イベントがありますが、`tab_story`、`tab_other_story`、`tab_event` には表示イベントがありません。部・章・話、イベント内のクー館・チャレンジ・グラン、階層内の戻る操作を結線できる正式なScene出力とQuest遷移辞書が必要です。Client固定コミットの内容はサブモジュールのGit所有者チェックで照合できませんでした。 [Quest画面正本](../../Specifications/design/client/quest_scene.md) [Quest遷移辞書](../../Specifications/design/game/quest_route_dictionary.md)

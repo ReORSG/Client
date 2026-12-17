@@ -86,6 +86,7 @@ button, .recovery-action-link { font: inherit; color: inherit; background: #3048
 #offline-quest-party select { max-inline-size: 100%; }
 #offline-quest-party [data-party-picker] { max-block-size: 80dvb; overflow-y: auto; }
 #offline-quest-party [data-party-picker-options] { display: grid; }
+#offline-quest-party [data-party-picker-options].party-character-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 #quest-battle-hud {
   position: absolute;
   inset-inline-start: calc(12px + var(--game-left, env(safe-area-inset-left)));

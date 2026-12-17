@@ -1,8 +1,10 @@
 import {boundary, fail} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {validPartyName} from "./quest-party-storage.js";
+import {portraitRect} from "../../graphics/scene-geometry.js";
 
 const NO_DRAFT_ABILITIES = [0, 0];
+const CARD_THUMBNAIL_SIZE = 40;
 
 function abilitiesFor(edit, member) {
   return edit.placementOnly ? edit.equipmentEdits.get(member.owned_instance_id) ??
@@ -29,9 +31,10 @@ function options(select, choices, selected, empty) {
 
 export class QuestPartyView {
   #edit = null;
+  #cardObserver = null;
 
   constructor(panel, storage, sources, onSaved, catalogRevision = () => null, recoveryReadOnly = () => false,
-    summarize) {
+    summarize, readCard) {
     this.panel = panel;
     this.storage = storage;
     this.sources = sources;
@@ -39,6 +42,7 @@ export class QuestPartyView {
     this.catalogRevision = catalogRevision;
     this.recoveryReadOnly = recoveryReadOnly;
     this.summarize = summarize;
+    this.readCard = readCard;
     this.summary = panel.querySelector("[data-party-summary]");
     this.slot = panel.querySelector("[data-party-slot]");
     this.name = panel.querySelector("[data-party-name]");
@@ -46,6 +50,7 @@ export class QuestPartyView {
     this.formationPicker = panel.querySelector("[data-party-formation-picker]");
     this.picker = panel.querySelector("[data-party-picker]");
     this.pickerOptions = panel.querySelector("[data-party-picker-options]");
+    this.picker.onclose = () => { if (!this.picker.open) this.#stopCardReads(); };
     this.formationPicker.onclick = () => this.#openFormations();
     this.members = panel.querySelector("[data-party-members]");
     this.status = panel.querySelector("[role=status]");
@@ -178,20 +183,66 @@ export class QuestPartyView {
     this.#renderRows();
   }
 
-  #pick(choices, apply) {
+  #stopCardReads() {
+    this.#cardObserver?.disconnect();
+    this.#cardObserver = null;
+  }
+
+  #pick(choices, apply, characterCards = false) {
     const edit = this.#edit;
     if (!edit?.collection || edit.saving || edit.conflict || this.picker.open) return;
-    this.pickerOptions.replaceChildren(...choices.map(({id, title, detail}) => {
+    this.#stopCardReads();
+    this.pickerOptions.classList?.toggle("party-character-cards", characterCards);
+    const cards = new Map();
+    this.pickerOptions.replaceChildren(...choices.map(({id, title, detail, characterId, disabled}) => {
       const button = this.pickerOptions.ownerDocument.createElement("button");
       button.type = "button";
       button.textContent = detail ? `${title} — ${detail}` : title;
+      button.disabled = Boolean(disabled);
+      if (characterId !== undefined) cards.set(button, characterId);
       button.onclick = () => {
+        this.#stopCardReads();
         this.picker.close();
         if (this.#edit === edit) apply(id);
       };
       return button;
     }));
     this.picker.showModal();
+    if (!this.readCard || !cards.size || typeof IntersectionObserver !== "function") return;
+    const observer = new IntersectionObserver(entries => {
+      for (const {target, isIntersecting} of entries) {
+        if (!isIntersecting) continue;
+        const characterId = cards.get(target);
+        observer.unobserve(target);
+        void boundary(() => this.readCard(characterId)).then(result => {
+          if (!result.ok || !result.value) return;
+          const image = result.value;
+          try {
+            if (this.#cardObserver !== observer || this.#edit !== edit || !this.picker.open ||
+                !target.isConnected || edit.revision !== this.catalogRevision()) return;
+            const canvas = target.ownerDocument.createElement("canvas");
+            const frame = target.ownerDocument.createElement("span");
+            frame.className = "owned-unit-thumbnail-frame";
+            canvas.width = canvas.height = CARD_THUMBNAIL_SIZE;
+            canvas.className = "owned-unit-thumbnail";
+            canvas.setAttribute("aria-hidden", "true");
+            const context = canvas.getContext("2d");
+            const rectangle = portraitRect(image, CARD_THUMBNAIL_SIZE);
+            if (!context || !rectangle.ok) return;
+            context.drawImage(image, ...rectangle.value);
+            frame.append(canvas);
+            target.prepend(frame);
+          } finally {
+            image.close?.();
+          }
+        }).catch(error => {
+          if (this.#cardObserver === observer && this.#edit === edit)
+            this.status.textContent = error.message;
+        });
+      }
+    }, {root:this.picker});
+    this.#cardObserver = observer;
+    for (const button of cards.keys()) observer.observe(button);
   }
 
   #openFormations() {
@@ -262,15 +313,28 @@ export class QuestPartyView {
         return select;
       };
       if (available) {
-        const character = field(member ? "キャラクターを置換" : "キャラクターを追加");
-        options(character, characters.map(item => [item.owned_instance_id ?? item.character_id, item.label]), null,
-          {value:"",label:"配置なし"});
-        character.onchange = () => {
-          const chosen = characters.find(item =>
-            (item.owned_instance_id ?? item.character_id) === Number(character.value));
-          if (chosen) this.#apply({type:"add", position:positionNo, character:chosen.character_id,
-            instance:chosen.owned_instance_id});
-        };
+        if (this.#edit.collection && this.readCard) {
+          const pick = document.createElement("button");
+          pick.type = "button";
+          pick.textContent = member ? "キャラクターを置換" : "キャラクターを追加";
+          pick.onclick = () => this.#pick([
+            {id:null,title:"解除",disabled:!member},
+            ...characters.map(character => ({id:character, title:character.label ?? `Character ID ${character.character_id}`,
+              characterId:character.character_id})),
+          ], chosen => chosen === null ? this.#apply({type:"remove", position:positionNo}) :
+            this.#apply({type:"add", position:positionNo, character:chosen.character_id, instance:chosen.owned_instance_id}), true);
+          row.append(pick);
+        } else {
+          const character = field(member ? "キャラクターを置換" : "キャラクターを追加");
+          options(character, characters.map(item => [item.owned_instance_id ?? item.character_id, item.label]), null,
+            {value:"",label:"配置なし"});
+          character.onchange = () => {
+            const chosen = characters.find(item =>
+              (item.owned_instance_id ?? item.character_id) === Number(character.value));
+            if (chosen) this.#apply({type:"add", position:positionNo, character:chosen.character_id,
+              instance:chosen.owned_instance_id});
+          };
+        }
       }
       if (!member) return row;
       const actor = characters.find(item => item.character_id === member.character_id &&
@@ -396,6 +460,7 @@ export class QuestPartyView {
   }
 
   close() {
+    this.#stopCardReads();
     if (this.picker.open) this.picker.close();
     this.#edit = null;
     this.panel.hidden = true;
