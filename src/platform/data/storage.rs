@@ -1,6 +1,14 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn local_operation_session(method: &str, input: &str) -> String {
+    let result = crate::serialization::json::parse_value(input)
+        .map_err(|_| "Invalid operation session input")
+        .and_then(|args| crate::quest::operation_session::dispatch(method, &args));
+    crate::serialization::value::response(result)
+}
+
+#[wasm_bindgen]
 pub fn clear_acknowledged_story_recovery(state: &str, generation: &str) -> String {
     let result = crate::serialization::json::parse_value(state).and_then(|mut economy| {
         let generation = crate::serialization::json::parse(generation)?;

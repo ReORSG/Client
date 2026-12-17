@@ -35,6 +35,21 @@ const IMPORT_BATCHES = "asset_import_batches";
 const ASSET_REPAIR_OPERATIONS = "asset_repair_operations";
 const ASSET_VERIFICATION = "asset_verification";
 const OFFLINE_DATABASE_VERSION = 9;
+const LOCAL_OPERATION_SESSION_KEY = "local_operation_session";
+const LOCAL_SESSION_ID_BYTES = 16;
+let localOperationOwner;
+
+function operationOwner() {
+  localOperationOwner ??= Array.from(crypto.getRandomValues(new Uint8Array(LOCAL_SESSION_ID_BYTES)),
+    byte => byte.toString(16).padStart(2, "0")).join("");
+  return localOperationOwner;
+}
+
+function operationSessionPolicy(method, ...args) {
+  const result = JSON.parse(rustCore().local_operation_session(method, JSON.stringify(args)));
+  if (!result.ok) throw Object.assign(new Error(result.error), {supportCode:"LOCAL_OPERATION_SESSION_INVALID"});
+  return result.value;
+}
 
 export async function requireBuildWritesAllowed() {
   requireNormalClientStorage();
@@ -89,6 +104,62 @@ function openDatabase({existingOnly = false} = {}) {
       db.onversionchange=()=>db.close();
       resolve(db);
     };
+  });
+}
+
+// The operation record is independent of economy/deletion resets and lives in the same IDB store.
+async function operationSessionTransaction(method, expected) {
+  const write = method !== "read" && method !== "check";
+  if (write) await requireBuildWritesAllowed();
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("quest", write ? "readwrite" : "readonly");
+    const store = tx.objectStore("quest");
+    const request = store.get(LOCAL_OPERATION_SESSION_KEY);
+    const completing = method === "finishHandoff" || method === "retargetHandoff";
+    const stateRequest = completing ? store.get("state") : null;
+    const controlRequest = completing ? store.get("deletion-control") : null;
+    let readyCount = 0;
+    let answer, failure;
+    const ready = () => {
+      if (++readyCount !== (completing ? 3 : 1)) return;
+      try {
+        if (completing) {
+          const state = stateRequest.result;
+          const control = controlRequest.result === undefined ? deletionPolicy("initial") : controlRequest.result;
+          deletionPolicy("guard", control, null);
+          if (state === null || state?.initial_party_pending !== undefined || ["quest_party_edit_pending", "quest_entry_pending",
+            "story_defeat_decline_pending"].some(key => state?.[key] != null))
+            throw new Error("未完了の保存処理を復旧してから操作権を引き継いでください。");
+        }
+        const record = request.result === undefined ? operationSessionPolicy("initial") : request.result;
+        answer = operationSessionPolicy(method, record, operationOwner(), Date.now(), expected ?? null);
+        if (write) store.put(answer, LOCAL_OPERATION_SESSION_KEY);
+      } catch (error) {
+        failure = error;
+        tx.abort();
+      }
+    };
+    request.onsuccess = ready;
+    if (completing) stateRequest.onsuccess = controlRequest.onsuccess = ready;
+    tx.oncomplete = () => { db.close(); resolve(answer); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("操作セッションの保存が中断されました。")); };
+  });
+}
+
+export function localOperationSession(method, expected = null) {
+  if (!["read", "check", "activity", "acquireIdle", "beginHandoff"].includes(method))
+    throw new Error("操作セッションの操作が不正です。");
+  return operationSessionTransaction(method, expected);
+}
+
+// The caller must stop old requests and settle existing recovery records before confirming ownership.
+export function completeLocalOperationHandoff(expected, verifyRecovery) {
+  return withLocks([QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_LOCK, ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    if (await verifyRecovery() !== true) throw new Error("以前の操作の安全な停止を確認できません。");
+    const draining = expected.handoff_target_id === operationOwner() ? expected
+      : await operationSessionTransaction("retargetHandoff", expected);
+    return operationSessionTransaction("finishHandoff", draining);
   });
 }
 // IDB callbacks must schedule all reads and writes without awaiting OPFS.
@@ -191,18 +262,23 @@ export async function offlineTransaction(change,write=false,{
   existingOnly = false, questEntryRecovery = false, initialOwnershipRecovery = false,
   storyDefeatDeclineRecovery = false,
   questPartyEditRecovery = false,
+  operationSessionGeneration = null, operationActivity = false,
 } = {}) {
   if (write && existingOnly) throw new Error("Read-only verification cannot write saved data");
+  if (operationActivity && (!write || operationSessionGeneration === null))
+    throw new Error("操作セッションの更新条件が不正です。");
   if (write) await requireBuildWritesAllowed();
   const db=await openDatabase({existingOnly});
   return new Promise((resolve,reject)=>{
     const tx=db.transaction("quest",write?"readwrite":"readonly"),store=tx.objectStore("quest");
     const stateRequest=store.get("state"),controlRequest=store.get("deletion-control"),
       economyRequest=store.get("economy-initialized");
+    const sessionRequest = operationSessionGeneration === null ? null : store.get(LOCAL_OPERATION_SESSION_KEY);
     let count=0,answer,error,changed=false;
     const ready=()=>{
-      if(++count!==3)return;
+      if(++count !== (sessionRequest ? 4 : 3))return;
       try{
+        if (sessionRequest) operationSessionPolicy("check", sessionRequest.result, operationOwner(), Date.now(), operationSessionGeneration);
         if(controlRequest.result===null)throw new Error("削除管理情報が破損しています。");
         if(stateRequest.result===null)throw new Error("経済正本が破損しています。");
         if (stateRequest.result?.initial_party_pending !== undefined && !initialOwnershipRecovery)
@@ -224,11 +300,16 @@ export async function offlineTransaction(change,write=false,{
           if(changedState)store.put(result.state,"state");
           if(changedControl)store.put(result.control,"deletion-control");
           if(result.economyInitialized===true)store.put(true,"economy-initialized");
+          if (operationActivity) {
+            const observed = operationSessionPolicy("activity", sessionRequest.result, operationOwner(), Date.now(), operationSessionGeneration);
+            store.put(observed, LOCAL_OPERATION_SESSION_KEY);
+          }
           changed=changedState||changedControl;
         }
       }catch(failure){error=failure;tx.abort();}
     };
     stateRequest.onsuccess=ready;controlRequest.onsuccess=ready;economyRequest.onsuccess=ready;
+    if (sessionRequest) sessionRequest.onsuccess = ready;
     tx.oncomplete=()=>{
       db.close();
       resolve(answer);
