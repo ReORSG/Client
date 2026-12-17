@@ -13,5 +13,7 @@ export async function presentQuestSkill(skill, {prepareEffect, scheduleHits, fin
     const scheduled = scheduleHits(skill, effect?.hitMovements ?? prepared.value);
     if (!scheduled.ok) return scheduled;
   }
-  return finish(skill, {effectMissing:prepared.effectMissing === true, effect});
+  if (!current()) return fail("Questの演出先が更新されました。");
+  const finished = await finish(skill, {effectMissing:prepared.effectMissing === true, effect, current});
+  return current() ? finished : fail("Questの演出先が更新されました。");
 }

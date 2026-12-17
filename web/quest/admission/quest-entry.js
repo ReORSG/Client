@@ -35,11 +35,12 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
       if (!installed) resources?.dispose();
     }
   };
-  async function prepareField(wave, current) {
+  async function prepareField(wave, current = () => true) {
     const target = currentScene();
-    if (target?.scene !== scene) return fail("クエストの画面が更新されました。");
-    const prepared = await mount(wave.quest_id(), wave, current);
-    if (prepared.ok && currentScene() !== target) return fail("クエストの画面が更新されました。");
+    const active = () => current() && target?.scene === scene && currentScene() === target;
+    if (!active()) return fail("クエストの画面が更新されました。");
+    const prepared = await mount(wave.quest_id(), wave, active);
+    if (prepared.ok && !active()) return fail("クエストの画面が更新されました。");
     return prepared;
   }
   const prepare = async (session, canEnter, onFailure, continueTransition, admission) => {
@@ -84,10 +85,14 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
         };
       },
       async restart(next, fieldPrepared = false, current = () => true) {
-        const field = fieldPrepared ? ok(null) : await prepareField(next, current);
+        const target = currentScene();
+        const active = () => current() && target?.scene === scene && currentScene() === target;
+        if (!active()) return fail("次の Wave の準備要求が失効しました。");
+        const field = fieldPrepared ? ok(null) : await prepareField(next, active);
         if (!field.ok) return field;
-        if (!current()) return fail("次の Wave の準備要求が失効しました。");
-        return display.restart ? display.restart(next) : field;
+        if (!active()) return fail("次の Wave の準備要求が失効しました。");
+        const restarted = display.restart ? await display.restart(next, active) : field;
+        return active() ? restarted : fail("次の Wave の準備要求が失効しました。");
       },
     });
   };
