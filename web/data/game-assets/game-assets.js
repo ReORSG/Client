@@ -87,11 +87,16 @@ export class GameAssets {
     const core = this.#core;
     const marker = this.#published;
     if (!marker) return fail("検証済みのQuestデータがありません。");
+    let weekday;
     const read = await boundary(() => offlineTransaction((state, control) => {
       deletionPolicy("guard", control, null);
-      return {answer:JSON.parse(core.quest_route_progress(JSON.stringify(state ?? null), questWeekday()))};
+      weekday = questWeekday();
+      return {answer:JSON.parse(core.quest_route_progress(JSON.stringify(state ?? null), weekday))};
     }, false, {existingOnly:true}));
     if (core !== this.#core || marker !== this.#published) return fail("Questデータが変更されました。");
+    if (read.ok && read.value.ok && weekday !== questWeekday())
+      return {...fail("クエスト選択の確認中に曜日が変わりました。もう一度開いてください。"),
+        code:"QUEST_DAILY_UNAVAILABLE"};
     return read.ok ? read.value : read;
   }
   validateQuestPartyChanges(previous, text, economy) {
