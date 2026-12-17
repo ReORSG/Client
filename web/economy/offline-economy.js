@@ -305,6 +305,7 @@ export async function clearAcknowledgedStoryRecovery({storageLocked = false} = {
 }
 
 let kuuObservationStart;
+const SECONDS_PER_MINUTE = 60;
 
 function readKuuClocks() {
   const wall = Date.now();
@@ -313,6 +314,18 @@ function readKuuClocks() {
   // Estimated epoch time = wall time at the first observation + monotonic time since that observation.
   const monotonic = kuuObservationStart.wall + Math.floor(elapsed - kuuObservationStart.elapsed);
   return {wall, monotonic};
+}
+
+export function readSavedKuuCountdown() {
+  return boundary(() => offlineTransaction((state, control) => {
+    deletionPolicy("guard", control, null);
+    requireSettledQuestPartyEdit(state);
+    const {wall, monotonic} = readKuuClocks();
+    const {answer:seconds} = economyOperation(state, "observeKuuAccess", wall, monotonic);
+    const minutes = Math.floor(seconds / SECONDS_PER_MINUTE);
+    const remainder = seconds % SECONDS_PER_MINUTE;
+    return {answer:[minutes, remainder].map(value => String(value).padStart(2, "0")).join(":")};
+  }, false, {existingOnly:true}));
 }
 
 export function observeSavedKuuAccess() {
