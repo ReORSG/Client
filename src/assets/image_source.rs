@@ -1,3 +1,4 @@
+use scene_logic::asset::{AssetPath, ImageSource, PathUse};
 use serde_json::{Value, json};
 
 pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
@@ -36,16 +37,15 @@ pub(crate) fn validate_plist_sprite_source(source: &Value) -> Result<(), &'stati
     if source.as_object().is_none_or(|object| {
         object.len() != fields.len() || fields.iter().any(|field| !object.contains_key(*field))
     }) || source["type"] != "plist_sprite"
-        || source["plist"]
-            .as_str()
-            .and_then(|path| {
-                scene_logic::asset::AssetPath::new(path, scene_logic::asset::PathUse::Runtime).ok()
-            })
-            .is_none()
-        || source["sprite"].as_str().is_none_or(str::is_empty)
     {
         return Err("Invalid plist source");
     }
+    let path = source["plist"]
+        .as_str()
+        .and_then(|path| AssetPath::new(path, PathUse::Runtime).ok())
+        .ok_or("Invalid plist source")?;
+    let sprite = source["sprite"].as_str().ok_or("Invalid plist source")?;
+    ImageSource::plist(path, sprite, None).map_err(|_| "Invalid plist source")?;
     Ok(())
 }
 

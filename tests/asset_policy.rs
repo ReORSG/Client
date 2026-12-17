@@ -84,7 +84,7 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
     );
     let title_art = json!({"file":"./assets/ui/title.png","uv":{"u0":0,"v0":0,"u1":1,"v1":1}});
     let brand = json!({"type":"plist_sprite","plist":"./assets/ui/brand.plist",
-        "sprite":"unused.png","texture":"external"});
+        "sprite":"unused.png"});
     let scene = json!({
         "version":2, "scene":"title",
         "assets":{
