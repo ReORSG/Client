@@ -1,6 +1,6 @@
 use super::Outcome;
 use crate::serialization::value::number;
-use scene_logic::animation::{DEFAULT_BLEND, blend_factors};
+use scene_logic::animation::{DEFAULT_BLEND, TimelinePolicy, blend_factors, keyframe_order};
 use scene_logic::export::{
     ArmatureError, ExportDocument, ExportDocumentError, ExportError, Kind, armature_duration,
 };
@@ -143,23 +143,21 @@ fn movement(v: &Value, bones: &[Value]) -> Outcome {
         if !names.insert(id) {
             return Err("Duplicate animation reference");
         }
-        let mut frames = list(&t["frame_data"])?
+        let frames = list(&t["frame_data"])?
             .iter()
             .map(frame)
             .collect::<Result<Vec<_>, _>>()?;
-        frames.sort_by(|a, b| {
-            a["fi"]
-                .as_f64()
-                .unwrap_or_default()
-                .total_cmp(&b["fi"].as_f64().unwrap_or_default())
-        });
-        if frames.windows(2).any(|w| w[0]["fi"] == w[1]["fi"]) {
-            return Err("Duplicate animation reference");
+        let times = frames
+            .iter()
+            .map(|frame| number(&frame["fi"]).ok_or("Invalid animation number"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let order = keyframe_order(&times, TimelinePolicy::Strict)
+            .map_err(|_| "Duplicate animation reference")?;
+        if let Some(&last) = order.last() {
+            latest = latest.max(times[last]);
         }
-        for f in &frames {
-            latest = latest.max(f["fi"].as_f64().unwrap_or_default());
-        }
-        timelines.push(json!([id,{"name":id,"frames":frames}]));
+        let ordered: Vec<_> = order.into_iter().map(|index| &frames[index]).collect();
+        timelines.push(json!([id,{"name":id,"frames":ordered}]));
     }
     let source_duration = num(v.get("dr"), 0.0)?;
     let duration = armature_duration(source_duration, latest).ok_or("Invalid movement duration")?;
