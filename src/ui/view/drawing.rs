@@ -109,6 +109,45 @@ impl View {
             .map(Value::Array)
     }
 
+    pub(super) fn frame_nodes(&self, resources: &Value, pressed: &Value) -> Outcome {
+        let resources = resources
+            .as_object()
+            .ok_or("Invalid Scene frame resources")?;
+        if resources
+            .keys()
+            .any(|reference| !self.models.contains_key(reference))
+        {
+            return Err("Unknown Scene model");
+        }
+        let mut nodes = Vec::with_capacity(resources.len());
+        for reference in &self.order {
+            let Some(resource) = resources.get(reference) else {
+                continue;
+            };
+            if let Some(parts) = resource.get("parts") {
+                nodes.push(json!({"reference":reference,
+                    "parts":self.scroll_nodes(reference, &resource["matrix"], parts)?}));
+                continue;
+            }
+            let display = self.sprite_node(reference, pressed, &resource["matrix"])?;
+            let key = &display["sprite"]["key"];
+            let available = resource["states"]
+                .as_array()
+                .ok_or("Invalid Scene sprite states")?;
+            if !available.contains(key) {
+                continue;
+            }
+            let kind = self.models[reference]["kind"].as_str();
+            nodes.push(
+                json!({"reference":reference,"key":key,"node":display["node"],
+                "button":matches!(kind, Some("button" | "toggle button")),
+                "interactive":display["sprite"]["interactive"] == true && resource["ready"] == true,
+                "hitKey":(kind == Some("button")).then_some(IDLE)}),
+            );
+        }
+        Ok(json!(nodes))
+    }
+
     pub(super) fn scroll_nodes(&self, reference: &str, parent: &Value, nodes: &Value) -> Outcome {
         let parent = Affine(read_matrix(parent)?);
         nodes

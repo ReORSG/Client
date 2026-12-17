@@ -1,13 +1,13 @@
 export function buildSceneNodes(view, state, visible, pressedReference, pendingEffects) {
   const nodes = [];
   let running = false;
-  const sprites = [];
+  const resources = new Map();
+  const animations = new Map();
   let animationNow;
   for (const model of state.order) {
     if (!visible.get(model.ref)) continue;
     if (!model.pending) view.load(state, model);
     if (model.animation) {
-      appendSpriteNodes(view, state, sprites, pressedReference, nodes);
       // All animations drawn together sample the shared clock at the same instant.
       animationNow ??= performance.now();
       const time = view.logic(state, "animationTime", model.ref, animationNow);
@@ -18,31 +18,30 @@ export function buildSceneNodes(view, state, visible, pressedReference, pendingE
       const evaluated = model.animation.evaluate(time.seconds);
       running ||= !evaluated.finished;
       if (evaluated.nodes.length) {
-        const scrolled = view.logic(state, "scrollNodes", model.ref, model.matrix,
-          evaluated.nodes.map(({matrix, clip}) => ({matrix, clip})));
-        for (const [index, part] of evaluated.nodes.entries()) {
-          nodes.push({...part, ref:model.ref, ...scrolled[index]});
-        }
+        animations.set(model.ref, evaluated.nodes);
+        resources.set(model.ref, {matrix:model.matrix,
+          parts:evaluated.nodes.map(({matrix, clip}) => ({matrix, clip}))});
       }
       continue;
     }
-    if (model.states.size) sprites.push(model);
+    if (model.states.size) resources.set(model.ref, {matrix:model.matrix,
+      states:[...model.states.keys()], ready:state.ready.has(model.ref)});
   }
-  appendSpriteNodes(view, state, sprites, pressedReference, nodes);
+  if (!resources.size) return {nodes, running};
+  const frame = view.logic(state, "frameNodes", Object.fromEntries(resources), pressedReference);
+  for (const entry of frame) {
+    const {reference:ref} = entry;
+    if (entry.parts) {
+      const parts = animations.get(ref);
+      for (const [index, geometry] of entry.parts.entries()) {
+        nodes.push({...parts[index], ref, ...geometry});
+      }
+      continue;
+    }
+    const model = state.models.get(ref);
+    nodes.push({...model.states.get(entry.key), ...entry.node, ref,
+      hitGeometry:model.states.get(entry.hitKey)?.geometry,
+      button:entry.button, interactive:entry.interactive});
+  }
   return {nodes, running};
-}
-
-function appendSpriteNodes(view, state, models, pressedReference, nodes) {
-  if (!models.length) return;
-  const displays = view.logic(state, "spriteNodes", models.map(model => [model.ref, model.matrix]), pressedReference);
-  for (const [index, model] of models.entries()) {
-    const {sprite:display, node:geometry} = displays[index];
-    const sprite = model.states.get(display.key);
-    if (!sprite) continue;
-    const hitGeometry = model.kind === "button" ? model.states.get("idle")?.geometry : undefined;
-    nodes.push({...sprite, ...geometry, hitGeometry, ref:model.ref,
-      button:model.kind === "button" || model.kind === "toggle button",
-      interactive:display.interactive && state.ready.has(model.ref)});
-  }
-  models.length = 0;
 }

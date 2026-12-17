@@ -138,6 +138,7 @@ impl View {
             "sprite" => self.sprite(reference, &a[1]),
             "spriteNode" => self.sprite_node(reference, &a[1], &a[2]),
             "spriteNodes" => self.sprite_nodes(&a[0], &a[1]),
+            "frameNodes" => self.frame_nodes(&a[0], &a[1]),
             "effectReference" => Ok(self
                 .effect_reference(reference)
                 .map_or(Value::Null, |effect| json!(effect.as_str()))),

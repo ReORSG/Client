@@ -56,6 +56,23 @@ fn exclusive_toggles_and_scroll_events_are_atomic() {
     let snapshot = state.call("snapshot", &json!([])).unwrap();
     assert_eq!(snapshot["groups"][0][1]["x"], json!(7.0));
     assert_eq!(snapshot["groups"][0][1]["y"], 0);
+    let frame = state
+        .call(
+            "frameNodes",
+            &json!([{
+        "ui.button.close":{"matrix":[1,0,0,1,0,0],"states":["on push"],"ready":true},
+        "ui.toggle button.b":{"matrix":[1,0,0,1,0,0],"states":["on"],"ready":false},
+        "ui.toggle button.a":{"matrix":[1,0,0,1,0,0],"states":["off"],"ready":true}
+    },"ui.button.close"]),
+        )
+        .unwrap();
+    assert_eq!(frame[0]["reference"], "ui.toggle button.a");
+    assert_eq!(frame[0]["node"]["matrix"][4], -7.0);
+    assert_eq!(frame[1]["reference"], "ui.toggle button.b");
+    assert_eq!(frame[1]["interactive"], false);
+    assert_eq!(frame[2]["reference"], "ui.button.close");
+    assert_eq!(frame[2]["key"], "on push");
+    assert_eq!(frame[2]["hitKey"], "idle");
     let first = json!({"matrix":[1,0,0,1,12.5,3],"clip":null});
     let second = json!({"matrix":[1,0,0,1,-0.25,5]});
     let parent = json!([2, 0, 0, 3, 10, 4]);
