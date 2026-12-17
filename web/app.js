@@ -58,6 +58,7 @@ const retry = document.querySelector("#retry");
 const recovery = document.querySelector("#recovery");
 const recoveryDescription = document.querySelector("#recovery-description");
 const openSettings = document.querySelector("#open-settings");
+const resumeAudio = document.querySelector("#resume-audio");
 const assetSettings = document.querySelector("#asset-settings");
 let questStartSettings;
 const assetSettingsStatus = document.querySelector("#asset-settings-status");
@@ -178,6 +179,7 @@ function stopActiveRuntime() {
   activeView = null;
   activeAudio?.destroy();
   activeAudio = null;
+  resumeAudio.hidden = true;
 }
 
 function requestInitialOwnership(gameAssets, current, onCommitted) {
@@ -337,7 +339,12 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   signal.throwIfAborted();
   const sceneSetup = await prepareSceneRuntime(wasm, distribution.value, {
     signal,
-    onAudio: audio => { activeAudio = audio; },
+    onAudio: audio => {
+      activeAudio = audio;
+      if (audio) audio.onPermissionChange = pending => {
+        if (activeAudio === audio) resumeAudio.hidden = !pending;
+      };
+    },
     onView: view => { activeView = view; },
   });
   signal.throwIfAborted();
@@ -680,6 +687,12 @@ const settingsPanel = installSettingsPanel({
   assetSettings, openSettings, recovery, redownload,
   readState:() => ({runtime:activeRuntime, view:activeView, audio:activeAudio, starting, questStartSettings}),
   loadDictionarySettings:() => assetSettingsUI.load(),
+});
+resumeAudio.addEventListener("click", async () => {
+  const audio = activeAudio;
+  if (!audio) return;
+  try { await audio.unlock(); }
+  catch (error) { if (activeAudio === audio) audio.onError(error.message, "AUDIO_PLAYBACK_FAILED"); }
 });
 function settingsBusy() {
   return settingsPanel.busy ||

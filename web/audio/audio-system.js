@@ -33,7 +33,9 @@ export class AudioSystem {
     if (!this.#foreground) return Promise.resolve();
     if(!this.context)this.context=new AudioContext();
     return this.context.resume().then(() => {
-      if (!this.#foreground || this.context.state !== "running" || !this.pendingBgm) return;
+      if (!this.#foreground || this.context.state !== "running") return;
+      this.onPermissionChange?.(false);
+      if (!this.pendingBgm) return;
       const {resource, prepared, isCurrent} = this.pendingBgm;
       this.pendingBgm = null;
       this.#policy("clearPending");
@@ -128,6 +130,7 @@ export class AudioSystem {
       if (decision.pending) this.pendingBgm = {resource, prepared, isCurrent};
     }
     if (decision.permission_pending) {
+      this.onPermissionChange?.(true);
       if (!decision.pending) prepared?.dispose();
       return {ok:false,error:"permission_pending",state:"permission_pending"};
     }
