@@ -198,7 +198,7 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
     if (!opened.ok) return opened;
     const selectionScene = runtime.active;
     if (!valid() || !selectionScene || selectionScene === origin) return invalidSortie();
-    const session = sortieSession({runtime, valid, checkRoute, selectionScene, ids, storage, startQuest,
+    const session = sortieSession({runtime, valid, checkRoute, selectionScene, ids, selectedPartyId, storage, startQuest,
       questId, catalog, generation, revisions, current, returnSortieHome, openQuestStartupRecovery, onClosed});
     retained = true;
     return ok(session);
@@ -210,7 +210,7 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
 const SORTIE_RETURN_INVALID = new Set(["SCENE_RETURN_FRAME_MISSING", "SCENE_RETURN_FRAME_EXPIRED",
   "QUEST_PARTY_NOT_CONFIGURED", "QUEST_PARTY_INVALID", "QUEST_ROUTE_DICTIONARY_UNAVAILABLE", "QUEST_SORTIE_CHANGED"]);
 
-function sortieSession({runtime, valid, checkRoute, selectionScene, ids, storage, startQuest, questId, catalog, generation, revisions,
+function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selectedPartyId, storage, startQuest, questId, catalog, generation, revisions,
   current, returnSortieHome, openQuestStartupRecovery, onClosed}) {
   let starting = null;
   let cancelling = null;
@@ -222,7 +222,17 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, storage
   const close = () => { closed = true; onClosed(); };
   const releaseStorage = () => releasing ??= storage.release().then(() => { close(); return ok(null); })
     .finally(() => { releasing = null; });
-  return {
+  const session = {
+    get selectedPartyId() { return selectedPartyId; },
+    selectParty(partyId) {
+      if (closed || starting || cancelling || releasing || homeOffered || expiredAdmission || !valid() ||
+          runtime.active !== selectionScene || !ids.has(partyId)) return invalidSortie();
+      selectedPartyId = partyId;
+      return ok(selectedPartyId);
+    },
+    startSelected(continueTransition) {
+      return session.start(selectedPartyId, continueTransition);
+    },
     async start(partyId, continueTransition) {
       if (closed || starting || cancelling || releasing || homeOffered || !valid() || runtime.active !== selectionScene || !ids.has(partyId))
         return invalidSortie();
@@ -263,7 +273,7 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, storage
           return {...returned, canReturnHome:true};
         }
         if (returned.ok && returned.value != null) {
-          if (runtime.active === selectionScene) return invalidSortie();
+          if (runtime.active?.scene !== "quest_select") return invalidSortie();
           await releaseStorage();
         }
         return returned;
@@ -314,4 +324,5 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, storage
       return releaseStorage();
     },
   };
+  return session;
 }
