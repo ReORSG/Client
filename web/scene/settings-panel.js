@@ -113,7 +113,7 @@ export function installSettingsPanel({assetSettings, openSettings, recovery, red
   }
 
   function showSettings() {
-    const {runtime, view, starting, questStartSettings} = readState();
+    const {runtime, view, audio, starting, questStartSettings} = readState();
     const title = runtime?.active?.scene === "title";
     if (starting || assetSettings.open || runtime?.loading || (!title && recovery.hidden)) return;
     view?.cancelPointer();
@@ -137,21 +137,28 @@ export function installSettingsPanel({assetSettings, openSettings, recovery, red
         channel.postMessage({changed:true});
         channel.close();
       });
-      cacheClearUI = new LocalDeletionUI(deletion, {cacheOnly:true, onComplete:() => location.reload()});
+      cacheClearUI = new LocalDeletionUI(deletion, {cacheOnly:true, onOpen:() => {
+        if (audioSettings?.busy) return false;
+        audioSettings?.discardDraft();
+      }, onComplete:() => location.reload()});
     }
     if (cacheClearUI) cacheClearUI.button.hidden = !questStartSettings;
     assetSettings.showModal();
     void storySettings.load(title);
     void loadSaleLockRank(title);
-    if (!title && canSaveAudio) {
-      void loadAudio(null, audioForm);
+    if (canSaveAudio) {
+      void loadAudio(title ? audio : null, audioForm);
     }
     void loadDictionarySettings();
   }
 
   openSettings.addEventListener("click", showSettings);
   document.querySelector("#recovery-open-settings").addEventListener("click", showSettings);
-  document.querySelector("#settings-credits").addEventListener("click", () => document.querySelector("#credits").showModal());
+  document.querySelector("#settings-credits").addEventListener("click", () => {
+    if (audioSettings?.busy) return;
+    audioSettings?.discardDraft();
+    document.querySelector("#credits").showModal();
+  });
   assetSettings.addEventListener("cancel", event => event.preventDefault());
   return {
     loadAudio,

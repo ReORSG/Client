@@ -8,7 +8,7 @@ import {installQuestForeground} from "./battle/quest-foreground.js";
 import {installDisplayModelSettings} from "./display-settings/display-model-settings-ui.js";
 import {installLocalDataUI} from "../data/local-deletion/local-data-ui.js";
 
-export function installLocalControllers(runtime, view, audio, showError, {openSettings, assetSettings, repairResultScene}) {
+export function installLocalControllers(runtime, view, audio, showError, {openSettings, assetSettings, repairResultScene, beforeSettingsManagement}) {
   const displaySettings = installDisplayModelSettings(document.querySelector("#display-model-settings"), {
     gameAssets:() => runtime.gameAssets,
     assets:view.assets,
@@ -20,6 +20,7 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
     event=>runtime.questEvents.dispatchEvent(new CustomEvent(event.kind,{detail:event})),
     (detail,code)=>showError(detail,audioErrorMessages[code]??"クエストの音声を再生できませんでした。",code??"QUEST_VOICE_FAILED"));
   const localDataUI = installLocalDataUI(view, {
+    beforeOpen:beforeSettingsManagement,
     stopVoice: () => runtime.questVoice.stop(),
     itemBalances: state => runtime.gameAssets.itemBalances(state),
     prepareOwnershipReset: (state, placement, resetOwnership) => resetOwnership

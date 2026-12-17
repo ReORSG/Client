@@ -399,6 +399,10 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     decodeScene(wasm, bytes, name, {fatal:true}));
   const localControllers = installLocalControllers(runtime, view, audio, showError, {
     openSettings, assetSettings, repairResultScene,
+    beforeSettingsManagement:() => {
+      if (settingsBusy()) return false;
+      settingsPanel.discardAudioDraft();
+    },
   });
   const {deletionUI} = localControllers;
   pendingDispose = runtime.disposeLocalControllers;
@@ -689,6 +693,7 @@ document.querySelector("#return-title").addEventListener("click", () => {
 });
 document.querySelector("#settings-distribution-repair").addEventListener("click", () => {
   if (starting || settingsBusy()) return;
+  settingsPanel.discardAudioDraft();
   assetSettings.close();
   void initialize(true);
 });

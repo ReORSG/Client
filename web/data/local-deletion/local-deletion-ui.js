@@ -44,8 +44,8 @@ export class LocalDeletionUI {
     this.status=element("p");this.status.setAttribute("role","status");this.dialog.append(this.status);
   }
   async open() {
-    if(this.dialog.open)return;
-    this.changed=false;this.onOpen();this.page("データ削除");this.dialog.showModal();
+    if(this.dialog.open || this.onOpen() === false)return;
+    this.changed=false;this.page("データ削除");this.dialog.showModal();
     await this.run(async()=>{
       const {control}=await this.service.status();
       if(control.pending){this.recovery(control.pending);return;}
