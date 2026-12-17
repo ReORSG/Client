@@ -67,6 +67,36 @@ export function setOwnedSaleLocks(selections, locked, revision, current) {
   });
 }
 
+export function ownedSale(selections, revision, expectedQuote, current, prepare) {
+  return withLocks([QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_LOCK, ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    if (await hasActiveQuestCheckpoint()) throw new Error("クエストの保存を先に復旧してください。");
+    const placement = await readSavedQuestPlacementText();
+    if (!placement.ok || !placement.value) throw new Error("確定編成を確認できません。");
+    const {state, generation} = await offlineTransaction((state, control) => {
+      const generation = deletionPolicy("guard", control, null);
+      return {answer:{state, generation}};
+    }, false, {existingOnly:true});
+    await requireSynchronizedInventory(state);
+    const calculate = await prepare(placement.value, selections);
+    const check = latest => {
+      if (!current() || latest.inventory_revision !== revision) throw new Error("所持状態または画面が変更されました。");
+      const result = calculate(latest);
+      result.quote.generation = generation;
+      return result;
+    };
+    if (expectedQuote === null) return ok(check(state).quote);
+    const committed = await offlineTransaction((latest, control) => {
+      deletionPolicy("guard", control, generation);
+      const result = check(latest);
+      if (JSON.stringify(result.quote) !== JSON.stringify(expectedQuote)) throw new Error("売却の確認内容が変更されました。");
+      return {state:result.state, answer:result};
+    }, true);
+    const synced = await boundary(() => synchronizeInventory(committed.state.owned_characters, null));
+    if (!synced.ok) return {...synced, kind:"recovery_required"};
+    return ok(committed.quote);
+  });
+}
+
 export function readAutoSaleLockRank() {
   return offlineTransaction(state => ({answer:economyOperation(state, "autoSaleLockRank").answer}),
     false, {existingOnly:true});

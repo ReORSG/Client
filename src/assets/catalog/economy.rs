@@ -4,6 +4,21 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 impl Catalog {
+    pub fn prepare_owned_sale(
+        &self,
+        state: &Value,
+        placement: &str,
+        selections: &Value,
+        ranks: &Value,
+    ) -> Result<Value, String> {
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Validated masters are unavailable")?;
+        let placement = crate::quest::party_storage::SavedPlacementCollection::parse(placement)?;
+        crate::quest::storage::prepare_owned_sale(state, &placement, selections, ranks, sources)
+    }
+
     pub fn owned_list(&self, state: &Value, options: &Value) -> Result<Value, String> {
         let mut rows = self.sort_owned(state, options, false)?;
         if options["include_sale_locks"] == true {

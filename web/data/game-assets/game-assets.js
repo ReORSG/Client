@@ -5,7 +5,7 @@ import {boundary, fail, ok, assetPolicy, opfsDirectory} from "../../shared/io.js
 import {corruptData} from "../distribution/distribution-errors.js";
 import {deletionPolicy, guardedWrite, generation, offlineTransaction} from "../storage/offline-store.js";
 import {checkStoryQuestProgress, checkStoryViewingProgress, questWeekday} from "../../quest/storage/quest-storage.js";
-import {persistInitialOwnership, readOfflineHomeProgress} from "../../economy/offline-economy.js";
+import {ownedSale, persistInitialOwnership, readOfflineHomeProgress} from "../../economy/offline-economy.js";
 import {quoteCatalogDraw, saveCatalogDraw} from "../../economy/gacha-session.js";
 import {DisplayModelSessions} from "../../quest/display-settings/display-model-sessions.js";
 import {recoverManagedRevision} from "../managed-assets/managed-asset-publication.js";
@@ -141,6 +141,22 @@ export class GameAssets {
     const economy = JSON.stringify(state ?? null);
     const read = order => JSON.parse(this.#core.owned_list(economy, JSON.stringify(order)));
     return this.#orderedCharacters(options, sceneAssets, read, records => records);
+  }
+  ownedSale(selections, revision, quote, current) {
+    const core = this.#core;
+    const marker = this.#published;
+    return ownedSale(selections, revision, quote, current, async (placement, selected) => {
+      const ranks = await readCharacterRarities(this.#characterAssets, selected.map(row => row.character_id),
+        {storageLocked:true, propagateDictionaryReadFailure:true});
+      const rankText = JSON.stringify(Object.fromEntries(ranks));
+      const selectionText = JSON.stringify(selected);
+      return state => {
+        if (core !== this.#core || marker !== this.#published) throw new Error("ゲームデータが変更されました。");
+        const result = JSON.parse(core.prepare_owned_sale(JSON.stringify(state), placement, selectionText, rankText));
+        if (!result.ok) throw new Error(result.error);
+        return result.value;
+      };
+    });
   }
   async #orderedCharacters(options, sceneAssets, read, records, collections) {
     if (options.sort === "rarity") {

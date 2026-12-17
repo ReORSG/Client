@@ -31,6 +31,8 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     readOwnedList,
     readNames:() => runtime.gameAssets.characterChoices(),
     current:() => current() && scene === "unit_list",
+    sell:(...args) => runtime.gameAssets.ownedSale(...args),
+    refresh:repair => refreshOfflineEconomy(null, !repair),
   });
   const listOptions = readOwnedList ? installUnitListOptions(document.getElementById("offline-unit-order"), async (options, stillCurrent) => {
     const visit = sceneVisit;

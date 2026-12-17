@@ -345,6 +345,21 @@ impl GameAssetsCore {
             self.0.owned_list(&state, &options)
         })())
     }
+    pub fn prepare_owned_sale(
+        &self,
+        economy: &str,
+        placement: &str,
+        selections: &str,
+        ranks: &str,
+    ) -> String {
+        crate::platform::response((|| {
+            let state = crate::serialization::json::parse(economy)?;
+            let selections = crate::serialization::json::parse(selections)?;
+            let ranks = crate::serialization::json::parse(ranks)?;
+            self.0
+                .prepare_owned_sale(&state, placement, &selections, &ranks)
+        })())
+    }
     pub fn owned_detail(
         &self,
         economy: &str,
