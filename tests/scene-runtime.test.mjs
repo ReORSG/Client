@@ -632,6 +632,36 @@ test("cancelled battle Scene preparation releases decoded button images without 
   assert.equal(model.error, undefined);
 });
 
+test("independent button reads start together and release an image arriving after failure", async () => {
+  const started = [];
+  const released = [];
+  let rejectIdle, resolvePressed;
+  const bitmap = {width:16,height:16,close(){ released.push("closed"); }};
+  const state = {ready:new Set()};
+  const model = {kind:"button", ref:"ui.button.begin", data:{state:{
+    idle:{file:"./assets/ui/idle.png", uv:{}},
+    "on push":{file:"./assets/ui/push.png", uv:{}},
+  }}};
+  const load = loadSceneModel({renderer:{release:image => released.push(image),
+    prepareImages:() => assert.fail("Failed button uploaded")}}, state, model, {
+    image(source) {
+      started.push(source.file);
+      return new Promise((resolve, reject) => {
+        if (source.file.endsWith("idle.png")) rejectIdle = reject;
+        else resolvePressed = resolve;
+      });
+    },
+  });
+  assert.deepEqual(started, ["./assets/ui/idle.png", "./assets/ui/push.png"]);
+  rejectIdle(new Error("Missing idle image"));
+  await load;
+  assert.equal(model.loadFailure.path, "./assets/ui/idle.png");
+  assert.equal(state.ready.size, 0);
+  resolvePressed(bitmap);
+  await Promise.resolve();
+  assert.deepEqual(released,[bitmap,"closed"]);
+});
+
 test("offline startup reconciles an interrupted activation only after OPFS readback", async t => {
   const sha256 = value => createHash("sha256").update(value).digest("hex");
   const bodies = {
@@ -1793,6 +1823,21 @@ test("concurrent Scene file reads start in shared plan order", async () => {
   } finally {
     for (const binding of bindings) binding.finish();
   }
+  started.length = 0;
+  assets.image = async ({file}, options) => {
+    await assets.file(file, options);
+    return {file,width:16,height:16,close(){}};
+  };
+  const state = {ready:new Set(), images:new Set()};
+  const model = {kind:"button", ref:"ui.button.order", data:{state:{
+    idle:{file:"./assets/images/optional.png",uv:{u0:0,v0:0,u1:1,v1:1}},
+    "on push":{file:"./assets/images/required.png",uv:{u0:0,v0:0,u1:1,v1:1}},
+  }}};
+  await loadSceneModel({renderer:{prepareImages(){},release(){}}}, state, model, assets, schedule);
+  assert.equal(state.ready.has(model.ref), true);
+  assert.deepEqual(started, ["required.png", "optional.png"]);
+  assert.equal(model.states.get("idle").image.file, "./assets/images/optional.png");
+  assert.equal(model.states.get("on push").image.file, "./assets/images/required.png");
 });
 
 test("Voice lookup uses the same validated dictionary as permitted asset paths", async () => {

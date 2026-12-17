@@ -3,10 +3,12 @@ import {imageStateSources} from "./scene-image-source.js";
 
 export async function loadSceneModel(view, state, model, assets, schedule) {
   const images = [];
+  const decoded = new Set();
   const sprites = new Map();
   let animation;
   let path = model.data.file;
   let committed = false;
+  let accepting = true;
   const reads = assets.trackAssetReads?.(state.signal, schedule, model.ref);
   model.assetReads = reads;
   const signal = reads?.signal ?? state.signal;
@@ -20,33 +22,35 @@ export async function loadSceneModel(view, state, model, assets, schedule) {
       state.animations.add(animation);
       model.animation = animation;
     } else {
-      for (const [key, parts] of imageStateSources(model)) {
-        const surfaces = [];
-        for (const source of parts) {
-          path = source.source?.plist ?? source.file;
+      const read = async source => {
+        if (cancelled()) return {};
+        try {
           const image = await assets.image(source, {signal});
+          if (!accepting || cancelled()) {
+            releaseImage(view.renderer, image);
+            return {};
+          }
+          decoded.add(image);
+          return {image};
+        } catch (error) {
+          return {failed:true, error};
+        }
+      };
+      // Independent state/part reads become runnable together. Geometry and
+      // diagnostics still consume their results in authored order.
+      const states = imageStateSources(model).map(([key, parts]) => [key, parts, parts.map(read)]);
+      for (const [key, parts, pending] of states) {
+        const surfaces = [];
+        for (const [index, source] of parts.entries()) {
+          path = source.source?.plist ?? source.file;
+          const result = await pending[index];
+          if (cancelled()) return;
+          if (result.failed) throw result.error;
+          const image = result.image;
           images.push(image);
           surfaces.push(image);
-          if (cancelled()) return;
         }
-        const [source] = parts;
-        const [image] = surfaces;
-        if (parts.length > 1) {
-          const {width,height,layers} = buttonGeometry(surfaces.map((surface, index) => ({
-            width:surface.width, height:surface.height, uv:parts[index].uv,
-          })), model.data.repeat_width, source.edge_layout);
-          sprites.set(key, {geometry:{width,height}, surfaces, layers:layers.map(([index, patch]) => ({
-            image:surfaces[index], geometry:{width,height, patches:[patch]},
-          }))});
-          continue;
-        }
-        let geometry;
-        switch (model.kind) {
-          case "background": geometry = backgroundGeometry(image); break;
-          case "window": geometry = windowGeometry(image, model.data); break;
-          default: geometry = imageGeometry(image, source);
-        }
-        sprites.set(key, {image, geometry});
+        sprites.set(key, spriteState(model, parts, surfaces));
       }
       view.renderer.prepareImages(images);
       for (const image of images) state.images.add(image);
@@ -62,17 +66,15 @@ export async function loadSceneModel(view, state, model, assets, schedule) {
       view.onError(model.ref + ": " + model.error, "SCENE_ASSET_LOAD_FAILED",
         {...model.loadFailure, reference:model.ref, scene:state.scene.scene});
   } finally {
-    reads?.finish();
+    accepting = false;
     if (!committed) {
-      for (const image of images) {
-        view.renderer.release(image);
-        image.close?.();
-      }
+      reads?.cancel();
+      for (const image of decoded) releaseImage(view.renderer, image);
       if (animation) {
         for (const image of animation.images) view.renderer.release(image);
         animation.dispose();
       }
-    }
+    } else reads?.finish();
   }
   if (view.current === state && !state.disposed) {
     try {
@@ -82,6 +84,31 @@ export async function loadSceneModel(view, state, model, assets, schedule) {
         {exception, path, reference:model.ref, scene:state.scene.scene});
     }
   }
+}
+
+function spriteState(model, parts, surfaces) {
+  const [source] = parts;
+  const [image] = surfaces;
+  if (parts.length > 1) {
+    const {width,height,layers} = buttonGeometry(surfaces.map((surface, index) => ({
+      width:surface.width, height:surface.height, uv:parts[index].uv,
+    })), model.data.repeat_width, source.edge_layout);
+    return {geometry:{width,height}, surfaces, layers:layers.map(([index, patch]) => ({
+      image:surfaces[index], geometry:{width,height, patches:[patch]},
+    }))};
+  }
+  let geometry;
+  switch (model.kind) {
+    case "background": geometry = backgroundGeometry(image); break;
+    case "window": geometry = windowGeometry(image, model.data); break;
+    default: geometry = imageGeometry(image, source);
+  }
+  return {image, geometry};
+}
+
+function releaseImage(renderer, image) {
+  try { renderer.release(image); }
+  finally { image.close?.(); }
 }
 
 export function invalidateSceneModel(state, model, renderer) {
