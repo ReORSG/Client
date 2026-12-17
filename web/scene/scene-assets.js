@@ -268,7 +268,7 @@ export class SceneAssets {
           signal?.throwIfAborted();
           return start();
         };
-        return reads?.schedule ? reads.schedule(file, checked, reads.binding) : checked();
+        return reads?.schedule ? reads.schedule(requested, checked, reads.binding) : checked();
       };
       if (this.#readBuildAsset) {
         const asset = await read(() => this.#readBuildAsset("assets/" + path));

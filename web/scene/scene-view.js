@@ -358,9 +358,15 @@ export class SceneView {
     this.#preparations.delete(state);
     if(state.disposed)return;
     state.disposed=true;state.core.free();
-    state.preparedBgm?.dispose();
-    disposeSceneVisuals(state, this.renderer);
-    disposeSceneAudio(state);
+    try {
+      state.preparedBgm?.dispose();
+      disposeSceneVisuals(state, this.renderer);
+      disposeSceneAudio(state);
+    } finally {
+      state.fileReadQueue?.dispose?.();
+      for (const queue of state.toggleReadQueues ?? []) queue.dispose();
+      state.toggleReadQueues?.clear();
+    }
   }
   applyEvents(events, reference) {
     const state=this.current;if(!state)return fail("No active Scene");
@@ -387,15 +393,20 @@ export class SceneView {
     const current = () => this.current === state && !state.disposed && !this.loading && activationCurrent();
     if (!state?.models.has(ref) || !current() || this.toggleBusy) return fail("Toggle unavailable");
     this.toggleBusy=true;
+    let schedule;
+    const pendingLoads = [];
     try{
       const plan = this.command(state,"togglePlan",ref,state.scene);
       if (!plan.ok) return plan;
       const {required, declaredFiles} = plan.value;
-      const schedule = sceneFileReadQueue(declaredFiles, new Set(required));
+      schedule = sceneFileReadQueue(declaredFiles, new Set(required));
+      state.toggleReadQueues ??= new Set();
+      state.toggleReadQueues.add(schedule);
       const loads = required.map(reference => {
         const child = state.models.get(reference);
         const pending = child ? this.load(state, child, {retry:true, schedule})
           : prepareSceneAudio(state, reference, {retry:true, schedule});
+        pendingLoads.push(pending);
         return {reference, child, pending};
       });
       for (const {reference, child, pending} of loads) {
@@ -422,7 +433,16 @@ export class SceneView {
           reference,path,scene:state.scene.scene};
       }
       this.sync(state);this.cancelPointer();this.refresh();return changed;
-    }finally{this.toggleBusy=false;}
+    }finally{
+      if (schedule) {
+        // Other required resources may still finish after a failed activation.
+        void Promise.allSettled(pendingLoads).then(() => {
+          state.toggleReadQueues.delete(schedule);
+          schedule.dispose();
+        });
+      }
+      this.toggleBusy=false;
+    }
   }
   scroll(group,x,y) {
     if(!this.current)return fail("Invalid scroll request");

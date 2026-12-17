@@ -1795,7 +1795,7 @@ test("shared Scene file reads track completion and cancellation per binding", as
   assert.equal(await (await current).text(), "current revision");
 });
 
-test("concurrent Scene file reads start in shared plan order", async () => {
+test("concurrent Scene file reads start in shared plan order", async t => {
   const assets = new SceneAssets({localAssetSource:true});
   assets.readFile = async () => new Blob([JSON.stringify({
     "optional.png":{path:"images/optional.png", paths:{}},
@@ -1809,15 +1809,17 @@ test("concurrent Scene file reads start in shared plan order", async () => {
     return new Blob(["fixture"]);
   };
   const schedule = sceneFileReadQueue([
-    {path:"images/required.png", required:true}, {path:"images/optional.png", required:false},
+    {path:"images/Required.PNG", required:false}, {path:"images/optional.png", required:false},
+    {path:"images/required.png", required:true},
   ], new Set(["animation.critical"]));
+  t.after(() => schedule.dispose());
   const bindings = [assets.trackAssetReads(undefined, schedule),
     assets.trackAssetReads(undefined, schedule, "animation.critical")];
   try {
     await Promise.all([
       assets.file("./assets/images/optional.png", {signal:bindings[0].signal}),
       assets.file("./assets/images/texture.png", {signal:bindings[1].signal}),
-      assets.file("./assets/images/required.png", {signal:bindings[1].signal}),
+      assets.file("./assets/images/required.png", {signal:bindings[0].signal}),
     ]);
     assert.deepEqual(started, ["required.png", "texture.png", "optional.png"]);
   } finally {
@@ -1838,6 +1840,10 @@ test("concurrent Scene file reads start in shared plan order", async () => {
   assert.deepEqual(started, ["required.png", "optional.png"]);
   assert.equal(model.states.get("idle").image.file, "./assets/images/optional.png");
   assert.equal(model.states.get("on push").image.file, "./assets/images/required.png");
+  const queued = schedule("images/required.png", () => assert.fail("Disposed read started"));
+  schedule.dispose();
+  await assert.rejects(queued, {name:"AbortError"});
+  await assert.rejects(schedule("images/required.png", () => assert.fail("Disposed read started")), {name:"AbortError"});
 });
 
 test("Voice lookup uses the same validated dictionary as permitted asset paths", async () => {
