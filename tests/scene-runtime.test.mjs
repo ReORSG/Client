@@ -3911,6 +3911,7 @@ test("startup recovery stays available when storage initialization is unavailabl
   storyForm.reset = () => { storyForm.querySelector("input").checked = false; };
   storyForm.querySelector("input").parentElement = element("#offline-story-settings label");
   element("#asset-settings").querySelector = selector => element(selector);
+  element("#scene-asset-import").querySelector = selector => element(selector);
   try {
     for(const [name,value] of Object.entries({window:{isSecureContext:false},navigator:{},
       document:{querySelector:element,addEventListener(){},removeEventListener(){}},location:{reload(){reloads++;}}}))
