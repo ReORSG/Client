@@ -1,14 +1,14 @@
 use super::Outcome;
 use crate::serialization::value::number;
 use scene_logic::drawing::{
-    DrawPatch as ScenePatch, Placement, Rect as SceneRect, Surface, frontmost_hit_path,
+    ContentBounds, DrawPatch as ScenePatch, Placement, Rect as SceneRect, Surface,
+    frontmost_hit_path,
 };
 use scene_logic::geometry::{Affine, Viewport};
-use scene_logic::scroll::{ScrollViewport, unique_scroll_target};
+use scene_logic::scroll::{ScrollViewport, last_scroll_target, wheel_delta};
 use scene_logic::uv::UvRect;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 struct Rect {
@@ -280,38 +280,61 @@ fn wheel(a: &Value) -> Outcome {
     {
         return Ok(Value::Null);
     }
-    let mut viewports = BTreeMap::new();
-    let mut visible = BTreeMap::new();
-    let mut groups = BTreeMap::new();
+    let mut groups = Vec::new();
     for entry in a[6].as_array().ok_or("Invalid scroll groups")? {
         let name = entry[0].as_str().ok_or("Invalid scroll group")?;
         if a[7][name] != true {
             continue;
         }
         let g = &entry[1];
-        // Return both deltas to the caller. The view enforces enabled axes when applying them.
         let group = ScrollViewport::new(
             [n(&g["px"])?, n(&g["py"])?],
             [n(&g["width"])?, n(&g["height"])?],
-            [true; 2],
+            [g["scroll_x"] == true, g["scroll_y"] == true],
         )
         .ok_or("Invalid scroll group")?;
-        if viewports.insert(name, group).is_some() {
-            return Ok(Value::Null);
-        }
-        visible.insert(name, true);
-        groups.insert(name, g);
+        groups.push(((name, g, group), group));
     }
-    let Some(name) = unique_scroll_target(viewport, point, &viewports, &visible) else {
+    let Some((name, g, group)) = last_scroll_target(viewport, point, groups.iter().copied()) else {
         return Ok(Value::Null);
     };
-    let group = viewports[name];
-    let g = groups[name];
     let current = group
         .position([n(&g["x"])?, n(&g["y"])?])
         .ok_or("Invalid scroll offset")?;
+    let Some(delta) = wheel_delta(
+        group.axes,
+        [n(&a[4])?, n(&a[5])?],
+        parse(&a[8])?,
+        a[9] == true,
+    ) else {
+        return Ok(Value::Null);
+    };
+    let mut content = ContentBounds::default();
+    for node in a[10].as_array().ok_or("Invalid scroll content")? {
+        if node[0] != name {
+            continue;
+        }
+        let mut matrix = Affine(parse(&node[1])?);
+        // Undo the current scroll translation to measure original content bounds.
+        let [x, y] = current.offset();
+        matrix.0[4] += x;
+        matrix.0[5] -= y;
+        let size: [f64; 2] = parse(&node[2])?;
+        // Sprite geometry is centered on its local origin.
+        let rect = SceneRect {
+            origin: size.map(|extent| -extent / 2.0),
+            size,
+        };
+        content
+            .include_transformed(rect, matrix)
+            .map_err(|_| "Invalid scroll content")?;
+    }
     let [x, y] = group
-        .wheel(current, viewport, [n(&a[4])?, n(&a[5])?])
+        .move_offset(
+            current,
+            delta,
+            content.rect().map_err(|_| "Invalid scroll content")?,
+        )
         .ok_or("Invalid scroll offset")?
         .offset();
     Ok(json!({"name":name,"x":x,"y":y}))

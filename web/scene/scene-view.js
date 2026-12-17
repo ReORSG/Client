@@ -164,7 +164,8 @@ export class SceneView {
       if (state.models.has(ref)) Object.assign(state.models.get(ref), model);
       else state.models.set(ref, {...model,states:new Map()});
     }
-    state.groups = new Map(snapshot.groups);
+    const groups = new Map(snapshot.groups);
+    state.groups = new Map(Object.keys(state.scene.scroll_groups ?? {}).map(name => [name, groups.get(name)]));
     state.overrides = new Map(Object.entries(snapshot.overrides));
     state.order = snapshot.order.map(ref => state.models.get(ref));
   }

@@ -148,17 +148,32 @@ export class SceneInput {
   wheel(event) {
     const view = this.view;
     if (view.loading || !view.current || view.current.scene?.scene === "loading" ||
-        !view.renderer.view || event.deltaMode !== 0 ||
+        !view.renderer.view ||
         view.renderer.pointerLayoutCurrent() === false) return;
     const viewport = view.renderer.view;
     const origin = view.renderer.pointerOrigin();
     if (!origin) return;
+    const state = view.current;
+    const models = state.order.filter(model => model.group && model.states.size);
+    const displays = view.logic(state, "spriteNodes", models.map(model => [model.ref, model.matrix]), null);
+    const content = models.flatMap((model, index) => {
+      const {sprite, node} = displays[index];
+      const geometry = model.states.get(sprite.key)?.geometry;
+      return geometry ? [[model.group, node.matrix, [geometry.width, geometry.height]]] : [];
+    });
+    for (const node of view.renderer.nodes) {
+      const model = state.models.get(node.ref);
+      if (model?.group && model.animation && node.geometry) {
+        content.push([model.group, node.matrix, [node.geometry.width, node.geometry.height]]);
+      }
+    }
     const target = renderGeometry("wheel", viewport, origin,
       event.clientX,event.clientY,event.deltaX,event.deltaY,
-      [...view.current.groups],Object.fromEntries(view.current.groupVisibility));
+      [...state.groups],Object.fromEntries(state.groupVisibility),event.deltaMode,event.shiftKey,content);
     if (!target) return;
-    view.scroll(target.name, target.x, target.y);
     event.preventDefault();
+    const group = state.groups.get(target.name);
+    if (group.x !== target.x || group.y !== target.y) view.scroll(target.name, target.x, target.y);
   }
 
   cancel() {
