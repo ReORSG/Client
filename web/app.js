@@ -385,6 +385,9 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     if (name !== "quest_select") return ready;
     const routes = runtime.gameAssets.questRoutes();
     if (!routes.ok) return {...routes, code:"QUEST_ROUTE_DICTIONARY_UNAVAILABLE"};
+    const progress = await runtime.gameAssets.questRouteProgress();
+    signal?.throwIfAborted();
+    if (!progress.ok) return progress;
     const saved = await (runtime.readSortieReturnPlacement?.() ?? runtime.questParty.readPlacementAvailability());
     signal?.throwIfAborted();
     if (!saved.ok) return saved;
