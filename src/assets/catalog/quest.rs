@@ -208,12 +208,16 @@ impl Catalog {
                     .map(|number| number.prior_attribute_stage().is_none_or(|previous| {
                         previous.quest_id().is_some_and(|id| flags.contains_key(&format!("{id}.json")))
                     }));
+                let grand_key_required = number
+                    .filter(|number| number.kind == NormalQuestKind::GrandEscalier)
+                    .and_then(|number| u8::try_from(number.number).ok())
+                    .and_then(crate::quest::categories::grand_key_cost);
                 (
                     key.clone(),
                     json!({"quest_id":quest_id,"cleared":cleared,"definition_verified":definition_verified,
                 "first_reward_received_icon":received_icon,"first_rewards_available":first_rewards_available,
                 "clear_rewards":rewards,"weekday_available":weekday_available,"stage_unlocked":stage_unlocked,
-                "story_quest_unlocked":story_quest_unlocked}),
+                "story_quest_unlocked":story_quest_unlocked,"grand_key_required":grand_key_required}),
                 )
             })
             .collect();
