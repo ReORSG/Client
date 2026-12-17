@@ -1,5 +1,6 @@
 use super::Outcome;
 use crate::serialization::value::number;
+use scene_logic::animation::{DEFAULT_BLEND, blend_factors};
 use scene_logic::export::{
     ArmatureError, ExportDocument, ExportDocumentError, ExportError, Kind, armature_duration,
 };
@@ -70,24 +71,23 @@ fn frame(v: &Value) -> Outcome {
         color.push(n);
     }
     f["color"] = json!(color);
-    for (k, max) in [
-        ("dI", None),
-        ("bd_src", Some(776.0)),
-        ("bd_dst", Some(775.0)),
-    ] {
-        if let Some(value) = v.get(k) {
-            let n = num(Some(value), 0.0)?;
-            if n.fract() != 0.0 {
-                return Err("Invalid animation index or blend factor");
-            }
-            if let Some(max) = max
-                && n != 0.0
-                && n != 1.0
-                && !(768.0..=max).contains(&n)
-            {
-                return Err("Unsupported blend factor");
-            }
-            f[k] = json!(n);
+    if let Some(value) = v.get("dI") {
+        let index = num(Some(value), 0.0)?;
+        if index.fract() != 0.0 {
+            return Err("Invalid animation index or blend factor");
+        }
+        f["dI"] = json!(index);
+    }
+    let source = num(v.get("bd_src"), f64::from(DEFAULT_BLEND[0]))?;
+    let destination = num(v.get("bd_dst"), f64::from(DEFAULT_BLEND[1]))?;
+    if source.fract() != 0.0 || destination.fract() != 0.0 {
+        return Err("Invalid animation index or blend factor");
+    }
+    let blend = blend_factors(source, destination).ok_or("Unsupported blend factor")?;
+    // Preserve optional field presence in the normalized wire model.
+    for (key, factor) in ["bd_src", "bd_dst"].into_iter().zip(blend) {
+        if v.get(key).is_some() {
+            f[key] = json!(f64::from(factor));
         }
     }
     Ok(f)

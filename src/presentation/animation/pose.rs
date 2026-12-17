@@ -1,8 +1,8 @@
 use super::{active_key, n, transform};
 use crate::presentation::Outcome;
 use scene_logic::animation::{
-    ARMATURE_FPS, Bone, DrawProperties, Keyframe, Timeline, Transform, pose_at as shared_pose,
-    sample_frame,
+    ARMATURE_FPS, Bone, DEFAULT_BLEND, DrawProperties, Keyframe, Timeline, Transform,
+    blend_factors, pose_at as shared_pose, sample_frame,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -28,13 +28,17 @@ fn sampled_frame(value: &Value) -> Result<Keyframe, &'static str> {
             *channel = n(&channels[index])?;
         }
     }
-    let blend = |key, default| {
-        let factor = value.get(key).map(n).transpose()?.unwrap_or(default);
-        if factor.fract() != 0.0 || !(0.0..=f64::from(u16::MAX)).contains(&factor) {
-            return Err("Invalid armature blend factor");
-        }
-        Ok(factor as u16)
-    };
+    let source = value
+        .get("bd_src")
+        .map(n)
+        .transpose()?
+        .unwrap_or(f64::from(DEFAULT_BLEND[0]));
+    let destination = value
+        .get("bd_dst")
+        .map(n)
+        .transpose()?
+        .unwrap_or(f64::from(DEFAULT_BLEND[1]));
+    let blend = blend_factors(source, destination).ok_or("Invalid armature blend factor")?;
     Ok(Keyframe {
         frame: n(&value["fi"])?,
         transform: transform(value)?,
@@ -46,7 +50,7 @@ fn sampled_frame(value: &Value) -> Result<Keyframe, &'static str> {
         tween: None,
         draw: DrawProperties {
             z: value.get("z").map(n).transpose()?.unwrap_or(0.0),
-            blend: [blend("bd_src", 770.0)?, blend("bd_dst", 771.0)?],
+            blend,
         },
     })
 }

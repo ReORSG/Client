@@ -403,6 +403,17 @@ test("Rust parsing rejects cycles and duplicate frames before publication", () =
   assert.throws(() => parse(cyclic), /Cyclic/);
   const duplicate = fixture(); duplicate.animation_data[0].mov_data[0].mov_bone_data[0].frame_data[1].fi = 0;
   assert.throws(() => parse(duplicate), /Duplicate/);
+  const blended = fixture();
+  const frame = blended.animation_data[0].mov_data[0].mov_bone_data[0].frame_data[0];
+  frame.bd_src = 776;
+  frame.bd_dst = 0;
+  const body = parse(blended).armatures.get("body");
+  const root = pose(body, body.movements.get("walk"), 0).draw.find(entry => entry.bone.name === "root");
+  assert.deepEqual(root.blend, [776,0]);
+  frame.bd_dst = 776;
+  assert.throws(() => parse(blended), /Unsupported blend factor/);
+  frame.bd_dst = 770.5;
+  assert.throws(() => parse(blended), /Invalid animation index or blend factor/);
   assert.equal(easing(4,0.5),0.25);
   assert.equal(easing(6,0.5),0.5);
   assert.equal(easing(99,0.3),0.3);
