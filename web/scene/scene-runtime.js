@@ -428,6 +428,13 @@ export class SceneRuntime {
       ? this.#adapters.buttonData(reference)
       : scene.assets.ui.button[name];
     if (!button) return fail("unknown Scene button");
+    if (scene.scene === "quest_select" && this.prepareOfflineQuestSortie) {
+      const routes = this.gameAssets.questRoutes();
+      if (!routes.ok) return routes;
+      if (Object.hasOwn(routes.value, name)) {
+        return {...fail("出撃パーティ選択画面の接続が未準備です。"), code:"QUEST_SORTIE_SCENE_UNAVAILABLE"};
+      }
+    }
     const directDraw = scene.scene === "gacha" && this.#gachaButtons.has(name) &&
       Object.hasOwn(scene.assets.ui.button, name);
     if (directDraw && button.transition) return fail("ガチャボタンにScene遷移は設定できません。");

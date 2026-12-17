@@ -32,6 +32,8 @@
 
 ## 本番データまたは受入資料で確認する事項
 
+通常起動で出撃Controllerが登録されている場合、Quest辞書に登録されたボタンから通常のScene遷移や固定Actionへ進む経路を遮断します。専用出撃パーティ選択Sceneの実名と開始・取消操作を確認できるまで、対象ボタンは専用Scene未準備のエラーを返します。確定後に同じ辞書キーを既存 `prepareOfflineQuestSortie` の入場処理へ結線し、三つのLock取得と再検証後にSceneをpushする必要があります。 [Quest画面正本](../../Specifications/design/client/quest_scene.md)
+
 Quest選択の分類・階層切替は、Scene共通のトグル・表示切替・スクロール処理を利用します。別管理のローカルGameAssets `2f9a292` の `scene/quest_select.json` では `tab_story` が初期ONで、他の分類タブと同じ排他グループにあります。`tab_weekly` には表示イベントがありますが、`tab_story`、`tab_other_story`、`tab_event` には表示イベントがありません。部・章・話、イベント内のクー館・チャレンジ・グラン、階層内の戻る操作を結線できる正式なScene出力とQuest遷移辞書が必要です。Client固定コミットの内容はサブモジュールのGit所有者チェックで照合できませんでした。 [Quest画面正本](../../Specifications/design/client/quest_scene.md) [Quest遷移辞書](../../Specifications/design/game/quest_route_dictionary.md)
 
 同Sceneの `tab_weekly` には `qr_stage_01_icon02` とその派生登録名の画像4件がありますが、Quest遷移辞書とクリア状態・初回報酬の正式な対応は確認できません。Rustの `quest_route_progress` はクリア状態、受取済みアイコンの条件、報酬明細、取得可否を返します。表示にはQuestボタンごとの正式名称・描画位置・報酬及び未クリア／受取済みアイコンの素材と対応の確定が必要です。画像名や座標の近さで意味を推定しません。 [Quest遷移辞書](../../Specifications/design/game/quest_route_dictionary.md) [Scene Asset Manifest](../../Specifications/design/client/scene_asset_manifest.md)
