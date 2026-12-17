@@ -1694,7 +1694,8 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   const events = [];
   let weekdayAvailable = true;
   let storyUnlocked = true;
-  const storage = {recoveryState:async () => ({ok:true,value:{kind:"home"}}),
+  const saveGeneration = 11;
+  const storage = {saveGeneration,recoveryState:async () => ({ok:true,value:{kind:"home"}}),
     checkNewAdmission:async (_questId, _partyId, checkProgress) => {
       const progress = checkProgress?.({storyUnlocked});
       if (progress && !progress.ok) return progress;
@@ -1706,7 +1707,7 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   const settingsRevision = 3;
   let currentSettingsRevision = settingsRevision;
   runtime.questParty.readPlacementForSortie = async (generation, id, expected, options) => {
-    assert.equal(generation,1);
+    assert.equal(generation,saveGeneration);
     if (id === undefined) {
       assert.equal(options?.questId,options === undefined ? undefined : 9);
       events.push(options === undefined ? "return checked with held lease" : "collection checked");
