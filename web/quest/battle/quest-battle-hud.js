@@ -5,8 +5,8 @@ const statusNames = ["毒", "暗闇", "沈黙", "範囲攻撃不可", "昏睡"];
 const skillDragMargin = 24;
 const portraitPixels = 96;
 
-function renderWait(label, actor) {
-  const defeated = actor.hp <= 0;
+function renderWait(label, actor, visibleHp = actor.hp) {
+  const defeated = visibleHp <= 0;
   label.textContent = defeated ? "戦闘不能" : actor.normal_reserved ? "予約済み" : "";
   label.hidden = label.textContent === "";
 }
@@ -215,16 +215,20 @@ export class QuestBattleHud {
       }
       if (controls.portrait.hidden) this.#drawPortrait(controls.portrait, this.preparedPortrait());
       controls.attackLabel.textContent = `Character #${ally.id}`;
-      controls.attack.disabled = !acceptsInput || !ally.normal_ready;
+      const visibleHp = this.#deferredHp.get(ally.instance_id) ?? ally.hp;
+      const defeated = visibleHp <= 0;
+      controls.attack.disabled = defeated || !acceptsInput || !ally.normal_ready;
       if (controls.skill) {
-        controls.skill.hidden = !ally.skill_ready;
-        controls.skill.disabled = !acceptsInput || !ally.skill_ready;
+        controls.skill.hidden = defeated || !ally.skill_ready;
+        controls.skill.disabled = defeated || !acceptsInput || !ally.skill_ready;
         if (controls.skill.disabled) controls.cancel();
       }
-      showHp(controls.hp, ally, this.#deferredHp.get(ally.instance_id) ?? ally.hp);
+      showHp(controls.hp, ally, visibleHp);
+      controls.hp.hidden = defeated;
       controls.gauge.max = ally.skill_gauge_max || 1;
-      controls.gauge.value = ally.skill_gauge_max > 0 ? ally.skill_gauge : 0;
-      renderWait(controls.wait, ally);
+      controls.gauge.value = !defeated && ally.skill_gauge_max > 0 ? ally.skill_gauge : 0;
+      controls.gauge.hidden = defeated;
+      renderWait(controls.wait, ally, visibleHp);
     }
   }
 
