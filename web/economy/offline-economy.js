@@ -280,7 +280,7 @@ export function finishStoryQuestReturn(generation, runId, questId) {
   }));
 }
 
-export async function clearAcknowledgedStoryRecovery() {
+export async function clearAcknowledgedStoryRecovery({storageLocked = false} = {}) {
   const cleanup = (state, control) => {
     if (state === undefined || control.pending || state.quest_entry_pending != null ||
         state.story_defeat_decline_pending != null || state.quest_party_edit_pending != null) return {};
@@ -292,11 +292,13 @@ export async function clearAcknowledgedStoryRecovery() {
   };
   const result = await boundary(async () => {
     const needed = () => offlineTransaction((state, control) => ({answer:cleanup(state, control).state !== undefined}));
-    if (await needed()) await withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    const clear = async () => {
       // The checkpoint or its write journal can still be needed for Quest recovery.
       if (!await needed() || await hasActiveQuestCheckpoint()) return;
       await offlineTransaction(cleanup, true);
-    });
+    };
+    if (storageLocked) await clear();
+    else if (await needed()) await withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], clear);
   });
   // An active owner may still need its return context.
   return ["STORAGE_BUSY", "STORAGE_LOCK_UNAVAILABLE"].includes(result.code) ? ok(null) : result;

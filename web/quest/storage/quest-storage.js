@@ -3,6 +3,7 @@ import {reportError} from "../../shared/error-log.js";
 
 import {rustCore} from "../../shared/rust-core.js";
 import {assetHash} from "../../data/storage/asset-blob.js";
+import {clearAcknowledgedStoryRecovery} from "../../economy/offline-economy.js";
 
 import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, offlineTransaction, deletionPolicy, generation,
   guardedWrite} from "../../data/storage/offline-store.js";
@@ -442,18 +443,7 @@ class QuestStorage {
       });
       if (!opened.ok) return checkpointRecoveryFailure(opened, "open_checkpoint");
       if (!opened.value.ok) return opened.value;
-      if (!opened.value.value) {
-        if (includeStory) {
-          const story = await transaction(value => JSON.parse(rustCore().read_offline_story_recovery(
-            JSON.stringify(value), JSON.stringify(this.#generation))), "readonly");
-          if (!story.ok) return {...story, exception:story.exception, kind:"story_viewing_recovery_unverified"};
-          if (story.value.kind === "story") return ok({kind:"story_viewing_pending",
-            questId:story.value.quest_id, completed:story.value.completed});
-          if (story.value.kind !== "none") return {...fail("ストーリーとクエストの保存状態を再確認してください。"),
-            kind:"story_viewing_recovery_unverified"};
-        }
-        return ok({kind:"home"});
-      }
+      if (!opened.value.value) return this.#homeRecovery(includeStory);
       const {directory, handle} = opened.value.value;
       const openedFile = await boundary(() => handle.getFile());
       if (!openedFile.ok) return checkpointRecoveryFailure(openedFile, "read_checkpoint");
@@ -486,8 +476,21 @@ class QuestStorage {
       const cleanup = await boundary(() => removeCheckpointFileAndVerifyAbsent(directory, checkpointName, bytes));
       if (!cleanup.ok) return Object.assign(cleanup, {kind:"checkpoint_cleanup_pending",
         code:"QUEST_REWARD_CHECKPOINT_CLEANUP_FAILED", path:"./.cache/" + checkpointName});
-      return ok({kind:"home"});
+      return this.#homeRecovery(includeStory);
     });
+  }
+  async #homeRecovery(includeStory) {
+    if (!includeStory) return ok({kind:"home"});
+    const cleaned = await clearAcknowledgedStoryRecovery({storageLocked:true});
+    if (!cleaned.ok) return {...cleaned, exception:cleaned.exception, kind:"story_viewing_recovery_unverified"};
+    const story = await transaction(value => JSON.parse(rustCore().read_offline_story_recovery(
+      JSON.stringify(value), JSON.stringify(this.#generation))), "readonly");
+    if (!story.ok) return {...story, exception:story.exception, kind:"story_viewing_recovery_unverified"};
+    if (story.value.kind === "story") return ok({kind:"story_viewing_pending",
+      questId:story.value.quest_id, completed:story.value.completed});
+    if (story.value.kind !== "none") return {...fail("ストーリーとクエストの保存状態を再確認してください。"),
+      kind:"story_viewing_recovery_unverified"};
+    return ok({kind:"home"});
   }
   async #clearReceivedCheckpoint(state, result, recoverWrites) {
     let directory, handle;
