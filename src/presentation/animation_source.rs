@@ -257,9 +257,7 @@ fn parse_document(document: &ExportDocument) -> Outcome {
             json!({"name":armature["name"],"bone_data":bones})
         })
         .collect::<Vec<_>>();
-    let hierarchy = serde_json::to_vec(&json!({"armature_data":hierarchy}))
-        .map_err(|_| "Invalid armature skeleton")?;
-    let hierarchy = ExportDocument::parse(&hierarchy, hierarchy.len())
+    let hierarchy = ExportDocument::from_value(json!({"armature_data":hierarchy}))
         .map_err(|_| "Invalid armature skeleton")?;
     for armature in &mut armatures {
         armature["order"] = json!(bone_order(&hierarchy, name(&armature["name"])?)?);
