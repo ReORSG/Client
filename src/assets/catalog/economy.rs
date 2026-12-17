@@ -185,8 +185,12 @@ impl Catalog {
         placement: &str,
         collections: &BTreeMap<u32, String>,
     ) -> Result<crate::quest::party_storage::InitialQuestEconomy, String> {
-        let ranks = self.ownership_ranks(crate::quest::progress::OwnershipMode::Standard, collections)?;
-        let sources = self.candidate.as_ref().ok_or("Validated masters are unavailable")?;
+        let ranks =
+            self.ownership_ranks(crate::quest::progress::OwnershipMode::Standard, collections)?;
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Validated masters are unavailable")?;
         crate::quest::party_storage::prepare_placement_reset(economy, placement, sources, &ranks)
     }
 

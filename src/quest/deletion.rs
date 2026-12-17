@@ -212,7 +212,11 @@ pub fn prepare_with_ownership_reset(
         }
     }
     confirmed.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
-    if reset.is_some() && !confirmed.iter().any(|file| file["path"] == QUEST_PARTY_PATH) {
+    if reset.is_some()
+        && !confirmed
+            .iter()
+            .any(|file| file["path"] == QUEST_PARTY_PATH)
+    {
         return Err("保存済み編成の確認が必要です。");
     }
     let economic = selected.iter().any(|s| {
@@ -239,7 +243,10 @@ pub fn prepare_with_ownership_reset(
     if reset.is_some() {
         for item in &mut summary {
             match item["category"].as_str() {
-                Some("ownership") => item["after"] = json!("初期キャラクターを新規配布し、リーダーとQuest編成を初期化する"),
+                Some("ownership") => {
+                    item["after"] =
+                        json!("初期キャラクターを新規配布し、リーダーとQuest編成を初期化する")
+                }
                 Some("party") => item["after"] = json!("初期編成に戻す"),
                 _ => (),
             }
@@ -307,10 +314,7 @@ fn checked_party_reset<'a>(
         if reset["economy"] != *state {
             return Err("Quest party reset would change unrelated saved progress");
         }
-        super::party_storage::verify_placement_reset_party_journal(
-            state,
-            &reset["party_payload"],
-        )?;
+        super::party_storage::verify_placement_reset_party_journal(state, &reset["party_payload"])?;
         return Ok(Some(reset));
     }
     require_party_reset_available(state, selected)?;

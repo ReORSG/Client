@@ -338,7 +338,10 @@ struct StoryDefeatDecline {
     sha256: String,
 }
 
-pub(crate) fn prepare_story_defeat_decline(economy: &mut Value, value: &Value) -> Result<(), String> {
+pub(crate) fn prepare_story_defeat_decline(
+    economy: &mut Value,
+    value: &Value,
+) -> Result<(), String> {
     const INVALID: &str = "敗北したクエストの撤退記録を確認できません。";
     let decline = StoryDefeatDecline::deserialize(value).map_err(|_| INVALID)?;
     if !economy[STORY_DEFEAT_DECLINE].is_null()
@@ -348,16 +351,23 @@ pub(crate) fn prepare_story_defeat_decline(economy: &mut Value, value: &Value) -
         return Err(INVALID.into());
     }
     if finish_story_quest_return(
-        &mut economy.clone(), decline.generation, decline.run_id, decline.quest_id,
+        &mut economy.clone(),
+        decline.generation,
+        decline.run_id,
+        decline.quest_id,
     ) {
         economy[STORY_DEFEAT_DECLINE] = value.clone();
     }
     Ok(())
 }
 
-pub(crate) fn finish_story_defeat_decline(economy: &mut Value, generation: u64) -> Result<(), String> {
+pub(crate) fn finish_story_defeat_decline(
+    economy: &mut Value,
+    generation: u64,
+) -> Result<(), String> {
     const INVALID: &str = "敗北したクエストの撤退記録を確認できません。";
-    let decline = StoryDefeatDecline::deserialize(&economy[STORY_DEFEAT_DECLINE]).map_err(|_| INVALID)?;
+    let decline =
+        StoryDefeatDecline::deserialize(&economy[STORY_DEFEAT_DECLINE]).map_err(|_| INVALID)?;
     if decline.generation != generation
         || economy["results"][decline.run_id.to_string()]["outcome"] != "defeat"
         || !crate::assets::browser_policy::hash(&economy[STORY_DEFEAT_DECLINE]["sha256"])

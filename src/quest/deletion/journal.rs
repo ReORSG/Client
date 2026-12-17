@@ -84,7 +84,8 @@ pub fn resume_with_economy(
     if resetting_party && !paths.contains(QUEST_PARTY_PATH) {
         return Err("Missing confirmed Quest party file");
     }
-    if !resetting_party && paths.contains(QUEST_PARTY_PATH) && !completed.contains(QUEST_PARTY_PATH) {
+    if !resetting_party && paths.contains(QUEST_PARTY_PATH) && !completed.contains(QUEST_PARTY_PATH)
+    {
         super::require_party_reset_available(economy, &selected)?;
     }
     let synced = journal["inventory_synced"]

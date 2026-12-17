@@ -535,7 +535,10 @@ pub fn prepare_ownership_reset(
     if economy.get("initial_party_pending").is_some() {
         return Err("初期編成の保存を復旧してから所持を初期化してください。".into());
     }
-    if ProgressStatus::from_economy(economy)?.ownership_mode.is_none() {
+    if ProgressStatus::from_economy(economy)?
+        .ownership_mode
+        .is_none()
+    {
         return Err("Offline ownership mode is not initialized".into());
     }
     storage::economy_inventory(economy)?;
@@ -584,7 +587,9 @@ pub fn prepare_placement_reset(
     ranks: &BTreeMap<u32, u8>,
 ) -> Result<InitialQuestEconomy, String> {
     if economy.get("initial_party_pending").is_some()
-        || ProgressStatus::from_economy(economy)?.ownership_mode.is_none()
+        || ProgressStatus::from_economy(economy)?
+            .ownership_mode
+            .is_none()
     {
         return Err("初回準備の完了後に編成を初期化してください。".into());
     }
@@ -793,7 +798,8 @@ fn verify_default_party_journal(
         .as_array()
         .ok_or(INVALID_JOURNAL)?;
     if (kind == DefaultPartyJournal::OwnershipReset
-        || (kind == DefaultPartyJournal::Initial && progress.ownership_mode == Some(OwnershipMode::Standard)))
+        || (kind == DefaultPartyJournal::Initial
+            && progress.ownership_mode == Some(OwnershipMode::Standard)))
         && inventory
             .iter()
             .filter(|slot| slot["owned_instance_id"] != 0)
@@ -827,10 +833,12 @@ fn verify_default_party_journal(
         }
         previous = Some((id, position));
     }
-    if kind != DefaultPartyJournal::PlacementReset && !members.iter().any(|member| {
-        member["character_id"] == leader.character_id
-            && member["owned_instance_id"] == leader.owned_instance_id
-    }) {
+    if kind != DefaultPartyJournal::PlacementReset
+        && !members.iter().any(|member| {
+            member["character_id"] == leader.character_id
+                && member["owned_instance_id"] == leader.owned_instance_id
+        })
+    {
         return Err(INVALID_JOURNAL);
     }
     Ok(())
