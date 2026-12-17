@@ -2618,8 +2618,9 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
     assert.equal(env.records.get("state").balances[2],Number.MAX_SAFE_INTEGER);
     assert.equal((await updateQuestReward(1,true)).value.reward_receipt_acknowledged,true);
     const acknowledged = structuredClone(env.records.get("state"));
-    assert.deepEqual((await updateQuestReward(1,false)).value, acknowledged.results["1"]);
-    assert.deepEqual((await updateQuestReward(1,true)).value, acknowledged.results["1"]);
+    const displayReceipt = {...acknowledged.results["1"], episode_level_ups:[]};
+    assert.deepEqual((await updateQuestReward(1,false)).value, displayReceipt);
+    assert.deepEqual((await updateQuestReward(1,true)).value, displayReceipt);
     assert.deepEqual(env.records.get("state"), acknowledged);
     env.records.set("state", {...acknowledged, applied_runs:[]});
     assert.equal((await updateQuestReward(1,false)).ok,false);
