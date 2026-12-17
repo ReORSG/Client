@@ -41,8 +41,6 @@ async function probeSaveReader(scope, active, candidate, staged) {
   const saved = await offlineTransaction((state, control) => ({answer:{state, control}}), false, {existingOnly:true});
   const names = {
     party:"quest_party.json",
-    characterDisplay:"character_display_selections.json",
-    enemyDisplay:"enemy_display_selections.json",
   };
   await Promise.all(Object.entries(names).map(async ([key, filename]) => {
     const file = await readOpfsFileIfPresent(["settings", filename]);

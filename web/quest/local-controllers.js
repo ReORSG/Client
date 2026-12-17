@@ -5,15 +5,9 @@ import {installQuestFieldController} from "./battle/quest-field-controller.js";
 import {installQuestBattleLifecycle} from "./battle/quest-battle-lifecycle.js";
 import {QuestVoiceController} from "./battle/quest-voice.js";
 import {installQuestForeground} from "./battle/quest-foreground.js";
-import {installDisplayModelSettings} from "./display-settings/display-model-settings-ui.js";
 import {installLocalDataUI} from "../data/local-deletion/local-data-ui.js";
 
 export function installLocalControllers(runtime, view, audio, showError, {openSettings, assetSettings, repairResultScene, beforeSettingsManagement}) {
-  const displaySettings = installDisplayModelSettings(document.querySelector("#display-model-settings"), {
-    gameAssets:() => runtime.gameAssets,
-    assets:view.assets,
-    current:() => runtime.active?.scene === "title" && assetSettings.open && !runtime.loading,
-  });
   runtime.questPresentation = new QuestPresentation();
   runtime.questEvents = new EventTarget();
   runtime.questVoice = new QuestVoiceController(runtime.questPresentation,audio,view.assets,
@@ -28,7 +22,7 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
       : runtime.gameAssets.preparePlacementReset(state, placement, {storageLocked:true}),
   });
   const {deletionUI} = localDataUI;
-  runtime.localSettingsBusy = () => displaySettings.busy || deletionUI.busy;
+  runtime.localSettingsBusy = () => deletionUI.busy;
   let presentationSpeed = 1;
   const renderQuestHud = now => {
     const speed = questHud.render(runtime.gameAssets.activeQuestBattleHud(), battleLifecycle.questInputAvailable());
@@ -98,7 +92,6 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
     }
   };
   runtime.disposeLocalControllers = () => {
-    displaySettings.dispose();
     disposeForeground?.();
     if (frame !== null) cancelAnimationFrame(frame);
     runtime.questResults?.waveTransition(false);

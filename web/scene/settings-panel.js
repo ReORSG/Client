@@ -117,7 +117,6 @@ export function installSettingsPanel({assetSettings, openSettings, recovery, red
     const title = runtime?.active?.scene === "title";
     if (starting || assetSettings.open || runtime?.loading || (!title && recovery.hidden)) return;
     view?.cancelPointer();
-    document.querySelector("#display-model-settings").hidden = !title;
     const questSettings = document.querySelector("#quest-start-settings");
     questSettings.hidden = !questStartSettings;
     questSettings.open = false;

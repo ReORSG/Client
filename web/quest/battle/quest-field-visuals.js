@@ -1,7 +1,7 @@
 import {boundary, fail, ok} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
-import {readCharacterMovementModel} from "../display-settings/character-display-settings.js";
-import {readEnemyMovementModel} from "../display-settings/enemy-display-settings.js";
+import {EMPTY_CHARACTER_DISPLAY_SELECTIONS} from "../display-settings/character-display-settings.js";
+import {EMPTY_ENEMY_DISPLAY_SELECTIONS} from "../display-settings/enemy-display-settings.js";
 
 export class QuestFieldVisuals {
   #actorById = new Map();
@@ -75,11 +75,11 @@ export class QuestFieldVisuals {
     if (this.resources) return this.resources.modelFor(actor);
     if (this.#models.has(actor.instance_id)) return this.#models.get(actor.instance_id);
     const resolved = await boundary(() => {
-      if (!actor.ally) return readEnemyMovementModel(this.gameAssets, questId, actor.id, "left");
+      if (!actor.ally) return this.gameAssets.enemyMovementModel(EMPTY_ENEMY_DISPLAY_SELECTIONS, questId, actor.id, "left");
       const orientation = typeof this.allyOrientation === "function"
         ? this.allyOrientation(actor) : this.allyOrientation;
       return orientation === "left" || orientation === "right"
-        ? readCharacterMovementModel(this.gameAssets, actor.id, orientation)
+        ? this.gameAssets.characterMovementModel(EMPTY_CHARACTER_DISPLAY_SELECTIONS, actor.id, orientation)
         : ok(null);
     });
     if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");

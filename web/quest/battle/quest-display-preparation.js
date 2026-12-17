@@ -2,8 +2,8 @@ import {prepareDisplayModel} from "../../graphics/animation-assets.js";
 import {reportError} from "../../shared/error-log.js";
 import {boundary, fail, ok} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
-import {readCharacterDisplaySettings} from "../display-settings/character-display-settings.js";
-import {readEnemyDisplaySettings} from "../display-settings/enemy-display-settings.js";
+import {EMPTY_CHARACTER_DISPLAY_SELECTIONS} from "../display-settings/character-display-settings.js";
+import {EMPTY_ENEMY_DISPLAY_SELECTIONS} from "../display-settings/enemy-display-settings.js";
 
 function settingsText(result) {
   return result.ok ? JSON.stringify(result.value) : null;
@@ -36,8 +36,8 @@ function checkModel(model, inspected) {
 }
 
 export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyOrientation, current, signal, plan, registerAssetCheck,
-  describe = prepareDisplayModel, readCharacters = readCharacterDisplaySettings,
-  readEnemies = readEnemyDisplaySettings}) {
+  describe = prepareDisplayModel, readCharacters = () => JSON.parse(EMPTY_CHARACTER_DISPLAY_SELECTIONS),
+  readEnemies = () => JSON.parse(EMPTY_ENEMY_DISPLAY_SELECTIONS)}) {
   const obsolete = () => fail("クエストの表示素材準備が失効しました。");
   if (!current()) return obsolete();
   const {characters, enemies} = plan ?? JSON.parse(wave.display_resource_ids());

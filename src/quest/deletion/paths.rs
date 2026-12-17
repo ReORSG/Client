@@ -3,13 +3,11 @@ use std::collections::BTreeSet;
 
 pub(super) const QUEST_PARTY_PATH: &str = "settings/quest_party.json";
 
-const SETTINGS: [&str; 6] = [
+const SETTINGS: [&str; 4] = [
     "settings/config_cfg_override.yaml",
     "config.cnf",
     "settings/quest_start.json",
     "settings/audio_volumes.json",
-    "settings/character_display_selections.json",
-    "settings/enemy_display_selections.json",
 ];
 
 const PROTECTED_CACHE_PREFIXES: [&str; 9] = [

@@ -5,6 +5,7 @@ import {rustCore} from "../../shared/rust-core.js";
 const FILE = "enemy_display_selections.json";
 const TEMPORARY = "enemy_display_selections.pending.json";
 const EMPTY = '{"schema_version":1,"selections":[]}';
+export {EMPTY as EMPTY_ENEMY_DISPLAY_SELECTIONS};
 
 const selectionsFile = {file:FILE, temporary:TEMPORARY, empty:EMPTY, validate:checked};
 
