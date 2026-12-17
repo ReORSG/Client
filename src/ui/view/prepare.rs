@@ -204,6 +204,19 @@ impl View {
                 .into_iter()
                 .filter(|reference| plan.resources()[reference].priority() == Priority::Required)
                 .collect();
+        let mut seen_required: BTreeSet<_> = required.iter().copied().collect();
+        let required: Vec<_> = required
+            .into_iter()
+            .chain(
+                plan.resources()
+                    .iter()
+                    .filter_map(|(&reference, resource)| {
+                        (resource.priority() == Priority::Required
+                            && seen_required.insert(reference))
+                        .then_some(reference)
+                    }),
+            )
+            .collect();
         if let Some(ready) = ready {
             return report_readiness(plan, ticket, &required, ready);
         }
@@ -220,6 +233,13 @@ impl View {
             .copied()
             .chain(prefetched)
             .chain(selected_bgm)
+            .chain(
+                plan.resources()
+                    .iter()
+                    .filter_map(|(&reference, resource)| {
+                        (resource.priority() != Priority::OnDemand).then_some(reference)
+                    }),
+            )
             .filter(|reference| {
                 matches!(reference.split_once('.'), Some(("bgm" | "se", _)))
                     && (selected_bgm == Some(*reference)
@@ -309,14 +329,17 @@ impl View {
                     Kind::Background => Role::Background,
                     _ => Role::Image,
                 };
-                Ok((
-                    reference,
-                    priority,
-                    [Dependency {
-                        path: reference,
-                        role,
-                    }],
-                ))
+                let mut dependencies = vec![Dependency {
+                    path: reference,
+                    role,
+                }];
+                if let Some(effect) = self.effects.get(reference) {
+                    dependencies.push(Dependency {
+                        path: effect,
+                        role: Role::Se,
+                    });
+                }
+                Ok((reference, priority, dependencies))
             })
             .collect::<Result<_, &'static str>>()?;
         let bindings = entries
@@ -331,13 +354,66 @@ impl View {
                 )
             })
             .collect();
-        Plan::prepare(
+        let closure = Plan::prepare(
             &ticket,
             stage,
             root_critical,
             visible,
             previously_visible,
             bgm,
+            &bindings,
+        )
+        .map_err(|_| "Invalid Scene preparation binding")?;
+        if self.effects.is_empty() {
+            return Ok((closure, ticket));
+        }
+        // A shared effect inherits the strongest owner's priority. Give every
+        // scheduled binding its own readiness so an audio failure is diagnosed by SE reference.
+        let entries = closure
+            .resources()
+            .iter()
+            .map(|(&reference, resource)| {
+                let role = resource
+                    .uses
+                    .iter()
+                    .next()
+                    .ok_or("Invalid Scene preparation binding")?
+                    .role;
+                Ok((
+                    reference,
+                    resource.priority(),
+                    [Dependency {
+                        path: reference,
+                        role,
+                    }],
+                ))
+            })
+            .collect::<Result<Vec<_>, &'static str>>()?;
+        let required = entries
+            .iter()
+            .filter_map(|(reference, priority, _)| {
+                (*priority == Priority::Required).then_some(*reference)
+            })
+            .collect();
+        let bindings = entries
+            .iter()
+            .map(|(reference, priority, dependencies)| {
+                (
+                    *reference,
+                    Binding {
+                        priority: *priority,
+                        dependencies,
+                    },
+                )
+            })
+            .collect();
+        Plan::prepare(
+            &ticket,
+            Stage::Initial,
+            &required,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            None,
             &bindings,
         )
         .map(|plan| (plan, ticket))
@@ -452,6 +528,15 @@ impl View {
         }
         state.groups(document)?;
         state.validate_events(&document.assets.se)?;
+        state.effects = state
+            .models
+            .keys()
+            .filter_map(|reference| {
+                state
+                    .effect_reference(reference)
+                    .map(|effect| (reference.clone(), effect.as_str().to_owned()))
+            })
+            .collect();
         if let Some((reference, node)) = layout
             .nodes
             .iter()
@@ -474,10 +559,19 @@ impl View {
 
     fn document_critical_bindings(document: &SceneDocument) -> Outcome {
         let layout = document.layout().map_err(layout_error)?;
-        Self::prepare_document(document, &layout)?;
-        let bindings = document
+        let state = Self::prepare_document(document, &layout)?;
+        let mut seen = BTreeSet::new();
+        let references = document
             .critical
             .iter()
+            .chain(
+                document
+                    .critical
+                    .iter()
+                    .filter_map(|reference| state.effects.get(reference)),
+            )
+            .filter(|reference| seen.insert(reference.as_str()));
+        let bindings = references
             .map(|reference| {
                 let key = AssetRef::parse(reference).ok_or("Invalid Scene critical reference")?;
                 let kind = key.parts().0;

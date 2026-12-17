@@ -317,6 +317,61 @@ fn scene_load_plan_keeps_prefetch_separate_from_first_display_requirements() {
 }
 
 #[test]
+fn attached_effects_inherit_scene_and_toggle_binding_priorities() {
+    let mut definition = scene();
+    let art = json!({"file":"./assets/toggle.png","uv":{"u0":0,"v0":0,"u1":1,"v1":1}});
+    for (name, effect) in [("a", "tap"), ("b", "optional")] {
+        definition["assets"]["ui"]["toggle button"][name]["state"] = json!({"off":art,"on":art});
+        definition["assets"]["ui"]["toggle button"][name]["se"] = json!(effect);
+    }
+    for name in ["tap", "optional", "hidden"] {
+        definition["assets"]["se"][name] = json!({"file":format!("./assets/{name}.hca")});
+    }
+    definition["critical"] = json!(["ui.toggle button.a"]);
+    definition["prefetch"] = json!(["ui.toggle button.b"]);
+    definition["assets"]["ui"]["toggle button"]["b"]["events"] = json!([
+        {"type":"show","asset":{"group":"button","name":"child","layer":2,"critical":true,"prefetch":false,
+            "data":{"px":0,"py":0,"sx":1,"sy":1,"rotate":0,"se":"hidden","state":{"idle":art,"on push":art}}}}
+    ]);
+    let mut state = View::default();
+    state.call("initialize", &json!([definition])).unwrap();
+    let plan = state
+        .call("loadPlan", &json!([definition, null, false, false]))
+        .unwrap();
+    assert_eq!(plan["required"], json!(["ui.toggle button.a", "se.tap"]));
+    assert_eq!(plan["audio"], json!(["se.tap", "se.optional"]));
+    let bindings = View::critical_bindings(&definition).unwrap();
+    assert_eq!(bindings[1]["ref"], "se.tap");
+    assert_eq!(bindings[1]["sources"], json!([{"file":"./assets/tap.hca"}]));
+    let toggle = "ui.toggle button.b";
+    assert_eq!(
+        state.call("togglePlan", &json!([toggle])).unwrap(),
+        json!(["se.hidden", "ui.button.child"])
+    );
+    assert_eq!(
+        state
+            .call("toggle", &json!([toggle, [["ui.button.child", []]]]))
+            .unwrap()["missing"],
+        "se.hidden"
+    );
+    assert_eq!(
+        state
+            .call(
+                "toggle",
+                &json!([
+                    toggle,
+                    [
+                        ["ui.button.child", []],
+                        ["se.hidden", ["./assets/hidden.hca"]]
+                    ]
+                ])
+            )
+            .unwrap(),
+        true
+    );
+}
+
+#[test]
 fn animation_clock_starts_at_first_visible_evaluation() {
     let mut state = View::default();
     state.call("initialize", &json!([scene()])).unwrap();

@@ -4,7 +4,7 @@ import {buildSceneNodes} from "./scene-drawing.js";
 import {playSceneVideo} from "./scene-video.js";
 import {fail, ok} from "../shared/io.js";
 import {sceneFileReadQueue} from "./assets/file-read-queue.js";
-import {activateSceneAudio, disposeSceneAudio, invalidateSceneAudio, playSceneAudio, prepareSceneAudio,
+import {activateSceneAudio, disposeSceneAudio, invalidateSceneAudio, invalidateSceneAudioReference, playSceneAudio, prepareSceneAudio,
   prepareSceneBgm, switchSceneBgm} from "./scene-audio.js";
 import {disposeSceneVisuals, invalidateSceneModel, loadSceneModel} from "./scene-resources.js";
 export {confirmCriticalSceneFiles} from "./startup/critical-assets.js";
@@ -394,13 +394,22 @@ export class SceneView {
       const schedule = sceneFileReadQueue(declaredFiles, new Set(required));
       const loads = required.map(reference => {
         const child = state.models.get(reference);
-        return {reference, child, pending:this.load(state, child, {retry:true, schedule})};
+        const pending = child ? this.load(state, child, {retry:true, schedule})
+          : prepareSceneAudio(state, reference, {retry:true, schedule});
+        return {reference, child, pending};
       });
       for (const {reference, child, pending} of loads) {
         await pending;
         if (!current()) return fail("Stale toggle activation");
-        if (child.error) return {...fail(reference + ": " + child.error), code:"SCENE_ASSET_LOAD_FAILED",
+        if (child?.error) return {...fail(reference + ": " + child.error), code:"SCENE_ASSET_LOAD_FAILED",
           ...child.loadFailure, reference, scene:state.scene.scene};
+        if (!child && !state.ready.has(reference)) {
+          const error = state.audioErrors?.get(reference);
+          return {...fail(reference + ": " + (error?.message ?? "resource unavailable")),
+            code:error?.supportCode ?? "SCENE_ASSET_LOAD_FAILED", exception:error,
+            path:error?.assetPath ?? state.scene.assets.se[reference.slice("se.".length)]?.file,
+            reference, scene:state.scene.scene};
+        }
       }
       if (!current()) return fail("Stale toggle activation");
       const changed=this.command(state,"toggle",ref,this.readiness(state,required));if(!changed.ok)return changed;
@@ -408,6 +417,7 @@ export class SceneView {
         const {missing:reference,missingPath:path}=changed.value;
         const child=state.models.get(reference);
         if(child)invalidateSceneModel(state,child,this.renderer);
+        else invalidateSceneAudioReference(state, reference);
         return {...fail(reference + ": resource unavailable"), code:"SCENE_ASSET_LOAD_FAILED",
           reference,path,scene:state.scene.scene};
       }

@@ -18,6 +18,7 @@ struct SceneScrollGroup {
 pub struct View {
     scene_name: String,
     models: BTreeMap<String, Value>,
+    effects: BTreeMap<String, String>,
     groups: BTreeMap<String, SceneScrollGroup>,
     overrides: BTreeMap<String, bool>,
     order: Vec<String>,

@@ -86,6 +86,51 @@ test("Scene preparation rejects malformed and unknown attached effects", () => {
     view.free();
   }
 });
+
+test("critical attached effects block Scene entry and toggle commit until prepared", async () => {
+  const renderer = {canvas:{addEventListener(){},removeEventListener(){}}, lost:false,
+    prepareImages(){}, release(){}, setNodes(nodes){this.nodes=nodes;}, destroy(){}};
+  const missing = new Set(["./assets/tap.hca", "./assets/hidden.hca"]);
+  const attempts = [];
+  const assets = {
+    image:async () => ({width:16,height:16,close(){}}),
+    audio:async ({file}) => {
+      attempts.push(file);
+      if (missing.has(file)) throw Object.assign(new Error("SE unavailable"), {assetPath:file});
+      return {hash:file, dispose(){}};
+    },
+  };
+  const view = new SceneView(renderer, assets);
+  const art = {file:"./assets/button.png",uv:{u0:0,v0:0,u1:1,v1:1}};
+  const placement = {px:0,py:0,sx:1,sy:1,rotate:0};
+  const button = se => ({...placement,se,state:{idle:art,"on push":art}});
+  const scene = {version:2,scene:"home",assets:{bgm:{},background:{},animation:{},
+    se:{tap:{file:"./assets/tap.hca"},hidden:{file:"./assets/hidden.hca"}},ui:{image:{},window:{},
+      button:{start:button("tap")},"toggle button":{show:{...placement,default:"off",state:{off:art,on:art},
+        events:[{type:"show",asset:{group:"button",name:"child",layer:2,critical:true,prefetch:false,
+          data:button("hidden")}}]}}}},
+    asset_order:["ui.button.start","ui.toggle button.show"],critical:["ui.button.start"],prefetch:[]};
+  try {
+    const failed = await view.prepare(scene, {});
+    assert.equal(failed.ok, false);
+    assert.equal(failed.reference, "se.tap");
+    assert.equal(failed.path, "./assets/tap.hca");
+    missing.delete("./assets/tap.hca");
+    const prepared = await view.prepare(scene, {});
+    assert.equal(prepared.ok, true, prepared.error);
+    assert.equal(view.commit(prepared.value).ok, true);
+    const toggle = "ui.toggle button.show";
+    const rejected = await view.toggle(toggle);
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.reference, "se.hidden");
+    assert.equal(rejected.path, "./assets/hidden.hca");
+    assert.equal(view.current.models.get(toggle).on, false);
+    missing.delete("./assets/hidden.hca");
+    assert.equal((await view.toggle(toggle)).ok, true);
+    assert.equal(view.current.models.get(toggle).on, true);
+    assert.deepEqual(attempts, ["./assets/tap.hca","./assets/tap.hca","./assets/hidden.hca","./assets/hidden.hca"]);
+  } finally { view.destroy(); }
+});
 test("the title hides economy controls and Gacha entry waits for verified receipts", async t => {
   const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
   assert.doesNotMatch(html, /data-draw-action|data-gacha-code|id="offline-item-balances"/);

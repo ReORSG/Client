@@ -95,8 +95,9 @@ export function playSceneAudio(view, state, reference, kind) {
   });
 }
 
-export function prepareSceneAudio(state, reference) {
+export function prepareSceneAudio(state, reference, {retry = false, schedule = state.fileReadQueue} = {}) {
   if (state.disposed) return;
+  if (retry && state.audioErrors?.has(reference)) invalidateSceneAudioReference(state, reference);
   if (state.audio.has(reference)) return state.audio.get(reference);
   const dot = reference.indexOf(".");
   const kind = reference.slice(0, dot);
@@ -104,7 +105,7 @@ export function prepareSceneAudio(state, reference) {
   const data = state.scene.assets[kind]?.[reference.slice(dot + 1)];
   if (!data) return;
   state.audioReads ??= new Map();
-  const reads = state.assets.trackAssetReads?.(state.signal, state.fileReadQueue, reference);
+  const reads = state.assets.trackAssetReads?.(state.signal, schedule, reference);
   if (reads) state.audioReads.set(reference, reads);
   const signal = reads?.signal ?? state.signal;
   const current = () => !state.disposed && !signal?.aborted && state.audio.get(reference) === pending;
@@ -133,15 +134,19 @@ export function invalidateSceneAudio(state, paths, onlyReference) {
   for (const [reference, reads] of state.audioReads ?? []) {
     if (onlyReference !== undefined && reference !== onlyReference) continue;
     if (![...reads.paths].some(path => paths.has(path))) continue;
-    reads.cancel();
-    state.audioReads.delete(reference);
-    state.audio.get(reference)?.then(resource => resource?.dispose?.());
-    state.audio.delete(reference);
-    state.audioErrors?.delete(reference);
-    state.ready.delete(reference);
+    invalidateSceneAudioReference(state, reference);
     invalidated.push(reference);
   }
   return invalidated;
+}
+
+export function invalidateSceneAudioReference(state, reference) {
+  state.audioReads?.get(reference)?.cancel();
+  state.audioReads?.delete(reference);
+  state.audio.get(reference)?.then(resource => resource?.dispose?.());
+  state.audio.delete(reference);
+  state.audioErrors?.delete(reference);
+  state.ready.delete(reference);
 }
 
 export function disposeSceneAudio(state) {
