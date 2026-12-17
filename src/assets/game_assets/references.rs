@@ -113,6 +113,13 @@ fn validate_gacha_references(result: &mut Sources) -> Result<(), String> {
         if let Err(error) = table.validate_character_ids(|id| result.characters.contains_key(id)) {
             blockers.insert(error);
         }
+        if result
+            .characters
+            .values()
+            .any(|character| character.bp == 0 && table.contains_character(character.id))
+        {
+            blockers.insert("invalid_gacha: initial BP0 CharacterID".into());
+        }
         let (item, _) = kind.cost(1)?;
         if !result.items.contains_key(&item.to_string()) {
             blockers.insert(format!("missing_offline_item:{item}"));

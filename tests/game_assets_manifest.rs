@@ -100,7 +100,7 @@ fn permanent_gacha_failures_are_separate_from_quest_readiness() {
             .into_iter()
             .fold(characters.to_owned(), |mut csv, id| {
                 use std::fmt::Write;
-                writeln!(csv, "{id},0,0,100,1,1,1,1,0,0,0,0,0,0").unwrap();
+                writeln!(csv, "{id},0,1,100,1,1,1,1,0,0,0,0,0,0").unwrap();
                 csv
             });
     let rows = [
@@ -135,6 +135,19 @@ fn permanent_gacha_failures_are_separate_from_quest_readiness() {
         draw["character_ids"],
         json!([1001, 1001, 1001, 1001, 1001, 1001, 1001, 1001, 1001, 11001])
     );
+    let mut files = files;
+    let character = files
+        .get_mut("./assets/data/character/character_master.csv")
+        .unwrap();
+    *character = character.replace("1001,0,1,", "1001,0,0,");
+    catalog
+        .validate(
+            &manifest_text.to_string(),
+            &serde_json::to_string(&files).unwrap(),
+        )
+        .unwrap();
+    assert_eq!(catalog.gacha_ready("rare", 0)["ok"], false);
+    assert!(catalog.gacha_draw("rare", 0, 10, 42).is_err());
 }
 
 #[test]

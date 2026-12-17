@@ -2877,12 +2877,12 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
   }});
   const paths = ["gacha_normal_0.json", "gacha_rare_0.json", "gacha_rare_1.json"]
     .map(name => "./assets/gacha/" + name);
-  const table = JSON.stringify({R:[1001],SR:[1002],SSR:[1003],UR:[1004]});
+  const table = JSON.stringify({R:[1005],SR:[1002],SSR:[1003],UR:[1004]});
   const itemNames = ["聖王石", "ゴールド", "騎士ポイント", "騎士メダル"];
   const masterEntries = [
     ["./assets/data/character/character_master.csv", "character_csv",
       "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n" +
-      [1001,1002,1003,1004].map(id => `${id},0,${id === 1001 ? 0 : 1},100,1,1,1,1,0,0,0,0,0,0\n`).join("")],
+      [1001,1002,1003,1004,1005].map(id => `${id},0,${id === 1001 ? 0 : 1},100,1,1,1,1,0,0,0,0,0,0\n`).join("")],
     ["./assets/data/items.csv", "offline_item_csv",
       "ID,Name,Description\n" + itemNames.map((name,index) => `${index+1},${name},\n`).join("")],
     ["./assets/data/skill/skill_master.csv", "skill_csv",
@@ -2891,8 +2891,8 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
   ];
   const distinctTables = [
     table,
-    JSON.stringify({R:[1002],SR:[1003],SSR:[1004],UR:[1001]}),
-    JSON.stringify({R:[1003],SR:[1004],SSR:[1001],UR:[1002]}),
+    JSON.stringify({R:[1002],SR:[1003],SSR:[1004],UR:[1005]}),
+    JSON.stringify({R:[1003],SR:[1004],SSR:[1005],UR:[1002]}),
   ];
   const entries = [...masterEntries, ...paths.map((path,index) => [path,"gacha_json",distinctTables[index]])];
   const bodies = new Map(entries.map(([path,,body]) => [path,body]));
