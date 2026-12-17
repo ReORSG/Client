@@ -755,6 +755,8 @@ function storyRecoveryEntryMessage(issue) {
       return "ストーリー用の素材辞書のファイルが保存されていません。";
     case "STORY_DICTIONARY_FILE_TOO_LARGE":
       return "ストーリー用の素材辞書がサイズ上限を超えています。";
+    case "STORY_ISOLATION_UNVERIFIED":
+      return "ストーリー閲覧のブラウザー隔離を確認できません。";
     case "story_dictionary_manifest_mismatch":
     case "story_dictionary_file_mismatch":
     case "dictionary_identity_conflict":

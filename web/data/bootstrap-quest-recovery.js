@@ -13,6 +13,7 @@ import {validateCatalog} from "./game-assets/game-assets-catalog-validation.js";
 import {readCharacterRarities} from "./game-assets/character-name-collections.js";
 import {readGenerationDictionaryText} from "./dictionary/dictionary-generation-files.js";
 import {verifyStoredStoryEntry} from "./dictionary/story-asset-reader.js";
+import {requireStoryIsolationPrerequisites} from "./story-isolation-probe.js";
 import {matchesClientBuild} from "./client-build/client-build-storage.js";
 
 const CHECKPOINT_REVIEW_REQUIRED = "保存状態が変更されました。再開データを確認し直してください。";
@@ -190,7 +191,10 @@ async function verifyStoryRecoveryTarget(active, target, parties, economy) {
     const party = parties === null ? ok({partyNeedsReview:true, hasPartyAlternatives:false})
       : await verifyStoryRecoveryParty(catalog, active, target, parties, economy);
     if (!party.ok || target.completed) return party;
-    const entry = await boundary(() => verifyStoredStoryEntry(active.dictionary));
+    const entry = await boundary(async () => {
+      await verifyStoredStoryEntry(active.dictionary);
+      await requireStoryIsolationPrerequisites();
+    });
     if (entry.ok) return party;
     const issue = entry.code ?? entry.reason ?? (typeof entry.exception === "string" ? entry.exception : "");
     const entryIssue = /^[a-z][a-z0-9_]{0,63}$/i.test(issue) ? issue : "story_entry_verification_failed";
