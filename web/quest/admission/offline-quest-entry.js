@@ -171,9 +171,11 @@ async function prepareSortie(runtime, {routeKey, openSelection, current, getGene
   let retained = false;
   try {
     if (!atOrigin()) return invalidSortie();
-    const recovery = await storage.recoveryState();
+    const recovery = await storage.recoveryState({includeStory:true});
     if (!atOrigin()) return invalidSortie();
     if (!recovery.ok) return recovery;
+    if (recovery.value.kind === "story_viewing_pending")
+      return {...fail("先に保存済みのストーリー閲覧を復旧してください。"), code:"QUEST_STORY_VIEWING_RECOVERY_REQUIRED"};
     if (recovery.value.kind !== "home") return fail("先に保存済みのクエストや報酬を確認してください。");
     const ready = assets.questReady(questId);
     if (!ready.ok) return ready;
