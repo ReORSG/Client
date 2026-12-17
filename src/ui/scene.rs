@@ -118,6 +118,16 @@ impl Scene {
         )
     }
 
+    pub(crate) fn parse_authored(text: &str, expected_name: &str) -> Result<Self, String> {
+        let scene = Self::decode_value(
+            crate::serialization::json::parse_value(text)?,
+            Some(expected_name),
+        )?;
+        let layout = scene.validated_layout()?;
+        Self::validate_attached_text(&layout)?;
+        Ok(scene)
+    }
+
     pub(crate) fn from_json_value(value: Value, expected_name: &str) -> Result<Self, String> {
         let mut scene = Self::decode_value(value, Some(expected_name))?;
         let layout = scene.validated_layout()?;

@@ -145,7 +145,8 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             &a[1],
         ),
         "initialSceneResourceReferences" => {
-            let scene = crate::ui::scene::Scene::parse(
+            // Initial preparation covers the authored Scene, including controls hidden at runtime.
+            let scene = crate::ui::scene::Scene::parse_authored(
                 a[0].as_str().ok_or("invalid_scene")?,
                 a[1].as_str().ok_or("invalid_scene_name")?,
             )

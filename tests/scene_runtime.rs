@@ -193,6 +193,18 @@ fn title_removes_gameplay_buttons_and_their_scene_references() {
     },"asset_order":["ui.button.draw","ui.button.manage","ui.button.sign_in"],
       "critical":["ui.button.draw"],"prefetch":["ui.button.draw"],
       "scroll_groups":{"menu":{"members":["ui.button.draw","ui.button.sign_in"]}}});
+    scene["assets"]["ui"]["button"]["draw"]["state"]["idle"]["file"] = json!("./assets/hidden.png");
+    let initial = reorsg_client::assets::browser_policy::dispatch(
+        "initialSceneResourceReferences",
+        &json!([scene.to_string(), "title"]),
+    )
+    .unwrap();
+    assert!(
+        initial["files"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("./assets/hidden.png"))
+    );
     let parsed = Scene::parse(&scene.to_string(), "title").unwrap();
     assert!(!parsed.assets.ui.button.contains_key("draw"));
     assert!(!parsed.assets.ui.button.contains_key("manage"));
