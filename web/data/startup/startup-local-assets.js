@@ -45,6 +45,7 @@ export async function prepareStartupLocalAssets() {
     startupCode:"INITIAL_OWNERSHIP_RECOVERY_FAILED",
     startupMessage:"初回配布の保存を復旧できませんでした。ページを再読み込みしてください。"};
   document.addEventListener("visibilitychange", observeKuuAccessOnForeground);
+  globalThis.window?.addEventListener("pageshow", observeKuuAccessOnForeground);
   await observeKuuAccess();
   const story = await clearAcknowledgedStoryRecovery();
   if (!story.ok) reportError("STORY_RECOVERY_CLEANUP_FAILED", {

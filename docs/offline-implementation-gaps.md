@@ -32,6 +32,8 @@
 
 ## 本番データまたは受入資料で確認する事項
 
+クー館の鍵について、別管理GameAssets `2f9a292` の `data/item/offline_item_master.csv` に「クー館の鍵」という名称の行は確認できました。ただし[OfflineItem Master正本](../../Specifications/design/game/offline_item_master_csv.md)は開発者指定の正式な名称／用途のビルド入力（QUEST-02/03）から完全一致で解決する契約です。Client固定配布との照合および正式な用途指定が未確認のため、この行を鍵消費処理へ自動採用しません。期限観測の起動・前景復帰処理は実装済みで、鍵使用確認と残り時間を表示するScene位置は照合待ちです。
+
 編成編集の候補選択では、既存の `ownedCharacterCard` Resolverで合成CharacterIDのカード画像を読み込み、候補を3列で表示します。正式な `unit_single` 9スライス・配置座標・Clipと、Formation候補の配置可能マス・各マス補正に対応する画像の登録名は実Sceneと素材の対応確認待ちです。 [Quest画面正本](../../Specifications/design/client/quest_scene.md#編成候補一覧パーティ管理formation切替)
 
 通常起動で出撃Controllerが登録されている場合、Quest辞書に登録されたボタンから通常のScene遷移や固定Actionへ進む経路を遮断します。専用出撃パーティ選択Sceneの実名と開始・取消操作を確認できるまで、対象ボタンは専用Scene未準備のエラーを返します。確定後に同じ辞書キーを既存 `prepareOfflineQuestSortie` の入場処理へ結線し、三つのLock取得と再検証後にSceneをpushする必要があります。 [Quest画面正本](../../Specifications/design/client/quest_scene.md)
