@@ -71,7 +71,7 @@ export async function checkInitialSceneResourceFiles(sceneIndex, files, readScen
       for (const source of references.value.animations) {
         signal?.throwIfAborted();
         const key = JSON.stringify([
-          source.file, source.key, source.armatureName, source.fingerprint, source.embedded_textures,
+          source.file, source.key, source.armatureName, source.fingerprint, source.structureSha256, source.embedded_textures,
         ]);
         if (verifiedAnimations.has(key)) continue;
         const checked = await boundary(() => confirmAnimationFiles(source, assets, signal));

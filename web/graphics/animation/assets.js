@@ -16,7 +16,7 @@ async function loadParticleFile(file, deps, loaded, embedded = false) {
     signal?.throwIfAborted();
     const canonical = path === undefined ? file : "./assets/" + path;
     if (!loaded.has(canonical)) {
-      let particle = null;
+      const particle = {structureBytes:new Uint8Array(bytes)};
       if (deps.inspect) {
         if (embedded) verifyParticleTexture(bytes, canonical);
         else {
@@ -36,7 +36,7 @@ async function loadParticleFile(file, deps, loaded, embedded = false) {
           }
           deps.images.set(key, image);
         }
-        particle = {emitter, image:deps.images.get(key), structureBytes:new Uint8Array(bytes)};
+        Object.assign(particle, {emitter, image:deps.images.get(key)});
       }
       loaded.set(canonical, particle);
     }
@@ -200,10 +200,11 @@ function readAnimation(data, loaded) {
 }
 export async function confirmAnimationFiles(data, assets, signal) {
   signal?.throwIfAborted();
-  const {model} = readAnimation(data, await assets.bytes(data.file, {signal}));
+  const {model, loaded} = readAnimation(data, await assets.bytes(data.file, {signal}));
   const deps = new AnimationDependencies(data.file, assets, true, signal);
   try {
     await prepareAnimationModel(data, model, deps);
+    await verifyStructure(data, model, loaded.bytes, deps);
     signal?.throwIfAborted();
   } finally { deps.dispose(); }
 }
@@ -224,12 +225,7 @@ async function prepareAnimation(data, assets, loaded) {
   try {
     const widget = await prepareAnimationModel(data, model, deps);
     evaluate = widget ? widgetRuntime(widget) : armatureMovement(model.armatures.get(selected), data.key);
-    if (data.structureSha256 !== undefined &&
-        data.structureSha256 !== await structureFingerprint(data.file, model, loaded.bytes, deps)) {
-      const error = new Error("Selected display model dependencies have changed");
-      error.name = "StaleDisplayModelError";
-      throw error;
-    }
+    await verifyStructure(data, model, loaded.bytes, deps);
     data.signal?.throwIfAborted();
     return {evaluate,hitTiming:evaluate.hitTiming,hitMovements:evaluate.hitMovements,
       images:[...deps.images.values()],dispose};
@@ -281,6 +277,15 @@ async function prepareDisplayModelFromBytes(file, assets, signal, {bytes, hash})
       }};
   } catch (error) {
     deps.dispose();
+    throw error;
+  }
+}
+
+async function verifyStructure(data, model, bytes, deps) {
+  if (data.structureSha256 !== undefined &&
+      data.structureSha256 !== await structureFingerprint(data.file, model, bytes, deps)) {
+    const error = new Error("Selected display model dependencies have changed");
+    error.name = "StaleDisplayModelError";
     throw error;
   }
 }

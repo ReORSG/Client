@@ -275,12 +275,16 @@ test("Armature particle displays resolve and draw using the authored plist textu
     bytes:async file => file === plist ? {bytes:changedParticle} : bytes(file),
   };
   assert.notEqual((await describeDisplayModel(animation.file, changedAssets)).structureSha256, originalStructure);
-  await assert.rejects(decodeAnimation({...animation, structureSha256:originalStructure}, changedAssets),
-    {name:"StaleDisplayModelError"});
+  await confirmAnimationFiles({...animation, structureSha256:originalStructure}, runtimeAssets);
+  for (const load of [confirmAnimationFiles, decodeAnimation]) {
+    await assert.rejects(load({...animation, structureSha256:originalStructure}, changedAssets),
+      {name:"StaleDisplayModelError"});
+  }
   const changedTexture = {...runtimeAssets,
     image:async ({file}) => ({width:file === external ? 30 : 20,height:10,close(){}}),
   };
   assert.equal((await describeDisplayModel(animation.file, changedTexture)).structureSha256, originalStructure);
+  await confirmAnimationFiles({...animation, structureSha256:originalStructure}, changedTexture);
   await assert.rejects(confirmAnimationFiles(animation, {...assets,
     paths:async () => [],
   }), {assetPath:"particle.plist"});
