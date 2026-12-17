@@ -31,11 +31,21 @@ export class AudioSystem {
   }
   unlock() {
     if (!this.#foreground) return Promise.resolve();
-    if(!this.context)this.context=new AudioContext();
+    if (!this.context) {
+      const context = this.context = new AudioContext();
+      context.addEventListener?.("statechange", () => {
+        if (!this.#core || this.context !== context || !this.#foreground) return;
+        this.#discardStalePlayback();
+        if (context.state === "running") this.onPermissionChange?.(false);
+        else if (this.bgm?.started || this.pendingBgm) this.onPermissionChange?.(true);
+      });
+    }
+    const discardedPending = this.#discardStalePlayback();
     return this.context.resume().then(() => {
       if (!this.#foreground || this.context.state !== "running") return;
       this.onPermissionChange?.(false);
-      if (!this.pendingBgm) return;
+      if (!this.pendingBgm) return discardedPending
+        ? {ok:false,error:"stale_audio",state:"not_requested"} : undefined;
       const {resource, prepared, isCurrent} = this.pendingBgm;
       this.pendingBgm = null;
       this.#policy("clearPending");
@@ -51,9 +61,20 @@ export class AudioSystem {
       if (!value && context.state === "running") {
         await context.suspend();
         this.backgroundPaused = true;
-      } else if (value && this.backgroundPaused) {
-        await context.resume();
-        this.backgroundPaused = false;
+      } else if (value) {
+        this.#discardStalePlayback();
+        // Web Audio retains the scheduled buffers and clock while suspended or interrupted.
+        // Resume the same BGM even when the OS interrupted it before the page was hidden.
+        if (this.backgroundPaused || (context.state !== "running" && this.bgm?.started)) {
+          try { await context.resume(); }
+          catch (error) {
+            if (this.#foreground && this.context === context) this.onPermissionChange?.(true);
+            throw error;
+          }
+          this.backgroundPaused = context.state !== "running";
+          if (this.#foreground && this.context === context)
+            this.onPermissionChange?.(this.backgroundPaused);
+        }
       }
     });
     this.#foregroundChange = change;
@@ -74,6 +95,17 @@ export class AudioSystem {
     const pending = this.pendingBgm;
     this.pendingBgm = null;
     pending?.prepared?.dispose();
+  }
+  #discardStalePlayback() {
+    for (const playback of this.playbacks) {
+      if (!playback.isCurrent()) playback.stop();
+    }
+    if (this.pendingBgm && !this.pendingBgm.isCurrent()) {
+      this.#discardPendingBgm();
+      this.#policy("clearPending");
+      return true;
+    }
+    return false;
   }
   async prepareBgmPlayback(resource, signal) {
     signal?.throwIfAborted();
