@@ -580,6 +580,10 @@ fn verified_applied_reward<'a>(
 }
 
 fn applied_reward_display(mut result: Value) -> Value {
+    // Level-up evidence is derived from the validated receipt, never from a saved display flag.
+    if let Some(fields) = result.as_object_mut() {
+        fields.remove("episode_level_ups");
+    }
     let participant_limit_reported =
         result["episode_display_issue"] == EPISODE_PARTICIPANT_LIMIT_ISSUE;
     let awards = result.get("episode_pt_by_character_id").cloned();
@@ -645,6 +649,19 @@ fn applied_reward_display(mut result: Value) -> Value {
     if invalid_order && let Some(fields) = result.as_object_mut() {
         fields.remove("episode_participant_order");
     }
+    let summary = result["episode_summary"].as_object().unwrap();
+    let ordered = participant_order(&result["episode_participant_order"], summary)
+        .unwrap_or_else(|| summary.keys().filter_map(|id| id.parse::<u32>().ok()).collect());
+    let level_ups: Vec<_> = ordered
+        .into_iter()
+        .filter_map(|id| {
+            let row = &summary[&id.to_string()];
+            let before = row["previous_level"].as_u64()?;
+            let after = row["level"].as_u64()?;
+            (after > before).then_some(id)
+        })
+        .collect();
+    result["episode_level_ups"] = json!(level_ups);
     if invalid_totals {
         result["episode_display_issue"] = json!("invalid_episode_totals");
     } else if invalid_order {
