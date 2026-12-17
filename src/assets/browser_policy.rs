@@ -81,6 +81,9 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             &a[1],
         ),
         "voiceReference" => voice_reference(a[0].as_str().ok_or("Invalid Voice reference")?, &a[1]),
+        "relativeStoryReference" => {
+            story::relative_story_reference(a[0].as_str().ok_or("invalid_story_reference")?)
+        }
         "validInitialDictionaryReference" => Ok(json!(
             release_manifests::valid_initial_dictionary_reference(&a[0])
         )),

@@ -66,7 +66,7 @@ Scene v2 のトグル表示とスライスを含む、実素材でのブラウ�
 
 Scene v2の座標を1280×720等倍に変更し、可変幅ボタンと押下縮小に対応しました。公開Sceneの現行エディター出力との照合、実アトラスの部品寸法、実機での描画・タップの一致は受入確認に残ります。 [Scene出力](../../Specifications/design/client/scene_json_schema.md)
 
-元HTMLの記載に従うストーリーの依存解決、遷移先の供給、音声接続、ブラウザー隔離は実装・実素材検証待ちです。本番素材用の追加識別辞書は不要です。 [IMP-09](../../Specifications/design/programming/undecided.md)
+ストーリー用Resolverは、正本に例示された相対参照からRustで末尾ファイル名と拡張子を抽出し、既存のActive辞書・許可Path・OPFS実体照合に接続します。起動パラメータは別管理します。現行仕様ツリーおよび追跡されているGameAssetsには `AdvRedirectPage.html`・関連JS/CSSの実体がありません。実HTML/JSON/JS/CSS内の参照箇所・動的な参照構築形式・URL形式・ローカルリダイレクト先の供給方法を確認する必要があります。これらが未確認のため、依存集合の抽出、派生表現への書換え、音声接続、ブラウザー隔離は実装・実素材検証待ちです。本番素材用の追加識別辞書は不要です。 [ストーリー用素材の参照解決](../../Specifications/design/client/local_asset_storage.md#ストーリー用素材の参照解決) [Client正本](../../Specifications/design/client/client.md#ストーリー閲覧) [IMP-09](../../Specifications/design/programming/undecided.md)
 
 実素材の非配布は GameAssets 外での原本管理に従います。Client は固定コミット・配布目録・SHA-256・配置と辞書登録先の衝突を検証します。 [公開方針](../../Specifications/design/system/source_publication.md)
 

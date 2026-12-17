@@ -15,6 +15,32 @@ pub fn supported_story_extension(extension: &str) -> bool {
         || runtime_dictionary_extension(extension) == Some(extension)
 }
 
+/// Extract the filename from the confirmed slash-separated relative reference form.
+/// The original directory components are never used to construct the storage path.
+pub fn relative_story_reference(reference: &str) -> Result<Value, &'static str> {
+    if reference.chars().any(char::is_control)
+        || reference.contains(['\\', '?', '#', ':', '%'])
+        || reference.split('/').any(str::is_empty)
+    {
+        return Err("unsupported_story_reference");
+    }
+    let basename = reference.rsplit('/').next().unwrap_or_default();
+    if !valid_asset_basename(basename) {
+        return Err("invalid_story_asset_name");
+    }
+    let (_, extension) = basename
+        .rsplit_once('.')
+        .ok_or("invalid_story_asset_name")?;
+    let extension = extension.to_ascii_lowercase();
+    if !supported_story_extension(&extension) {
+        return Err("unsupported_story_asset_extension");
+    }
+    if extension == "html" && !basename.eq_ignore_ascii_case(STORY_ENTRY_FILENAME) {
+        return Err("unsupported_story_html");
+    }
+    Ok(serde_json::json!({"basename":basename,"extension":extension}))
+}
+
 /// Validated launch parameters stay separate from the HTML dictionary key.
 pub struct StoryLaunch {
     sid: u32,

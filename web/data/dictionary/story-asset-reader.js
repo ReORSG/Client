@@ -108,9 +108,16 @@ export async function withVerifiedStoryEntry({part, questId, verifiedQuestIds, .
   if (!checked.ok) return checked;
   const entry = checked.value;
   if (!entry.ok) return entry;
-  const {basename, extension, sid, story_index:storyIndex} = entry.value;
-  return withVerifiedStoryAsset({...options, basename, extension}, asset =>
+  const {basename, sid, story_index:storyIndex} = entry.value;
+  return withVerifiedStoryReference({...options, reference:basename}, asset =>
     useEntry({...asset, sid, storyIndex}));
+}
+
+// The trusted dependency parser supplies a reference, not a physical OPFS path.
+export async function withVerifiedStoryReference({reference, ...options}, useAsset) {
+  const parsed = assetPolicy("relativeStoryReference", reference);
+  if (!parsed.ok) return parsed;
+  return withVerifiedStoryAsset({...options, ...parsed.value}, useAsset);
 }
 
 // Prepare the reference under the read lock and publish the result only after revalidation.
