@@ -129,7 +129,9 @@ export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyO
       fallback,
       modelFor:actor => models.get(`${actor.ally ? "character" : "enemy"}/${actor.id}`),
       movement(model) {
-        const resource = inspected.get(model.file)?.value.movement(model.armatureName, model.key);
+        const entry = inspected.get(model.file);
+        if (!entry || !checkModel(model, entry).result.ok) return null;
+        const resource = entry.value.movement(model.armatureName, model.key);
         const reference = references.get(model.file);
         return resource && {...resource, isCurrentAsset:() => reference?.current ?? true};
       },

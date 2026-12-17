@@ -222,6 +222,7 @@ test("Quest admission verifies selected models for future Waves and shares inspe
   assert.equal(result.value.modelFor({ally:true,id:11}),model);
   const movement = result.value.movement({...future,key:"wait"});
   assert.deepEqual([movement.armature,movement.key,movement.isCurrentAsset()], ["model","wait",true]);
+  assert.equal(result.value.movement({...future,key:"wait",structureSha256:"c".repeat(64)}), null);
   result.value.invalidate("./assets/other.png");
   assert.equal(movement.isCurrentAsset(), true);
   result.value.invalidate("./assets/atlas.png");

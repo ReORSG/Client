@@ -113,7 +113,8 @@ export class QuestFieldVisuals {
       this.#reportModelFailure("load_animation", animation, questId, actor, model);
       this.gameAssets.invalidateDisplayModel(model.structureRef, model);
       for (const [id, cached] of this.#models) {
-        if (cached?.structureRef === model.structureRef && cached.fingerprint === model.fingerprint)
+        if (cached?.structureRef === model.structureRef && cached.file === model.file &&
+            cached.fingerprint === model.fingerprint && cached.structureSha256 === model.structureSha256)
           this.#models.set(id, null);
       }
     }
