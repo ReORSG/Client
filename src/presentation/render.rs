@@ -1,5 +1,6 @@
 use super::Outcome;
 use crate::serialization::value::number;
+use scene_logic::animation::{DEFAULT_BLEND, blend_factors};
 use scene_logic::drawing::{
     ContentBounds, DrawPatch as ScenePatch, Placement, Rect as SceneRect, Surface,
     frontmost_hit_path,
@@ -77,6 +78,8 @@ pub(crate) struct DrawPatch {
 #[derive(Serialize)]
 pub(crate) struct DrawPlan {
     pub(crate) scissor: [f64; 4],
+    pub(crate) tint: [f64; 4],
+    pub(crate) blend: [u16; 2],
     pub(crate) patches: Vec<DrawPatch>,
 }
 
@@ -143,11 +146,27 @@ fn draw(
         .iter()
         .map(|patch| scene_patch(patch, width, height))
         .collect::<Result<Vec<_>, _>>()?;
+    let tint = if node["tint"].is_null() {
+        [1.0; 4]
+    } else {
+        parse(&node["tint"])?
+    };
+    if !tint.iter().all(|value| (0.0..=1.0).contains(value)) {
+        return Err("Invalid render tint");
+    }
+    let blend = if node["blend"].is_null() {
+        DEFAULT_BLEND
+    } else {
+        let [source, destination] = parse::<[f64; 2]>(&node["blend"])?;
+        blend_factors(source, destination).ok_or("Invalid render blend factor")?
+    };
     let placement = sprite_placement(draw, input, [width, height], scroll_clip);
     Ok(placement
         .draw_plan(viewport, surface, &patches)
         .map(|plan| DrawPlan {
             scissor: plan.scissor,
+            tint,
+            blend,
             patches: plan
                 .quads
                 .into_iter()

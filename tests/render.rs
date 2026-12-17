@@ -13,6 +13,8 @@ fn renderer_emits_two_triangles_and_inverts_hit_coordinates() {
     )
     .unwrap();
     assert_eq!(plan["scissor"], json!([0.0, 0.0, 2560.0, 1440.0]));
+    assert_eq!(plan["tint"], json!([1.0, 1.0, 1.0, 1.0]));
+    assert_eq!(plan["blend"], json!([770, 771]));
     let clip = json!({"scale":1,"cx":50,"cy":25,"left":0.6,"top":0.6,"width":19.6,"height":49.8});
     let fractional = dispatch(
         "draw",
@@ -56,7 +58,7 @@ fn renderer_keeps_flipped_texture_uvs_and_tile_coordinates() {
     tiled["tiled"] = json!(true);
     tiled["repeatX"] = json!(2.5);
     tiled["repeatY"] = json!(1.5);
-    let node = json!({"matrix":[1,0,0,1,0,0],"geometry":{"width":100,"height":80,"patches":[patch,tiled]}});
+    let node = json!({"matrix":[1,0,0,1,0,0],"tint":[1,0.5,0.25,0],"blend":[776,0],"geometry":{"width":100,"height":80,"patches":[patch,tiled]}});
     let plan = dispatch(
         "draw",
         &json!([node,view(),{"width":1280,"height":720},{"width":1280,"height":720}]),
@@ -71,6 +73,17 @@ fn renderer_keeps_flipped_texture_uvs_and_tile_coordinates() {
     assert_eq!(tiled["vertices"][2], 0.0);
     assert_eq!(tiled["vertices"][7], 1.5);
     assert_eq!(tiled["vertices"][10], 2.5);
+    assert_eq!(plan["tint"], json!([1.0, 0.5, 0.25, 0.0]));
+    assert_eq!(plan["blend"], json!([776, 0]));
+    let mut invalid = node;
+    invalid["blend"] = json!([770, 776]);
+    assert!(
+        dispatch(
+            "draw",
+            &json!([invalid,view(),{"width":1280,"height":720},{"width":1280,"height":720}])
+        )
+        .is_err()
+    );
 }
 
 #[test]

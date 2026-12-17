@@ -288,7 +288,7 @@ pub fn render_draw_geometry_batch(input: &str) -> Result<JsValue, JsValue> {
                                 (patch.tiled, patch.uv)
                             })
                             .collect();
-                    (plan.scissor, patches)
+                    (plan.scissor, plan.tint, plan.blend, patches)
                 })
             })
             .collect();

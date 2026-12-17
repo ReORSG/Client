@@ -136,7 +136,7 @@ export class WebGLRenderer {
       ? node.layers.map(layer => ({...node, ...layer, visible:node.visible})) : [node]);
     if (!sprites.length) return;
     const records = sprites.map(node => ({matrix:node.matrix, drawMatrix:node.drawMatrix,
-      geometry:node.geometry, clip:node.clip, visible:node.visible}));
+      geometry:node.geometry, clip:node.clip, visible:node.visible, tint:node.tint, blend:node.blend}));
     const plans = renderDrawGeometryBatch(records, this.view, {width:this.rect.width,height:this.rect.height},
       {width:this.canvas.width,height:this.canvas.height});
     for (const [index, plan] of plans.entries()) {
@@ -147,8 +147,7 @@ export class WebGLRenderer {
   drawSprite(node, plan) {
     const gl=this.gl;
     gl.enable(gl.SCISSOR_TEST);gl.scissor(...plan.scissor);
-    const blend=node.blend??[770,771];
-    gl.blendFunc(blend[0],blend[1]);gl.uniform4fv(this.uniforms.tint,node.tint??[1,1,1,1]);
+    gl.blendFunc(...plan.blend);gl.uniform4fv(this.uniforms.tint,plan.tint);
     gl.bindTexture(gl.TEXTURE_2D,this.texture(node.image));gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);
     for(const patch of plan.patches){
       gl.uniform1i(this.uniforms.tiled,patch.tiled?1:0);

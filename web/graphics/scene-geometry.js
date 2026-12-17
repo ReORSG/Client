@@ -14,8 +14,8 @@ export function renderDrawGeometryBatch(...args) {
   let offset = 0;
   return JSON.parse(metadata).map(plan => {
     if (!plan) return null;
-    const [scissor, patches] = plan;
-    return {scissor, patches:patches.map(([tiled, uv]) => {
+    const [scissor, tint, blend, patches] = plan;
+    return {scissor, tint, blend, patches:patches.map(([tiled, uv]) => {
       const start = offset;
       offset += PATCH_VERTEX_FLOATS;
       return {tiled, uv, vertices:vertices.subarray(start, offset)};
