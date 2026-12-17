@@ -12,7 +12,7 @@ export async function startCatalogQuestWave(context, questId, readStartInputs, {
   if (!acquired.ok) return acquired;
   const storage = acquired.value;
   const attempt = await boundary(() => prepareQuestStart(context, questId, readStartInputs, storage,
-    {current, verifyParty, verifyResources, readClock, setStage, beforeAllocation}));
+    {current, verifyParty, verifyResources, readClock, setStage, beforeAllocation, includeStory:!selectionStorage}));
   const started = attempt.ok ? attempt.value : attempt;
   if (started.ok) {
     const wave = started.value;
@@ -44,7 +44,7 @@ export async function startCatalogQuestWave(context, questId, readStartInputs, {
   return released.ok ? started : {...started, exception:started.exception ?? released.exception,
     questCleanupError:released.error};
 }
-async function prepareQuestStart(context, questId, readStartInputs, storage, {current, verifyParty, verifyResources, readClock, setStage, beforeAllocation}) {
+async function prepareQuestStart(context, questId, readStartInputs, storage, {current, verifyParty, verifyResources, readClock, setStage, beforeAllocation, includeStory}) {
   const marker = context.readCatalog().marker;
   if (!marker) return fail("検証済みのQuestデータがありません。");
   const ready = context.questReady(questId);
@@ -53,8 +53,10 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
     const active = () => marker === context.readCatalog().marker && current();
     const checkProgress = state => checkStoryQuestProgress(context.readCatalog().core, state, questId);
     if (!active()) return fail("クエストの開始操作が更新されました。");
-    const recovered = await storage.recoveryState();
+    const recovered = await storage.recoveryState({includeStory});
     if (!recovered.ok) return recovered;
+    if (recovered.value.kind === "story_viewing_pending")
+      return {...fail("先に保存済みのストーリー閲覧を復旧してください。"), code:"QUEST_STORY_VIEWING_RECOVERY_REQUIRED"};
     if (recovered.value.kind !== "home") return fail("別のQuestの再開または報酬受け取りが必要です。");
     if (!active()) return fail("クエストの開始操作が更新されました。");
     const allowed = await storage.checkNewAdmission(questId, undefined, checkProgress);
