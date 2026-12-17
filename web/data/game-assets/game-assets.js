@@ -203,9 +203,10 @@ export class GameAssets {
       JSON.stringify(Object.fromEntries(ranks.value)), JSON.stringify(expectedRevisions)));
   }
   initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
-  prepareInitialOwnership(mode, {storageLocked = false} = {}) {
+  prepareInitialOwnership(mode, {storageLocked = false, resetState = null} = {}) {
     return this.#withOwnershipCollections(mode, storageLocked, (core, modeJson, collections) =>
-      core.prepare_initial_ownership(modeJson, collections));
+      resetState === null ? core.prepare_initial_ownership(modeJson, collections)
+        : core.prepare_initial_ownership_after_reset(modeJson, collections, JSON.stringify(resetState)));
   }
   prepareOwnershipReset(state, placement, {storageLocked = false} = {}) {
     return this.#withOwnershipCollections("standard", storageLocked, (core, _modeJson, collections) =>
@@ -238,7 +239,7 @@ export class GameAssets {
     const evidence = this.#initialResourceEvidence;
     const result = await persistInitialOwnership(mode, expectedGeneration,
       () => core === this.#core && published === this.#published && evidence?.active() === true && isPreparationCurrent(),
-      selected => this.prepareInitialOwnership(selected, {storageLocked:true}),
+      (selected, resetState) => this.prepareInitialOwnership(selected, {storageLocked:true, resetState}),
       async () => {
         const checked = await boundary(() => evidence.verifyLocked());
         const verified = checked.ok ? checked.value : checked;

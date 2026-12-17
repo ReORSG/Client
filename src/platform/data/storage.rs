@@ -148,7 +148,10 @@ pub fn update_offline_story_viewing(state: &str, target: &str, completed: bool) 
 #[wasm_bindgen]
 pub fn validate_offline_progress(state: &str) -> String {
     let result = crate::serialization::json::parse_value(state).and_then(|economy| {
-        crate::quest::progress::ProgressStatus::from_economy(&economy)?;
+        let progress = crate::quest::progress::ProgressStatus::from_economy(&economy)?;
+        if progress.ownership_mode.is_none() {
+            crate::quest::deletion::validate_progress_reset(&economy)?;
+        }
         crate::quest::storage::quest_clear_flags(&economy)?;
         crate::quest::storage::story_read_flags(&economy)?;
         crate::quest::storage::validate_quest_entry_record(&economy)?;
@@ -203,6 +206,7 @@ pub fn local_deletion(method: &str, input: &str) -> String {
                 "options" => Ok(d::options()),
                 "clearedInventory" => d::cleared_inventory(&a[0]),
                 "resetInventory" => d::reset_inventory(&a[0], &a[1]),
+                "progressResetSelection" => Ok(d::progress_reset_selection()),
                 "historyCheckpointIdentity" => d::history_checkpoint_identity(
                     a[0].as_str().ok_or("Invalid history checkpoint")?,
                 ),

@@ -35,6 +35,102 @@ pub fn reset_inventory(state: &Value, control: &Value) -> Result<Value, &'static
     Ok(super::storage::owned_inventory(state)?.clone())
 }
 
+const RESET_EMPTY_OBJECTS: [&str; 7] = [
+    "results",
+    "quest_clear_flags",
+    "story_read_flags",
+    "episode_pt_by_character_id",
+    "gacha_receipts",
+    "owned_sale_locks",
+    "owned_unit_settings",
+];
+const RESET_NULL_FIELDS: [&str; 4] = [
+    "kuu_access",
+    "quest_entry_pending",
+    "story_viewing_pending",
+    "quest_return_pending",
+];
+
+/// Construct the economy payload for an explicitly confirmed whole-progress reset.
+/// The caller must commit it with a new deletion generation and a recovery journal.
+pub fn prepare_progress_reset(state: &Value) -> Result<Value, &'static str> {
+    use super::{party_storage, progress::ProgressStatus, storage};
+    available(state)?;
+    let progress = ProgressStatus::from_economy(state)?;
+    if progress.ownership_mode.is_none() || state.get("initial_party_pending").is_some() {
+        return Err("Offline ownership is not ready for a progress reset");
+    }
+    if !state["quest_party_edit_pending"].is_null() {
+        return Err("Recover the pending Quest party edit before resetting progress");
+    }
+    storage::economy_inventory(state)?;
+    party_storage::owned_unit_settings(state)?;
+    super::gacha_storage::history(state)?;
+    super::gacha_storage::owned_ids(state, party_storage::INITIAL_MEMBER_COUNT as u32)?;
+    let revision = counter(&state["offline_balance_revision"])?;
+    let inventory_revision = counter(&state["inventory_revision"])?;
+    let settings_revision = counter(&state[party_storage::UNIT_SETTINGS_REVISION])?;
+    // Reset and subsequent distribution each require a distinct revision.
+    for revision in [revision, inventory_revision, settings_revision] {
+        counter(&json!(revision + 1))?;
+    }
+    let mut reset = state.clone();
+    reset["progress_initialized"] = json!(false);
+    reset["ownership_mode"] = Value::Null;
+    reset["leader"] = Value::Null;
+    reset["story_unlock_all"] = json!(false);
+    reset["balances"] = json!({"1":0,"2":0,"3":0,"4":0});
+    for key in RESET_EMPTY_OBJECTS {
+        reset[key] = json!({});
+    }
+    for key in RESET_NULL_FIELDS {
+        reset[key] = Value::Null;
+    }
+    reset["owned_characters"] = json!(vec![
+        storage::empty_owned_slot();
+        crate::assets::gacha_source::OWNERSHIP_LIMIT as usize
+    ]);
+    reset["auto_sale_lock_min_rank"] = json!("SUPER SUPER RARE");
+    reset["last_quest_party_id"] = json!(0);
+    // Advancing revisions invalidates quotes and edits that refer to the previous progress.
+    reset["offline_balance_revision"] = json!(revision + 1);
+    reset["inventory_revision"] = json!(inventory_revision + 1);
+    reset[party_storage::UNIT_SETTINGS_REVISION] = json!(settings_revision + 1);
+    validate_progress_reset(&reset)?;
+    Ok(reset)
+}
+
+pub fn validate_progress_reset(state: &Value) -> Result<(), &'static str> {
+    use super::{party_storage, progress::ProgressStatus, storage};
+    let progress = ProgressStatus::from_economy(state)?;
+    let inventory = storage::economy_inventory(state)?;
+    party_storage::owned_unit_settings(state)?;
+    let empty_slot = storage::empty_owned_slot();
+    if progress.ownership_mode.is_some()
+        || state.get("initial_party_pending").is_some()
+        || positive_safe_u64(&state["next_owned_instance_id"])
+            .is_none_or(|next| next <= party_storage::INITIAL_MEMBER_COUNT as u64)
+        || positive_safe_u64(&state["offline_balance_revision"]).is_none()
+        || positive_safe_u64(&state["inventory_revision"]).is_none()
+        || inventory
+            .as_array()
+            .is_none_or(|slots| slots.iter().any(|slot| *slot != empty_slot))
+        || state["balances"] != json!({"1":0,"2":0,"3":0,"4":0})
+        || RESET_EMPTY_OBJECTS
+            .iter()
+            .any(|key| state[*key] != json!({}))
+        || RESET_NULL_FIELDS
+            .iter()
+            .chain(["story_defeat_decline_pending", "quest_party_edit_pending"].iter())
+            .any(|key| !state[*key].is_null())
+        || state["last_quest_party_id"] != 0
+        || state["auto_sale_lock_min_rank"] != "SUPER SUPER RARE"
+    {
+        return Err("Progress reset has not completed");
+    }
+    Ok(())
+}
+
 const CATEGORIES: [&str; 14] = [
     "currency:1",
     "currency:2",
@@ -51,6 +147,33 @@ const CATEGORIES: [&str; 14] = [
     "cache",
     "queued_imports",
 ];
+const PROGRESS_RESET_CATEGORIES: [&str; 7] = [
+    "currency:all",
+    "ownership",
+    "history",
+    "episode",
+    "party",
+    "checkpoint",
+    "settings",
+];
+
+pub fn progress_reset_selection() -> Value {
+    json!({"categories":PROGRESS_RESET_CATEGORIES,"assetPaths":[],"progressReset":true})
+}
+
+fn is_progress_reset(selection: &Value, selected: &BTreeSet<String>) -> Result<bool, &'static str> {
+    if selection["progressReset"] != true {
+        return Ok(false);
+    }
+    if selected.len() != PROGRESS_RESET_CATEGORIES.len()
+        || !PROGRESS_RESET_CATEGORIES
+            .iter()
+            .all(|category| selected.contains(*category))
+    {
+        return Err("Invalid whole-progress reset selection");
+    }
+    Ok(true)
+}
 pub fn options() -> Value {
     json!([
         {"id":"currency:1","label":"聖王石","after":"残高を0にする"},
@@ -181,7 +304,16 @@ pub fn prepare_with_ownership_reset(
         return Err("Invalid deletion operation ID");
     }
     let selected = categories(&selection["categories"])?;
-    let reset = checked_party_reset(state, &selected, reset)?;
+    let progress_reset = is_progress_reset(selection, &selected)?;
+    let reset = if progress_reset {
+        if !reset.is_null() {
+            return Err("Unexpected party reset payload");
+        }
+        prepare_progress_reset(state)?;
+        None
+    } else {
+        checked_party_reset(state, &selected, reset)?
+    };
     let allowed = parse_asset_allowlist(allowed)?;
     let paths: BTreeSet<String> = serde_json::from_value(selection["assetPaths"].clone())
         .map_err(|_| "Invalid selected asset paths")?;
@@ -218,6 +350,14 @@ pub fn prepare_with_ownership_reset(
             .any(|file| file["path"] == QUEST_PARTY_PATH)
     {
         return Err("保存済み編成の確認が必要です。");
+    }
+    if progress_reset {
+        let summary = vec![
+            json!({"category":"progress_reset","label":"ゲーム進行全体の初期化","after":"所持モードを未選択に戻し、初回報酬資格の失効証跡と採番を保持する","count":1,"targets":[]}),
+        ];
+        return Ok(
+            json!({"generation":generation,"selection":selection,"categories":selected,"files":confirmed,"summary":summary,"state":state,"party_reset_plan":null}),
+        );
     }
     let economic = selected.iter().any(|s| {
         s.starts_with("currency:") || ["ownership", "history", "episode"].contains(&s.as_str())
@@ -365,14 +505,21 @@ pub fn commit(
         return Err("Deletion already in progress");
     }
     let selected = categories(&confirmed["categories"])?;
-    let reset = checked_party_reset(&state, &selected, &confirmed["party_reset_plan"])?;
+    let progress_reset = is_progress_reset(&confirmed["selection"], &selected)?;
+    let reset = if progress_reset {
+        None
+    } else {
+        checked_party_reset(&state, &selected, &confirmed["party_reset_plan"])?
+    };
     let generation = counter(&control["generation"])?;
     let next_generation = generation + 1;
     let id = counter(&control["next_operation_id"])?;
     if id == 0 {
         return Err("Invalid deletion operation ID");
     }
-    if !state.is_null() {
+    if progress_reset {
+        state = prepare_progress_reset(&state)?;
+    } else if !state.is_null() {
         let mut changes = selected.clone();
         if let Some(reset) = reset {
             state = reset["economy"].clone();
@@ -391,6 +538,9 @@ pub fn commit(
     control["pending"] = json!({"id":id,"categories":selected,"files":confirmed["files"],"completed":[],"inventory_synced":!selected.contains("ownership")});
     if let Some(reset) = reset {
         control["pending"]["party_reset"] = reset["party_payload"].clone();
+    }
+    if progress_reset {
+        control["pending"]["progress_reset"] = json!(true);
     }
     Ok(json!({"state":state,"control":control}))
 }

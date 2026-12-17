@@ -118,6 +118,23 @@ impl GameAssetsCore {
         })();
         crate::platform::response(result)
     }
+    pub fn prepare_initial_ownership_after_reset(
+        &self,
+        mode: &str,
+        collections: &str,
+        state: &str,
+    ) -> String {
+        let result = (|| {
+            let mode = crate::serialization::json::parse(mode)?;
+            let collections = crate::serialization::json::parse(collections)?;
+            let state = crate::serialization::json::parse_value(state)?;
+            let payload =
+                self.0
+                    .prepare_initial_ownership_after_reset(mode, &collections, Some(&state))?;
+            serde_json::to_value(payload).map_err(|error| error.to_string())
+        })();
+        crate::platform::response(result)
+    }
     pub fn prepare_ownership_reset(
         &self,
         state: &str,

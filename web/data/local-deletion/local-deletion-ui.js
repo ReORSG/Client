@@ -67,11 +67,17 @@ export class LocalDeletionUI {
       const categories = checks.filter(input => input.checked).map(input => input.value);
       this.confirm(await this.service.preview({categories, assetPaths:[]}));
     });
+    this.action("ゲーム進行全体を初期化", async () => {
+      this.confirm(await this.service.preview(deletionPolicy("progressResetSelection")));
+    });
     this.action("取消",()=>this.dialog.close());
   }
   confirm(plan) {
-    this.page("削除内容の確認");
-    this.dialog.append(element("p","この操作は取り消せません。選択していないデータとゲームの配布物は残ります。"));
+    const progressReset = plan.selection?.progressReset === true;
+    this.page(progressReset ? "ゲーム進行全体の初期化の確認" : "削除内容の確認");
+    this.dialog.append(element("p",progressReset
+      ? "所持、残高、Episode Pt、編成、クリア・既読、履歴、ロック、全開放設定、Client設定を初期化します。過去の全開放による初回報酬資格の失効は保持します。配布物と取り込んだ素材は残ります。この操作は取り消せません。"
+      : "この操作は取り消せません。選択していないデータとゲームの配布物は残ります。"));
     const list=element("ul");
     for(const item of plan.summary){
       const targets=item.category==="currency"
@@ -81,7 +87,7 @@ export class LocalDeletionUI {
     }
     for(const file of plan.files)list.append(element("li",`${file.path} (${file.size} bytes)`));
     this.dialog.append(list);
-    this.action("確認したデータを削除",async()=>{
+    this.action(progressReset ? "ゲーム進行全体を初期化する" : "確認したデータを削除",async()=>{
       try{this.result(await this.service.execute(plan));}
       catch(error){const {control}=await this.service.status();if(control.pending)this.recovery(control.pending);throw error;}
     });

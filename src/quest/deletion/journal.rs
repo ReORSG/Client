@@ -35,6 +35,16 @@ pub fn resume_with_economy(
         .ok_or("Invalid deletion journal ID")?;
     let selected = categories(&journal["categories"])?;
     let resetting_party = !journal["party_reset"].is_null();
+    let progress_reset = super::is_progress_reset(
+        &json!({"progressReset":journal["progress_reset"]}),
+        &selected,
+    )?;
+    if progress_reset {
+        super::validate_progress_reset(economy)?;
+        if resetting_party {
+            return Err("Unexpected party reset payload");
+        }
+    }
     if resetting_party {
         let party = &journal["party_reset"];
         if selected.contains("ownership") {
@@ -84,7 +94,10 @@ pub fn resume_with_economy(
     if resetting_party && !paths.contains(QUEST_PARTY_PATH) {
         return Err("Missing confirmed Quest party file");
     }
-    if !resetting_party && paths.contains(QUEST_PARTY_PATH) && !completed.contains(QUEST_PARTY_PATH)
+    if !resetting_party
+        && !progress_reset
+        && paths.contains(QUEST_PARTY_PATH)
+        && !completed.contains(QUEST_PARTY_PATH)
     {
         super::require_party_reset_available(economy, &selected)?;
     }

@@ -478,6 +478,15 @@ pub fn prepare_initial_quest_economy(
     mode: OwnershipMode,
     ranks: &BTreeMap<u32, u8>,
 ) -> Result<InitialQuestEconomy, String> {
+    prepare_initial_quest_economy_after_reset(sources, mode, ranks, None)
+}
+
+pub fn prepare_initial_quest_economy_after_reset(
+    sources: &Sources,
+    mode: OwnershipMode,
+    ranks: &BTreeMap<u32, u8>,
+    reset: Option<&Value>,
+) -> Result<InitialQuestEconomy, String> {
     use super::storage::InitialOwnership;
     let mut economy = match mode {
         OwnershipMode::UrSsrComplete => {
@@ -502,6 +511,45 @@ pub fn prepare_initial_quest_economy(
             super::storage::initial_state_for(sources, InitialOwnership::FullComplete)?
         }
     };
+    if let Some(reset) = reset {
+        super::deletion::validate_progress_reset(reset)?;
+        let inventory = economy["owned_characters"]
+            .as_array_mut()
+            .ok_or("Invalid initial inventory")?;
+        let count = inventory
+            .iter()
+            .filter(|slot| slot["character_id"] != 0)
+            .count();
+        let first = super::gacha_storage::owned_ids(
+            reset,
+            u32::try_from(count).map_err(|_| "Invalid initial inventory size")?,
+        )?;
+        let mut next = Some(first);
+        for slot in inventory
+            .iter_mut()
+            .filter(|slot| slot["character_id"] != 0)
+        {
+            let id = next.ok_or("Owned instance IDs exhausted")?;
+            slot["owned_instance_id"] = json!(id);
+            next = super::gacha_storage::after_id(id);
+        }
+        economy["next_owned_instance_id"] = json!(next.unwrap_or(0));
+        for key in [
+            "next_run_id",
+            "next_gacha_operation_id",
+            "last_gacha_time_us",
+            "applied_runs",
+        ] {
+            economy[key] = reset[key].clone();
+        }
+        for key in ["offline_balance_revision", "inventory_revision"] {
+            economy[key] = json!(
+                crate::serialization::value::incrementable_safe_u64(&reset[key])
+                    .ok_or("Economy revision exhausted")?
+                    + 1
+            );
+        }
+    }
     let party_payload = initial_quest_parties(sources, &economy, INITIAL_PARTY_REVISION)?;
     let inventory = super::storage::owned_inventory(&economy)?
         .as_array()
@@ -509,11 +557,20 @@ pub fn prepare_initial_quest_economy(
     let settings = default_unit_settings(inventory);
     let leader = initial_leader(sources, inventory, ranks)?;
     economy["owned_unit_settings"] = settings;
-    economy[UNIT_SETTINGS_REVISION] = json!(INITIAL_UNIT_SETTINGS_REVISION);
+    economy[UNIT_SETTINGS_REVISION] = match reset {
+        Some(reset) => json!(
+            crate::serialization::value::incrementable_safe_u64(&reset[UNIT_SETTINGS_REVISION])
+                .ok_or("Owned unit settings revision exhausted")?
+                + 1
+        ),
+        None => json!(INITIAL_UNIT_SETTINGS_REVISION),
+    };
     economy["progress_initialized"] = json!(true);
     economy["ownership_mode"] = json!(mode);
     economy["story_unlock_all"] = json!(false);
-    economy["first_reward_eligibility_lost"] = json!(false);
+    economy["first_reward_eligibility_lost"] = reset.map_or(json!(false), |state| {
+        state["first_reward_eligibility_lost"].clone()
+    });
     economy["leader"] = leader;
     ProgressStatus::from_economy(&economy)?;
     Ok(InitialQuestEconomy {
@@ -764,6 +821,7 @@ fn verify_default_party_journal(
         let settings = owned_unit_settings(economy)?;
         let default_settings = OwnedUnitSettings::default();
         if (kind == DefaultPartyJournal::Initial
+            && settings.contains_key(&1)
             && economy[UNIT_SETTINGS_REVISION] != INITIAL_UNIT_SETTINGS_REVISION)
             || settings.values().any(|entry| *entry != default_settings)
         {

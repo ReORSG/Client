@@ -48,6 +48,10 @@ export class LocalDeletion {
     let reset = null;
     const categories = [...selection.categories];
     const resetOwnership = categories.includes("ownership");
+    if (selection.progressReset === true) {
+      await requireSynchronizedInventory(state);
+      return {files:await inspectDeletionFiles(categories), selection};
+    }
     if ((resetOwnership || categories.includes("party")) && this.prepareOwnershipReset && state?.progress_initialized === true) {
       await requireSynchronizedInventory(state);
       const placement = await readSavedQuestPlacementText();

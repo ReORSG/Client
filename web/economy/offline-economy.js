@@ -376,18 +376,25 @@ export async function persistInitialOwnership(mode, expectedGeneration, isPrepar
     ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const copy = await inventoryCopy();
     let prepared;
+    let resetState = null;
     if (mode !== null) {
       if (!Number.isSafeInteger(expectedGeneration) || expectedGeneration < 0)
         throw new Error("初回配布の保存世代を確認できません。");
-      const existing = await offlineTransaction((state, control, initialized) => {
+      const status = await offlineTransaction((state, control, initialized) => {
         deletionPolicy("guard", control, expectedGeneration);
         if (state === undefined) requireUninitializedEconomy(initialized, copy);
-        return {answer:state !== undefined};
+        if (state?.progress_initialized === false) {
+          validateOfflineProgress(state);
+          return {answer:{existing:false, resetState:state}};
+        }
+        return {answer:{existing:state !== undefined, resetState:null}};
       }, false, recovery);
-      if (!existing) {
+      if (!status.existing) {
+        resetState = status.resetState;
+        if (resetState !== null) await requireSynchronizedInventory(resetState);
         requireUninitializedEconomy(undefined, await hasSavedQuestParties() || await hasQuestCheckpointEvidence());
         if (!isPreparationCurrent()) throw new Error("初回配布の準備が失効しました。");
-        const result = await prepare(mode);
+        const result = await prepare(mode, resetState);
         if (!result.ok) return result;
         prepared = result.value;
         const resources = await verifyResources();
@@ -396,7 +403,7 @@ export async function persistInitialOwnership(mode, expectedGeneration, isPrepar
     }
     const journal = await offlineTransaction((state, control, initialized) => {
       deletionPolicy("guard", control, expectedGeneration);
-      if (state !== undefined) {
+      if (state !== undefined && state.progress_initialized !== false) {
         validateOfflineProgress(state);
         if (state.progress_initialized !== true || !state.ownership_mode)
           throw new Error("初回配布の保存データに互換性がありません。");
@@ -405,7 +412,12 @@ export async function persistInitialOwnership(mode, expectedGeneration, isPrepar
         if (state.initial_party_pending === undefined) return {answer:null};
         return {answer:validatedJournal(state)};
       }
-      requireUninitializedEconomy(initialized, copy);
+      if (state === undefined) requireUninitializedEconomy(initialized, copy);
+      else {
+        validateOfflineProgress(state);
+        if (mode !== null && (resetState === null || JSON.stringify(state) !== JSON.stringify(resetState)))
+          throw new Error("初期化後の配布の準備が失効しました。");
+      }
       if (mode === null) return {answer:null};
       if (!prepared || prepared.economy.ownership_mode !== mode || !isPreparationCurrent())
         throw new Error("初回配布の準備が失効しました。");

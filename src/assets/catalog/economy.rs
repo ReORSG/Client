@@ -156,12 +156,23 @@ impl Catalog {
         mode: crate::quest::progress::OwnershipMode,
         collections: &BTreeMap<u32, String>,
     ) -> Result<crate::quest::party_storage::InitialQuestEconomy, String> {
+        self.prepare_initial_ownership_after_reset(mode, collections, None)
+    }
+
+    pub fn prepare_initial_ownership_after_reset(
+        &self,
+        mode: crate::quest::progress::OwnershipMode,
+        collections: &BTreeMap<u32, String>,
+        reset: Option<&Value>,
+    ) -> Result<crate::quest::party_storage::InitialQuestEconomy, String> {
         let ranks = self.ownership_ranks(mode, collections)?;
         let sources = self
             .candidate
             .as_ref()
             .ok_or("Validated masters are unavailable")?;
-        crate::quest::party_storage::prepare_initial_quest_economy(sources, mode, &ranks)
+        crate::quest::party_storage::prepare_initial_quest_economy_after_reset(
+            sources, mode, &ranks, reset,
+        )
     }
 
     pub fn prepare_ownership_reset(
