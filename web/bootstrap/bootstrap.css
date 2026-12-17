@@ -24,8 +24,9 @@
   overflow-wrap: anywhere;
 }
 
-#boot-asset-picker {
+#boot-asset-picker, #boot-asset-folder-picker, #boot-asset-zip-picker, #boot-asset-save, #boot-asset-cancel {
   min-height: 44px;
   padding: 0.5rem 1rem;
   font: inherit;
 }
+#boot-asset-status, #boot-asset-results p { white-space: pre-line; overflow-wrap: anywhere; }

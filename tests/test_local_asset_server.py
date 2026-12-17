@@ -561,7 +561,7 @@ class AssetRouting(unittest.TestCase):
             source, root = base / "input", base / "public"
             inputs = ["bootstrap/index.html", "bootstrap/bootstrap.js", "bootstrap/bootstrap.css", "manifest.webmanifest",
                       "shared/error-log.js", "shared/error-log-event.js", "shared/error-log-export.js",
-                      "shared/error-log-storage.js", "sw.js", "build-state.js",
+                      "shared/error-log-storage.js", "shared/asset-import-ui.js", "sw.js", "build-state.js",
                       server.QUEST_RECOVERY_MODULE, "config.cfg"]
             for path in inputs:
                 destination = source / path

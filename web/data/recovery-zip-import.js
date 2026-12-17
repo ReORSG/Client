@@ -29,13 +29,13 @@ export async function verifyRecoveryCapacity(required) {
     throw new DOMException("素材を取り込むための空き容量を確保できません。", "QuotaExceededError");
 }
 
-async function inspectZip(archive, signal) {
+async function inspectZip(archive, signal, activeHash) {
   const workerUnavailable = cause => Object.assign(new Error("ZIP の検証に必要な処理を起動できませんでした。", {cause}),
     {supportCode:"ASSET_IMPORT_ZIP_WORKER_UNAVAILABLE"});
   signal.throwIfAborted();
   const scope = (await navigator.serviceWorker.getRegistration())?.scope;
-  const hash = /\/__bootstrap_install\/([a-f0-9]{64})\//.exec(new URL(import.meta.url).pathname)?.[1];
-  if (!scope || !hash) throw workerUnavailable();
+  const hash = activeHash ?? /\/__bootstrap_install\/([a-f0-9]{64})\//.exec(new URL(import.meta.url).pathname)?.[1];
+  if (!scope || !/^[a-f0-9]{64}$/.test(hash ?? "")) throw workerUnavailable();
   signal.throwIfAborted();
   let worker;
   let cancel;
@@ -64,9 +64,9 @@ async function inspectZip(archive, signal) {
   }
 }
 
-export async function withRecoveryZip(archive, {signal, onProgress}, use) {
+export async function withRecoveryZip(archive, {signal, onProgress, activeHash}, use) {
   onProgress("ZIP の構造を検証中", 0, 1);
-  const locations = await inspectZip(archive, signal);
+  const locations = await inspectZip(archive, signal, activeHash);
   signal.throwIfAborted();
   onProgress("ZIP の候補を列挙", locations.length, locations.length);
   const operation = await allocateLocalId("operation_id");
@@ -92,7 +92,8 @@ export async function withRecoveryZip(archive, {signal, onProgress}, use) {
             root ??= await opfsDirectory(stageParts, true);
             directory ??= await root.getDirectoryHandle(name, {create:true});
             const handle = await writeImportBytes(directory, String(index), entry.uncompressed,
-              useBytes => stream(signal, useBytes), signal);
+              useBytes => stream(signal, useBytes), signal,
+              detail => onProgress("照合用の ZIP 素材を展開中", expanded, undefined, detail));
             snapshot = await handle.getFile();
           });
           expanded++;

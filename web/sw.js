@@ -45,6 +45,7 @@ const BOOTSTRAP_FILES = new Map([
   ["shared/error-log-event.js", "./shared/error-log-event.js"],
   ["shared/error-log-export.js", "./shared/error-log-export.js"],
   ["shared/error-log-storage.js", "./shared/error-log-storage.js"],
+  ["shared/asset-import-ui.js", "./shared/asset-import-ui.js"],
 ]);
 const UPDATE_TRIAL_BOOT_TIMEOUT_MS = 30_000;
 const trialWatchdogs = new Map();

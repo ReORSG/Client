@@ -457,22 +457,6 @@ questRecovery.addEventListener("click", () => withQuestRecoveryControls(async ()
   }
 }));
 
-const assetFiles = document.querySelector("#boot-asset-files");
-const assetPicker = document.querySelector("#boot-asset-picker");
-const assetFolder = document.querySelector("#boot-asset-folder");
-const assetFolderPicker = document.querySelector("#boot-asset-folder-picker");
-const assetZip = document.querySelector("#boot-asset-zip");
-const assetZipPicker = document.querySelector("#boot-asset-zip-picker");
-const assetSave = document.querySelector("#boot-asset-save");
-const assetCancel = document.querySelector("#boot-asset-cancel");
-const assetStatus = document.querySelector("#boot-asset-status");
-const assetResults = document.querySelector("#boot-asset-results");
-const assetSummary = document.querySelector("#boot-asset-summary");
-const assetDetails = document.querySelector("#boot-asset-details");
-const assetFilter = document.querySelector("#boot-asset-filter");
-const assetPrev = document.querySelector("#boot-asset-prev");
-const assetPage = document.querySelector("#boot-asset-page");
-const assetNext = document.querySelector("#boot-asset-next");
 const updateSettings = document.querySelector("#boot-update-settings");
 const checkUpdate = document.querySelector("#boot-check-update");
 checkUpdate?.addEventListener("click", async () => {
@@ -543,197 +527,40 @@ function importFromRecoveryBuild({module, assetImportProtocol}, selection, optio
     {supportCode:"ASSET_IMPORT_METHOD_UNAVAILABLE", reason:"recovery_import_protocol_unsupported"});
 }
 
-const directoryInput = assetFolder && "webkitdirectory" in assetFolder;
-const directoryPicker = typeof globalThis.showDirectoryPicker === "function";
-const folderAvailable = directoryInput || directoryPicker;
-if (assetFolderPicker) {
-  assetFolderPicker.disabled = !folderAvailable;
-  document.querySelector("#boot-asset-folder-unavailable").hidden = Boolean(folderAvailable);
-  assetFolderPicker.addEventListener("click", async () => {
-    if (directoryInput) {
-      assetFolder.click();
-      return;
-    }
-    try {
-      const directory = await window.showDirectoryPicker({mode:"read"});
-      await importAssetSelection({kind:"folder", directory});
-    } catch (error) {
-      if (error.name !== "AbortError") {
-        reportBootFailure("select_asset_folder", error);
-        assetStatus.textContent = `フォルダーを開けませんでした。 ${error.message}`;
+let restoreImportControls = () => {};
+void import("./shared/asset-import-ui.js").then(({installAssetImportUI}) => {
+  const ui = installAssetImportUI(document, {
+    async importSelection(selection, options) {
+      return importFromRecoveryBuild(await recoveryAssetModule(), selection, options);
+    },
+    canStart:() => !initialDownload && !retry.disabled,
+    onBusy(busy) {
+      if (busy) {
+        const controls = [retry, install, repair, replacementApply, questRecovery, questRetry, questAction, checkUpdate];
+        const disabled = controls.map(control => control.disabled);
+        controls.forEach(control => { control.disabled = true; });
+        restoreImportControls = () => controls.forEach((control, index) => { control.disabled = disabled[index]; });
+      } else restoreImportControls();
+    },
+    onComplete() {
+      retry.textContent = "タイトル再試行";
+      retry.hidden = false;
+    },
+    onFailure(error, {cancelled, blocked, source}) {
+      if (!cancelled) reportBootFailure("import_assets", {exception:error, supportCode:error.supportCode ?? "ASSET_IMPORT_FAILED",
+        diagnostic:error.reason, assetPath:error.assetPath, logContext:{...error.logContext, source}});
+      if (blocked) {
+        retry.textContent = "復旧を再試行";
+        retry.hidden = false;
+        retryRequiresReload = true;
       }
-    }
+    },
   });
-}
-
-assetPicker?.addEventListener("click", () => assetFiles.click());
-assetZipPicker?.addEventListener("click", () => assetZip.click());
-for (const [kind, input] of [["file", assetFiles], ["folder", assetFolder], ["zip", assetZip]]) {
-  input?.addEventListener("change", () => {
-    const files = [...input.files];
-    input.value = "";
-    if (files.length) void importAssetSelection({kind, files});
-  });
-}
-
-let importingAssets = false;
-async function importAssetSelection(selection) {
-  if (importingAssets) return;
-  importingAssets = true;
-  const kind = {file:"ファイル", folder:"フォルダー", zip:"ZIP"}[selection.kind];
-  const controller = new AbortController();
-  assetCancel.onclick = () => controller.abort();
-  assetCancel.hidden = false;
-  assetPicker.disabled = assetFolderPicker.disabled = assetZipPicker.disabled = true;
-  const retryDisabled = retry.disabled;
-  retry.disabled = true;
-  renderAssetImportResults([]);
-  assetStatus.textContent = `${kind}を選択しました。素材辞書を確認中…`;
-  let stage = "load_import_module";
-  try {
-    const recovery = await recoveryAssetModule();
-    stage = "prepare_import";
-    let lastProgress = -Infinity;
-    let lastTask;
-    const entries = await importFromRecoveryBuild(recovery, selection, {signal:controller.signal,
-      onProgress(task, done, total) {
-        stage = "process_import";
-        const now = performance.now();
-        if (lastTask === task && done !== total && now - lastProgress < 100) return;
-        lastTask = task;
-        lastProgress = now;
-        assetStatus.textContent = `${kind} ${task} ${done}${total == null ? " 件" : "/" + total}`;
-      },
-      confirmPlan:(entries, validate) => {
-        stage = "confirm_import";
-        return confirmAssetSelection(entries, validate, controller.signal);
-      },
-    });
-    stage = "render_import_results";
-    renderAssetImportResults(entries);
-    const saved = entries.filter(entry => ["new_saved", "overwritten"].includes(entry.status)).length;
-    assetStatus.textContent = `${kind}の候補 ${entries.length} 件、保存 ${saved} 件。素材の形式は使用時に確認します。`;
-    retry.textContent = "タイトル再試行";
-    retry.hidden = false;
-  } catch (exception) {
-    if (!controller.signal.aborted || exception.name !== "AbortError") {
-      reportBootFailure("import_assets", {exception, supportCode:exception.supportCode ?? "ASSET_IMPORT_FAILED",
-        diagnostic:exception.reason, assetPath:exception.assetPath,
-        logContext:{...exception.logContext, stage:exception.logContext?.stage ?? stage, source:selection.kind}});
-      assetStatus.textContent = exception.message;
-    } else {
-      assetStatus.textContent = "素材の取り込みを中止しました。";
-    }
-  } finally {
-    assetCancel.hidden = true;
-    assetCancel.onclick = null;
-    assetPicker.disabled = assetZipPicker.disabled = false;
-    assetFolderPicker.disabled = !folderAvailable;
-    retry.disabled = retryDisabled;
-    importingAssets = false;
-  }
-}
-
-async function confirmAssetSelection(entries, validate, signal) {
-  const choices = new Set();
-  renderAssetImportResults(entries, choices);
-  if (!entries.some(entry => entry.status === "matched" || needsAssetChoice(entry))) return null;
-  signal.throwIfAborted();
-  assetStatus.textContent = "取り込み件数を確認してください。競合・差し替えはチェックした素材だけを保存します。";
-  assetSave.hidden = false;
-  try {
-    return await new Promise(resolve => {
-      signal.addEventListener("abort", () => resolve(null), {once:true});
-      assetSave.onclick = async () => {
-        assetSave.disabled = true;
-        try {
-          const selected = new Set(choices);
-          await validate(selected);
-          resolve(selected);
-        } catch (error) {
-          if (!signal.aborted) assetStatus.textContent = error.message;
-        } finally {
-          assetSave.disabled = false;
-        }
-      };
-    });
-  } finally {
-    assetSave.hidden = true;
-    assetSave.onclick = null;
-  }
-}
-
-function needsAssetChoice(entry) {
-  return entry.status === "conflict" || entry.status === "replacement";
-}
-
-function renderAssetImportResults(entries, choices = null) {
-  const labels = {matched:"保存予定", new_saved:"保存済み", overwritten:"差し替え済み", identical:"同じ内容",
-    conflict:"競合のため保全", unmatched:"辞書に未登録", hash_mismatch:"SHA-256 不一致",
-    selection_required:"SHA-256 不一致",
-    replacement:"既存素材の差し替え", kept:"差し替えず保持", unsupported_extension:"対象外の形式", invalid:"無効なファイル",
-    failed:"検証または保存に失敗"};
-  const groups = new Map();
-  const all = entries.map((entry, index) => ({entry, index}));
-  for (const row of all) {
-    const {entry} = row;
-    if (!groups.has(entry.status)) groups.set(entry.status, []);
-    groups.get(entry.status).push(row);
-  }
-  assetSummary.hidden = assetDetails.hidden = !entries.length;
-  assetSummary.textContent = [...groups].map(([status, group]) => `${labels[status] ?? status} ${group.length.toLocaleString()} 件`).join(" / ");
-  const filterChoices = choices && entries.some(needsAssetChoice);
-  assetDetails.open = Boolean(filterChoices);
-  const options = new Map([["all", all], ...groups]);
-  if (filterChoices) options.set("selection", all.filter(({entry}) => needsAssetChoice(entry)));
-  assetFilter.replaceChildren(...[...options].map(([status, group]) => {
-    const option = document.createElement("option");
-    option.value = status;
-    option.textContent = `${labels[status] ?? (status === "all" ? "すべて" : "確認が必要")} (${group.length.toLocaleString()})`;
-    return option;
-  }));
-  assetFilter.value = filterChoices ? "selection" : "all";
-  const pageSize = 50;
-  let page = 0;
-  function draw() {
-    const rows = options.get(assetFilter.value);
-    const count = Math.ceil(rows.length / pageSize);
-    assetResults.replaceChildren(...rows.slice(page * pageSize, (page + 1) * pageSize)
-      .map(({entry, index}) => assetResultRow(entry, index, labels, choices)));
-    assetPage.textContent = count ? `${page + 1} / ${count}` : "";
-    assetPrev.disabled = page === 0;
-    assetNext.disabled = page + 1 >= count;
-  }
-  assetFilter.onchange = () => { page = 0; draw(); };
-  assetPrev.onclick = () => { page--; draw(); };
-  assetNext.onclick = () => { page++; draw(); };
-  draw();
-}
-
-function assetResultRow(entry, index, labels, choices) {
-  const item = document.createElement("li");
-  const name = entry.name ?? entry.file?.name ?? entry.label?.split(/[/\\]/).at(-1) ?? "";
-  let description = `${index + 1}. ${name} — ${labels[entry.status] ?? entry.status}`;
-  if (entry.status === "failed") {
-    const reason = entry.reasonCode === "ASSET_IMPORT_ZIP_ENTRY_INVALID" ? "ZIP 内の素材のサイズまたは CRC を検証できませんでした。"
-      : entry.reasonCode === "ASSET_IMPORT_MANAGED_PATH" ? "Client が管理する領域には保存できません。"
-        : "読み込みまたは保存を完了できませんでした。";
-    description += ` (${reason})`;
-  }
-  if (choices && needsAssetChoice(entry)) {
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.checked = choices.has(entry);
-    checkbox.onchange = () => checkbox.checked ? choices.add(entry) : choices.delete(entry);
-    const label = document.createElement("label");
-    const size = entry.size ?? entry.file?.size;
-    label.append(checkbox, " " + description + (size == null ? "" : ` (${size.toLocaleString()} B)`));
-    item.append(label);
-  } else {
-    item.textContent = description;
-  }
-  return item;
-}
+  ui.reset();
+}).catch(error => {
+  document.querySelector("#boot-asset-status").textContent = "素材の取り込み画面を読み込めません。配布データを修復してください。";
+  reportBootFailure("load_asset_import_ui", error);
+});
 
 function storyRecoveryEntryMessage(issue) {
   switch (issue) {

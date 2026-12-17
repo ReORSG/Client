@@ -24,7 +24,7 @@
 <button id="startup-download-cancel" type="button" hidden>ダウンロードを中止</button>
 <div id="recovery" hidden>
 <p id="recovery-description">タイトルを準備できませんでした。保存済みデータは削除していません。</p>
-<a class="recovery-action-link" href="../../?repair=assets">手元のゲーム素材を取り込む</a>
+<a id="startup-asset-import" class="recovery-action-link" href="../../?repair=assets">素材を取り込む</a>
 <p id="startup-distribution-status" hidden></p>
 <details id="startup-error-context" hidden><summary>起動エラーの詳細</summary><p></p></details>
 <div id="startup-master-diagnostics" hidden></div>
@@ -54,6 +54,7 @@
 <aside id="scene-notice">
 <button id="resume-audio" type="button" hidden>音声を再開</button>
 <p id="error" role="alert" hidden></p>
+<button id="scene-import-assets" type="button" hidden>素材を取り込む</button>
 <button id="scene-retry" hidden>シーンを再ダウンロード</button>
 <p id="scene-repair-status" role="status" hidden></p>
 <button id="quest-wave-retry" type="button" hidden>クエスト進行を再試行</button>
@@ -93,7 +94,7 @@
 <button id="settings-dictionary-repair" type="button">使用中の辞書を再取得</button>
 <button id="settings-dictionary-update" type="button">素材辞書を更新</button>
 <button id="settings-credits" type="button">クレジット</button>
-<a class="recovery-action-link" href="../../?repair=assets">手元のゲーム素材を取り込む</a>
+<button id="settings-import-assets" type="button">素材を取り込む</button>
 </div>
 <div id="settings-local-data"></div>
 <label><input id="allow-auto-update" type="checkbox">自動更新を有効にする</label>
@@ -151,6 +152,31 @@
 </form>
 </details>
 <button id="return-title" type="button">タイトルへ戻る</button>
+</dialog>
+<dialog id="scene-asset-import" aria-labelledby="scene-asset-import-heading">
+  <h2 id="scene-asset-import-heading">ゲーム素材の取り込み</h2>
+  <p>お持ちのゲーム素材を選んでください。元ファイルは変更せず、外部に送信しません。</p>
+  <button id="boot-asset-zip-picker" type="button">ZIPを選ぶ</button>
+  <input id="boot-asset-zip" type="file" accept=".zip,application/zip" hidden>
+  <button id="boot-asset-folder-picker" type="button">フォルダーを選ぶ</button>
+  <input id="boot-asset-folder" type="file" webkitdirectory multiple hidden>
+  <p id="boot-asset-folder-unavailable" hidden>このブラウザーではフォルダーを選べません。ZIPまたは複数ファイルを選んでください。</p>
+  <button id="boot-asset-picker" type="button">ファイルを選ぶ（複数可）</button>
+  <input id="boot-asset-files" type="file" accept=".png,.jpg,.hca,.usm,.plist,.exportjson,.json,.html,.css,.js" multiple hidden>
+  <button id="boot-asset-cancel" type="button" hidden>中止</button>
+  <p id="boot-asset-status" role="status"></p>
+  <p id="boot-asset-summary" hidden></p>
+  <details id="boot-asset-details" hidden>
+    <summary>取り込みの明細</summary>
+    <label>絞り込み <select id="boot-asset-filter"></select></label>
+    <ul id="boot-asset-results"></ul>
+    <button id="boot-asset-prev" type="button">前へ</button>
+    <span id="boot-asset-page"></span>
+    <button id="boot-asset-next" type="button">次へ</button>
+  </details>
+  <button id="boot-asset-save" type="button" hidden>取り込む</button>
+  <button id="scene-import-return" type="button">元の画面へ戻る</button>
+  <button id="scene-import-title-retry" type="button" hidden>タイトル再試行</button>
 </dialog>
 <dialog id="credits" aria-labelledby="credits-heading">
 <h2 id="credits-heading">クレジット</h2>

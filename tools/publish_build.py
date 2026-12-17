@@ -20,6 +20,7 @@ BOOTSTRAP_FILES = {
     "shared/error-log-event.js": "shared/error-log-event.js",
     "shared/error-log-export.js": "shared/error-log-export.js",
     "shared/error-log-storage.js": "shared/error-log-storage.js",
+    "shared/asset-import-ui.js": "shared/asset-import-ui.js",
 }
 QUEST_RECOVERY_MODULE = "data/bootstrap-quest-recovery.js"
 

@@ -3,7 +3,7 @@ import {trackDestinationWrites} from "./storage/asset-writer-state.js";
 import {backupPath, finishRecoveryImport, persistRecoveryImport,
   restoreImportItem, streamImportBlob, writeImportBytes} from "./storage/recovery-import-journal.js";
 
-async function prepareBackups(journal, batch, destinations, signal) {
+async function prepareBackups(journal, batch, destinations, signal, onProgress) {
   for (const [itemIndex, item] of journal.items.entries()) {
     for (const [entryIndex, entry] of item.entries.entries()) {
       signal.throwIfAborted();
@@ -12,25 +12,27 @@ async function prepareBackups(journal, batch, destinations, signal) {
       if (!old) continue;
       const {directory, name} = await destinations.locate(backupPath(journal, itemIndex, entryIndex), true);
       const snapshot = batch[itemIndex].previous.get(entry.destination_path);
-      await writeImportBytes(directory, name, old.size, use => streamImportBlob(snapshot, signal, use), signal);
+      await writeImportBytes(directory, name, old.size, use => streamImportBlob(snapshot, signal, use), signal,
+        detail => onProgress("既存素材を保全中", detail));
     }
   }
 }
 
-async function saveItem(journal, index, candidate, destinations, signal) {
+async function saveItem(journal, index, candidate, destinations, signal, onProgress) {
   const item = journal.items[index];
   try {
     for (const {destination_path:path} of item.entries) {
       signal.throwIfAborted();
       const {directory, name} = await destinations.locate(path, true);
-      await writeImportBytes(directory, name, item.size, use => candidate.stream(signal, use), signal);
+      await writeImportBytes(directory, name, item.size, use => candidate.stream(signal, use), signal,
+        detail => onProgress("素材を保存中", detail));
     }
-    candidate.status = item.entries.some(entry => entry.oldSize !== null) ? "overwritten" : "new_saved";
     return {...item, saved:true};
   } catch (error) {
     if (error.ioStopUnconfirmed) throw error;
+    onProgress("未完了の保存を元に戻しています", {recovering:true});
     await restoreImportItem(journal, index, destinations);
-    candidate.status = "failed";
+    candidate.status = signal.aborted ? "unfinished" : "failed";
     candidate.reason = error.message;
     candidate.reasonCode = error.supportCode;
     if (error.name === "QuotaExceededError") candidate.storageFull = true;
@@ -38,7 +40,7 @@ async function saveItem(journal, index, candidate, destinations, signal) {
   }
 }
 
-export async function placeRecoveryBatch(batch, active, destinations, signal, onDone, onCommitted) {
+export async function placeRecoveryBatch(batch, active, destinations, signal, onDone, onCommitted, onProgress = () => {}) {
   const current = (await reorsgClientBuildState()).active;
   if (current?.id !== active.id || current.active_revision !== active.active_revision ||
       current.dictionary?.generation_id !== active.dictionary.generation_id)
@@ -59,14 +61,14 @@ export async function placeRecoveryBatch(batch, active, destinations, signal, on
   let items;
   try {
     items = await trackDestinationWrites(operation, paths, async () => {
-      await prepareBackups(planned, batch, destinations, signal);
+      await prepareBackups(planned, batch, destinations, signal, onProgress);
       await persistRecoveryImport(prepared, planned);
       writing = true;
       const results = [];
       for (const [index, candidate] of batch.entries()) {
         if (signal.aborted || stopped) results.push({...prepared.items[index], saved:false});
         else {
-          results.push(await saveItem(prepared, index, candidate, destinations, signal));
+          results.push(await saveItem(prepared, index, candidate, destinations, signal, onProgress));
           stopped = candidate.storageFull === true;
           onDone();
         }
@@ -79,6 +81,9 @@ export async function placeRecoveryBatch(batch, active, destinations, signal, on
   }
   const committed = {...prepared, phase:"committed", items};
   await persistRecoveryImport(committed, prepared);
+  for (const [index, item] of items.entries()) {
+    if (item.saved) batch[index].status = item.entries.some(entry => entry.oldSize !== null) ? "overwritten" : "new_saved";
+  }
   onCommitted(committed.items.filter(item => item.saved));
   await finishRecoveryImport(committed);
   if (stopped) throw new DOMException("素材を保存する空き容量が不足しました。", "QuotaExceededError");

@@ -73,6 +73,9 @@ export function showStartupRecovery(outcome, {
     ? "ダウンロードを中止しました。再試行すると保存済みのファイルを確認して再開します。"
     : gameDataError(outcome, outcome.startupCode ?? "STARTUP_FAILED",
       outcome.startupMessage ?? "ゲームを起動できませんでした。起動をもう一度お試しください。");
+  const missingAsset = outcome.code === "ASSET_LOCAL_MISSING" || outcome.startupCode === "ASSET_LOCAL_MISSING" ||
+    outcome.exception?.supportCode === "ASSET_LOCAL_MISSING";
+  if (missingAsset) message.textContent = "ゲーム素材を追加すると続けられます。\n" + message.textContent;
   const path = outcome.path ?? outcome.logContext?.path;
   const oldData = outcome.previousActive === true ? "保存済みの検証済みデータで利用できる機能は継続できます。"
     : outcome.previousActive === false ? "代わりに利用できる検証済みデータがありません。" : "";
@@ -91,7 +94,7 @@ export function showStartupRecovery(outcome, {
   }
   redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
   if (outcome.kind === "invalid_published_data") redownload.textContent = "修正版を確認";
-  if (outcome.kind === "storage_full" || outcome.code === "ASSET_LOCAL_MISSING" || outcome.startupCode === "ASSET_LOCAL_MISSING")
+  if (outcome.kind === "storage_full" || missingAsset)
     redownload.hidden = true;
   if (reopen || outcome.code === "ASSET_DICTIONARY_READ_FAILED")
     redownload.hidden = true;

@@ -5,7 +5,7 @@ import {QUEST_IDLE_ASSET_WRITE_LOCKS, deletionPolicy, generation as deletionGene
   withLocks} from "./storage/offline-store.js";
 import {requireSettledAssetOperations} from "./storage/asset-operation-guard.js";
 import {beginAssetWriterRecovery, verifyAssetWriterStopped} from "./storage/asset-writer-state.js";
-import {selectClientBuild} from "./client-build/client-build-storage.js";
+import {matchesClientBuild, selectClientBuild, selectedClientBuild} from "./client-build/client-build-storage.js";
 import {managedAssetPathKeys} from "./managed-assets/managed-asset-paths.js";
 import {createAssetImportDictionaries} from "./legacy-import/asset-import-dictionaries.js";
 import {MAX_BATCH_ITEMS} from "./legacy-import/asset-import-records.js";
@@ -64,17 +64,17 @@ export async function importRecoveryAssets(selection, options) {
   return legacyResults(entries);
 }
 
-export async function importRecoveryAssetSelection(selection, {signal, onProgress, confirmPlan}) {
+export async function importRecoveryAssetSelection(selection, {signal, onProgress, confirmPlan, runtimeAssets, expectedEpoch}) {
   await init();
   setRustCore(wasm);
-  const epoch = await deletionGeneration();
+  const epoch = expectedEpoch ?? await deletionGeneration();
   signal.throwIfAborted();
   const owner = await requestBuildWorker("client-build-owner");
   if (!owner?.ok) reject("素材の取込を開始できません。戦闘や更新が終わり、他の画面を閉じてからお試しください。");
   try {
     return await withLocks(QUEST_IDLE_ASSET_WRITE_LOCKS, async () => {
       await offlineTransaction((_state, control) => ({answer:deletionPolicy("guard", control, epoch)}));
-      return importUnderLock(selection, owner.clientId, {signal, onProgress, confirmPlan});
+      return importUnderLock(selection, owner.clientId, {signal, onProgress, confirmPlan, runtimeAssets});
     });
   } finally {
     if (!(await requestBuildWorker("client-build-release"))?.ok)
@@ -87,8 +87,10 @@ async function importUnderLock(selection, clientId, options) {
   const state = await reorsgClientBuildState();
   if (!state.active?.dictionary || state.preparing?.owner !== clientId || state.pending || state.dictionaryJournal)
     reject("有効な素材辞書を確認できません。配布データの修復後にお試しください。");
+  if (options.runtimeAssets && !matchesClientBuild(selectedClientBuild(), state.active))
+    reject("現在の画面と有効な配布データが一致しません。タイトルを再試行してください。");
   selectClientBuild(state.active);
-  const assets = new SceneAssets();
+  const assets = options.runtimeAssets ?? new SceneAssets();
   const generation = state.active.dictionary.generation_id;
   await verifyPublishedDictionary(state.active.dictionary, parts => assets.readFile(parts));
   await beginAssetWriterRecovery();
@@ -107,7 +109,8 @@ async function importUnderLock(selection, clientId, options) {
   try {
     const process = sources => processSelection(sources, dictionaries, managed, assets, state.active, options,
       selection.kind === "zip" ? "ZIP 素材を展開・保存中" : "素材を保存中");
-    if (selection.kind === "zip") return await withRecoveryZip(selection.files[0], {signal, onProgress}, process);
+    if (selection.kind === "zip") return await withRecoveryZip(selection.files[0],
+      {signal, onProgress, activeHash:state.active.manifestHash}, process);
     const sources = selection.directory
       ? (await countImportDirectory(selection.directory, signal, count => onProgress("フォルダーを列挙中", count), false))
         .map(source => ({name:source.name, label:source.path, open:() => source.useFile(file => file)}))
@@ -123,8 +126,9 @@ async function importUnderLock(selection, clientId, options) {
 async function processSelection(sources, dictionaries, managed, assets, active, {signal, onProgress, confirmPlan}, saveTask) {
   const entries = [];
   for (const [index, source] of sources.entries()) {
+    if (index % MAX_BATCH_ITEMS === 0) await new Promise(resolve => setTimeout(resolve, 0));
     signal.throwIfAborted();
-    onProgress("辞書を照合中", index + 1, sources.length);
+    onProgress("辞書を照合中", index, sources.length);
     try {
       entries.push(await planRecoverySource(source, dictionaries, managed, signal));
     } catch (error) {
@@ -133,8 +137,8 @@ async function processSelection(sources, dictionaries, managed, assets, active, 
     }
   }
   const destinations = importDestinations();
-  const groups = await groupRecoveryDestinations(entries, signal);
-  await inspectRecoveryDestinations(groups, destinations, signal);
+  const groups = await groupRecoveryDestinations(entries, signal, onProgress);
+  await inspectRecoveryDestinations(groups, destinations, signal, onProgress);
   for (const entry of entries) {
     if (entry.status !== "matched") continue;
     if (!entry.writePaths.length) entry.status = "identical";
@@ -156,7 +160,7 @@ async function processSelection(sources, dictionaries, managed, assets, active, 
     if (selected.has(entry)) entry.status = "matched";
     else if (entry.status === "replacement") entry.status = "kept";
   }
-  const progress = (done, total) => onProgress(saveTask, done, total);
+  const progress = (done, total, detail) => onProgress(saveTask, done, total, detail);
   await saveSelection(entries.filter(entry => entry.status === "matched"), active, destinations, assets, signal, progress);
   return entries;
 }
@@ -173,7 +177,7 @@ async function saveSelection(entries, active, destinations, assets, signal, onPr
     await placeRecoveryBatch(pending, active, destinations, signal, progress, items => {
       changed.push(...items);
       for (const item of items) for (const entry of item.entries) written.add(entry.destination_path);
-    });
+    }, (task, detail) => onProgress(done, entries.length, {...detail, task}));
     pending = [];
     pendingPaths = new Set();
   };

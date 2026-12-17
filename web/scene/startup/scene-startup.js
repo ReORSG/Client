@@ -10,13 +10,14 @@ import {SceneRuntime} from "../scene-runtime.js";
 import {SceneView} from "../scene-view.js";
 
 export async function prepareSceneRuntime(wasm, distribution, {
-  onAudio, onView, createAssets = options => new SceneAssets(options), trial = false, core, signal,
+  onAudio, onView, onMissingAsset = () => {}, createAssets = options => new SceneAssets(options), trial = false, core, signal,
 }) {
   const showError = (detail, text = "画面を表示できませんでした。", code = "SCENE_DISPLAY_FAILED", failure) => {
     const error = document.querySelector("#error");
-    const message = code === "ASSET_LOCAL_MISSING"
-      ? sceneDataMessages.ASSET_LOCAL_MISSING +
-        "タイトルの「設定」から「手元のゲーム素材を取り込む」を開き、取り込み後に復旧画面でタイトルを再試行してください。"
+    const missing = code === "ASSET_LOCAL_MISSING" || failure?.exception?.supportCode === "ASSET_LOCAL_MISSING";
+    onMissingAsset(missing ? failure?.path ?? failure?.exception?.assetPath ?? detail?.path ?? null : undefined);
+    const message = missing
+      ? "ゲーム素材を追加すると続けられます。" + sceneDataMessages.ASSET_LOCAL_MISSING
       : text;
     error.textContent = userError(code, message, detail, {
       record:code === "SCENE_TRANSITION_TIMEOUT" || failure?.reason === "writer_stop_unconfirmed" ? true : undefined,

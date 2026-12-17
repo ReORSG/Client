@@ -1,7 +1,7 @@
 import {boundary, fail, ok} from "../shared/io.js";
 import {decodeScene} from "./scene-schema.js";
 
-export function installSceneRetry(view, {runtime, distribution, sceneVersion, sceneAssets, wasm, current, showError, showSceneError}) {
+export function installSceneRetry(view, {runtime, distribution, sceneVersion, sceneAssets, wasm, current, showError, showSceneError, clearAssetImport = () => {}}) {
   const sceneRetry = document.querySelector("#scene-retry");
   const notice = document.querySelector("#scene-repair-status");
   const requests = new Map();
@@ -10,6 +10,7 @@ export function installSceneRetry(view, {runtime, distribution, sceneVersion, sc
   const resetRepair = () => {
     sceneRetry.hidden = notice.hidden = true;
     sceneRetry.onclick = null;
+    clearAssetImport();
   };
   resetRepair();
   const onCommit = view.onCommit;
@@ -21,7 +22,8 @@ export function installSceneRetry(view, {runtime, distribution, sceneVersion, sc
   function offerRepair(result, request, state) {
     const name = result.retryScene;
     const repairCurrent = () => isCurrent(request) && view.current === state;
-    if (repairCurrent() && name &&
+    if (repairCurrent() && name && result.code !== "ASSET_LOCAL_MISSING" &&
+        result.exception?.supportCode !== "ASSET_LOCAL_MISSING" &&
         distribution.files.some(entry => (entry.required_for === "scene" || entry.kind === "scene_json") &&
           entry.path === "assets/scene/" + name + ".json")) {
       sceneRetry.hidden = false;

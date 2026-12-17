@@ -3,6 +3,7 @@ import {assetHash} from "./storage/asset-blob.js";
 import {streamImportBlob} from "./storage/recovery-import-journal.js";
 import {dictionaryPlan, dictionaryPreflight} from "./legacy-import/asset-import-dictionaries.js";
 import {requireUserAssetDestinations} from "./legacy-import/asset-import-confirmation.js";
+import {MAX_BATCH_ITEMS} from "./legacy-import/asset-import-records.js";
 
 function checked(result) {
   if (!result.ok) throw new Error(result.error);
@@ -52,9 +53,15 @@ async function sameBytes(left, right, size, signal) {
   return true;
 }
 
-export async function groupRecoveryDestinations(entries, signal) {
+async function yieldBatch(index, signal) {
+  if (index % MAX_BATCH_ITEMS === 0) await new Promise(resolve => setTimeout(resolve, 0));
+  signal.throwIfAborted();
+}
+
+export async function groupRecoveryDestinations(entries, signal, onProgress = () => {}) {
   const counts = new Map();
-  for (const entry of entries) {
+  for (const [index, entry] of entries.entries()) {
+    await yieldBatch(index, signal);
     if (entry.status !== "matched") continue;
     for (const path of entry.paths) {
       const key = path + "\n" + entry.size;
@@ -62,7 +69,9 @@ export async function groupRecoveryDestinations(entries, signal) {
     }
   }
   // Open comparable sources individually so a corrupt ZIP member cannot hide a valid neighbor.
-  for (const entry of entries) {
+  for (const [index, entry] of entries.entries()) {
+    onProgress("比較対象を確認中", index, entries.length);
+    await yieldBatch(index, signal);
     if (entry.status !== "matched" || !entry.paths.some(path => counts.get(path + "\n" + entry.size) > 1)) continue;
     try {
       await entry.open();
@@ -72,7 +81,9 @@ export async function groupRecoveryDestinations(entries, signal) {
     }
   }
   const groups = new Map();
-  for (const entry of entries) {
+  for (const [index, entry] of entries.entries()) {
+    onProgress("候補の競合を照合中", index, entries.length);
+    await yieldBatch(index, signal);
     if (entry.status !== "matched") continue;
     const candidateGroups = [];
     for (const path of entry.paths) {
@@ -104,12 +115,15 @@ export async function groupRecoveryDestinations(entries, signal) {
       entry.reasonCode = error.supportCode;
     }
   }
+  onProgress("候補の競合を照合中", entries.length, entries.length);
   return groups;
 }
 
-export async function inspectRecoveryDestinations(groups, destinations, signal) {
+export async function inspectRecoveryDestinations(groups, destinations, signal, onProgress = () => {}) {
+  let inspected = 0;
   for (const [path, candidates] of groups) {
     signal.throwIfAborted();
+    onProgress("保存先の内容を確認中", inspected++, groups.size);
     if (!candidates.length) continue;
     const old = await destinations.read(path);
     for (const group of candidates) {
@@ -131,6 +145,7 @@ export async function inspectRecoveryDestinations(groups, destinations, signal) 
       }
     }
   }
+  onProgress("保存先の内容を確認中", inspected, groups.size);
   for (const candidates of groups.values()) {
     const valid = candidates.filter(group => group.some(entry => entry.status !== "failed"));
     if (valid.length > 1)

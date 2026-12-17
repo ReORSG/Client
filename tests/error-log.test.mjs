@@ -380,7 +380,7 @@ test("the fixed entry is served from verified recovery bytes without the game ca
     ["bootstrap/bootstrap.css", "#boot-progress-stage { display: grid; }"],
     ["manifest.webmanifest", "{}"],
     ["data/bootstrap-install.js", "export const value = 1;"],
-    ...["error-log", "error-log-event", "error-log-export", "error-log-storage"].map(name =>
+    ...["error-log", "error-log-event", "error-log-export", "error-log-storage", "asset-import-ui"].map(name =>
       [`shared/${name}.js`, `// ${name} fixture`]),
   ]);
   const version = "bootstrap-shell-fixture";
@@ -1140,7 +1140,7 @@ test("Bootstrap passes file lists to older recovery Builds and selections to ZIP
 });
 
 test("Bootstrap summarizes large asset imports without rendering paths or losing choices between pages", async () => {
-  const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
+  const source = await readFile(new URL("../web/shared/asset-import-ui.js", import.meta.url), "utf8");
   const nodes = new Map();
   const element = () => ({
     children:[], addEventListener() {},
@@ -1153,7 +1153,7 @@ test("Bootstrap summarizes large asset imports without rendering paths or losing
   };
   const context = createContext({URL, document:{querySelector, createElement:element},
     location:{href:"https://client.test/play/"}});
-  runInContext(source.replace(/void boot\(\);\s*$/, ""), context);
+  runInContext(source.replace(/^export /gm, ""), context);
   const render = runInContext("renderAssetImportResults", context);
   const entries = Array.from({length:40000}, (_, index) => ({
     label:`long/source/folder/file-${index}.png`,
@@ -1161,7 +1161,7 @@ test("Bootstrap summarizes large asset imports without rendering paths or losing
     status:index < 51 ? "replacement" : "matched",
   }));
   const choices = new Set();
-  render(entries, choices);
+  render({querySelector}, entries, choices);
   assert.match(querySelector("#boot-asset-summary").textContent, /51 件/);
   const list = querySelector("#boot-asset-results");
   assert.equal(list.children.length, 50);
@@ -1175,7 +1175,7 @@ test("Bootstrap summarizes large asset imports without rendering paths or losing
   querySelector("#boot-asset-prev").onclick();
   assert.equal(list.children[0].children[0].children[0].checked, true);
   assert.equal(choices.size, 1);
-  render(entries);
+  render({querySelector}, entries);
   assert.equal(querySelector("#boot-asset-details").open, false);
   assert.equal(list.children.length, 50);
 });
@@ -1356,7 +1356,8 @@ test("Bootstrap reward recovery hides write actions when the reward ledger fails
   const context = createContext({document,recovery,URL,location:{href:"https://example.invalid/?repair=quest"},
     captureFailure:(...args) => reported.push(args),
     window:{confirm(text) { confirmations.push(text); return confirmed; }}});
-  runInContext(source.replace(/void boot\(\);\s*$/, ""), context);
+  runInContext(source.replace('import("./shared/asset-import-ui.js")', 'Promise.resolve({installAssetImportUI:()=>({reset(){}})})')
+    .replace(/void boot\(\);\s*$/, ""), context);
   runInContext("reportBootFailure = captureFailure", context);
   await runInContext("showQuestRecovery(recovery)", context);
   assert.equal(action.hidden,true);

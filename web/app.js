@@ -1,6 +1,7 @@
 import {ServerRuntime} from "./api/server-runtime.js";
 import {installSettingsPanel} from "./scene/settings-panel.js";
 import {installSceneRetry} from "./scene/scene-retry.js";
+import {installSceneAssetImport} from "./scene/asset-import-dialog.js";
 import {prepareSceneRuntime} from "./scene/startup/scene-startup.js";
 import {prepareStartupBuild} from "./data/startup/startup-build.js";
 import {boundary, fail, ok} from "./shared/io.js";
@@ -14,7 +15,7 @@ import {recordActiveClientVersion} from "./data/client-build/client-build-startu
 import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
 import {GameAssets} from "./data/game-assets/game-assets.js";
 import {showMasterDiagnostics} from "./data/game-assets/game-data-diagnostics.js";
-import {initialResourceFailure, prepareStartupGameData} from "./data/game-assets/startup-game-data.js";
+import {checkInitialSceneResourceFiles, checkSavedTitle, initialResourceFailure, prepareStartupGameData} from "./data/game-assets/startup-game-data.js";
 import {installGameplayEntry} from "./scene/gameplay-entry.js";
 import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery} from "./data/startup/startup-recovery-ui.js";
 import {checkGameDataRevision as checkPublishedGameDataRevision} from "./data/game-assets/game-data-revision.js";
@@ -68,6 +69,7 @@ let reopenStartupPage = false;
 let activeView = null;
 let activeAudio = null;
 let activeRuntime = null;
+let assetImportDialog;
 let initializedSceneRuntime = null;
 let initialOwnershipEvidence = null;
 let disposeInitialOwnership = null;
@@ -93,7 +95,7 @@ const questPartyMessages = {
 };
 
 async function initialize(networkOnly = false, titleRetry = false) {
-  if (starting || drainingStartup) return;
+  if (starting || drainingStartup || assetImportDialog?.busy) return;
   starting = true;
   reopenStartupPage = false;
   setErrorLogClientIdentity(null);
@@ -142,6 +144,9 @@ async function initialize(networkOnly = false, titleRetry = false) {
       signal: controller.signal, startupPhase: startupProgressUI.phase,
       retry, redownload, recoveryDescription, message, startupErrorContext,
     });
+    if (outcome.code === "ASSET_LOCAL_MISSING" || outcome.startupCode === "ASSET_LOCAL_MISSING" ||
+        outcome.exception?.supportCode === "ASSET_LOCAL_MISSING")
+      assetImportDialog?.offerStartup(outcome.path ?? outcome.exception?.assetPath ?? null, outcome.verifyImportedAssets);
     recovery.hidden = false;
     if (outcome.startupCode === "TITLE_PREPARE_TIMEOUT") {
       drainingStartup = work;
@@ -164,6 +169,7 @@ async function initialize(networkOnly = false, titleRetry = false) {
 }
 
 function stopActiveRuntime() {
+  assetImportDialog?.invalidate();
   disposeInitialOwnership?.();
   disposeInitialOwnership = null;
   initialOwnershipEvidence?.close();
@@ -324,7 +330,19 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     onProgress:firstConnection ? (task, complete, total, bytes) => startupTask(signal, task, complete, total, bytes) : reportProgress,
   });
   signal.throwIfAborted();
-  if (!preparedGameData.ok) return preparedGameData;
+  if (!preparedGameData.ok) {
+    const assets = recoveryAssets;
+    const readScene = (name, readSignal) => distribution.value.readScene(name, readSignal);
+    const verifyImportedAssets = async (verifySignal, onProgress) => {
+      if (firstConnection) return checkInitialSceneResourceFiles(sceneIndex, distribution.value.files, readScene, assets,
+        verifySignal, (done, total) => onProgress("初回起動に必要な素材を再確認中", done, total));
+      onProgress("タイトル素材を再確認中", 0, 1);
+      const checked = await checkSavedTitle(readScene, wasm, assets, verifySignal);
+      if (checked.ok) onProgress("タイトル素材を再確認中", 1, 1);
+      return checked;
+    };
+    return {...preparedGameData, verifyImportedAssets};
+  }
   const initiallyPrepared = preparedGameData.value;
   const initialResources = preparedGameData.initialResources;
   initialOwnershipEvidence = initialResources;
@@ -339,6 +357,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   signal.throwIfAborted();
   const sceneSetup = await prepareSceneRuntime(wasm, distribution.value, {
     signal,
+    onMissingAsset:path => assetImportDialog?.offer(path),
     onAudio: audio => {
       activeAudio = audio;
       if (audio) audio.onPermissionChange = pending => {
@@ -637,6 +656,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const runRepairableSceneAction = installSceneRetry(view, {
     runtime, distribution: distribution.value, sceneVersion, sceneAssets, wasm,
     current: isCurrentRuntime, showError, showSceneError,
+    clearAssetImport:() => assetImportDialog?.offer(undefined),
   });
   if(pendingDeletion){
     // Recovery must remain reachable even when a removed title asset cannot be prepared.
@@ -698,6 +718,12 @@ const settingsPanel = installSettingsPanel({
   readState:() => ({runtime:activeRuntime, view:activeView, audio:activeAudio, starting, questStartSettings}),
   loadDictionarySettings:() => assetSettingsUI.load(),
 });
+assetImportDialog = installSceneAssetImport({
+  readState:() => ({runtime:activeRuntime, view:activeView, recoveryAssets, recoveryOpen:!starting && !recovery.hidden}),
+  canOpen:() => !starting && !settingsBusy(),
+  beforeSettings:() => settingsPanel.discardAudioDraft(),
+  retryTitle:blocked => { if (blocked) location.reload(); else void initialize(false, true); },
+});
 resumeAudio.addEventListener("click", async () => {
   const audio = activeAudio;
   if (!audio) return;
@@ -705,7 +731,7 @@ resumeAudio.addEventListener("click", async () => {
   catch (error) { if (activeAudio === audio) audio.onError(error.message, "AUDIO_PLAYBACK_FAILED"); }
 });
 function settingsBusy() {
-  return settingsPanel.busy ||
+  return settingsPanel.busy || assetImportDialog?.open || assetImportDialog?.busy ||
     activeRuntime?.localSettingsBusy?.() || assetSettingsUI.busy;
 }
 document.querySelector("#return-title").addEventListener("click", () => {
