@@ -219,6 +219,9 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
   let homeOffered = false;
   let startupRecoveryOffered = false;
   let expiredAdmission = null;
+  let viewingWrite = null;
+  let storyTarget = null;
+  let storyCompleted = false;
   const close = () => { closed = true; onClosed(); };
   const releaseStorage = () => releasing ??= storage.release().then(() => { close(); return ok(null); })
     .finally(() => { releasing = null; });
@@ -226,9 +229,53 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
     get selectedPartyId() { return selectedPartyId; },
     selectParty(partyId) {
       if (closed || starting || cancelling || releasing || homeOffered || expiredAdmission || !valid() ||
-          runtime.active !== selectionScene || !ids.has(partyId)) return invalidSortie();
+          viewingWrite || storyTarget || runtime.active !== selectionScene || !ids.has(partyId)) return invalidSortie();
       selectedPartyId = partyId;
       return ok(selectedPartyId);
+    },
+    // The trusted viewer calls this only after validating its materials and isolation.
+    async beginStoryViewing(selection, viewerCurrent) {
+      if (closed || starting || cancelling || releasing || homeOffered || expiredAdmission || viewingWrite || storyTarget ||
+          !valid() || runtime.active !== selectionScene || !ids.has(selectedPartyId) || typeof viewerCurrent !== "function")
+        return invalidSortie();
+      const partyId = selectedPartyId;
+      const storyCurrent = () => !closed && valid() && runtime.active === selectionScene && viewerCurrent();
+      viewingWrite = boundary(async () => {
+        const route = checkRoute();
+        if (!route.ok) return route;
+        const ready = runtime.gameAssets.questReady(questId);
+        if (!ready.ok) return ready;
+        const admission = await storage.checkNewAdmission(questId, partyId,
+          state => runtime.gameAssets.checkStoryQuestProgress(state, questId));
+        if (admission.code !== "QUEST_STORY_VIEWING_REQUIRED") return admission.ok ? invalidSortie() : admission;
+        const party = await runtime.questParty.readPlacementForSortie(generation, partyId, revisions, {questId});
+        if (!party.ok) return party;
+        if (party.value?.revision !== revisions.party_revision || !storyCurrent()) return invalidSortie();
+        const currentRoute = checkRoute();
+        if (!currentRoute.ok) return currentRoute;
+        return storage.beginStoryViewing(questId, partyId, selection, storyCurrent);
+      }).then(result => result.ok ? result.value : result);
+      try {
+        const result = await viewingWrite;
+        if (result.ok) storyTarget = result.value;
+        return result;
+      } finally {
+        viewingWrite = null;
+      }
+    },
+    async completeStoryViewing(target, viewerCurrent) {
+      if (closed || starting || cancelling || releasing || viewingWrite || storyCompleted || !storyTarget ||
+          target?.request_id !== storyTarget.request_id || typeof viewerCurrent !== "function" || !valid())
+        return invalidSortie();
+      viewingWrite = boundary(() => storage.saveStoryViewing(target, true, () => !closed && valid() && viewerCurrent()))
+        .then(result => result.ok ? result.value : result);
+      try {
+        const result = await viewingWrite;
+        if (result.ok) storyCompleted = true;
+        return result;
+      } finally {
+        viewingWrite = null;
+      }
     },
     startSelected(continueTransition) {
       return session.start(selectedPartyId, continueTransition);
@@ -236,7 +283,9 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
     async start(partyId, continueTransition) {
       if (closed || starting || cancelling || releasing || homeOffered || !valid() || runtime.active !== selectionScene || !ids.has(partyId))
         return invalidSortie();
+      if (viewingWrite || (storyTarget && (!storyCompleted || partyId !== storyTarget.party_id))) return invalidSortie();
       if (expiredAdmission) return expiredAdmission;
+      selectedPartyId = partyId;
       starting = boundary(async () => {
         const ready = runtime.gameAssets.questReady(questId);
         if (!ready.ok) return ready;
@@ -262,7 +311,7 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
     },
     async cancel(returnToOrigin) {
       if (closed || starting || cancelling || releasing || !current() || runtime.active !== selectionScene ||
-          typeof returnToOrigin !== "function") return invalidSortie();
+          viewingWrite || storyTarget || typeof returnToOrigin !== "function") return invalidSortie();
       const checkReturnPlacement = () => !closed && valid() && runtime.active === selectionScene
         ? runtime.questParty.readPlacementForSortie(generation) : invalidSortie();
       runtime.readSortieReturnPlacement = checkReturnPlacement;
@@ -317,9 +366,10 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
       return result.ok ? result.value : result;
     },
     async release(wait = false) {
-      if ((starting || cancelling) && !wait) return fail("クエストの出撃操作が終わるまでお待ちください。");
+      if ((starting || cancelling || viewingWrite) && !wait) return fail("クエストの出撃操作が終わるまでお待ちください。");
       if (starting) await boundary(() => starting);
       if (cancelling) await cancelling;
+      if (viewingWrite) await viewingWrite;
       if (closed) return ok(null);
       return releaseStorage();
     },

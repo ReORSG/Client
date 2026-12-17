@@ -3,7 +3,7 @@ import {reportError} from "../../shared/error-log.js";
 
 import {rustCore} from "../../shared/rust-core.js";
 import {assetHash} from "../../data/storage/asset-blob.js";
-import {clearAcknowledgedStoryRecovery} from "../../economy/offline-economy.js";
+import {clearAcknowledgedStoryRecovery, saveStoryViewing} from "../../economy/offline-economy.js";
 
 import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, offlineTransaction, deletionPolicy, generation,
   guardedWrite} from "../../data/storage/offline-store.js";
@@ -66,6 +66,7 @@ function checkNewAdmission(state, questId, weekday = questWeekday(), ...sortieSe
   const code = restriction.value;
   const messages = {
     QUEST_STORY_VIEWING_REQUIRED:"クエストの開始前にストーリーを閲覧してください。",
+    QUEST_STORY_VIEWING_RECOVERY_REQUIRED:"先に保存済みのストーリー閲覧を復旧してください。",
     QUEST_DAILY_UNAVAILABLE:"現在の曜日には挑戦できません。",
     QUEST_GRAND_FLOOR_LOCKED:"同じ属性の直前階の報酬を受け取ると解放されます。",
     QUEST_CHALLENGE_STAGE_LOCKED:"同じ属性の直前段階の報酬を受け取ると解放されます。",
@@ -92,7 +93,8 @@ async function transaction(change, mode = "readwrite", options) {
     if (["QUEST_START_REWARD_CAPACITY", "QUEST_REWARD_PLAN_CHANGED", "QUEST_REWARD_READ_ONLY_RECOVERY",
       "QUEST_REWARD_ACTION_EXPIRED", "QUEST_DAILY_UNAVAILABLE", "QUEST_GRAND_FLOOR_LOCKED",
       "QUEST_CHALLENGE_STAGE_LOCKED", "QUEST_GRAND_KEY_UNAVAILABLE", "QUEST_KUU_KEY_UNAVAILABLE",
-      "QUEST_STORY_VIEWING_REQUIRED", "QUEST_STORY_PREDECESSOR_UNCLEARED", "QUEST_STORY_UNLOCK_UNVERIFIED"].includes(answer.code))
+      "QUEST_STORY_VIEWING_REQUIRED", "QUEST_STORY_VIEWING_RECOVERY_REQUIRED",
+      "QUEST_STORY_PREDECESSOR_UNCLEARED", "QUEST_STORY_UNLOCK_UNVERIFIED"].includes(answer.code))
       return {answer};
     if(!answer.ok)throw new Error(answer.error);
     return {state,answer};
@@ -231,6 +233,8 @@ class QuestStorage {
   #pending;
   #releasePromise;
   #closing = false;
+  #storyTarget = null;
+  #completedStoryRequest = null;
   constructor(lease, epoch, economy = null, party = null) {
     this.#lease = lease; this.#generation = epoch; this.#economy = economy; this.#party = party;
   }
@@ -270,6 +274,35 @@ class QuestStorage {
     }
     finally { this.#pending = null; }
   }
+  // Called by the trusted viewing controller after verifying preparation or completion.
+  // Keep the original selection leases and reject notifications from other requests.
+  async beginStoryViewing(questId, partyId, selection, current) {
+    const target = {quest_id:questId, sid:questId, party_id:partyId, generation:this.#generation,
+      request_id:crypto.randomUUID(), selection:structuredClone(selection)};
+    const saved = await this.saveStoryViewing(target, false, current);
+    return saved.ok ? ok(target) : saved;
+  }
+  async saveStoryViewing(target, completed, current) {
+    if (this.#closing || this.#pending || !this.#economy || !this.#party ||
+        typeof completed !== "boolean" || typeof current !== "function" || target?.generation !== this.#generation)
+      return fail("ストーリー閲覧に対応する出撃選択を確認できません。");
+    const request = JSON.stringify(target);
+    if (completed ? this.#storyTarget !== request || this.#completedStoryRequest !== null : this.#storyTarget !== null)
+      return fail("ストーリー閲覧の操作が更新されました。");
+    this.#pending = boundary(() => saveStoryViewing(this.#lease, this.#economy, target, completed,
+      value => !this.#closing && current(value)));
+    try {
+      const saved = await this.#pending;
+      const result = saved.ok ? saved.value : saved;
+      if (result.ok) {
+        if (completed) this.#completedStoryRequest = JSON.parse(request).request_id;
+        else this.#storyTarget = request;
+      }
+      return result;
+    } finally {
+      this.#pending = null;
+    }
+  }
   allocateRun(capacity, {current = () => true, verify = () => ok(null), questId, partyId = null, checkProgress} = {}) {
     return this.#exclusive(async () => {
       const checked = await verify();
@@ -278,7 +311,7 @@ class QuestStorage {
         if (!current()) return fail("クエストの開始操作が更新されました。");
         const progress = checkProgress?.(state);
         if (progress && !progress.ok) return progress;
-        const admission = checkNewAdmission(state, questId, undefined, partyId, this.#generation);
+        const admission = checkNewAdmission(state, questId, undefined, partyId, this.#generation, this.#completedStoryRequest);
         return admission.ok ? withClearStatus(state, questId, capacity, bounds => reduce(state, "allocateRun", bounds))
           : admission;
       });
@@ -289,7 +322,7 @@ class QuestStorage {
       const progress = checkProgress?.(state);
       if (progress && !progress.ok) return progress;
       const admitted = partyId === undefined ? checkNewAdmission(state, questId)
-        : checkNewAdmission(state, questId, undefined, partyId, this.#generation);
+        : checkNewAdmission(state, questId, undefined, partyId, this.#generation, this.#completedStoryRequest);
       return admitted.ok ? ok(state.last_quest_party_id ?? 0) : admitted;
     }, "readonly"));
   }
@@ -634,7 +667,8 @@ class QuestStorage {
           const weekday = questWeekday();
           if (weekday !== admissionWeekday) {
             admissionWeekday = weekday;
-            const admission = checkNewAdmission(state.value, newQuestId, weekday, partyId ?? null, this.#generation);
+            const admission = checkNewAdmission(state.value, newQuestId, weekday, partyId ?? null, this.#generation,
+              this.#completedStoryRequest);
             admissionFailure = admission.ok ? null : admission;
           }
           return !admissionFailure;

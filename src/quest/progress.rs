@@ -532,8 +532,12 @@ pub(crate) fn check_story_sortie_selection(
     quest_id: &Value,
     party_id: &Value,
     generation: &Value,
+    viewing_request: &Value,
 ) -> Result<Option<&'static str>, &'static str> {
     if economy[STORY_JOURNAL].is_null() {
+        if !viewing_request.is_null() {
+            return Ok(Some("QUEST_STORY_VIEWING_RECOVERY_REQUIRED"));
+        }
         if let Some(id) = quest_id.as_u64().and_then(|id| u32::try_from(id).ok())
             && super::categories::StoryPart::has_quest_id_format(id)
             && !super::storage::story_read_flags(economy)?.contains_key(&id.to_string())
@@ -548,6 +552,9 @@ pub(crate) fn check_story_sortie_selection(
     }
     if party_id.as_u64() != Some(journal.target.party_id) {
         return Err("ストーリー閲覧に対応する保存パーティを確認してください。");
+    }
+    if viewing_request.as_str() != Some(journal.target.request_id.as_str()) {
+        return Ok(Some("QUEST_STORY_VIEWING_RECOVERY_REQUIRED"));
     }
     Ok(None)
 }

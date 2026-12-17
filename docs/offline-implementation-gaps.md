@@ -70,6 +70,8 @@ Scene v2の座標を1280×720等倍に変更し、可変幅ボタンと押下縮
 
 閲覧隔離の前提確認として、Client専用の検証iframeに不透明Origin・`sandbox allow-scripts`・CSPの通信制限を設定します。ゲーム本体のDOM、Cookie、Web Storage、IndexedDB、OPFS、Service Workerの参照拒否と、通信試行に対するCSPの強制違反通知を照合します。起動時の未完了閲覧の確認に接続し、検査失敗を表示します。模擬ブラウザーで不正な通知・Origin・保存領域アクセス・通信許可の拒否とiframe解放を検証済みです。実Chromeはローカル検証でGPUプロセス異常終了のため確認できませんでした。外部ナビゲーション・任意通信の全経路の遮断、実HTML/JSの実行・音声・セッション単位の素材供給を保証できるAdapterは未確定であり、元ストーリー素材の実行は未接続です。実素材と対象ブラウザーでの隔離試験が必要です。 [ストーリー閲覧Runtime](../../Specifications/design/programming/client/client.md#ストーリー閲覧runtime)
 
+出撃選択Sessionには、信頼済み閲覧Controllerが準備検証後に呼ぶ閲覧開始・検証済み完了の入口を設けました。Quest・経済・編成の排他を維持し、保存世代・QuestID・パーティ・閲覧要求IDを一致させ、既読と閲覧復旧記録を保存します。未完了の閲覧および別の要求IDによる出撃を拒否し、同じSessionの完了保存から既存の戦闘開始・採番へ進めます。合成入力と模擬ブラウザーで未読から完了確定・採番までを確認済みです。実HTMLの閲覧Controller、実際の終了・スキップ通知の認証と接続、完了後のパーティ再選択・明示取消、中断閲覧の再開処理は未接続です。正式な論理画面状態の取得、元HTML/JSの実行と安全な隔離の確認が必要です。 [ストーリー既読フラグ](../../Specifications/design/client/local_asset_storage.md#ストーリー既読フラグ) [ストーリー閲覧Runtime](../../Specifications/design/programming/client/client.md#ストーリー閲覧runtime)
+
 実素材の非配布は GameAssets 外での原本管理に従います。Client は固定コミット・配布目録・SHA-256・配置と辞書登録先の衝突を検証します。 [公開方針](../../Specifications/design/system/source_publication.md)
 
 GameAssets `4678205` で HTTPS テスト用の配布ビルドを確認しました。Quest 0 のルートに必須の `clear_rewards` がないため、配布検証で停止しました。固定報酬なしの Quest は空配列を明示します。 [Quest 入力設計](../../Specifications/design/game/quest_json_ai_spec.md)
