@@ -43,29 +43,6 @@ fn active_key(frames: &[Value], at: f64) -> Result<usize, &'static str> {
     Ok(start.saturating_sub(1))
 }
 
-fn normalize_segment(
-    first: Keyframe,
-    mut second: Keyframe,
-    at: f64,
-) -> Result<Option<Keyframe>, &'static str> {
-    if at <= first.frame {
-        return Ok(None);
-    }
-    // Sampling at 1 with keys at 0 and (end - start) / (at - start)
-    // preserves interpolation progress when the authored frame is not a u32.
-    let end_time = (second.frame - first.frame) / (at - first.frame);
-    if end_time == f64::INFINITY {
-        return Ok(None);
-    }
-    if !end_time.is_finite() || end_time <= 0.0 {
-        return Err("Invalid animation timeline");
-    }
-    second.frame = end_time.max(1.0);
-    second.display = first.display;
-    second.draw = first.draw;
-    Ok(Some(second))
-}
-
 pub fn sample(frames: &Value, at: f64) -> Outcome {
     let Some(frames) = frames.as_array().filter(|f| !f.is_empty()) else {
         return Ok(Value::Null);
@@ -90,16 +67,11 @@ pub fn sample(frames: &Value, at: f64) -> Outcome {
             draw: DrawProperties::default(),
         })
     };
-    let mut first = key(a, Some(n(&a["twE"])?))?;
-    let second = normalize_segment(first, key(b, None)?, at)?;
-    first.frame = 0.0;
-    let interpolated = match second {
-        Some(second) => Timeline::new(&[first, second])
-            .map_err(|_| "Invalid animation timeline")?
-            .sample(1)
-            .ok_or("Missing animation sample")?,
-        None => first,
-    };
+    let keys = [key(a, Some(n(&a["twE"])?))?, key(b, None)?];
+    let interpolated = Timeline::new(&keys)
+        .map_err(|_| "Invalid animation timeline")?
+        .sample_at(at)
+        .ok_or("Missing animation sample")?;
     let Transform {
         position: [x, y],
         scale: [sx, sy],

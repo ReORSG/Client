@@ -1,8 +1,8 @@
-use super::{active_key, n, normalize_segment, transform};
+use super::{active_key, n, transform};
 use crate::presentation::Outcome;
 use scene_logic::animation::{
-    ARMATURE_FPS, Bone, DrawProperties, Keyframe, Timeline, Transform, logical_frame,
-    pose as shared_pose,
+    ARMATURE_FPS, Bone, DrawProperties, Keyframe, Timeline, Transform, pose_at as shared_pose,
+    sample_frame,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -36,7 +36,7 @@ fn sampled_frame(value: &Value) -> Result<Keyframe, &'static str> {
         Ok(factor as u16)
     };
     Ok(Keyframe {
-        frame: 0.0,
+        frame: n(&value["fi"])?,
         transform: transform(value)?,
         color,
         display: value
@@ -51,43 +51,27 @@ fn sampled_frame(value: &Value) -> Result<Keyframe, &'static str> {
     })
 }
 
-fn pose_keys(
-    frames: &Value,
-    at: f64,
-    shared_frame: Option<u32>,
-) -> Result<Vec<Keyframe>, &'static str> {
+fn pose_keys(frames: &Value, at: f64) -> Result<Vec<Keyframe>, &'static str> {
     let Some(keys) = frames.as_array().filter(|keys| !keys.is_empty()) else {
         return Ok(Vec::new());
     };
     let index = active_key(keys, at)?;
     let start = &keys[index];
     let mut first = sampled_frame(start)?;
-    let start_time = n(&start["fi"])?;
     let Some(end) = keys
         .get(index + 1)
-        .filter(|_| start["tweenFrame"] == true && at > start_time)
+        .filter(|_| start["tweenFrame"] == true && at > first.frame)
     else {
         return Ok(vec![first]);
     };
-    first.frame = start_time;
     first.tween = Some(n(&start["twE"])?);
-    let mut second = sampled_frame(end)?;
-    second.frame = n(&end["fi"])?;
-    if shared_frame.is_some() {
-        return Ok(vec![first, second]);
-    }
-    let second = normalize_segment(first, second, at)?;
-    first.frame = 0.0;
-    let mut keys = vec![first];
-    keys.extend(second);
-    Ok(keys)
+    Ok(vec![first, sampled_frame(end)?])
 }
 
 fn sample_bones(
     bones: &[Value],
     movement: &Value,
     at: f64,
-    shared_frame: Option<u32>,
 ) -> Result<Vec<SampledBone>, &'static str> {
     let mut names = BTreeMap::new();
     let mut sampled = Vec::with_capacity(bones.len());
@@ -102,7 +86,7 @@ fn sample_bones(
             parent,
             rest: transform(bone)?,
             display: display_index(&bone["dI"]),
-            keys: pose_keys(&movement["timelines"][name]["frames"], at, shared_frame)?,
+            keys: pose_keys(&movement["timelines"][name]["frames"], at)?,
         });
         names.insert(name, index);
     }
@@ -147,16 +131,14 @@ pub(crate) fn pose(armature: &Value, movement: &Value, elapsed: f64) -> Outcome 
         return Err("Invalid movement duration");
     }
     let looping = movement["loop"] == true;
-    let at = logical_frame(elapsed, ARMATURE_FPS, duration, looping)
+    let sample = sample_frame(elapsed, ARMATURE_FPS, duration, looping)
         .map_err(|_| "Invalid animation time")?;
-    // The completion boundary uses the unclamped logical frame.
-    let completed = (elapsed * ARMATURE_FPS).floor() >= duration;
+    let at = sample.frame;
+    let completed = sample.completed_first_cycle;
     let bones = armature["ordered"]
         .as_array()
         .ok_or("Invalid armature bones")?;
-    let shared_frame =
-        (at.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&at)).then_some(at as u32);
-    let sampled = sample_bones(bones, movement, at, shared_frame)?;
+    let sampled = sample_bones(bones, movement, at)?;
     let input = sampled
         .iter()
         .map(|bone| {
@@ -172,7 +154,7 @@ pub(crate) fn pose(armature: &Value, movement: &Value, elapsed: f64) -> Outcome 
     let mut draw = Vec::new();
     for (index, (bone, pose)) in bones
         .iter()
-        .zip(shared_pose(&input, shared_frame.unwrap_or(1)).map_err(|_| "Invalid armature pose")?)
+        .zip(shared_pose(&input, at).map_err(|_| "Invalid armature pose")?)
         .enumerate()
     {
         let Some(display_index) = pose.display else {
