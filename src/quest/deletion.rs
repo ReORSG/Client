@@ -11,7 +11,7 @@ mod paths;
 use economy::{apply_economy, currency_id, selected_items};
 pub use journal::{finish, guard, initial_control, progress, resume, resume_with_economy};
 pub use paths::file_category;
-use paths::{QUEST_PARTY_PATH, category, parse_asset_allowlist, safe_deletion_path};
+use paths::{category, parse_asset_allowlist, safe_deletion_path};
 
 pub fn cleared_inventory(state: &Value) -> Result<Value, &'static str> {
     let inventory = super::storage::owned_inventory(state)?;
@@ -28,10 +28,15 @@ pub fn cleared_inventory(state: &Value) -> Result<Value, &'static str> {
 }
 
 pub fn reset_inventory(state: &Value, control: &Value) -> Result<Value, &'static str> {
-    super::party_storage::verify_ownership_reset_party_journal(
-        state,
-        &control["pending"]["party_reset"],
-    )?;
+    let pending = &control["pending"];
+    let selected = categories(&pending["categories"])?;
+    if selected.contains("ownership") {
+        super::party_storage::verify_ownership_reset_party_journal(state, &pending["party_reset"])?;
+    } else if selected.contains("party") && pending["duplicate_inventory_reset"] == true {
+        super::party_storage::verify_placement_reset_party_journal(state, &pending["party_reset"])?;
+    } else {
+        return Err("Unconfirmed inventory reset");
+    }
     Ok(super::storage::owned_inventory(state)?.clone())
 }
 
@@ -344,13 +349,6 @@ pub fn prepare_with_ownership_reset(
         }
     }
     confirmed.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
-    if reset.is_some()
-        && !confirmed
-            .iter()
-            .any(|file| file["path"] == QUEST_PARTY_PATH)
-    {
-        return Err("保存済み編成の確認が必要です。");
-    }
     if progress_reset {
         let summary = vec![
             json!({"category":"progress_reset","label":"ゲーム進行全体の初期化","after":"所持モードを未選択に戻し、初回報酬資格の失効証跡と採番を保持する","count":1,"targets":[]}),
@@ -390,6 +388,19 @@ pub fn prepare_with_ownership_reset(
                 Some("party") => item["after"] = json!("初期編成に戻す"),
                 _ => (),
             }
+        }
+    }
+    if let Some(reset) = reset.filter(|_| !selected.contains("ownership")) {
+        let before = state["owned_characters"]
+            .as_array()
+            .ok_or("Invalid Quest inventory")?;
+        let after = reset["economy"]["owned_characters"]
+            .as_array()
+            .ok_or("Invalid Quest inventory")?;
+        let duplicates: Vec<_> = before.iter().zip(after).filter(|(old, new)| old != new)
+            .map(|(old, _)| json!({"instance":old["owned_instance_id"],"character":old["character_id"]})).collect();
+        if !duplicates.is_empty() {
+            summary.push(json!({"category":"party","label":"重複した初期キャラクター","after":"最初の取得個体を残し重複個体を削除する","count":duplicates.len(),"targets":duplicates}));
         }
     }
     if !items.is_empty() {
@@ -451,10 +462,27 @@ fn checked_party_reset<'a>(
         && !selected.contains("ownership")
         && super::progress::has_progress_fields(state)
     {
-        if reset["economy"] != *state {
+        super::party_storage::verify_placement_reset_party_journal(
+            &reset["economy"],
+            &reset["party_payload"],
+        )?;
+        let members = reset["party_payload"]["parties"][0]["members"]
+            .as_array()
+            .ok_or("Invalid initial Quest party")?;
+        let characters = members
+            .iter()
+            .map(|member| {
+                member["character_id"]
+                    .as_u64()
+                    .and_then(|id| u32::try_from(id).ok())
+                    .ok_or("Invalid initial Quest Character")
+            })
+            .collect::<Result<BTreeSet<_>, _>>()?;
+        if super::party_storage::remove_duplicate_initial_characters(state, &characters)?
+            != reset["economy"]
+        {
             return Err("Quest party reset would change unrelated saved progress");
         }
-        super::party_storage::verify_placement_reset_party_journal(state, &reset["party_payload"])?;
         return Ok(Some(reset));
     }
     require_party_reset_available(state, selected)?;
@@ -517,6 +545,10 @@ pub fn commit(
     if id == 0 {
         return Err("Invalid deletion operation ID");
     }
+    let duplicate_inventory_reset = reset.is_some_and(|reset| {
+        !selected.contains("ownership")
+            && reset["economy"]["inventory_revision"] != state["inventory_revision"]
+    });
     if progress_reset {
         state = prepare_progress_reset(&state)?;
     } else if !state.is_null() {
@@ -535,7 +567,10 @@ pub fn commit(
     }
     control["generation"] = json!(next_generation);
     control["next_operation_id"] = json!(id + 1);
-    control["pending"] = json!({"id":id,"categories":selected,"files":confirmed["files"],"completed":[],"inventory_synced":!selected.contains("ownership")});
+    control["pending"] = json!({"id":id,"categories":selected,"files":confirmed["files"],"completed":[],"inventory_synced":!selected.contains("ownership") && !duplicate_inventory_reset});
+    if duplicate_inventory_reset {
+        control["pending"]["duplicate_inventory_reset"] = json!(true);
+    }
     if let Some(reset) = reset {
         control["pending"]["party_reset"] = reset["party_payload"].clone();
     }

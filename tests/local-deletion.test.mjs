@@ -4167,6 +4167,21 @@ test("partial deletion survives a new controller, blocks stale writes and keeps 
     env.readbacks.delete(path);
     assert.equal((await editor.read()).value.formation_id,1);
     assert.equal((await guardedWrite(epoch,()=>({ok:true}))).ok,false);
+    const {syncResetParties} = await import("../web/data/local-deletion/local-deletion-files.js");
+    const broken = "broken party";
+    env.files.set(path, broken);
+    const item = {path, size:Buffer.byteLength(broken), sha256:createHash("sha256").update(broken).digest("hex")};
+    const replacement = {schema_version:6, revision:1, parties:[]};
+    let started = false;
+    env.beforeWrites.set(path, () => { env.files.set(path, "partial"); throw new Error("interrupted replacement"); });
+    await assert.rejects(syncResetParties(item, replacement, started, async () => {
+      assert.equal(env.files.has(path), false);
+      started = true;
+    }), /interrupted replacement/);
+    assert.equal(started, true);
+    env.beforeWrites.delete(path);
+    await syncResetParties(item, replacement, started, () => assert.fail("replacement already started"));
+    assert.deepEqual(JSON.parse(await new Blob([env.files.get(path)]).text()), replacement);
   }finally{env.restore();}
 });
 

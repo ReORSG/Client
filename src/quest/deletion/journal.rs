@@ -4,6 +4,8 @@ use crate::serialization::value::{positive_safe_u64, safe_u64};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+const PARTY_RESET_STARTED: &str = "party_reset_started";
+
 pub fn initial_control() -> Value {
     json!({"generation":0,"next_operation_id":1,"pending":null})
 }
@@ -35,6 +37,12 @@ pub fn resume_with_economy(
         .ok_or("Invalid deletion journal ID")?;
     let selected = categories(&journal["categories"])?;
     let resetting_party = !journal["party_reset"].is_null();
+    if journal
+        .get(PARTY_RESET_STARTED)
+        .is_some_and(|value| !resetting_party || *value != true)
+    {
+        return Err("Invalid Quest party reset progress");
+    }
     let progress_reset = super::is_progress_reset(
         &json!({"progressReset":journal["progress_reset"]}),
         &selected,
@@ -91,8 +99,11 @@ pub fn resume_with_economy(
             return Err("Invalid deletion progress");
         }
     }
-    if resetting_party && !paths.contains(QUEST_PARTY_PATH) {
-        return Err("Missing confirmed Quest party file");
+    if journal
+        .get("party_reset_synced")
+        .is_some_and(|value| !resetting_party || paths.contains(QUEST_PARTY_PATH) || *value != true)
+    {
+        return Err("Invalid Quest party reset progress");
     }
     if !resetting_party
         && !progress_reset
@@ -104,7 +115,13 @@ pub fn resume_with_economy(
     let synced = journal["inventory_synced"]
         .as_bool()
         .ok_or("Invalid inventory sync state")?;
-    if !synced && !selected.contains("ownership") {
+    let duplicate_reset = journal["duplicate_inventory_reset"] == true;
+    if duplicate_reset
+        && (!resetting_party || !selected.contains("party") || selected.contains("ownership"))
+    {
+        return Err("Invalid duplicate inventory reset");
+    }
+    if !synced && !selected.contains("ownership") && !duplicate_reset {
         return Err("Unconfirmed inventory sync");
     }
     Ok(journal.clone())
@@ -114,14 +131,27 @@ pub fn progress(mut control: Value, path: &str) -> Result<Value, &'static str> {
     if !journal.is_object() {
         return Err("Missing deletion journal");
     }
-    if path == "settings/gacha/owned_characters.json" {
-        if !journal["categories"]
-            .as_array()
-            .is_some_and(|a| a.contains(&json!("ownership")))
+    if path == PARTY_RESET_STARTED {
+        if journal["party_reset"].is_null() {
+            return Err("Unconfirmed Quest party reset");
+        }
+        journal[PARTY_RESET_STARTED] = json!(true);
+    } else if path == "settings/gacha/owned_characters.json" {
+        if journal["duplicate_inventory_reset"] != true
+            && !journal["categories"]
+                .as_array()
+                .is_some_and(|a| a.contains(&json!("ownership")))
         {
             return Err("Unconfirmed inventory sync");
         }
         journal["inventory_synced"] = json!(true);
+    } else if path == QUEST_PARTY_PATH
+        && !journal["party_reset"].is_null()
+        && !journal["files"]
+            .as_array()
+            .is_some_and(|files| files.iter().any(|file| file["path"] == path))
+    {
+        journal["party_reset_synced"] = json!(true);
     } else {
         if !journal["files"]
             .as_array()
@@ -152,7 +182,10 @@ pub fn finish(mut control: Value) -> Result<Value, &'static str> {
     if has_unfinished_files(files, done) {
         return Err("Deletion has unfinished categories");
     }
-    if !pending["party_reset"].is_null() && !done.contains(&json!(QUEST_PARTY_PATH)) {
+    if !pending["party_reset"].is_null()
+        && !done.contains(&json!(QUEST_PARTY_PATH))
+        && pending["party_reset_synced"] != true
+    {
         return Err("Quest party reset is incomplete");
     }
     control["pending"] = Value::Null;

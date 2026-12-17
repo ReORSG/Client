@@ -5,7 +5,7 @@ import {checkpointName, readCheckpointText} from "../../quest/storage/checkpoint
 import {assetPolicy} from "../../shared/io.js";
 import {requireSynchronizedInventory} from "../../economy/offline-economy.js";
 import {readSavedQuestPlacementText} from "../../quest/party/quest-party-storage.js";
-import {INVENTORY, QUEST_PARTY, file, inspectDeletionFiles, inspectDeletionPath, removeConfirmedFile,
+import {INVENTORY, QUEST_PARTY, PARTY_RESET_STARTED, file, inspectDeletionFiles, inspectDeletionPath, removeConfirmedFile,
   syncDeletionInventory, syncResetParties} from "./local-deletion-files.js";
 
 const LOCKS=[QUEST_RUN_LOCK,"offline-economy-write","reorsg-quest-party",...ASSET_STORAGE_WRITE_LOCKS];
@@ -55,9 +55,9 @@ export class LocalDeletion {
     if ((resetOwnership || categories.includes("party")) && this.prepareOwnershipReset && state?.progress_initialized === true) {
       await requireSynchronizedInventory(state);
       const placement = await readSavedQuestPlacementText();
-      if (!placement.ok || placement.value === null)
-        throw new Error(placement.error ?? "保存済み編成の確認が必要です。");
-      const prepared = await this.prepareOwnershipReset(state, placement.value, resetOwnership);
+      if (!placement.ok && !["quest_party_collection_too_large", "invalid_utf8"].includes(placement.diagnostic))
+        throw new Error(placement.error);
+      const prepared = await this.prepareOwnershipReset(state, placement.value ?? "", resetOwnership);
       if (!prepared.ok) throw new Error(prepared.error);
       reset = prepared.value;
       if (!categories.includes("party")) categories.push("party");
@@ -111,21 +111,32 @@ export class LocalDeletion {
     const results=[];
     for(const category of journal.categories)
       if(category.startsWith("currency:")||["history","episode"].includes(category))results.push({category,path:"IndexedDB",ok:true});
-    if(journal.inventory_synced&&journal.categories.includes("ownership"))results.push({category:"ownership",path:INVENTORY,ok:true});
+    const inventoryCategory = journal.duplicate_inventory_reset ? "party" : "ownership";
+    if (journal.inventory_synced && (journal.duplicate_inventory_reset || journal.categories.includes("ownership")))
+      results.push({category:inventoryCategory,path:INVENTORY,ok:true});
     if(!journal.inventory_synced){
       try{
         await syncDeletionInventory(state,control,journal.party_reset);
-        await this.#mark(INVENTORY);results.push({category:"ownership",path:INVENTORY,ok:true});
-      }catch(error){results.push(deletionFailure("ownership",INVENTORY,error));}
+        await this.#mark(INVENTORY);results.push({category:inventoryCategory,path:INVENTORY,ok:true});
+      }catch(error){results.push(deletionFailure(inventoryCategory,INVENTORY,error));}
     }
     const completed = new Set(journal.completed);
     for(const item of journal.files){
       if(completed.has(item.path)){results.push({category:item.category,path:item.path,ok:true});continue;}
       try{
-        if (journal.party_reset && item.path === QUEST_PARTY) await syncResetParties(item,journal.party_reset);
+        if (journal.party_reset && item.path === QUEST_PARTY) await syncResetParties(item,journal.party_reset,
+          journal[PARTY_RESET_STARTED] === true, () => this.#mark(PARTY_RESET_STARTED));
         else await removeConfirmedFile(item);
         await this.#mark(item.path);results.push({category:item.category,path:item.path,ok:true});
       }catch(error){results.push(deletionFailure(item.category,item.path,error));}
+    }
+    if (journal.party_reset && !journal.party_reset_synced && !journal.files.some(item => item.path === QUEST_PARTY)) {
+      try {
+        await syncResetParties(null, journal.party_reset, journal[PARTY_RESET_STARTED] === true,
+          () => this.#mark(PARTY_RESET_STARTED));
+        await this.#mark(QUEST_PARTY);
+        results.push({category:"party",path:QUEST_PARTY,ok:true});
+      } catch (error) { results.push(deletionFailure("party", QUEST_PARTY, error)); }
     }
     if(results.some(r=>!r.ok))return {complete:false,results,categories:journal.categories,operationId:journal.id};
     await offlineTransaction((_state,current)=>({control:deletionPolicy("finish",current),answer:null}),true);

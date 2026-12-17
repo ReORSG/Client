@@ -5,6 +5,7 @@ import {synchronizeInitialQuestParties} from "../../quest/party/quest-party-stor
 
 export const INVENTORY = "settings/gacha/owned_characters.json";
 export const QUEST_PARTY = "settings/quest_party.json";
+export const PARTY_RESET_STARTED = "party_reset_started";
 
 export async function file(path) {
   return readOpfsFileIfPresent(path.split("/"));
@@ -63,15 +64,21 @@ export async function syncDeletionInventory(state, control, reset) {
   if(await(await file(INVENTORY)).text()!==expected)throw new Error("所持コピーの読戻しが一致しません。");
 }
 
-export async function syncResetParties(item, payload) {
-  const current = await file(item.path);
+export async function syncResetParties(item, payload, started, markStarted) {
+  if (started) {
+    await synchronizeInitialQuestParties(payload);
+    return;
+  }
+  const current = await file(QUEST_PARTY);
   if (current) {
     const replacement = new TextEncoder().encode(JSON.stringify(payload));
     if (await assetMatches(current,replacement.byteLength,await digest(replacement))) return;
-    const checked = await fingerprint(item.path, current);
-    if (checked.sha256 !== item.sha256 || checked.size !== item.size)
+    if (!item)
       throw Object.assign(new Error("The confirmed party file fingerprint changed"),
         {supportCode:"LOCAL_DELETION_FILE_CHANGED"});
+    await removeConfirmedFile(item);
   }
+  // The confirmed old file is gone. A retry can now replace an incomplete new write.
+  await markStarted();
   await synchronizeInitialQuestParties(payload);
 }

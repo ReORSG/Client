@@ -604,8 +604,7 @@ pub fn prepare_ownership_reset(
         .ok_or("Inventory revision exhausted")?;
     let settings_revision = incrementable_safe_u64(&economy[UNIT_SETTINGS_REVISION])
         .ok_or("Owned unit settings revision exhausted")?;
-    let placement = SavedPlacementCollection::parse(placement_text)?;
-    let revision = revision(&json!(placement.revision))?;
+    let next_revision = reset_party_revision(placement_text)?;
     let first_id = gacha_storage::owned_ids(economy, INITIAL_MEMBER_COUNT as u32)?;
     let mut replacement = storage::initial_state(sources)?;
     let inventory = replacement["owned_characters"]
@@ -630,7 +629,7 @@ pub fn prepare_ownership_reset(
     economy[UNIT_SETTINGS_REVISION] = json!(settings_revision + 1);
     economy["owned_sale_locks"] = json!({});
     economy["leader"] = leader;
-    let party_payload = initial_quest_parties(sources, &economy, revision + 1)?;
+    let party_payload = initial_quest_parties(sources, &economy, next_revision)?;
     Ok(InitialQuestEconomy {
         economy,
         party_payload,
@@ -654,13 +653,102 @@ pub fn prepare_placement_reset(
         .as_array()
         .ok_or("Invalid Quest inventory")?;
     initial_leader(sources, inventory, ranks)?;
-    let current = SavedPlacementCollection::parse(placement_text)?;
-    let revision = revision(&json!(current.revision))?;
-    let party_payload = initial_quest_parties(sources, economy, revision + 1)?;
+    let next_revision = reset_party_revision(placement_text)?;
+    let characters = sources
+        .characters
+        .values()
+        .filter(|character| character.bp == 0)
+        .map(|character| character.id)
+        .collect();
+    let economy = remove_duplicate_initial_characters(economy, &characters)?;
+    let party_payload = initial_quest_parties(sources, &economy, next_revision)?;
     Ok(InitialQuestEconomy {
-        economy: economy.clone(),
+        economy,
         party_payload,
     })
+}
+
+fn reset_party_revision(text: &str) -> Result<u64, &'static str> {
+    match SavedPlacementCollection::parse(text) {
+        Ok(placement) => Ok(revision(&json!(placement.revision))? + 1),
+        // An explicit deletion advances the deletion generation, invalidating old editors.
+        Err(_) => Ok(INITIAL_PARTY_REVISION),
+    }
+}
+
+pub(super) fn remove_duplicate_initial_characters(
+    economy: &Value,
+    characters: &BTreeSet<u32>,
+) -> Result<Value, &'static str> {
+    let inventory = super::storage::economy_inventory(economy)?
+        .as_array()
+        .ok_or("Invalid Quest inventory")?;
+    let mut instances = BTreeMap::new();
+    let mut duplicates = BTreeSet::new();
+    for slot in inventory {
+        let Some(character) = slot["character_id"]
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .filter(|id| characters.contains(id))
+        else {
+            continue;
+        };
+        let instance = slot["owned_instance_id"]
+            .as_u64()
+            .ok_or("Invalid owned instance")?;
+        if let Some(earliest) = instances.get_mut(&character) {
+            // Owned instance IDs are allocated monotonically, including across resets.
+            duplicates.insert(instance.max(*earliest));
+            *earliest = instance.min(*earliest);
+        } else {
+            instances.insert(character, instance);
+        }
+    }
+    if duplicates.is_empty() {
+        return Ok(economy.clone());
+    }
+    let settings = owned_unit_settings(economy)?;
+    let leader = ProgressStatus::from_economy(economy)?
+        .leader
+        .ok_or("Missing leader")?;
+    if duplicates.contains(&leader.owned_instance_id)
+        || settings.iter().any(|(instance, unit)| {
+            !duplicates.contains(instance)
+                && unit
+                    .follower_owned_instance_ids
+                    .iter()
+                    .any(|id| duplicates.contains(id))
+        })
+    {
+        return Err("重複した初期個体がリーダーまたは従者に設定されています。");
+    }
+    super::storage::sale_locks::owned_sale_locks(economy, &economy["owned_characters"])?;
+    let mut after = economy.clone();
+    for (index, slot) in inventory.iter().enumerate() {
+        let Some(instance) = slot["owned_instance_id"]
+            .as_u64()
+            .filter(|id| duplicates.contains(id))
+        else {
+            continue;
+        };
+        after["owned_characters"][index] = super::storage::empty_owned_slot();
+        after["owned_unit_settings"]
+            .as_object_mut()
+            .ok_or(INVALID_UNIT_SETTINGS)?
+            .remove(&instance.to_string());
+        after["owned_sale_locks"]
+            .as_object_mut()
+            .ok_or("Invalid owned sale locks")?
+            .remove(&instance.to_string());
+    }
+    for key in ["inventory_revision", UNIT_SETTINGS_REVISION] {
+        after[key] = json!(
+            crate::serialization::value::incrementable_safe_u64(&economy[key])
+                .ok_or("保存世代の上限です。")?
+                + 1
+        );
+    }
+    Ok(after)
 }
 
 fn default_unit_settings(inventory: &[Value]) -> Value {

@@ -81,6 +81,55 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     let prepared =
         prepare_initial_quest_economy(&initial_sources, OwnershipMode::Standard, &ranks).unwrap();
+    {
+        use reorsg_client::quest::{
+            deletion,
+            party_storage::{prepare_ownership_reset, prepare_placement_reset},
+        };
+        let mut duplicate = prepared.economy.clone();
+        let mut late = duplicate["owned_characters"][0].clone();
+        late["owned_instance_id"] = json!(4);
+        duplicate["owned_characters"][0] = late;
+        duplicate["owned_characters"][3] = prepared.economy["owned_characters"][0].clone();
+        duplicate["next_owned_instance_id"] = json!(5);
+        duplicate["owned_unit_settings"]["4"] = duplicate["owned_unit_settings"]["1"].clone();
+        let reset =
+            prepare_placement_reset(&duplicate, "broken", &initial_sources, &ranks).unwrap();
+        assert_eq!(reset.economy["owned_characters"][0]["owned_instance_id"], 0);
+        assert_eq!(reset.economy["owned_characters"][3]["owned_instance_id"], 1);
+        assert_eq!(reset.economy["next_owned_instance_id"], 5);
+        assert_eq!(reset.party_payload["revision"], 1);
+        let selection = json!({"categories":["party"],"assetPaths":[]});
+        let control = deletion::initial_control();
+        let reset = serde_json::to_value(reset).unwrap();
+        let plan = deletion::prepare_with_ownership_reset(
+            &duplicate,
+            &control,
+            &selection,
+            &json!([]),
+            &json!([]),
+            &reset,
+        )
+        .unwrap();
+        let committed = deletion::commit(duplicate, control, &plan, &plan).unwrap();
+        let state = &committed["state"];
+        let control = committed["control"].clone();
+        assert!(deletion::resume_with_economy(&control, &json!([]), state).is_ok());
+        assert_eq!(
+            deletion::reset_inventory(state, &control).unwrap(),
+            state["owned_characters"]
+        );
+        let control = deletion::progress(control, "settings/gacha/owned_characters.json").unwrap();
+        assert!(deletion::finish(control.clone()).is_err());
+        let control = deletion::progress(control, "party_reset_started").unwrap();
+        assert!(deletion::resume_with_economy(&control, &json!([]), state).is_ok());
+        let control = deletion::progress(control, "settings/quest_party.json").unwrap();
+        assert!(deletion::finish(control).is_ok());
+        let reset =
+            prepare_ownership_reset(&prepared.economy, "broken", &initial_sources, &ranks).unwrap();
+        assert_eq!(reset.party_payload["revision"], 1);
+        assert_eq!(reset.economy["owned_characters"][0]["owned_instance_id"], 4);
+    }
     assert!(
         prepared
             .verify_party_readback(&prepared.party_payload.to_string())
