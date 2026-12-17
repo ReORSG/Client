@@ -2,9 +2,10 @@ use super::Outcome;
 use crate::serialization::value::number;
 use scene_logic::asset::PathUse;
 use scene_logic::document::{VisualError, WindowBinding, button_render_sources, placement};
+use scene_logic::drawing::Rect;
 use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
 use scene_logic::uv::{TextureSize, UvRect};
-use scene_logic::window::{Fill, OutputLimits, SliceMode, Window};
+use scene_logic::window::{Fill, OutputLimits, SCALE_RANGE, SliceMode, Window};
 use serde_json::{Value, json};
 
 fn num(value: &Value) -> Result<f64, &'static str> {
@@ -35,16 +36,11 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
         }
         "viewport" => viewport(num(a)?, num(&args[1])?, &args[2]),
         "contains" => {
-            let x = num(&args[1])?;
-            let y = num(&args[2])?;
-            let left = num(&a["x"])?;
-            let top = num(&a["y"])?;
-            Ok(json!(
-                x >= left
-                    && x <= left + num(&a["width"])?
-                    && y >= top
-                    && y <= top + num(&a["height"])?
-            ))
+            let rect = Rect {
+                origin: [num(&a["x"])?, num(&a["y"])?],
+                size: [num(&a["width"])?, num(&a["height"])?],
+            };
+            Ok(json!(rect.contains([num(&args[1])?, num(&args[2])?])))
         }
         "imageGeometry" => image(a, &args[1]),
         "buttonGeometry" => super::button_geometry::compose(a, &args[1], &args[2]),
@@ -99,7 +95,7 @@ pub(crate) fn transform(data: &Value, scale_in_geometry: bool) -> Outcome {
         && placement
             .scale
             .iter()
-            .any(|scale| !(0.02..=32.0).contains(scale))
+            .any(|scale| !SCALE_RANGE.contains(scale))
     {
         return Err("scene_definition_error: invalid scale");
     }
