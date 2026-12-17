@@ -10,7 +10,7 @@
 
 | 項目 | 確認したいこと |
 | --- | --- |
-| 共通表示 | 全方向でSHOW_ALLの描画・入力範囲を適用します。余白素材の採用・配置・欠落時表示は確定待ちです。 [UI-28](../../Specifications/design/programming/ui_operation_findings.md) |
+| 共通表示 | 全方向でSHOW_ALLの描画・入力範囲を適用し、余白素材欠落時の黒背景をWebGLのクリア色とCanvas背景に設定します。Webアプリ正本は余白への素材拡縮と黒Fallbackを確定しています。ローカルGameAssets `2f9a292` のPNG/JPG辞書では `space_up00.png`、`space_down00.png`、`x50_black.jpg` と記載Pathの登録を確認しました。ただし正本の用途欄は推定で、上下・左右の正式対応、素材実寸とAnchorは実体照合待ちです。元ゲーム素材の配置・対応情報を確認してから正式な余白描画を接続します。影響範囲はゲーム領域外の非操作領域の素材表示です。 [Webアプリ正本](../../Specifications/design/client/web_application.md#元ゲームの画面余白背景素材参照情報) [UI-28](../../Specifications/remaining_questions_detail.md) |
 | Scene の付属テキスト | 現行ClientはSceneLogicの `attached_text` で読み込み時にラベル構造とフォント参照を検証します。仕様UI-35では利用者取込フォント・既存フォントへの代替・Tools/Clientの共通処理という方針が確認済みですが、正式なScene出力構造、フォントの論理識別子・照合と代替選択規則、共通フォントエンジン、字形・改行・表示順・クリップ等の互換条件が未確定です。SceneLogicにある検証構造の採用可否を正式な出力と照合する必要があります。影響範囲は付属ラベルの読み込み・フォント取得・描画とToolsとの表示一致です。 [Scene JSON正本](../../Specifications/design/client/scene_json_schema.md#scene付属テキストの採用境界ui-35) [UI-35](../../Specifications/design/programming/ui_operation_findings.md) [詳細回答欄](../../Specifications/remaining_questions_detail.md#ui-35scene付属テキストフォント新規) |
 | 画面操作と復旧 | 戦闘開始・操作・結果・復帰はUI-19〜23、設定内の試行音量・モデル選択・入力調停はUI-24・26・27、他タブによる正本失効とOS離脱時の復旧はUI-29〜30で追跡します。 [残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
 | キャラクター一覧・詳細 | Skill・UF・Tactics のアイコン対応表、編成選択がない場合の代表Ability値、リーダー表示の参照元が確定待ちです。 [UI-02〜03](../../Specifications/design/programming/ui_operation_findings.md) |
