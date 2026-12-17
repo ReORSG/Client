@@ -7,7 +7,7 @@ import {QuestVoiceController} from "./battle/quest-voice.js";
 import {installQuestForeground} from "./battle/quest-foreground.js";
 import {installLocalDataUI} from "../data/local-deletion/local-data-ui.js";
 
-export function installLocalControllers(runtime, view, audio, showError, {openSettings, assetSettings, repairResultScene, beforeSettingsManagement}) {
+export function installLocalControllers(runtime, view, audio, showError, {openSettings, assetSettings, repairResultScene, beforeSettingsManagement, verifyForeground}) {
   runtime.questPresentation = new QuestPresentation();
   runtime.questEvents = new EventTarget();
   runtime.questVoice = new QuestVoiceController(runtime.questPresentation,audio,view.assets,
@@ -110,7 +110,7 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
   return {
     deletionUI,
     start() {
-      disposeForeground = installQuestForeground(runtime, audio, {showError, renderer:view.renderer});
+      disposeForeground = installQuestForeground(runtime, audio, {showError, renderer:view.renderer, verifyCurrent:verifyForeground});
       frame = requestAnimationFrame(tick);
     },
   };

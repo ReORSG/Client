@@ -1,10 +1,23 @@
-export function installQuestForeground(runtime, audio, {showError, renderer}) {
+export function installQuestForeground(runtime, audio, {showError, renderer, verifyCurrent}) {
   const lifecycle = new AbortController();
   let foregroundSerial = 0;
   let pagePresent = true;
 
   async function foreground(visible) {
     const serial = ++foregroundSerial;
+    if (visible && verifyCurrent) {
+      runtime.gameAssets.setQuestForeground(false);
+      runtime.questPresentation.setForeground(false);
+      runtime.questVoice.setForeground(false);
+      try {
+        visible = await verifyCurrent();
+      } catch (error) {
+        visible = false;
+        if (!lifecycle.signal.aborted && serial === foregroundSerial)
+          showError(error, "保存状態を確認できませんでした。起動を再試行してください。", "STARTUP_SAVE_READ_FAILED");
+      }
+      if (lifecycle.signal.aborted || serial !== foregroundSerial) return;
+    }
     const value = visible && !renderer?.lost;
     runtime.gameAssets.setQuestForeground(value);
     runtime.questPresentation.setForeground(value);

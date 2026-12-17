@@ -24,7 +24,7 @@ import {describeStartupDictionaryFailure, prepareStartupDictionaries, requireSta
 import {installDictionaryMaintenance} from "./data/dictionary/dictionary-maintenance-ui.js";
 import {installDictionarySettingsUI} from "./data/dictionary/dictionary-settings-ui.js";
 import {prepareStartupLocalAssets} from "./data/startup/startup-local-assets.js";
-import {generation, offlineTransaction} from "./data/storage/offline-store.js";
+import {deletionPolicy, generation, offlineTransaction} from "./data/storage/offline-store.js";
 import {installOfflineEconomyUI} from "./economy/offline-economy-ui.js";
 import {setOwnedSaleLocks} from "./economy/offline-economy.js";
 import {QuestPartyStorage} from "./quest/party/quest-party-storage.js";
@@ -406,6 +406,16 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     decodeScene(wasm, bytes, name, {fatal:true}));
   const localControllers = installLocalControllers(runtime, view, audio, showError, {
     openSettings, assetSettings, repairResultScene,
+    verifyForeground:async () => {
+      const control = await offlineTransaction((_state, control) => ({answer:control}), false, {initialOwnershipRecovery:true});
+      if (activeRuntime !== runtime) return false;
+      if (control.generation !== savedDeletion.value.control.generation || control.pending !== null) {
+        location.reload();
+        return false;
+      }
+      deletionPolicy("guard", control, savedDeletion.value.control.generation);
+      return true;
+    },
     beforeSettingsManagement:() => {
       if (settingsBusy()) return false;
       settingsPanel.discardAudioDraft();
