@@ -366,6 +366,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   let unitSelection = null;
   let unitDetail = null;
   const checkGameplay = view.checkEntry;
+  view.readQuestRouteProgress = () => runtime.gameAssets.questRouteProgress();
   view.checkEntry = async (name, signal) => {
     const ready = await checkGameplay(name, signal);
     if (!ready.ok) return ready;

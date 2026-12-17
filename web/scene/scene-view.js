@@ -193,6 +193,15 @@ export class SceneView {
         return selected;
       }
       this.sync(state, this.logic(state, "initialize", scene));
+      if (scene.scene === "quest_select" && this.readQuestRouteProgress && !criticalOnly) {
+        const progress = await this.readQuestRouteProgress();
+        signal?.throwIfAborted();
+        if (!progress.ok) {
+          await this.dispose(state);
+          return progress;
+        }
+        state.questRouteProgress = progress.value;
+      }
       bindPreparation?.(state.core);
       signal?.throwIfAborted();
       const planArguments = [scene, selected.value, criticalOnly, this.requireVisibleAssets];
@@ -270,7 +279,13 @@ export class SceneView {
   presentation(state) {
     const value = this.logic(state, "visibility");
     state.groupVisibility = new Map(value.groupVisibility);
-    return new Map(value.visible);
+    const visible = new Map(value.visible);
+    for (const [name, progress] of Object.entries(state.questRouteProgress ?? {})) {
+      if (progress.story_quest_unlocked === false || progress.stage_unlocked === false) {
+        visible.set(`ui.button.${name}`, false);
+      }
+    }
+    return visible;
   }
   refresh(pendingEffects) {
     const state=this.current;if(!state||state.disposed)return;
