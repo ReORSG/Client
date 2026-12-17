@@ -172,10 +172,7 @@ fn background(image: &Value) -> Outcome {
 const INVALID_SLICE: &str = "scene_definition_error: invalid slice";
 
 // Client renders slice patches directly and does not allocate a raster of the output size.
-const WINDOW_LIMITS: OutputLimits = OutputLimits {
-    max_side: u32::MAX,
-    max_pixels: u64::MAX,
-};
+const WINDOW_LIMITS: OutputLimits = OutputLimits::UNBOUNDED;
 
 fn window_binding(data: &Value) -> Result<WindowBinding<'_>, &'static str> {
     WindowBinding::parse(data, PathUse::Runtime, WINDOW_LIMITS).map_err(|_| INVALID_SLICE)
