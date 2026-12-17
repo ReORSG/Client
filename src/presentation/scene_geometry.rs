@@ -145,8 +145,14 @@ fn image(image: &Value, data: &Value) -> Outcome {
     let width = pixel_dimension(&image["width"]).map_err(|_| invalid_size)?;
     let height = pixel_dimension(&image["height"]).map_err(|_| invalid_size)?;
     let texture = TextureSize::new(width, height).ok_or(invalid_size)?;
-    let [width, height] = uv.continuous_extent(texture);
-    let [u0, v0, u1, v1] = uv.edges();
+    let crop = uv
+        .pixels(texture)
+        .ok_or("scene_definition_error: invalid UV crop")?;
+    let [width, height] = crop.size().map(f64::from);
+    let [u0, v0, u1, v1] = crop
+        .normalized(texture)
+        .ok_or("scene_definition_error: invalid UV crop")?
+        .edges();
     Ok(
         json!({"width":width,"height":height,"patches":[{"x":0,"y":0,"width":width,"height":height,"u0":u0,"v0":v0,"u1":u1,"v1":v1}]}),
     )

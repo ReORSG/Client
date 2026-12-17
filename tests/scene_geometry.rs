@@ -110,6 +110,21 @@ fn viewport_and_nine_slice_keep_authored_geometry() {
 }
 
 #[test]
+fn normal_images_restore_pixel_edges_before_drawing() {
+    let image = json!({"width":10,"height":8});
+    let data = json!({"uv":{"u0":0.25,"v0":0.1875,"u1":0.85,"v1":0.8125}});
+    let geometry = dispatch("imageGeometry", &json!([image, data])).unwrap();
+    assert_eq!(geometry["width"], 6.0);
+    assert_eq!(geometry["height"], 4.0);
+    assert_eq!(geometry["patches"][0]["u0"], 0.2);
+    assert_eq!(geometry["patches"][0]["v0"], 0.25);
+    assert_eq!(geometry["patches"][0]["u1"], 0.8);
+    assert_eq!(geometry["patches"][0]["v1"], 0.75);
+    let empty = json!({"uv":{"u0":0.01,"v0":0.01,"u1":0.02,"v1":0.02}});
+    assert!(dispatch("imageGeometry", &json!([image, empty])).is_err());
+}
+
+#[test]
 fn window_crop_preserves_uv_just_below_a_pixel_half_tie() {
     let input = scene_logic::json::parse_value(
         r#"[{"width":100,"height":5},
