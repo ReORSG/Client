@@ -30,11 +30,20 @@ const errorLog = import("./shared/error-log.js").then(log => {
 });
 
 function reportBootFailure(operation, failure, build) {
-  void errorLog.then(log => log?.reportError(failure.supportCode ?? "BOOTSTRAP_FAILED", {
+  let diagnostic = failure.diagnostic ?? failure.reason ?? failure.logContext?.diagnostic;
+  if (failure.kind === "invalid_published_data" && failure.dataType === "scene") {
+    if (typeof diagnostic === "string" &&
+        (diagnostic === "Invalid plist source" || diagnostic.includes('Field("source.texture")')))
+      diagnostic = "invalid_scene_plist_source";
+    else if (typeof diagnostic !== "string" || !/^[a-z][a-z0-9_]{0,63}$/.test(diagnostic))
+      diagnostic = "invalid_scene";
+  }
+  void errorLog.then(log => log?.reportError(failure.supportCode ?? failure.code ?? "BOOTSTRAP_FAILED", {
     component:"bootstrap", operation, exception:failure.exception ?? (failure instanceof Error ? failure : undefined),
     detail:{...failure.logContext, stage:failure.logContext?.stage ?? operation,
       path:failure.path ?? failure.assetPath ?? failure.logContext?.path,
-      diagnostic:failure.diagnostic ?? failure.reason ?? failure.logContext?.diagnostic,
+      diagnostic,
+      data_type:failure.dataType ?? failure.logContext?.data_type,
       http_status:failure.httpStatus ?? failure.logContext?.http_status,
       expected_build_id:build?.previousId ?? failure.logContext?.expected_build_id,
       expected_sha256:failure.logContext?.expected_sha256 ?? build?.previousHash,
