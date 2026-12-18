@@ -227,6 +227,7 @@ import {placeWaitingAssetJob} from "../web/data/legacy-import/asset-ready-placem
 import {stageImportPayloads} from "../web/data/legacy-import/asset-import-payloads.js";
 import {readAssetVerification, recordAssetVerification} from "../web/data/storage/asset-verification.js";
 import {readZipEntries, streamZipEntry} from "../web/data/legacy-import/input/asset-import-zip.js";
+import {createZipReader} from "../web/data/distribution/packages/user-zip-reader.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "../web/data/storage/asset-writer-state.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../web/data/storage/offline-store.js";
@@ -1384,6 +1385,34 @@ test("recovery import opens no unmatched files and directly saves new single-pat
   assert.equal(Buffer.from(env.files.get(member.slice(2))).toString(), "existing");
   assert.equal(env.files.has(added.slice(2)), false);
   assert.deepEqual(await pendingRecoveryImports(), []);
+
+  // Independent prepared items overlap, but a quota failure stops new assignments
+  // and waits for every already-started writer before committing the batch.
+  let inFlight = 0;
+  let peak = 0;
+  let attempted = 0;
+  const candidates = Array.from({length:32}, (_, index) => ({size:1, status:"matched",
+    writePaths:[`./assets/images/parallel/group-${index}.png`], previous:new Map(),
+    async stream(_signal, use) {
+      attempted++;
+      peak = Math.max(peak, ++inFlight);
+      try {
+        if (index === 0) throw new DOMException("fixture quota", "QuotaExceededError");
+        await new Promise(resolve => setTimeout(resolve, 10));
+        await use(new Uint8Array([index]));
+      } finally { inFlight--; }
+    },
+  }));
+  let committed;
+  await assert.rejects(withLocks(ASSET_STORAGE_WRITE_LOCKS, () => placeRecoveryBatch(
+    candidates, active, destinations, signal, () => {}, items => { committed = items; })),
+    {name:"QuotaExceededError"});
+  assert.ok(peak > 1 && peak <= 16);
+  assert.ok(attempted <= 16);
+  assert.equal(inFlight, 0);
+  assert.equal(committed.length, attempted - 1);
+  assert.equal(env.files.has("assets/images/parallel/group-0.png"), false);
+  assert.deepEqual(await pendingRecoveryImports(), []);
 });
 
 test("multi-path import preserves matching bytes while verifying every destination", async t => {
@@ -1554,6 +1583,7 @@ test("user ZIP accepts a nested ZIP64 entry with a descriptor and validates exac
   const prefix = "fixtures/" + "a".repeat(70) + "/";
   const nameSize = prefix.length + 5 + ".png".length;
   const payloadSize = 128;
+  const payloadCrc = 0xc2a8fa9d; // CRC32 of 128 zero bytes.
   const localSize = 30 + nameSize + payloadSize;
   const centralSize = 46 + nameSize;
   const localBytes = Buffer.alloc(localSize * count);
@@ -1563,11 +1593,13 @@ test("user ZIP accepts a nested ZIP64 entry with a descriptor and validates exac
     const local = index * localSize;
     const central = (count - index - 1) * centralSize;
     localBytes.writeUInt32LE(0x04034b50, local);
+    localBytes.writeUInt32LE(payloadCrc, local + 14);
     localBytes.writeUInt32LE(payloadSize, local + 18);
     localBytes.writeUInt32LE(payloadSize, local + 22);
     localBytes.writeUInt16LE(nameSize, local + 26);
     localBytes.write(name, local + 30);
     centralBytes.writeUInt32LE(0x02014b50, central);
+    centralBytes.writeUInt32LE(payloadCrc, central + 16);
     centralBytes.writeUInt32LE(payloadSize, central + 20);
     centralBytes.writeUInt32LE(payloadSize, central + 24);
     centralBytes.writeUInt16LE(nameSize, central + 28);
@@ -1589,6 +1621,24 @@ test("user ZIP accepts a nested ZIP64 entry with a descriptor and validates exac
   assert.ok(reads < 100, `70,000 entries required ${reads} Blob reads`);
   assert.ok(largestRead <= 8 * 1024 * 1024);
   t.diagnostic(`${count} entries: ${reads} Blob reads in ${Math.round(performance.now() - started)} ms`);
+  const payloadSource = {size:large.size, slice(start, finish) {
+    reads++;
+    return large.slice(start, finish);
+  }};
+  const cached = createZipReader(core, {payloadArchive:payloadSource});
+  reads = 0;
+  const crossing = locations.findIndex(location =>
+    location.dataOffset < 4 * 1024 * 1024 && location.dataOffset + payloadSize > 4 * 1024 * 1024);
+  const selected = [...locations.slice(0, 128), ...locations.slice(crossing - 8, crossing + 8)];
+  await Promise.all(selected.map(async location => {
+    let total = 0;
+    await cached.streamZipEntry(payloadSource, location, undefined, bytes => {
+      assert.ok(bytes.every(byte => byte === 0));
+      total += bytes.length;
+    });
+    assert.equal(total, payloadSize);
+  }));
+  assert.equal(reads, 2, "Nearby payloads should share each aligned ZIP read");
 });
 
 test("file and ZIP direct placement write once and reject invalid format or CRC", async t => {
