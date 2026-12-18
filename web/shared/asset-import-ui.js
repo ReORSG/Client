@@ -167,6 +167,7 @@ export function installAssetImportUI(root, {importSelection, onBusy = () => {}, 
   const directoryInput = "webkitdirectory" in folder;
   const folderAvailable = directoryInput || typeof globalThis.showDirectoryPicker === "function";
   let busy = false, blocked = false, unavailable = false, selecting = false, controller;
+  let zipPickerState;
   let entries = [];
   get("folder-unavailable").hidden = folderAvailable;
   const updateControls = () => {
@@ -180,7 +181,7 @@ export function installAssetImportUI(root, {importSelection, onBusy = () => {}, 
   }
   const render = () => renderAssetImportResults(root, entries);
   function canSelect() {
-    if (busy || blocked || unavailable) return false;
+    if (busy || blocked || unavailable || selecting) return false;
     if (canStart()) return true;
     status.textContent = "現在は素材の取り込みを開始できません。画面の準備が完了してから選び直してください。";
     return false;
@@ -241,7 +242,34 @@ export function installAssetImportUI(root, {importSelection, onBusy = () => {}, 
     }
   }
   picker.addEventListener("click", () => { if (canSelect()) files.click(); });
-  zipPicker.addEventListener("click", () => { if (canSelect()) zip.click(); });
+  function finishZipPicker() {
+    if (!zipPickerState) return;
+    const previous = zipPickerState;
+    zipPickerState = undefined;
+    selecting = false;
+    zipPicker.textContent = previous.label;
+    if (!unavailable) status.textContent = previous.status;
+    updateControls();
+    onBusy(false);
+  }
+  zipPicker.addEventListener("click", () => {
+    if (!canSelect()) return;
+    zipPickerState = {label:zipPicker.textContent, status:status.textContent};
+    selecting = true;
+    zipPicker.textContent = "ZIPを読み込み中…";
+    status.textContent = "ZIPファイルを選択してください。大きなZIPでは、選択後に端末から読み込めるようになるまで時間がかかることがあります。";
+    onBusy(true);
+    updateControls();
+    try {
+      // Open the native picker within the original user gesture on mobile browsers.
+      zip.click();
+    } catch (error) {
+      finishZipPicker();
+      status.textContent = "ZIPファイルを選択できませんでした。もう一度お試しください。";
+      onFailure(error, {cancelled:false, blocked:false, source:"zip"});
+    }
+  });
+  zip.addEventListener("cancel", finishZipPicker);
   folderPicker.addEventListener("click", async () => {
     if (selecting || !canSelect()) return;
     if (directoryInput) { folder.click(); return; }
@@ -257,12 +285,13 @@ export function installAssetImportUI(root, {importSelection, onBusy = () => {}, 
     input.addEventListener("change", () => {
       const selected = [...input.files];
       input.value = "";
+      if (kind === "zip") finishZipPicker();
       if (selected.length) void start({kind, files:selected});
     });
   }
   updateControls();
   return {
-    get busy() { return busy; },
+    get busy() { return busy || selecting; },
     get blocked() { return blocked; },
     cancel() { if (busy && !controller.signal.aborted) cancel.onclick(); },
     discardUnconfirmed() {
@@ -270,7 +299,7 @@ export function installAssetImportUI(root, {importSelection, onBusy = () => {}, 
     },
     invalidate() { unavailable = true; updateControls(); },
     reset() {
-      if (busy || blocked) return;
+      if (busy || blocked || selecting) return;
       unavailable = false;
       updateControls();
       entries = [];
