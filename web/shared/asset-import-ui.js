@@ -88,10 +88,10 @@ function createImportProgress(status, signal, selection) {
     : "素材辞書を確認しています";
   let lastProgress = performance.now(), lastRendered = lastProgress;
   const stop = () => { if (timer !== undefined) clearInterval(timer); timer = undefined; };
-  function show() {
+  function show(force = false) {
     if (signal.aborted) return;
     const now = performance.now();
-    if (now - lastRendered < MIN_PROGRESS_RENDER_INTERVAL_MS) return;
+    if (!force && now - lastRendered < MIN_PROGRESS_RENDER_INTERVAL_MS) return;
     lastRendered = now;
     const seconds = Math.floor((now - lastProgress) / 1000);
     status.textContent = progressText + (waiting || seconds > 0
@@ -109,12 +109,14 @@ function createImportProgress(status, signal, selection) {
       start();
       waiting = detail.waiting === true;
       if (!waiting) {
-        const key = JSON.stringify([task, done, total, detail.bytes, detail.verified]);
+        const key = JSON.stringify([task, done, total, detail.bytes, detail.verified, detail.previousDone]);
         if (key !== progressKey) { progressKey = key; lastProgress = performance.now(); }
         progressText = `${task}：${total == null ? `${done ?? 0} 件` : `${done ?? 0} 件 / 全 ${total} 件`}` +
           (detail.bytes === undefined ? "" : `・${detail.bytes.toLocaleString()} B 処理済み`);
+        if (detail.previousDone !== undefined)
+          progressText += `\n全体の処理済み：${detail.previousDone} 件 / 全 ${detail.selectionTotal} 件`;
       }
-      show();
+      show(detail.phaseStart === true || detail.phaseEnd === true);
     },
   };
 }

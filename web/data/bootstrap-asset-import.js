@@ -179,16 +179,18 @@ async function saveSelection(entries, active, destinations, assets, signal, onPr
     const now = performance.now();
     if (!force && now - lastProgress < 100) return;
     lastProgress = now;
-    onProgress(done, entries.length, detail);
+    onProgress(detail?.completed ?? done, detail?.total ?? entries.length, detail);
   };
   const progress = () => { done++; report(undefined, done === entries.length); };
   report(undefined, true);
   const flush = async () => {
     if (!pending.length) return;
-    await placeRecoveryBatch(pending, active, destinations, signal, progress, items => {
+    const previousDone = done;
+    await placeRecoveryBatch(pending, active, destinations, signal, () => { done++; }, items => {
       changed.push(...items);
       for (const item of items) for (const entry of item.entries) written.add(entry.destination_path);
-    }, (task, detail) => report({...detail, task}, detail.recovering === true));
+    }, (task, detail) => report({...detail, task, previousDone, selectionTotal:entries.length},
+      detail.recovering === true || detail.phaseStart === true || detail.phaseEnd === true));
     pending = [];
     pendingPaths = new Set();
   };
