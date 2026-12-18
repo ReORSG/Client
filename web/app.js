@@ -46,7 +46,6 @@ import {createOfflineSceneVisit, installHomeRewardGate, installInitialOwnershipG
 
 const message = document.querySelector("#message");
 const startupProgress = document.querySelector("#startup-progress");
-const startupLoadingImage = document.querySelector("#startup-loading-image");
 const startupProgressCount = document.querySelector("#startup-progress-count");
 const startupProgressBytes = document.querySelector("#startup-progress-bytes");
 const startupProgressUI = createStartupProgress({
@@ -114,7 +113,6 @@ async function initialize(networkOnly = false, titleRetry = false) {
   startupProgressUI.reset();
   recoveryAssets = null;
   document.querySelector("#startup").hidden = false;
-  if (startupLoadingImage) startupLoadingImage.hidden = false;
   recovery.hidden = true;
   const normal = !initialAcquisition && !networkOnly && !titleRetry;
   let titlePreparing = false;
@@ -131,7 +129,6 @@ async function initialize(networkOnly = false, titleRetry = false) {
   title.stop();
   startupDownload = null;
   startupDownloadCancel.hidden = true;
-  if (startupLoadingImage) startupLoadingImage.hidden = true;
   startupProgressUI.finish();
   showStartupDistributionStatus(outcome);
   if (!outcome.ok) {

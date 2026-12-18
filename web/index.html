@@ -16,7 +16,6 @@
 <section id="startup" role="status">
 <div id="startup-content">
 <h1>ReORSG</h1>
-<img id="startup-loading-image" src="./loading.svg" alt="">
 <p id="message">起動しています…</p>
 <progress id="startup-progress" aria-label="配布処理の進捗" hidden></progress>
 <span id="startup-progress-count" hidden></span>
@@ -49,7 +48,7 @@
 </div>
 </div>
 </section>
-<div id="loading" hidden><img src="./loading.svg" alt=""><p>読み込み中…</p></div>
+<div id="loading" hidden><p role="status">読み込み中…</p><progress aria-label="読み込み中"></progress></div>
 <p id="quest-loading-status" role="status" hidden></p>
 <aside id="scene-notice">
 <button id="resume-audio" type="button" hidden>音声を再開</button>

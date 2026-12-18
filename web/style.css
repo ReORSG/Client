@@ -18,20 +18,13 @@ canvas { width: 100%; height: 100%; display: block; touch-action: none; }
 }
 #startup-content { width: 100%; max-width: 40rem; margin-block: auto; }
 #startup[hidden], [hidden] { display: none !important; }
-#startup-loading-image { width: 80px; height: 80px; }
 .recovery-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-block: 12px; }
 .recovery-actions button { max-width: 100%; }
 h1 { font-weight: 500; letter-spacing: .12em; }
 button, .recovery-action-link { font: inherit; color: inherit; background: #30486b; border: 1px solid #8099bd; border-radius: 6px; padding: 12px 24px; cursor: pointer; }
 .recovery-action-link { display: inline-block; }
 #loading { position: absolute; inset: 0; z-index: 1; background: rgba(0, 0, 0, .5); display: grid; align-content: center; justify-items: center; }
-#loading img { width: 80px; height: 80px; }
 #quest-loading-status { position: absolute; inset: auto 1rem 1rem; z-index: 1; margin: 0; text-align: center; }
-#startup-loading-image:not([hidden]), #loading:not([hidden]) img {
-  /* Eight frames at 12 FPS take 8 / 12 seconds per cycle. */
-  animation: loading-frames 666.6666667ms steps(8, end) infinite;
-}
-@keyframes loading-frames { to { transform: rotate(1turn); } }
 #scene-notice {
   --notice-bottom: calc(12px + var(--game-bottom, env(safe-area-inset-bottom)));
   position: absolute;
