@@ -1,4 +1,64 @@
-export function createZipReader(core) {
+const PAYLOAD_WINDOW = 4 * 1024 * 1024;
+const MAX_PAYLOAD_WINDOWS = 4;
+
+function readEnd(blob, offset, size) {
+  const end = offset + size;
+  if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(size) || !Number.isSafeInteger(end) ||
+      offset < 0 || size < 0 || end > blob.size)
+    throw Object.assign(new Error("ZIP slice exceeds the archive"), {supportCode:"ASSET_IMPORT_ZIP_INVALID"});
+  return end;
+}
+
+// Cache bounded, aligned compressed ranges across independent entries. Keep
+// pending reads shared as well, so concurrent writers do not open the same
+// external Blob repeatedly. Each decoder gets its own small input buffer.
+function cachedPayloadReader(archive, read) {
+  const windows = new Map();
+  async function window(start, signal) {
+    for (;;) {
+      signal?.throwIfAborted();
+      const cached = windows.get(start);
+      if (cached) {
+        windows.delete(start);
+        windows.set(start, cached);
+        return cached.promise;
+      }
+      if (windows.size >= MAX_PAYLOAD_WINDOWS) {
+        const available = [...windows].find(([, entry]) => !entry.pending);
+        if (available) windows.delete(available[0]);
+        else {
+          await Promise.race([...windows.values()].map(entry => entry.promise.catch(() => {})));
+          continue;
+        }
+      }
+      const entry = {pending:true};
+      entry.promise = read(archive, start, Math.min(PAYLOAD_WINDOW, archive.size - start), signal)
+        .catch(error => { windows.delete(start); throw error; })
+        .finally(() => { entry.pending = false; });
+      windows.set(start, entry);
+      return entry.promise;
+    }
+  }
+  return async (offset, size, signal) => {
+    signal?.throwIfAborted();
+    readEnd(archive, offset, size);
+    const output = new Uint8Array(size);
+    for (let copied = 0; copied < size;) {
+      // Aligned window start = floor(position / window size) * window size.
+      const position = offset + copied;
+      const start = Math.floor(position / PAYLOAD_WINDOW) * PAYLOAD_WINDOW;
+      const bytes = await window(start, signal);
+      signal?.throwIfAborted();
+      const relative = position - start;
+      const length = Math.min(size - copied, bytes.length - relative);
+      output.set(bytes.subarray(relative, relative + length), copied);
+      copied += length;
+    }
+    return output;
+  };
+}
+
+export function createZipReader(core, {payloadArchive = null} = {}) {
   function metadata(method, bytes = new Uint8Array(), ...args) {
     const result = JSON.parse(core.zip_import_metadata(method, bytes, JSON.stringify(args)));
     if (!result.ok) throw Object.assign(new Error(result.error), {supportCode: "ASSET_IMPORT_ZIP_INVALID"});
@@ -7,9 +67,7 @@ export function createZipReader(core) {
 
   async function read(blob, offset, size, signal) {
     signal?.throwIfAborted();
-    const end = offset + size;
-    if (!Number.isSafeInteger(end) || offset < 0 || size < 0 || end > blob.size)
-      throw Object.assign(new Error("ZIP slice exceeds the archive"), {supportCode: "ASSET_IMPORT_ZIP_INVALID"});
+    const end = readEnd(blob, offset, size);
     let data;
     try {
       data = new Uint8Array(await blob.slice(offset, end).arrayBuffer());
@@ -24,8 +82,11 @@ export function createZipReader(core) {
     return data;
   }
 
+  let readPayload = payloadArchive && cachedPayloadReader(payloadArchive, read);
+  let layout;
+
   async function readZipEntries(archive, signal, onFound = () => {}) {
-    const layout = metadata("layout");
+    layout ??= metadata("layout");
     const tailSize = Math.min(archive.size, layout.endWindow);
     const tailStart = archive.size - tailSize;
     const tail = await read(archive, tailStart, tailSize, signal);
@@ -66,11 +127,14 @@ export function createZipReader(core) {
   async function streamZipEntry(archive, {entry, dataOffset}, signal, use) {
     const decoder = new (core.ZipImportDecoder)(entry.method, entry.compressed, entry.uncompressed, entry.crc);
     try {
-      const {chunkSize} = metadata("layout");
+      layout ??= metadata("layout");
+      const {chunkSize} = layout;
       while (!decoder.ended()) {
         const offset = decoder.consumed();
         const remaining = Math.min(chunkSize, entry.compressed - offset);
-        const input = await read(archive, dataOffset + offset, remaining, signal);
+        const input = readPayload && archive === payloadArchive && entry.compressed < PAYLOAD_WINDOW
+          ? await readPayload(dataOffset + offset, remaining, signal)
+          : await read(archive, dataOffset + offset, remaining, signal);
         let consumed;
         do {
           signal?.throwIfAborted();
@@ -90,5 +154,5 @@ export function createZipReader(core) {
     }
   }
 
-  return {readZipEntries, streamZipEntry};
+  return {readZipEntries, streamZipEntry, releasePayloadCache() { readPayload = null; }};
 }

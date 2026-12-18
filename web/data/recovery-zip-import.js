@@ -77,13 +77,13 @@ export async function withRecoveryZip(archive, {signal, onProgress, activeHash},
   let directory;
   let stopped = true;
   let expanded = 0;
-  const reader = createZipReader(rustCore());
+  const reader = createZipReader(rustCore(), {payloadArchive:archive});
   try {
     const sources = locations.map((location, index) => {
       const {entry} = location;
       const stream = (signal, useBytes) => reader.streamZipEntry(archive, location, signal, useBytes);
       let snapshot;
-      return {name:entry.path.split("/").at(-1), label:entry.path, size:entry.uncompressed,
+      return {name:entry.path.split("/").at(-1), label:entry.path, size:entry.uncompressed, readOrder:location.dataOffset,
         stream:(signal, useBytes) => snapshot ? streamImportBlob(snapshot, signal, useBytes) : stream(signal, useBytes),
         async open() {
           if (snapshot) return snapshot;
@@ -107,6 +107,7 @@ export async function withRecoveryZip(archive, {signal, onProgress, activeHash},
     stopped = !error.ioStopUnconfirmed && error.reason !== "writer_stop_unconfirmed";
     throw error;
   } finally {
+    reader.releasePayloadCache();
     if (directory && stopped) {
       await verifyAssetWriterStopped(path);
       await root.removeEntry(name, {recursive:true});
