@@ -5,6 +5,7 @@ import hashlib
 import http.server
 import ipaddress
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -156,6 +157,15 @@ def required_distribution_manifest(root):
     if type(manifest.get("schema_version")) is not int or manifest["schema_version"] not in (3, 4):
         raise ValueError(f"{BUILD_MANIFEST} の固定 Build Schema を確認できません。")
     return verify_fixed_distribution(root, manifest, raw)
+
+
+def verify_client_compatibility(root):
+    environment = os.environ.copy()
+    environment["REORSG_TEST_PUBLICATION_ROOT"] = str(root)
+    subprocess.run([
+        "cargo", "test", "--offline", "--locked", "--test",
+        "scene_dictionary_compatibility", "--", "--nocapture",
+    ], cwd=CLIENT_ROOT, env=environment, check=True)
 
 
 def resolve_binding(mode, host=None, lan_network=None):
@@ -407,6 +417,15 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
             print("このフォルダーへビルドするには --no-build を外してください。"
                   "別のビルド済み配布物を使う場合は、その配信ルートを --directory で指定してください。",
                   file=sys.stderr)
+        return 1
+    print("Verifying Client Build and asset dictionary compatibility...", file=sys.stderr)
+    try:
+        verify_client_compatibility(root)
+    except (OSError, subprocess.CalledProcessError) as error:
+        report_startup_error("HTTPS_CLIENT_VALIDATION_FAILED",
+                             "Client Build と素材辞書の検証に失敗したため、HTTPS配信を開始できません。", error)
+        if isinstance(error, subprocess.CalledProcessError):
+            print(f"Rustテスト終了コード：{error.returncode}", file=sys.stderr)
         return 1
     for secret in (args.cert.resolve(), args.key.resolve()):
         if secret == root or root in secret.parents:
