@@ -439,12 +439,13 @@ class AssetRouting(unittest.TestCase):
             root = pathlib.Path(temporary)
             source = root / "scenes"
             source.mkdir()
-            # Scene content is validated by the authoring tool, not by collection.
-            raw = b'{"scene":"fixture"}\r\n'
-            (source / "home.json").write_bytes(raw)
+            raw = b'{"scene":"home"}\r\n'
+            (source / "menu" / "hub").mkdir(parents=True)
+            (source / "menu/hub/home.json").write_bytes(raw)
             self.assertEqual(build.scenes(source, destination=root / "output"),
-                             [{"scene_name":"home", "scene_id":0x4ea140588150}])
-            self.assertEqual((root / "output/assets/scene/home.json").read_bytes(), raw)
+                             [{"scene_name":"home", "scene_id":0x4ea140588150,
+                               "path":"./assets/scene/menu/hub/home.json"}])
+            self.assertEqual((root / "output/assets/scene/menu/hub/home.json").read_bytes(), raw)
 
     def test_static_manifest_uses_version_prefix_and_root_relative_paths(self):
         self.assertEqual(build.client_build_id("abc"), 0xba7816bf8f01)

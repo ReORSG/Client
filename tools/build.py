@@ -6,6 +6,7 @@ import json
 import pathlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -46,17 +47,22 @@ def read_json(path):
 
 
 def scenes(source, *, destination=DIST):
-    paths = [path for path in sorted(source.glob("*.json")) if path.name != "scene_index.json"]
+    paths = [path for path in sorted(source.rglob("*.json")) if path != source / "scene_index.json"]
+    for path in paths:
+        if read_json(path).get("scene") != path.stem:
+            raise ValueError(f"Scene name does not match filename: {path.relative_to(source)}")
     index = subprocess.run(
         ["cargo", "run", "--offline", "--locked", "--bin", "check-published-masters", "--", "--scene-index"],
-        cwd=ROOT, check=True, input=json.dumps([path.stem for path in paths]).encode("ascii"),
+        cwd=ROOT, check=True, input=json.dumps(["./assets/scene/" + path.relative_to(source).as_posix() for path in paths]).encode("ascii"),
         stdout=subprocess.PIPE,
     )
     entries = json.loads(index.stdout)["scenes"]
     target = destination / "assets" / "scene"
     target.mkdir(parents=True, exist_ok=True)
     for path in paths:
-        shutil.copyfile(path, target / path.name)
+        output = target / path.relative_to(source)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, output)
     return entries
 
 
@@ -166,14 +172,27 @@ def reserve_build_identity(history, version, candidate):
 
 def stage_scenes(managed, extra_scenes, scene_source):
     for path, raw in managed:
-        if (path.startswith("assets/scene/") and path.count("/") == 2
+        if (path.startswith("assets/scene/")
                 and path.endswith(".json") and path != SCENE_INDEX):
-            (scene_source / pathlib.PurePosixPath(path).name).write_bytes(raw)
+            target = scene_source / path.removeprefix("assets/scene/")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
     if extra_scenes is not None:
         if not extra_scenes.is_dir():
             raise ValueError("Scene input directory does not exist: " + str(extra_scenes))
-        for path in extra_scenes.glob("*.json"):
-            target = scene_source / path.name
+        def linked(path):
+            metadata = path.lstat()
+            return stat.S_ISLNK(metadata.st_mode) or bool(
+                getattr(metadata, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+        if linked(extra_scenes):
+            raise ValueError("Scene input directory is a symbolic link: " + str(extra_scenes))
+        for path in extra_scenes.rglob("*"):
+            if linked(path):
+                raise ValueError("Scene input contains a symbolic link: " + str(path))
+            if not path.is_file() or path.suffix != ".json" or path == extra_scenes / "scene_index.json":
+                continue
+            target = scene_source / path.relative_to(extra_scenes)
+            target.parent.mkdir(parents=True, exist_ok=True)
             raw = path.read_bytes()
             if target.exists() and target.read_bytes() != raw:
                 raise ValueError("Scene が GameAssets の固定コミットと一致しません: " + path.name)
@@ -297,7 +316,7 @@ def main():
         entries = scenes(scene_source, destination=output)
         write_json(SCENE_INDEX, {"scenes": entries}, output)
         managed_paths = {item["path"] for item in inventory["files"]}
-        if any("./assets/scene/" + item["scene_name"] + ".json" not in managed_paths for item in entries):
+        if any(item["path"] not in managed_paths for item in entries):
             raise ValueError("Published Scenes must be present in the fixed GameAssets commit.")
         managed_assets.write(managed, output)
         managed_assets.verify_publication(inventory, output)
@@ -317,7 +336,7 @@ def main():
         paths += build_distribution_decoder(output)
         paths += ["LICENSE", "pkg/reorsg_client.js", "pkg/reorsg_client_bg.wasm",
                   SCENE_INDEX, "runtime_config.json"]
-        paths += ["assets/scene/" + item["scene_name"] + ".json" for item in entries]
+        paths += [item["path"].removeprefix("./") for item in entries]
         paths += ["game_assets_source.json", "game_assets_manifest.json", "asset_dictionary_sha256.json"]
         files = static_file_entries(output, paths)
         logical = build_manifest("", 0, source["commit_sha"], files, inventory)

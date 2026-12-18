@@ -83,7 +83,7 @@ def committed_files(tree):
         metadata, encoded = row.split(b"\t", 1)
         mode, object_type, object_id = metadata.split(b" ")
         path = encoded.decode("utf-8")
-        if path.split("/", 1)[0].lower() == "out":
+        if path.split("/", 1)[0].lower() == "out" or path == "scene/scene_index.json":
             continue
         if object_type != b"blob" or mode not in (b"100644", b"100755"):
             raise ValueError("GameAssets に通常ファイル以外の項目があります: " + path)
@@ -237,7 +237,7 @@ def allowed_path(kind, path):
     if kind == "offline_item_csv":
         return path.startswith("data/") and path.endswith(".csv")
     if kind == "scene_json":
-        return re.fullmatch(r"scene/[a-z][a-z0-9_]*\.json", path) and path != "scene/scene_index.json"
+        return re.fullmatch(r"scene/(?:[a-z0-9_]+/)*(?!scene_index\.json$)[a-z][a-z0-9_]*\.json", path)
     if kind == "fallback_asset":
         return path.startswith("fallback_assets/") and path.endswith((".png", ".jpg"))
     if kind == "quest_json":
