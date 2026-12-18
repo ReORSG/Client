@@ -1,0 +1,55 @@
+{
+  "fixture_only": true,
+  "release_id": 123456,
+  "release_tag": "fixture-v1",
+  "skill_slots": {
+    "10": [
+      11,
+      12
+    ],
+    "11": [
+      0,
+      12
+    ]
+  },
+  "max_hp": {
+    "1001": {
+      "value": 1234,
+      "f32_bits": "449a4000"
+    },
+    "1002": {
+      "value": 16777216,
+      "f32_bits": "4b800000"
+    }
+  },
+  "restored_current_hp": {
+    "value": 123.5,
+    "f32_bits": "42f70000"
+  },
+  "rewards": {
+    "10": [
+      {
+        "item_id": 2,
+        "count": 30
+      }
+    ],
+    "11": []
+  },
+  "quest_rewards_fingerprints": {
+    "10": "e75005bc340e0110f0688a1bb2d4e1aa2261bda2c56d94b532e558d119dc464f",
+    "11": "fc596f6c1f18e9eb3386e7e4fb59fcb1319e80aa52b2b659d520de230373e608"
+  },
+  "offline_item_path": "./assets/data/item/fixture_offline_item.csv",
+  "full_client_ready": false,
+  "fallback_asset": {
+    "path": "./assets/fallback_assets/character.png",
+    "kind": "fallback_asset",
+    "size_bytes": 227,
+    "sha256": "636bae7c7aa609373b3b1054aa09613e4cc5f4a719652355f0bc0164c4691793",
+    "format": "PNG",
+    "width": 64,
+    "height": 64,
+    "same_path_for_all_sides_and_orientations": true,
+    "hash_required_when_dictionary_hash_off": true
+  }
+}

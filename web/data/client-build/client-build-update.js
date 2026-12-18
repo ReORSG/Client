@@ -1,0 +1,348 @@
+import {checkPublishedClientBuild} from "./client-build-manifests.js";
+import {reportError} from "../../shared/error-log.js";
+import {boundary} from "../../shared/io.js";
+import {stageClientBuild} from "./client-build-candidate.js";
+import {applyClientBuild} from "./client-build-apply.js";
+import {requestBuildWorker} from "../distribution/distribution-worker.js";
+import {discardUncommittedBuild} from "./client-build-storage.js";
+import {automaticUpdatesEnabled, saveOperatorPolicy} from "../dictionary/dictionary-update-policy.js";
+import {discoverStartupUpdates, updateManifestChecks} from "./client-build-discovery.js";
+
+function suspendUpdateInput() {
+  // A modal dialog in the top layer can escape inertness inherited from the document body.
+  const elements = [document.body, ...document.querySelectorAll("dialog[open]")];
+  const previous = elements.map(element => element.inert);
+  for (const element of elements) element.inert = true;
+  return () => elements.forEach((element, index) => { element.inert = previous[index]; });
+}
+
+export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRelease) {
+  if (!window.isSecureContext || !navigator.serviceWorker || !navigator.locks) return () => {};
+  const buttons = [...document.querySelectorAll("[data-client-build-check]")];
+  const status = [...document.querySelectorAll("[data-client-build-status]")];
+  const apply = [...document.querySelectorAll("[data-client-build-apply]")];
+  const defer = [...document.querySelectorAll("[data-client-build-defer]")];
+  const discard = [...document.querySelectorAll("[data-client-build-discard]")];
+  const dictionaryStatus = document.querySelector("#dictionary-release-status");
+  let activeBuild = null;
+  let checking = false;
+  let foregroundCheckPending = false;
+  let deferredStartupCheck = null;
+  let applying = false;
+  let prepared = null;
+  let postponed = null;
+  let attempted = null;
+  let peerStopped = false;
+  let peerStopFailed = false;
+
+  function show(message) {
+    for (const element of status) element.textContent = message;
+  }
+
+  function showActions() {
+    for (const element of [...apply, ...defer]) element.hidden = !prepared;
+    for (const element of discard) element.hidden = !attempted;
+  }
+
+  function logFailure(failure, stage, expected, candidate) {
+    reportError("CLIENT_BUILD_UPDATE_FAILED", {
+      component:"distribution", operation:"check_client_build", exception:failure.exception,
+      detail:{...failure.logContext, stage:failure.logContext?.stage ?? stage,
+        path:failure.path ?? "static_manifest.json", diagnostic:failure.diagnostic,
+        expected_build_id:expected?.id, actual_build_id:candidate?.id ?? failure.actual_build_id,
+        expected_sha256:failure.logContext?.expected_sha256 ?? failure.expected_sha256 ?? expected?.manifestHash,
+        actual_sha256:failure.logContext?.actual_sha256 ?? failure.actual_sha256 ?? candidate?.manifestHash,
+        http_status:failure.httpStatus, sw_state:navigator.serviceWorker?.controller?.state ?? "uncontrolled"},
+    });
+  }
+
+  async function prepareCandidate(candidate, expected, manual, signal) {
+    if (!manual && candidate.manifestHash === postponed) return;
+    const worker = await requestBuildWorker("distribution-build");
+    if (activeBuild !== expected) return;
+    if (worker?.protocol !== 1) {
+      show("更新準備を有効にするには、Clientのウィンドウとタブをすべて閉じてから開き直してください。");
+      return;
+    }
+    const scope = (await navigator.serviceWorker.getRegistration())?.scope;
+    if (!scope || activeBuild !== expected) return;
+    while (true) {
+      if (!manual && (!await automaticUpdatesEnabled() || signal.aborted)) return;
+      attempted = candidate;
+      showActions();
+      show(`更新あり。現在のBuild ${expected.id}、公開Build ${candidate.id}。`);
+      const result = await boundary(() => stageClientBuild(candidate, scope, (task, complete, total) => {
+        if (activeBuild === expected) show(`${task} ${complete}/${total}（Build ${candidate.id}）`);
+      }, {signal}));
+      const stage = result.ok ? result.value : result;
+      if (!manual && !await automaticUpdatesEnabled() || activeBuild !== expected || signal.aborted) return;
+      if (stage.nextCandidate) {
+        candidate = stage.nextCandidate;
+        continue;
+      }
+      if (!stage.ok) {
+        const published = await boundary(() => checkPublishedClientBuild(candidate, signal));
+        if (activeBuild !== expected) return;
+        if (published.ok && published.value.ok && published.value.value.changed) {
+          candidate = published.value.value;
+          continue;
+        }
+        show(`更新候補を準備できませんでした。現在のBuild ${expected.id} を保持しました。`);
+        logFailure(stage, "stage_candidate", expected, candidate);
+        return;
+      }
+      prepared = {candidate, staged:stage.value, active:expected, scope};
+      show(`取得と検証が完了しました。現在のBuild ${expected.id}、候補Build ${candidate.id}。`);
+      showActions();
+      return;
+    }
+  }
+
+  async function inspect(manual, expected, startupChecks, acceptDictionary, signal) {
+    if (!manual && !await automaticUpdatesEnabled() || activeBuild !== expected || signal.aborted) return;
+    const checked = startupChecks ?? await Promise.all(updateManifestChecks(expected, manual, signal));
+    if (!manual && !await automaticUpdatesEnabled() || activeBuild !== expected || signal.aborted) return;
+    const [revision, policy, dictionary] = checked;
+    const workerCheck = boundary(async () => {
+      const registration = await navigator.serviceWorker?.getRegistration();
+      if (registration && (manual || await automaticUpdatesEnabled()) &&
+          activeBuild === expected && !signal.aborted) await registration.update();
+    });
+    if (!manual && dictionary?.ok && dictionary.value.release) acceptDictionary(dictionary.value.release);
+    if (policy?.ok && policy.value.ok) {
+      const save = boundary(() => saveOperatorPolicy(policy.value.value.text));
+      void save.then(result => {
+        if (!result.ok) reportError("ASSET_DICTIONARY_UPDATE_CHECK_FAILED", {
+          component:"distribution", operation:"save_operator_policy", exception:result.exception,
+          detail:{path:"settings/operator_config.yaml", diagnostic:result.code},
+        });
+      });
+    }
+    if (dictionaryStatus && dictionary) {
+      dictionaryStatus.textContent = dictionary.ok
+        ? dictionary.value.reason ?? `配布中の辞書世代 ${dictionary.value.version}`
+        : "端末の辞書設定を確認できません。";
+    }
+    const dictionaryFailure = dictionary?.ok ? dictionary.value.failure : dictionary;
+    if (dictionaryFailure && (dictionaryFailure.httpStatus || navigator.onLine))
+      reportError("ASSET_DICTIONARY_UPDATE_CHECK_FAILED", {
+        component:"distribution",
+        operation:dictionaryFailure.path === "config.cfg" ? "read_operator_policy" : "check_dictionary_manifest",
+        exception:dictionaryFailure.exception,
+        detail:{...dictionaryFailure.logContext, path:dictionaryFailure.path ?? "asset_dictionary_manifest.json",
+          diagnostic:dictionaryFailure.diagnostic, http_status:dictionaryFailure.httpStatus},
+      });
+    if (!revision) return;
+    const result = revision.ok ? revision.value : revision;
+    if (!result.ok) {
+      if (result.diagnostic === "legacy_service_worker_response") {
+        show("更新確認を有効にするには、Clientのウィンドウとタブをすべて閉じてから開き直してください。");
+        return;
+      }
+      show("Clientの更新を確認できませんでした。");
+      if (result.httpStatus || result.dataType || (result.kind !== "network" && navigator.onLine))
+        logFailure(result, "check_manifest", expected);
+      return;
+    }
+    const candidate = result.value;
+    void workerCheck.then(worker => {
+      if (!worker.ok && activeBuild === expected) logFailure(worker, "check_service_worker", expected, candidate);
+    });
+    if (expected && candidate.changed) {
+      if (prepared?.candidate.manifestHash === candidate.manifestHash) {
+        show(`取得済み。現在のBuild ${expected.id}、候補Build ${candidate.id}。`);
+        return;
+      }
+      prepared = null;
+      showActions();
+      await prepareCandidate(candidate, expected, manual, signal);
+    }
+    else {
+      prepared = null;
+      showActions();
+      if (!expected) show(`公開Build ${candidate.id}。保存済みBuildの確認が必要です。`);
+      else if (manual) show(`更新はありません。現在のBuild ${expected.id}。`);
+      else show("");
+    }
+  }
+
+  let automaticRequest;
+  let startupRequest;
+  const settingsChanges = typeof window.BroadcastChannel === "function" ? new window.BroadcastChannel("reorsg-update-settings") : null;
+  settingsChanges?.addEventListener("message", async () => {
+    if (!await automaticUpdatesEnabled()) {
+      startupRequest?.cancel();
+      automaticRequest?.abort();
+    }
+  });
+
+  async function check(manual = false, startup = null) {
+    if (applying || peerStopped || peerStopFailed ||
+        (!manual && (!activeBuild || !await automaticUpdatesEnabled()))) {
+      abandonStartupCheck(startup);
+      return;
+    }
+    if (startup?.signal.aborted) {
+      abandonStartupCheck(startup);
+      return;
+    }
+    if (checking) {
+      if (startup) deferredStartupCheck = {build:activeBuild, request:startup};
+      else if (!manual) foregroundCheckPending = true;
+      return;
+    }
+    checking = true;
+    const controller = new AbortController();
+    const abortStartupCheck = () => controller.abort(startup.signal.reason);
+    startup?.signal.addEventListener("abort", abortStartupCheck, {once:true});
+    if (!manual) automaticRequest = controller;
+    const expected = activeBuild;
+    let release;
+    for (const button of buttons) button.disabled = true;
+    if (manual) show("Clientの更新を確認中…");
+    try {
+      await navigator.locks.request("reorsg-client-build-check", {ifAvailable:!manual}, async lock => {
+        if (!lock || activeBuild !== expected || startup?.signal.aborted) return;
+        if (startup) {
+          if (!await automaticUpdatesEnabled() || activeBuild !== expected || startup.signal.aborted)
+            return;
+          startup.start();
+        }
+        const startupChecks = startup ? await discoverStartupUpdates(expected, startup) : null;
+        if (controller.signal.aborted || activeBuild !== expected || startupChecks?.every(result => result === null)) return;
+        await inspect(manual, expected, startupChecks, candidate => { release = candidate; }, controller.signal);
+      });
+    } catch (exception) {
+      if (activeBuild === expected && !controller.signal.aborted) {
+        show("Clientの更新を確認できませんでした。");
+        logFailure({exception}, "check_lock", expected);
+      }
+    } finally {
+      startup?.signal.removeEventListener("abort", abortStartupCheck);
+      abandonStartupCheck(startup);
+      checking = false;
+      if (automaticRequest === controller) automaticRequest = undefined;
+      for (const button of buttons) button.disabled = false;
+      if (release && await automaticUpdatesEnabled() && activeBuild === expected && !controller.signal.aborted)
+        onDictionaryRelease?.(release);
+      const deferred = deferredStartupCheck;
+      deferredStartupCheck = null;
+      if (deferred?.build === activeBuild) {
+        void check(false, deferred.request);
+      } else if (foregroundCheckPending) {
+        foregroundCheckPending = false;
+        void check();
+      }
+    }
+  }
+
+  function abandonStartupCheck(request) {
+    if (!request) return;
+    request.cancel();
+    if (startupRequest === request) startupRequest = undefined;
+  }
+
+  async function applyPrepared() {
+    if (!prepared || checking || applying || peerStopped || peerStopFailed) return;
+    const selection = prepared;
+    applying = true;
+    const restoreInput = suspendUpdateInput();
+    let reloading = false;
+    try {
+      show("Clientの更新を適用しています…");
+      const result = await applyClientBuild({...selection,
+        canApply:() => prepared === selection && activeBuild === selection.active && canApply()});
+      if (!result.ok) {
+        if (prepared === selection && ["active_build_changed", "published_build_changed"].includes(result.diagnostic)) {
+          prepared = null;
+          showActions();
+        }
+        show([result.error, result.path].filter(Boolean).join("\n"));
+        if (result.kind !== "deferred" || result.logContext?.stage === "verify_build_dictionary_compatibility")
+          logFailure(result, "apply_candidate", selection.active, selection.candidate);
+        return;
+      }
+      reloading = true;
+      const trial = new URL("./", selection.scope);
+      trial.searchParams.set("client_trial", result.value);
+      try { stopRuntime(); } finally { location.replace(trial.href); }
+    } finally {
+      if (!reloading) restoreInput();
+      applying = false;
+    }
+  }
+
+  for (const button of apply) button.addEventListener("click", () => void applyPrepared());
+  for (const button of defer) button.addEventListener("click", () => {
+    if (!prepared || checking || applying || peerStopped || peerStopFailed) return;
+    postponed = prepared.candidate.manifestHash;
+    prepared = null;
+    showActions();
+    show("Clientの更新を延期しました。");
+  });
+  for (const button of discard) button.addEventListener("click", async () => {
+    if (!attempted || checking || applying || peerStopped || peerStopFailed ||
+        !window.confirm("取得した更新候補を削除しますか？")) return;
+    const candidate = attempted;
+    applying = true;
+    try {
+      await navigator.locks.request("reorsg-client-build-check", () => discardUncommittedBuild(candidate));
+      if (prepared?.candidate === candidate) prepared = null;
+      attempted = null;
+      postponed = candidate.manifestHash;
+      showActions();
+      show("更新候補を削除しました。");
+    } catch (exception) {
+      logFailure({exception}, "discard_candidate", activeBuild, candidate);
+      show("更新候補を削除できませんでした。");
+    } finally {
+      applying = false;
+    }
+  });
+  navigator.serviceWorker.addEventListener("message", event => {
+    if (event.data?.type === "client-build-close-window")
+      show("別の画面でClientを更新しようとしています。このタブまたはウィンドウを閉じてください。");
+    if (event.data?.type === "client-build-freeze") {
+      if (!peerStopped && !peerStopFailed && !checking && !applying && canApply()) {
+        suspendUpdateInput();
+        try {
+          stopRuntime();
+          peerStopped = true;
+        } catch (exception) {
+          peerStopFailed = true;
+          logFailure({exception}, "stop_peer_runtime", activeBuild);
+        }
+      }
+      event.ports[0]?.postMessage({stopped:peerStopped});
+    }
+    if (event.data?.type === "client-build-reload" && (peerStopped || peerStopFailed)) location.reload();
+  });
+  for (const button of buttons) {
+    button.disabled = false;
+    button.addEventListener("click", () => void check(true));
+  }
+  window.addEventListener("online", () => void check());
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void check();
+  });
+  return (build, request) => {
+    if (!activeBuild || activeBuild.manifestHash !== build.manifestHash || activeBuild.active_revision !== build.active_revision) {
+      startupRequest?.cancel();
+      startupRequest = undefined;
+      automaticRequest?.abort();
+      activeBuild = build;
+      prepared = null;
+      showActions();
+    }
+    if (request) {
+      if (startupRequest !== request) startupRequest?.cancel();
+      startupRequest = request;
+      const expected = activeBuild;
+      void request.ready.then(({status}) => {
+        if (status === "response" && activeBuild === expected && !request.signal.aborted)
+          show("更新確認データ取得中…");
+      });
+      void check(false, request);
+    }
+  };
+}

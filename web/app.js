@@ -1,0 +1,767 @@
+import {ServerRuntime} from "./api/server-runtime.js";
+import {installSettingsPanel} from "./scene/settings-panel.js";
+import {installSceneRetry} from "./scene/scene-retry.js";
+import {installSceneAssetImport} from "./scene/asset-import-dialog.js";
+import {prepareSceneRuntime} from "./scene/startup/scene-startup.js";
+import {prepareStartupBuild} from "./data/startup/startup-build.js";
+import {boundary, fail, ok} from "./shared/io.js";
+import {bootstrapRecoveryUrl, fixedBuildScope} from "./shared/distribution-url.js";
+import {prepareDistribution} from "./data/distribution/distribution.js";
+import {createStartupManifestRequest} from "./data/client-build/client-build-discovery.js";
+import {automaticUpdatesEnabled} from "./data/dictionary/dictionary-update-policy.js";
+import {titlePreparation} from "./data/startup/title-preparation.js";
+import {installClientBuildUpdate} from "./data/client-build/client-build-update.js";
+import {recordActiveClientVersion} from "./data/client-build/client-build-startup.js";
+import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
+import {GameAssets} from "./data/game-assets/game-assets.js";
+import {showMasterDiagnostics} from "./data/game-assets/game-data-diagnostics.js";
+import {checkInitialSceneResourceFiles, checkSavedTitle, initialResourceFailure, prepareStartupGameData} from "./data/game-assets/startup-game-data.js";
+import {installGameplayEntry} from "./scene/gameplay-entry.js";
+import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery} from "./data/startup/startup-recovery-ui.js";
+import {checkGameDataRevision as checkPublishedGameDataRevision} from "./data/game-assets/game-data-revision.js";
+import {createGameDataStatus} from "./data/game-assets/game-data-status.js";
+import {createGameDataPreparation} from "./data/game-assets/game-data-preparation.js";
+import {describeStartupDictionaryFailure, prepareStartupDictionaries, requireStartupDictionarySnapshot} from "./data/dictionary/startup-dictionaries.js";
+import {installDictionaryMaintenance} from "./data/dictionary/dictionary-maintenance-ui.js";
+import {installDictionarySettingsUI} from "./data/dictionary/dictionary-settings-ui.js";
+import {prepareStartupLocalAssets} from "./data/startup/startup-local-assets.js";
+import {deletionPolicy, generation, offlineTransaction} from "./data/storage/offline-store.js";
+import {installOfflineEconomyUI} from "./economy/offline-economy-ui.js";
+import {setOwnedSaleLocks} from "./economy/offline-economy.js";
+import {QuestPartyStorage} from "./quest/party/quest-party-storage.js";
+import {installQuestPartySceneView} from "./quest/party/quest-party-scene-view.js";
+import {createQuestRecovery} from "./quest/results/quest-recovery.js";
+import {mountQuestRecoveryUI} from "./quest/results/quest-recovery-ui.js";
+import {mountQuestResultViews} from "./quest/results/quest-results.js";
+import {QuestSelectionView} from "./quest/admission/quest-selection-view.js";
+import {QuestStartSettings} from "./quest/admission/quest-start-settings.js";
+import {installOfflineQuestEntry} from "./quest/admission/offline-quest-entry.js";
+import {prepareQuestAdmissionScene} from "./quest/admission/quest-admission-scene.js";
+import {decodeScene} from "./scene/scene-schema.js";
+import {installOfflineHomeView} from "./quest/navigation/offline-home-view.js";
+import {installQuestBattleScene} from "./quest/battle/quest-battle-scene.js";
+import {installLocalControllers} from "./quest/local-controllers.js";
+import {createOfflineSceneVisit, installHomeRewardGate, installInitialOwnershipGate,
+  installOfflineSceneActions} from "./quest/navigation/offline-scene-actions.js";
+
+const message = document.querySelector("#message");
+const startupProgress = document.querySelector("#startup-progress");
+const startupProgressCount = document.querySelector("#startup-progress-count");
+const startupProgressBytes = document.querySelector("#startup-progress-bytes");
+const startupProgressUI = createStartupProgress({
+  message, progress: startupProgress, count: startupProgressCount, byteCount: startupProgressBytes,
+});
+const {update: startupTask} = startupProgressUI;
+const startupErrorContext = document.querySelector("#startup-error-context");
+const startupDownloadCancel = document.querySelector("#startup-download-cancel");
+const retry = document.querySelector("#retry");
+const recovery = document.querySelector("#recovery");
+const recoveryDescription = document.querySelector("#recovery-description");
+const openSettings = document.querySelector("#open-settings");
+const resumeAudio = document.querySelector("#resume-audio");
+const assetSettings = document.querySelector("#asset-settings");
+let questStartSettings;
+const assetSettingsStatus = document.querySelector("#asset-settings-status");
+const redownload = document.querySelector("#redownload");
+let starting = false;
+let reopenStartupPage = false;
+let activeView = null;
+let activeAudio = null;
+let activeRuntime = null;
+let assetImportDialog;
+let initializedSceneRuntime = null;
+let initialOwnershipEvidence = null;
+let disposeInitialOwnership = null;
+let pendingDispose = null;
+let recoveryAssets = null;
+const initialAcquisition = location.hash === "#initial-preparation";
+if (initialAcquisition) {
+  const initialPreparationUrl = new URL(location.href);
+  initialPreparationUrl.hash = "";
+  history.replaceState(history.state, "", initialPreparationUrl);
+}
+let startupDownload = null;
+let drainingStartup = null;
+
+export function currentRuntime() { return activeRuntime; }
+
+const questPartyMessages = {
+  QUEST_PARTY_NOT_CONFIGURED: "クエストの編成を保存してから開始してください。",
+  QUEST_PARTY_CONFLICT: "編成が更新されました。編成を確認してから、もう一度開始してください。",
+  QUEST_PARTY_SCHEMA_UNSUPPORTED: "保存したクエストの編成は、このバージョンでは使えない形式です。",
+  QUEST_PARTY_MASTER_UNAVAILABLE: "保存した編成を確認するためのゲームデータがそろっていません。",
+  QUEST_PARTY_INVALID: "保存したクエストの編成の内容を確認できませんでした。",
+};
+
+async function initialize(networkOnly = false, titleRetry = false) {
+  if (starting || drainingStartup || assetImportDialog?.busy) return;
+  starting = true;
+  reopenStartupPage = false;
+  setErrorLogClientIdentity(null);
+  document.querySelector("#active-client-version").textContent = "Client バージョン未確定";
+  retry.textContent = "タイトルを再試行";
+  retry.disabled = false;
+  redownload.hidden = false;
+  redownload.textContent = "配布データを再ダウンロード";
+  document.querySelector("#startup-distribution-status").hidden = true;
+  showMasterDiagnostics(document.querySelector("#startup-master-diagnostics"), null);
+  const controller = new AbortController();
+  startupDownload = controller;
+  startupDownloadCancel.hidden = true;
+  startupDownloadCancel.disabled = false;
+  startupErrorContext.hidden = true;
+  startupProgressUI.reset();
+  recoveryAssets = null;
+  document.querySelector("#startup").hidden = false;
+  recovery.hidden = true;
+  const normal = !initialAcquisition && !networkOnly && !titleRetry;
+  let titlePreparing = false;
+  const title = titlePreparation(controller, () => {
+    titlePreparing = true;
+    startupTask(controller.signal, "タイトル準備中", 0, null);
+  });
+  const reportProgress = (task, completed, total, bytes) => {
+    if (!normal && !titlePreparing) startupTask(controller.signal, task, completed, total, bytes);
+  };
+  const work = boundary(() => start(networkOnly, controller.signal, normal, title, reportProgress, titleRetry))
+    .then(result => title.check() ?? (result.ok ? result.value : result));
+  const outcome = await Promise.race([work, title.timeout]);
+  title.stop();
+  startupDownload = null;
+  startupDownloadCancel.hidden = true;
+  startupProgressUI.finish();
+  showStartupDistributionStatus(outcome);
+  if (!outcome.ok) {
+    reopenStartupPage = outcome.startupCode === "CLIENT_BUILD_MISMATCH";
+    retry.disabled = false;
+    redownload.hidden = false;
+    if (document.body?.inert) document.body.inert = false;
+    stopActiveRuntime();
+    showStartupRecovery(outcome, {
+      signal: controller.signal, startupPhase: startupProgressUI.phase,
+      retry, redownload, recoveryDescription, message, startupErrorContext,
+    });
+    if (outcome.code === "ASSET_LOCAL_MISSING" || outcome.startupCode === "ASSET_LOCAL_MISSING" ||
+        outcome.exception?.supportCode === "ASSET_LOCAL_MISSING")
+      assetImportDialog?.offerStartup(outcome.path ?? outcome.exception?.assetPath ?? null, outcome.verifyImportedAssets);
+    recovery.hidden = false;
+    if (outcome.startupCode === "TITLE_PREPARE_TIMEOUT") {
+      drainingStartup = work;
+      retry.disabled = true;
+      const redownloadWasDisabled = redownload.disabled;
+      redownload.disabled = true;
+      const description = recoveryDescription.textContent;
+      recoveryDescription.textContent = description + " 前の起動処理が停止するまでお待ちください。";
+      void work.then(() => {
+        if (drainingStartup !== work) return;
+        drainingStartup = null;
+        retry.disabled = false;
+        redownload.disabled = redownloadWasDisabled;
+        recoveryDescription.textContent = description;
+      });
+    }
+  }
+  starting = false;
+  if (outcome.ok) dictionaryMaintenance.applyPending();
+}
+
+function stopActiveRuntime() {
+  assetImportDialog?.invalidate();
+  disposeInitialOwnership?.();
+  disposeInitialOwnership = null;
+  initialOwnershipEvidence?.close();
+  initialOwnershipEvidence = null;
+  activeRuntime?.server?.destroy();
+  const dispose = pendingDispose ?? activeRuntime?.disposeLocalControllers;
+  dispose?.();
+  pendingDispose = null;
+  activeRuntime = null;
+  initializedSceneRuntime?.release();
+  initializedSceneRuntime = null;
+  activeView?.destroy();
+  activeView = null;
+  activeAudio?.destroy();
+  activeAudio = null;
+  resumeAudio.hidden = true;
+}
+
+function requestInitialOwnership(gameAssets, current, onCommitted) {
+  const open = document.querySelector("#open-initial-ownership");
+  const dialog = document.querySelector("#initial-ownership");
+  const form = dialog.querySelector("form");
+  const status = dialog.querySelector("[role=status]");
+  const cancel = dialog.querySelector("[data-cancel]");
+  const submit = form.querySelector("[type=submit]");
+  const fieldset = form.querySelector("fieldset");
+  const handlers = new AbortController();
+  const {signal} = handlers;
+  const show = () => { if (current() && !dialog.open) dialog.showModal(); };
+  const setSaving = saving => { fieldset.disabled = cancel.disabled = submit.disabled = saving; };
+  open.addEventListener("click", show, {signal});
+  cancel.addEventListener("click", () => dialog.close(), {signal});
+  dialog.addEventListener("cancel", event => { if (submit.disabled) event.preventDefault(); }, {signal});
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!current() || submit.disabled) return;
+    const mode = new FormData(form).get("mode");
+    if (typeof mode !== "string") return;
+    setSaving(true);
+    status.textContent = "初回配布を準備しています…";
+    const attempt = await boundary(async () => {
+      const epoch = await generation();
+      return gameAssets.commitInitialOwnership(mode, epoch, () => current() && dialog.open && !signal.aborted);
+    });
+    if (signal.aborted) return;
+    setSaving(false);
+    const saved = attempt.ok ? attempt.value : attempt;
+    if (!saved.ok) {
+      const recoveryHint = saved.initialResourcesInvalidated
+        ? "「後で選ぶ」で閉じ、設定からタイトルに戻って初回準備を再試行してください。"
+        : "";
+      status.textContent = [saved.error, saved.path ?? saved.logContext?.path, recoveryHint].filter(Boolean).join("\n");
+      return;
+    }
+    open.hidden = true;
+    dialog.close();
+    onCommitted();
+  }, {signal});
+  form.reset();
+  setSaving(false);
+  status.textContent = "";
+  open.hidden = false;
+  show();
+  return () => {
+    handlers.abort();
+    open.hidden = true;
+    if (dialog.open) dialog.close();
+  };
+}
+
+const setActiveClientBuild = installClientBuildUpdate(
+  () => !starting && !drainingStartup && !dictionaryMaintenance.applying && !settingsBusy() && (!activeRuntime ||
+    (!activeRuntime.loading && ["title", "home"].includes(activeRuntime.active?.scene) &&
+      activeRuntime.server?.session.state.kind === "guest")),
+  stopActiveRuntime,
+  release => dictionaryMaintenance.offerRelease(release));
+
+async function start(networkOnly, signal, normal, title, reportProgress, titleRetry) {
+  // Returning from settings must stop the old Scene before storage or network reads yield.
+  stopActiveRuntime();
+  const preparedBuild = await prepareStartupBuild(() => {
+    signal.throwIfAborted();
+    if (navigator.locks && navigator.storage?.getDirectory)
+      questStartSettings ??= new QuestStartSettings(document.querySelector("#quest-start-settings"));
+  }, signal);
+  signal.throwIfAborted();
+  if (!preparedBuild.ok) return preparedBuild;
+  const {wasm, pageId, versioned, interrupted, validateDistributionSources} = preparedBuild.value;
+  const readStartupSave = () => boundary(() => offlineTransaction((state, control) => ({
+    answer:{control, firstConnection:state?.progress_initialized !== true},
+  }), false, {initialOwnershipRecovery:true}));
+  const beforeRecovery = await readStartupSave();
+  signal.throwIfAborted();
+  const wasInitialized = beforeRecovery.ok && !beforeRecovery.value.firstConnection;
+  if (wasInitialized && (titleRetry || initialAcquisition && !networkOnly)) title.start();
+  const checkAtStartup = normal && await automaticUpdatesEnabled();
+  signal.throwIfAborted();
+  const request = checkAtStartup ? createStartupManifestRequest() : null;
+  if (request) {
+    signal.addEventListener("abort", () => request.cancel(), {once:true});
+    startupTask(signal, "ダウンロードチェック中", 0, null);
+    if (wasInitialized) void request.ready.then(({at}) => { if (!signal.aborted) title.start(at); });
+  } else if (normal && wasInitialized) title.start();
+  setActiveClientBuild(versioned, request);
+  const localRecovery = await prepareStartupLocalAssets();
+  signal.throwIfAborted();
+  if (!localRecovery.ok) return localRecovery;
+  recoveryAssets = localRecovery.value;
+  const savedDeletion = await readStartupSave();
+  signal.throwIfAborted();
+  if (!savedDeletion.ok) return {...savedDeletion, exception:savedDeletion.exception,
+    startupCode:"STARTUP_SAVE_READ_FAILED",
+    startupMessage:"保存済みの進行を確認できませんでした。起動を再試行してください。"};
+  const {firstConnection, control:{pending:pendingDeletion}} = savedDeletion.value;
+  const distribution = await prepareDistribution({networkOnly,
+    signal,
+    activeBuild:versioned,
+    clientBuildId: document.querySelector('meta[name="client-build-id"]')?.content || null,
+    validateCandidate: validateDistributionSources,
+    onProgress: reportProgress,
+  });
+  signal.throwIfAborted();
+  if (!distribution.ok) return distribution;
+  const {clientVersion} = distribution.value;
+  recordActiveClientVersion(versioned.id, clientVersion, interrupted);
+  document.querySelector("#active-client-version").textContent = `Client バージョン ${clientVersion}`;
+  const activeBuild = {
+    id: pageId,
+    manifestHash: distribution.value.version,
+    cacheName:versioned?.cacheName,
+    active_revision:versioned?.active_revision,
+  };
+  const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
+  title.setPath(sceneIndex.scenes.find(entry => entry.scene_name === "title")?.path);
+  signal.throwIfAborted();
+  if (!pendingDeletion) {
+    const prepared = await prepareStartupDictionaries({
+      sceneAssets: recoveryAssets, source, metadata: distribution.value.gameAssetsMetadata,
+      activeBuild:versioned, networkOnly, signal,
+      onCancelable: () => { if (!signal.aborted) startupDownloadCancel.hidden = false; },
+      onDownload: () => reportProgress("素材辞書を取得して検証しています…", 0, null),
+      onProgress: reportProgress,
+    });
+    if (!prepared.ok) return prepared;
+  }
+  signal.throwIfAborted();
+  if (config.entry_scene !== "title")
+    return {...fail("The startup scene is not title"),
+      startupCode: "STARTUP_SCENE_INVALID",
+      startupMessage: "起動用の画面設定に問題があります。ゲームデータを再ダウンロードしてください。"};
+  const gameAssets = new GameAssets(wasm, source, distribution.value.version,
+    () => activeRuntime?.server?.session.state.player_id ?? null, distribution.value.gameAssetsMetadata, versioned, recoveryAssets);
+  const preparedGameData = await prepareStartupGameData({
+    gameAssets, files: distribution.value.files, readScene: (name, readSignal) => distribution.value.readScene(name, readSignal),
+    sceneIndex, activeBuild:versioned, wasm, recoveryAssets, hasSource: source !== null, networkOnly, pendingDeletion, firstConnection,
+    distributionPublication:distribution.value.publication, distributionFailures:distribution.value.publicationFailures,
+    verifyDistributionPublication:distribution.value.verifyPublication,
+    signal, startupDownloadCancel,
+    onProgress:firstConnection ? (task, complete, total, bytes) => startupTask(signal, task, complete, total, bytes) : reportProgress,
+  });
+  signal.throwIfAborted();
+  if (!preparedGameData.ok) {
+    const assets = recoveryAssets;
+    const readScene = (name, readSignal) => distribution.value.readScene(name, readSignal);
+    const verifyImportedAssets = async (verifySignal, onProgress) => {
+      if (firstConnection) return checkInitialSceneResourceFiles(sceneIndex, distribution.value.files, readScene, assets,
+        verifySignal, (done, total) => onProgress("初回起動に必要な素材を再確認中", done, total));
+      onProgress("タイトル素材を再確認中", 0, 1);
+      const checked = await checkSavedTitle(readScene, wasm, assets, verifySignal);
+      if (checked.ok) onProgress("タイトル素材を再確認中", 1, 1);
+      return checked;
+    };
+    return {...preparedGameData, verifyImportedAssets};
+  }
+  const initiallyPrepared = preparedGameData.value;
+  const initialResources = preparedGameData.initialResources;
+  initialOwnershipEvidence = initialResources;
+  if (request) await request.ready;
+  if (initialResources) {
+    const attempt = await boundary(() => initialResources.verify());
+    const verified = attempt.ok ? attempt.value : attempt;
+    if (!verified.ok) return initialResourceFailure(verified);
+  }
+  signal.throwIfAborted();
+  title.start();
+  signal.throwIfAborted();
+  const sceneSetup = await prepareSceneRuntime(wasm, distribution.value, {
+    signal,
+    onMissingAsset:path => assetImportDialog?.offer(path),
+    onAudio: audio => {
+      activeAudio = audio;
+      if (audio) audio.onPermissionChange = pending => {
+        if (activeAudio === audio) resumeAudio.hidden = !pending;
+      };
+    },
+    onView: view => { activeView = view; },
+  });
+  signal.throwIfAborted();
+  if (!sceneSetup.ok) return sceneSetup;
+  const {runtime, view, audio, sceneAssets, questSceneTransition, sceneErrors, showError, showSceneError} = sceneSetup.value;
+  initializedSceneRuntime = runtime;
+  await settingsPanel.loadAudio(audio);
+  signal.throwIfAborted();
+  if (!pendingDeletion) {
+    const dictionaries = await boundary(() => requireStartupDictionarySnapshot(sceneAssets, signal, versioned));
+    signal.throwIfAborted();
+    if (!dictionaries.ok) return Object.assign(describeStartupDictionaryFailure(dictionaries), {
+      logContext:{stage:"prepare_title_dictionaries"},
+    });
+    signal.throwIfAborted();
+  }
+  runtime.gameAssets = gameAssets;
+  runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text),
+    () => runtime.gameAssets.questCatalogRevision,
+    (...args) => runtime.gameAssets.validateSavedQuestParties(...args),
+    (...args) => runtime.gameAssets.validateQuestPartyChanges(...args),
+    (...args) => runtime.gameAssets.projectSavedQuestPlacement(...args),
+    (...args) => runtime.gameAssets.validateQuestPlacementChanges(...args),
+    (...args) => runtime.gameAssets.prepareQuestPlacementAndEquipment(...args));
+  installGameplayEntry(view, sceneAssets, gameAssets, () => runtime.server?.session);
+  let unitSelection = null;
+  let unitDetail = null;
+  const checkGameplay = view.checkEntry;
+  view.readQuestRouteProgress = () => runtime.gameAssets.questRouteProgress();
+  view.checkEntry = async (name, signal) => {
+    const ready = await checkGameplay(name, signal);
+    if (!ready.ok) return ready;
+    if (name === "unit_detail") {
+      const selection = unitSelection;
+      if (!selection || runtime.active?.scene !== "unit_list")
+        return fail("一覧で選択した所持個体を確認できません。");
+      const [detail, rarity] = await Promise.all([
+        gameAssets.ownedDetail(selection),
+        gameAssets.characterRarity(selection.character_id, sceneAssets),
+      ]);
+      signal?.throwIfAborted();
+      if (unitSelection !== selection) return fail("選択した所持個体が変更されました。");
+      if (detail.ok) unitDetail = {...detail.value, rarity};
+      return detail;
+    }
+    if (name !== "quest_select") return ready;
+    const routes = runtime.gameAssets.questRoutes();
+    if (!routes.ok) return {...routes, code:"QUEST_ROUTE_DICTIONARY_UNAVAILABLE"};
+    const progress = await runtime.gameAssets.questRouteProgress();
+    signal?.throwIfAborted();
+    if (!progress.ok) return progress;
+    const saved = await (runtime.readSortieReturnPlacement?.() ?? runtime.questParty.readPlacementAvailability());
+    signal?.throwIfAborted();
+    if (!saved.ok) return saved;
+    return saved.value?.available_ids.length ? ready :
+      {...fail("使用できる保存パーティがありません。編成を確認してください。"), code:"QUEST_PARTY_NOT_CONFIGURED"};
+  };
+  const repairResultScene = () => distribution.value.repairScene("quest_result", (bytes, name) =>
+    decodeScene(wasm, bytes, name, {fatal:true}));
+  const localControllers = installLocalControllers(runtime, view, audio, showError, {
+    openSettings, assetSettings, repairResultScene,
+    verifyForeground:async () => {
+      const control = await offlineTransaction((_state, control) => ({answer:control}), false, {initialOwnershipRecovery:true});
+      if (activeRuntime !== runtime) return false;
+      if (control.generation !== savedDeletion.value.control.generation || control.pending !== null) {
+        location.reload();
+        return false;
+      }
+      deletionPolicy("guard", control, savedDeletion.value.control.generation);
+      return true;
+    },
+    beforeSettingsManagement:() => {
+      if (settingsBusy()) return false;
+      settingsPanel.discardAudioDraft();
+    },
+  });
+  const {deletionUI} = localControllers;
+  pendingDispose = runtime.disposeLocalControllers;
+  const dataRetry = document.querySelector("#game-data-retry");
+  const isCurrentRuntime = () => activeRuntime === runtime;
+  const dataStatus = createGameDataStatus({
+    dataRetry, current: isCurrentRuntime, source,
+    checkGameDataRevision: () => checkGameDataRevision(), redownload: () => prepareGameData(true),
+  });
+  const economyUI = installOfflineEconomyUI(runtime, {
+    current: isCurrentRuntime, showError,
+    readOwnedCard: id => sceneAssets.ownedCharacterCard(id),
+    readOwnedList: options => gameAssets.ownedList(options, sceneAssets),
+    selectOwned: async selection => {
+      if (!isCurrentRuntime() || runtime.active?.scene !== "unit_list" || runtime.loading || unitSelection) return;
+      unitSelection = selection;
+      try {
+        const opened = await runtime.pushScene("unit_detail", {version:sceneVersion,
+          generation:sceneAssets.dictionaryGenerationId, selection});
+        if (!opened.ok && isCurrentRuntime()) showError(opened.error, "キャラクター詳細を開けませんでした。");
+      } finally {
+        unitSelection = null;
+        if (runtime.active?.scene !== "unit_detail") unitDetail = null;
+      }
+    },
+    repairGameData: redownload => {
+      if (dataRetry.disabled) return fail("ゲームデータを確認中です。");
+      return redownload ? prepareGameData(true, undefined, ["gacha_json"]) : checkGameDataRevision();
+    },
+  });
+  const {refreshOfflineEconomy} = economyUI;
+  const {getHomeVisit, installCommit} = createOfflineSceneVisit();
+  let prepareQuestBattle = null;
+  const questRecoveryUI = mountQuestRecoveryUI(runtime, {
+    getBattleEntry: () => prepareQuestBattle,
+  });
+  const {showQuestRecovery} = questRecoveryUI;
+  const checkGameDataRevision = () => checkPublishedGameDataRevision(activeBuild);
+  const sceneVersion = distribution.value.version;
+  const detailPanel = document.querySelector("#offline-unit-detail");
+  const detailCard = detailPanel.querySelector("canvas");
+  const detailLock = detailPanel.querySelector("[data-unit-sale-lock]");
+  const renderDetailLock = locked => {
+    detailLock.textContent = locked ? "売却ロックを解除" : "売却ロックを設定";
+    detailLock.setAttribute("aria-pressed", String(locked));
+  };
+  detailLock.onclick = async () => {
+    const detail = unitDetail;
+    const current = () => isCurrentRuntime() && unitDetail === detail && runtime.active?.scene === "unit_detail";
+    if (!detail || !current()) return;
+    detailLock.disabled = true;
+    const {owned_instance_id, character_id} = detail.owned;
+    const result = await boundary(() => setOwnedSaleLocks([{owned_instance_id, character_id, locked:detail.sale_locked}],
+      !detail.sale_locked, detail.inventory_revision, current));
+    if (!current()) return;
+    detailLock.disabled = false;
+    if (!result.ok) {
+      showError(result.error, "売却ロックを更新できませんでした。");
+      return;
+    }
+    detail.sale_locked = result.value.locked;
+    detail.inventory_revision = result.value.inventory_revision;
+    renderDetailLock(detail.sale_locked);
+  };
+  async function showUnitCard(detail) {
+    const resolved = await boundary(() => sceneAssets.ownedCharacterCard(detail.owned.character_id));
+    const fallback = resolved.ok && resolved.value ? resolved : await gameAssets.readCharacterFallbackImage();
+    if (!fallback.ok) return;
+    const image = fallback.value;
+    try {
+      if (!isCurrentRuntime() || unitDetail !== detail || detailPanel.hidden) return;
+      const context = detailCard.getContext("2d");
+      if (!context) return;
+      // The thumbnail fits proportionally: scale = min(canvas width / image width, canvas height / image height).
+      const scale = Math.min(detailCard.width / image.width, detailCard.height / image.height);
+      const width = image.width * scale;
+      const height = image.height * scale;
+      context.clearRect(0, 0, detailCard.width, detailCard.height);
+      context.drawImage(image, (detailCard.width - width) / 2, (detailCard.height - height) / 2, width, height);
+      detailCard.hidden = false;
+    } finally {
+      image.close?.();
+    }
+  }
+  document.querySelector("#offline-unit-detail-back").onclick = async () => {
+    if (runtime.active?.scene !== "unit_detail" || !isCurrentRuntime()) return;
+    const returned = await runtime.popScene(sceneVersion, sceneAssets.dictionaryGenerationId);
+    if (!returned.ok && isCurrentRuntime()) showError(returned.error, "一覧へ戻れませんでした。");
+  };
+  const {enterQuestScene, runAdmission} = prepareQuestAdmissionScene(runtime, view, sceneAssets,
+    {sceneVersion, questSceneTransition, showError});
+  const returnToQuestSelect = () => runtime.transition("quest_select", sceneVersion, sceneAssets.dictionaryGenerationId);
+  const openQuestStartupRecovery = () => {
+    if (!isCurrentRuntime()) return fail("画面が変更されました。");
+    const target = bootstrapRecoveryUrl(location.href, "quest");
+    stopActiveRuntime();
+    location.replace(target.href);
+    return ok(null);
+  };
+  runtime.returnForQuestRecovery = name => view.renderer.restoreFailed ? openQuestStartupRecovery()
+    : runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
+  const itemIcon = (element, id) => sceneAssets.prependItemIcon(element, runtime.gameAssets.offlineItemIconFilename(id));
+  const homeView = installOfflineHomeView(runtime, {current:isCurrentRuntime, itemIcon});
+  installHomeRewardGate(view, runtime);
+  installInitialOwnershipGate(view, runtime);
+  const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
+    (id, revision) => runRepairableSceneAction(() => runtime.startOfflineQuest(id, revision)),
+    checkGameDataRevision,
+    () => dataRetry.disabled ? fail("ゲームデータを確認中です。")
+      : prepareGameData(true, undefined, ["quest_json"]));
+  const partyView = installQuestPartySceneView(runtime, view, () => economyUI.canLeave());
+  runtime.registerQuestBattleEntry = prepare => {
+    if (typeof prepare !== "function") return fail("クエストの戦闘画面を準備できません。");
+    prepareQuestBattle = prepare;
+    questSelection.refresh(runtime.gameAssets.questEntries, true, runtime.gameAssets.questCatalogRevision);
+    if (getHomeVisit()) showQuestRecovery(runtime.questRecovery);
+    return ok(null);
+  };
+  installQuestBattleScene(runtime, {
+    sceneIndex,
+    enterScene: (name, authorization = questSceneTransition, stage) =>
+      runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId, authorization, stage),
+    currentScene: () => activeRuntime === runtime ? runtime.active : null,
+  });
+  const enterQuest = installOfflineQuestEntry(runtime, {
+    partyView,
+    current: isCurrentRuntime,
+    getHomeVisit,
+    getGeneration: () => sceneAssets.dictionaryGenerationId,
+    checkReady: (name, generation, signal) => runtime.checkReady(name, sceneVersion, generation, signal),
+    getBattleEntry: () => prepareQuestBattle,
+    returnSortieHome: () => runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId),
+    openQuestStartupRecovery,
+    questPartyMessages, sceneErrors, showError, runAdmission,
+  });
+  installOfflineSceneActions(runtime, {
+    current: isCurrentRuntime,
+    questSceneTransition,
+    enterQuestScene: name => enterQuestScene(name),
+    checkReady: name => runtime.checkReady(name, sceneVersion, sceneAssets.dictionaryGenerationId),
+    partyView, questSelection,
+    closeResult: continueTransition => rewardView.visible
+      ? rewardView.close(continueTransition) : defeatView.close(continueTransition),
+    retryQuest: continueTransition => defeatView.chooseRetry(continueTransition),
+  });
+  const {restoreQuest, verifyQuestResume, clearCandidate} = createQuestRecovery(runtime, {
+    current: isCurrentRuntime, getHomeVisit, showQuestRecovery, showError,
+  });
+  const prepareGameData = createGameDataPreparation(runtime, {
+    dataRetry, dataStatus, current: isCurrentRuntime, verifyQuestResume,
+    refreshQuestSelection: () => questSelection.refresh(runtime.gameAssets.questEntries,
+      typeof prepareQuestBattle === "function", runtime.gameAssets.questCatalogRevision),
+    refreshRewardItems: () => { rewardView.refreshItems(); void homeView.refresh(); },
+    refreshOfflineEconomy, questPartyMessages, showError,
+  });
+  const {rewardView, defeatView, isEnteringDefeatRetry} = mountQuestResultViews(runtime, {
+    current:isCurrentRuntime, getHomeVisit, returnToQuestSelect, restoreQuest,
+    returnHome:() => runtime.returnForQuestRecovery("home"),
+    refreshGameData:() => prepareGameData(false), enterQuestScene, questSceneTransition, runAdmission,
+    itemIcon,
+  });
+  const disposeLocal = runtime.disposeLocalControllers;
+  runtime.disposeLocalControllers = () => {
+    void boundary(() => runtime.disposeOfflineQuestSortie()).then(result => {
+      if (!result.ok) reportError("QUEST_SORTIE_LEASE_RELEASE_FAILED", {component:"quest", operation:"dispose_sortie",
+        exception:result.exception});
+    });
+    questRecoveryUI.dispose();
+    economyUI.dispose();
+    homeView.dispose();
+    rewardView.destroy();
+    defeatView.destroy();
+    partyView.close();
+    questSelection.close();
+    disposeLocal();
+  };
+  pendingDispose = runtime.disposeLocalControllers;
+  let initialModePending = false;
+  const commitEconomyScene = view.onCommit;
+  view.onCommit = name => {
+    commitEconomyScene(name);
+    document.querySelector("#open-initial-ownership").hidden = !initialModePending || name !== "title";
+    economyUI.setScene(name);
+    homeView.setScene(name);
+    detailPanel.hidden = name !== "unit_detail" || unitDetail === null;
+    detailCard.hidden = true;
+    if (!detailPanel.hidden) {
+      detailLock.disabled = false;
+      renderDetailLock(unitDetail.sale_locked);
+      const {owned, master, name, episode_pt, episode_level, rarity} = unitDetail;
+      const identity = `${name ?? "Character"} ID ${owned.character_id}・所持個体 ${owned.owned_instance_id}`;
+      const stats = master ? `属性 ${master.attribute}・BP ${master.bp}・HP ${master.hp}・攻撃 ${master.attack}・防御 ${master.defense}・速度 ${master.speed}`
+        : "Master未収録";
+      const rank = ["NORMAL", "RARE", "SUPER RARE", "SUPER SUPER RARE", "ULTRA RARE"][rarity];
+      detailPanel.querySelector("[data-unit-detail-status]").textContent =
+        `${identity}・Lv ${owned.level}・限界突破 ${owned.limit_break}・EpLv ${episode_level}（${episode_pt} Pt）・${stats}${rank ? "・" + rank : ""}`;
+      void showUnitCard(unitDetail).catch(error => {
+        if (isCurrentRuntime() && runtime.active?.scene === "unit_detail")
+          showError(error.message, "キャラクター画像を表示できませんでした。");
+      });
+    } else {
+      unitDetail = null;
+      if (name !== "unit_list") runtime.clearSceneStack();
+    }
+  };
+  installCommit(view, {
+    partyView, questSelection,
+    showQuestSelection: () => questSelection.close(),
+    clearCandidate, showQuestRecovery, rewardView, defeatView, isEnteringDefeatRetry,
+    restoreQuest, verifyQuestResume,
+  });
+  questRecoveryUI.installActions({
+    current: isCurrentRuntime, getHomeVisit,
+    restoreQuest, checkGameDataRevision, prepareGameData, showError, repairResultScene, openQuestStartupRecovery,
+    enterQuest:(...args) => runRepairableSceneAction(() => enterQuest(...args)),
+  });
+  const runRepairableSceneAction = installSceneRetry(view, {
+    runtime, distribution: distribution.value, sceneVersion, sceneAssets, wasm,
+    current: isCurrentRuntime, showError, showSceneError,
+    clearAssetImport:() => assetImportDialog?.offer(undefined),
+  });
+  if(pendingDeletion){
+    // Recovery must remain reachable even when a removed title asset cannot be prepared.
+    runtime.server=new ServerRuntime(wasm,config);activeRuntime=runtime;
+    deletionUI.setScene("title");document.querySelector("#startup").hidden=true;
+    await deletionUI.open();pendingDispose=null;return ok(runtime);
+  }
+  const indexed = await runtime.setIndex(sceneIndex);
+  signal.throwIfAborted();
+  if (!indexed.ok) return {...indexed, code: "SCENE_INDEX_INVALID"};
+  runtime.setGachaAction(gameAssets.gachaButtonNames(), activation => economyUI.drawFromScene(activation.name));
+  const bound = await runtime.registerOfflineSceneActions({});
+  signal.throwIfAborted();
+  if (!bound.ok) return {...bound, code:"SCENE_ACTION_BINDINGS_INVALID"};
+  const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId ?? 0, undefined, title.stage);
+  if (!entered.ok) return {...entered,
+    startupCode: entered.code ?? "TITLE_DISPLAY_FAILED",
+    startupMessage: "タイトル画面を表示できませんでした。画面に必要な画像や音声がそろっているか確認してください。"};
+  signal.throwIfAborted();
+  if (initialResources) gameAssets.permitInitialOwnershipAfterTitle(initialResources);
+  runtime.server = new ServerRuntime(wasm, config);
+  activeRuntime = runtime;
+  localControllers.start(() => {
+    partyView.discardUnconfirmed();
+    settingsPanel.discardUnconfirmed();
+    assetImportDialog?.discardUnconfirmed();
+  });
+  pendingDispose=null;
+  document.querySelector("#startup").hidden = true;
+  if (initialResources) {
+    initialModePending = true;
+    disposeInitialOwnership = requestInitialOwnership(gameAssets,
+      () => activeRuntime === runtime && runtime.active?.scene === "title", () => {
+        initialModePending = false;
+        void refreshOfflineEconomy();
+      });
+  }
+  // Quest-only acquisition must not hold the home Scene behind an unavailable distribution.
+  void (async () => {
+    const economy = await boundary(refreshOfflineEconomy);
+    if (activeRuntime !== runtime) return;
+    if (!economy.ok) showError(economy.error, "所持データを読み込めませんでした。", "INVENTORY_READ_FAILED");
+    if (activeRuntime === runtime) await prepareGameData(false, initiallyPrepared);
+  })();
+  return ok(runtime);
+
+}
+
+retry.addEventListener("click", () => {
+  if (!reopenStartupPage) return initialize(false, true);
+  const bootstrap = fixedBuildScope(location.href);
+  if (bootstrap) location.replace(bootstrap.href);
+  else location.reload();
+});
+startupDownloadCancel.addEventListener("click", () => {
+  if (!startupDownload || startupDownloadCancel.disabled) return;
+  startupDownloadCancel.disabled = true;
+  startupDownload.abort();
+  message.textContent = "中止処理中…";
+});
+const settingsPanel = installSettingsPanel({
+  assetSettings, openSettings, recovery, redownload,
+  readState:() => ({runtime:activeRuntime, view:activeView, audio:activeAudio, starting, questStartSettings}),
+  loadDictionarySettings:() => assetSettingsUI.load(),
+});
+assetImportDialog = installSceneAssetImport({
+  readState:() => ({runtime:activeRuntime, view:activeView, recoveryAssets, recoveryOpen:!starting && !recovery.hidden}),
+  canOpen:() => !starting && !settingsBusy(),
+  beforeSettings:() => settingsPanel.discardAudioDraft(),
+  retryTitle:blocked => { if (blocked) location.reload(); else void initialize(false, true); },
+});
+resumeAudio.addEventListener("click", async () => {
+  const audio = activeAudio;
+  if (!audio) return;
+  try { await audio.unlock(); }
+  catch (error) { if (activeAudio === audio) audio.onError(error.message, "AUDIO_PLAYBACK_FAILED"); }
+});
+function settingsBusy() {
+  return settingsPanel.busy || assetImportDialog?.open || assetImportDialog?.busy ||
+    activeRuntime?.localSettingsBusy?.() || assetSettingsUI.busy;
+}
+document.querySelector("#return-title").addEventListener("click", () => {
+  if (starting || settingsBusy()) return;
+  settingsPanel.discardAudioDraft();
+  assetSettings.close();
+  void initialize();
+});
+document.querySelector("#settings-distribution-repair").addEventListener("click", () => {
+  if (starting || settingsBusy()) return;
+  settingsPanel.discardAudioDraft();
+  assetSettings.close();
+  void initialize(true);
+});
+const dictionaryMaintenance = installDictionaryMaintenance({
+  assetSettings, recovery, readRuntime:() => activeRuntime,
+  isStarting:() => starting, setStarting:value => { starting = value; },
+  settingsBusy, stopClientRuntime:stopActiveRuntime, restart:initialize,
+});
+const assetSettingsUI = installDictionarySettingsUI({
+  autoUpdate: document.querySelector("#allow-auto-update"),
+  resetAutoUpdate: document.querySelector("#reset-auto-update"),
+  assetSettingsStatus,
+  allowDictionaryUpdate: document.querySelector("#allow-dictionary-update"),
+  operatorStatus: document.querySelector("#operator-dictionary-policy"),
+});
+redownload.addEventListener("click", () => initialize(true));
+document.querySelector("#reload").addEventListener("click", () => location.reload());
+initialize();

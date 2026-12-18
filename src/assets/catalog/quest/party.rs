@@ -1,0 +1,344 @@
+use super::super::Catalog;
+use serde_json::{Value, json};
+
+const CANDIDATE_COLUMNS: usize = 3;
+
+fn sortie_party(
+    party: &crate::quest::party_storage::SavedPlacementParty,
+    economy: &Value,
+    available: bool,
+    eligible: bool,
+) -> Value {
+    let members: Vec<_> = party.members.iter().map(|member| {
+        // Only a projected party has verified ownership, equipment and Master references.
+        let equipment = if available {
+            &economy["owned_unit_settings"][member.owned_instance_id.to_string()]["quest_arena_ability_ids"]
+        } else {
+            &Value::Null
+        };
+        json!({"character_id":member.character_id,"position_no":member.position_no,"ability_ids":equipment})
+    }).collect();
+    json!({"party_id":party.party_id,"party_name":party.party_name,
+        "formation_id":party.formation_id,"members":members,"eligible":eligible})
+}
+
+impl Catalog {
+    pub(crate) const PARTY_MASTERS_UNAVAILABLE: &str = "編成を検証するMasterが未取得です。";
+
+    pub fn quest_routes(&self) -> Result<Value, String> {
+        self.candidate
+            .as_ref()
+            .and_then(|source| source.quest_routes.as_ref())
+            .map(|routes| json!(routes))
+            .ok_or_else(|| "Quest遷移辞書を確認できません。".into())
+    }
+
+    pub fn saved_quest_parties(
+        &self,
+        text: &str,
+        state: &Value,
+        party_id: Option<f64>,
+    ) -> Result<Value, String> {
+        let saved = crate::quest::party::SavedParties::parse(text)?;
+        let candidate = self
+            .candidate
+            .as_ref()
+            .filter(|_| self.party_ready)
+            .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
+        if let Some(id) = party_id {
+            let id = crate::serialization::value::positive_safe_u64(&json!(id as u64))
+                .filter(|parsed| *parsed as f64 == id)
+                .ok_or("Invalid Quest party ID")?;
+            return Ok(json!(saved.project(id, state, candidate)?));
+        }
+        Ok(json!({"collection":saved,"available_ids":saved.available_ids(state, candidate)?}))
+    }
+
+    pub fn project_saved_quest_placement(
+        &self,
+        text: &str,
+        economy: &Value,
+        party_id: Option<u32>,
+        ranks: &std::collections::BTreeMap<u32, u8>,
+        expected: Option<&crate::quest::party_storage::PlacementRevisions>,
+    ) -> Result<Value, String> {
+        self.project_sortie_placement(text, economy, party_id, ranks, expected, None)
+    }
+
+    pub fn project_sortie_placement(
+        &self,
+        text: &str,
+        economy: &Value,
+        party_id: Option<u32>,
+        ranks: &std::collections::BTreeMap<u32, u8>,
+        expected: Option<&crate::quest::party_storage::PlacementRevisions>,
+        quest_id: Option<u32>,
+    ) -> Result<Value, String> {
+        use crate::quest::party::validate_quest_character_attributes;
+        let saved = crate::quest::party_storage::SavedPlacementCollection::parse(text)?;
+        if let Some(expected) = expected {
+            saved.verify_revisions(economy, expected)?;
+        }
+        let sources = self
+            .candidate
+            .as_ref()
+            .filter(|_| self.party_ready)
+            .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
+        if let Some(id) = party_id {
+            let party = saved.project(id, economy, sources, ranks)?;
+            if let Some(quest) = quest_id {
+                validate_quest_character_attributes(
+                    quest,
+                    party.members.iter().map(|member| member.body.character_id),
+                    sources,
+                )?;
+            }
+            return serde_json::to_value(party).map_err(|error| error.to_string());
+        }
+        let available = saved.available_ids(economy, sources, ranks)?;
+        let mut result = json!({"collection":saved,"available_ids":available,
+            "owned_unit_settings_revision":crate::quest::party_storage::owned_unit_settings_revision(economy)?});
+        if let Some(quest) = quest_id {
+            let eligible: Vec<_> = saved
+                .parties
+                .iter()
+                .filter(|party| available.contains(&party.party_id))
+                .filter(|party| {
+                    validate_quest_character_attributes(
+                        quest,
+                        party.members.iter().map(|member| member.character_id),
+                        sources,
+                    )
+                    .is_ok()
+                })
+                .map(|party| party.party_id)
+                .collect();
+            result["eligible_ids"] = json!(eligible);
+            result["sortie_parties"] = json!(
+                saved
+                    .parties
+                    .iter()
+                    .map(|party| sortie_party(
+                        party,
+                        economy,
+                        available.contains(&party.party_id),
+                        eligible.contains(&party.party_id)
+                    ))
+                    .collect::<Vec<_>>()
+            );
+        }
+        Ok(result)
+    }
+
+    pub fn validate_quest_party_changes(
+        &self,
+        previous: Option<&str>,
+        text: &str,
+        economy: &Value,
+    ) -> Result<Value, String> {
+        use crate::quest::party::SavedParties;
+        let sources = self
+            .candidate
+            .as_ref()
+            .filter(|_| self.party_ready)
+            .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
+        let previous = previous.map(SavedParties::parse).transpose()?;
+        let saved = SavedParties::parse(text)?;
+        let old_revision = previous.as_ref().map_or(0, |old| old.revision);
+        if old_revision.checked_add(1) != Some(saved.revision) {
+            return Err(crate::quest::party_storage::REVISION_CONFLICT.into());
+        }
+        saved.validate_changes(previous.as_ref(), economy, sources)?;
+        Ok(json!(saved))
+    }
+
+    pub fn validate_quest_placement_changes(
+        &self,
+        previous: &str,
+        proposed: &str,
+        economy: &Value,
+        expected: &crate::quest::party_storage::PlacementRevisions,
+    ) -> Result<Value, String> {
+        use crate::quest::party_storage::SavedPlacementCollection;
+        let sources = self
+            .candidate
+            .as_ref()
+            .filter(|_| self.party_ready)
+            .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
+        let previous = SavedPlacementCollection::parse(previous)?;
+        let proposed = SavedPlacementCollection::parse(proposed)?;
+        proposed.validate_changes(&previous, economy, sources, expected)?;
+        serde_json::to_value(proposed).map_err(|error| error.to_string())
+    }
+
+    pub fn prepare_quest_placement_and_equipment(
+        &self,
+        previous: &str,
+        proposed: &str,
+        economy: &Value,
+        expected: &crate::quest::party_storage::PlacementRevisions,
+        edits: &[crate::quest::party_equipment::EquipmentEdit],
+    ) -> Result<Value, String> {
+        use crate::quest::party_storage::SavedPlacementCollection;
+        let sources = self
+            .candidate
+            .as_ref()
+            .filter(|_| self.party_ready)
+            .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
+        let previous = SavedPlacementCollection::parse(previous)?;
+        let proposed = SavedPlacementCollection::parse(proposed)?;
+        crate::quest::party_equipment::prepare_placement_and_equipment(
+            &previous, &proposed, economy, sources, expected, edits,
+        )
+    }
+
+    pub fn party(&self, text: &str) -> Result<Value, String> {
+        let party = crate::quest::party::QuestPartyData::parse_saved(text)?;
+        let candidate = self
+            .candidate
+            .as_ref()
+            .filter(|_| self.party_ready)
+            .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
+        party.validate(candidate)?;
+        serde_json::to_value(party).map_err(|e| e.to_string())
+    }
+
+    pub fn party_character_abilities(&self) -> Result<Value, String> {
+        self.party_choices(&Value::Null)
+    }
+
+    pub fn quest_party_summary(&self, members: &[u32]) -> Result<Value, String> {
+        use game_logic::model::{PartyCharacterStatus, SpeedRank};
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
+        let mut totals = [0_u64; 4];
+        let mut statuses = Vec::with_capacity(members.len());
+        for &id in members {
+            let master = sources
+                .characters
+                .get(&id)
+                .ok_or("unknown Quest Character")?;
+            // Each displayed total is the sum of the corresponding unmodified Master values.
+            totals[0] += u64::from(master.bp);
+            totals[1] += u64::from(master.hp);
+            totals[2] += u64::from(master.attack);
+            totals[3] += u64::from(master.defense);
+            statuses.push(PartyCharacterStatus {
+                id,
+                max_hp: master.hp as f32,
+                attack: f32::from(master.attack),
+                defense: f32::from(master.defense),
+                speed: SpeedRank::try_from(u32::from(master.speed))
+                    .map_err(|error| error.to_string())?,
+            });
+        }
+        let rank = if statuses.is_empty() {
+            None
+        } else {
+            Some(
+                format!(
+                    "{:?}",
+                    game_logic::party_rank::calculate(&statuses)
+                        .map_err(|error| error.to_string())?
+                )
+                .to_uppercase()
+                .replace("PLUS", "+")
+                .replace("MINUS", "-"),
+            )
+        };
+        Ok(
+            json!({"rank":rank,"bp":totals[0],"hp":totals[1],"attack":totals[2],"defense":totals[3]}),
+        )
+    }
+
+    pub fn party_choices(&self, collections: &Value) -> Result<Value, String> {
+        let sources = self
+            .candidate
+            .as_ref()
+            .filter(|_| self.party_ready)
+            .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
+        let characters = self.character_choices(collections);
+        let abilities = sources
+            .abilities
+            .iter()
+            .map(|(id, ability)| {
+                Ok(json!({
+                    "ability_id":id,"name":ability.name,"description":ability.description,
+                    "allowed_attributes":ability.allowed_attributes,
+                    "effect_group":crate::quest::party::effect_group(ability)?,
+                }))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let formations = sources
+            .formations
+            .iter()
+            .map(|(id, formation)| {
+                json!({"formation_id":id,"name":formation.name,
+                    "positions":formation.positions.keys().copied().collect::<Vec<_>>(),
+                    "position_effects":formation.positions})
+            })
+            .collect::<Vec<_>>();
+        Ok(json!({"characters":characters,"abilities":abilities,"formations":formations}))
+    }
+    pub fn saved_party_choices(
+        &self,
+        state: &Value,
+        collections: &Value,
+        order: &Value,
+    ) -> Result<Value, String> {
+        let mut choices = self.party_choices(collections)?;
+        let characters: std::collections::BTreeMap<_, _> = choices["characters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|character| (character["character_id"].as_u64().unwrap(), character))
+            .collect();
+        let inventory = self.sort_owned(state, order, true)?;
+        let owned: Vec<_> = inventory
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|owned| {
+                let instance = owned["owned_instance_id"].as_u64().filter(|id| *id != 0)?;
+                let mut character = (*characters.get(&owned["character_id"].as_u64()?)?).clone();
+                character["owned_instance_id"] = json!(instance);
+                Some(character)
+            })
+            .collect();
+        let slots: Vec<_> = owned
+            .iter()
+            .enumerate()
+            .map(|(index, character)| {
+                // Slot = sorted candidate index + 1. Row = slot / 3, column = slot % 3.
+                let slot = index + 1;
+                json!({
+                    "owned_instance_id": character["owned_instance_id"],
+                    "row": slot / CANDIDATE_COLUMNS,
+                    "column": slot % CANDIDATE_COLUMNS,
+                })
+            })
+            .collect();
+        choices["candidate_grid"] = json!({
+            "columns": CANDIDATE_COLUMNS,
+            "scene": "quest_edit_formation",
+            "frame": "ui.window.unit_single",
+            "remove": {"reference": "ui.button.select_remove_unit_single", "row": 0, "column": 0},
+            "candidates": slots,
+        });
+        choices["characters"] = json!(owned);
+        Ok(choices)
+    }
+    pub fn character_choices(&self, collections: &Value) -> Vec<Value> {
+        self.candidate
+            .iter()
+            .flat_map(|sources| sources.characters.values())
+            .map(|character| {
+                let label = character.party_label(collections);
+                let name = crate::assets::character_source::collection_name(character.id, collections);
+                json!({"character_id":character.id,"attribute":character.attribute,"label":label,"name":name})
+            })
+            .collect()
+    }
+}

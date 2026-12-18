@@ -1,0 +1,10 @@
+{
+  "quest_rewards": {
+    "10": [
+      {
+        "item_id": 2,
+        "count": 30
+      }
+    ]
+  }
+}

@@ -1,0 +1,32 @@
+#boot-progress-stage {
+  display: grid;
+  width: min(100%, 48rem);
+}
+
+#boot-progress-scene {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+}
+
+#boot-progress-scene:not([hidden]) + #boot-progress-readout {
+  grid-area: 1 / 1;
+  align-self: end;
+  z-index: 1;
+  padding: 0.5rem;
+  color: #f1f2f4;
+  background: rgb(21 27 40 / 90%);
+}
+
+#boot-status {
+  margin-block: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+#boot-asset-picker, #boot-asset-folder-picker, #boot-asset-zip-picker, #boot-asset-save, #boot-asset-cancel {
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  font: inherit;
+}
+#boot-asset-status, #boot-asset-results p { white-space: pre-line; overflow-wrap: anywhere; }

@@ -1,0 +1,5 @@
+.env/
+
+/target/
+/dist/
+/.build-history/

@@ -1,0 +1,164 @@
+* { box-sizing: border-box; }
+html, body, main { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+body { background: #151b28; color: #f1f2f4; font: 16px system-ui, sans-serif; }
+canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+#title-fade { position: absolute; inset: 0; z-index: 2; background: black; opacity: 0; pointer-events: none; }
+#startup {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: auto;
+  text-align: center;
+  background: #151b28;
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+}
+#startup-content { width: 100%; max-width: 40rem; margin-block: auto; }
+#startup[hidden], [hidden] { display: none !important; }
+.recovery-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-block: 12px; }
+.recovery-actions button { max-width: 100%; }
+h1 { font-weight: 500; letter-spacing: .12em; }
+button, .recovery-action-link { font: inherit; color: inherit; background: #30486b; border: 1px solid #8099bd; border-radius: 6px; padding: 12px 24px; cursor: pointer; }
+.recovery-action-link { display: inline-block; }
+#loading { position: absolute; inset: 0; z-index: 1; background: rgba(0, 0, 0, .5); display: grid; align-content: center; justify-items: center; }
+#quest-loading-status { position: absolute; inset: auto 1rem 1rem; z-index: 1; margin: 0; text-align: center; }
+#scene-notice {
+  --notice-bottom: calc(12px + var(--game-bottom, env(safe-area-inset-bottom)));
+  position: absolute;
+  bottom: var(--notice-bottom);
+  left: calc(12px + var(--game-left, env(safe-area-inset-left)));
+  right: calc(12px + var(--game-right, env(safe-area-inset-right)));
+  max-height: calc(100% - var(--notice-bottom) - var(--game-top, env(safe-area-inset-top)) - 12px);
+  overflow: auto;
+  pointer-events: none;
+}
+#scene-notice:has(~ #open-settings:not([hidden])) {
+  --notice-bottom: calc(64px + var(--game-bottom, env(safe-area-inset-bottom)));
+}
+#scene-notice:has(> :not([hidden])) { pointer-events: auto; }
+#error { margin: 0; padding: 16px; background: #351f2b; overflow-wrap: anywhere; }
+#scene-retry { margin-top: 8px; }
+#quest-wave-status { display: inline-block; margin: 0; padding: 8px 12px; background: #151b28; }
+#game-data-status { white-space: pre-line; overflow-wrap: anywhere; }
+#message, #error, [role="status"] { white-space: pre-line; overflow-wrap: anywhere; }
+#game-data-panel {
+  position: absolute;
+  top: calc(12px + var(--game-top, env(safe-area-inset-top)));
+  left: calc(12px + var(--game-left, env(safe-area-inset-left)));
+  max-width: min(480px, calc(100% - var(--game-left, env(safe-area-inset-left)) - var(--game-right, env(safe-area-inset-right)) - 24px));
+  max-height: calc(100% - var(--game-top, env(safe-area-inset-top)) - var(--game-bottom, env(safe-area-inset-bottom)) - 24px);
+  overflow: auto;
+  background: #151b28;
+  pointer-events: none;
+}
+#game-data-panel:has(> :not([hidden])) { pointer-events: auto; }
+#game-data-panel:has(> #offline-quest-reward:not([hidden])) {
+  right: calc(12px + var(--game-right, env(safe-area-inset-right)));
+  max-width: none;
+}
+#offline-quest-reward-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: .25rem 1rem;
+  margin-block: .5rem;
+  padding-inline-start: 1.25rem;
+  overflow-wrap: anywhere;
+}
+#game-data-panel select { font: inherit; max-inline-size: 100%; }
+#open-settings {
+  position: absolute;
+  z-index: 1;
+  left: calc(12px + var(--game-left, env(safe-area-inset-left)));
+  bottom: calc(12px + var(--game-bottom, env(safe-area-inset-bottom)));
+  min-height: 44px;
+  padding: 6px 14px;
+  font-size: .9rem;
+}
+#asset-settings > label { display: block; margin-block: 8px; }
+#offline-quest-selection, #offline-quest-party {
+  padding: 16px;
+  border: 1px solid #8099bd;
+  border-radius: 6px;
+  background: #151b28;
+}
+:is(#offline-quest-selection, #offline-quest-party) :is(h2, h3) { margin-top: 0; }
+:is(#offline-quest-selection, #offline-quest-party) button { margin-block: 4px; }
+#offline-quest-party fieldset { min-inline-size: 0; margin-block: 8px; }
+#offline-quest-party label { display: block; margin-block: 4px; }
+#offline-quest-party select { max-inline-size: 100%; }
+#offline-quest-party [data-party-picker] { max-block-size: 80dvb; overflow-y: auto; }
+#offline-quest-party [data-party-picker-options] { display: grid; }
+#offline-quest-party [data-party-picker-options].party-character-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#quest-battle-hud {
+  position: absolute;
+  inset-inline-start: calc(12px + var(--game-left, env(safe-area-inset-left)));
+  inset-block-end: calc(12px + var(--game-bottom, env(safe-area-inset-bottom)));
+  max-inline-size: calc(100% - var(--game-left, env(safe-area-inset-left)) - var(--game-right, env(safe-area-inset-right)) - 24px);
+  max-block-size: calc((100% - var(--game-top, env(safe-area-inset-top)) - var(--game-bottom, env(safe-area-inset-bottom))) * .45);
+  overflow: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid #8099bd;
+  border-radius: 6px;
+  background: #151b28;
+}
+#quest-battle-hud p { margin: 0; }
+#quest-battle-hud button { padding: 8px 12px; }
+#quest-battle-panels, #quest-battle-skill-queue { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0; }
+#quest-battle-panels { flex-basis: 100%; }
+#quest-battle-allies { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0; }
+#quest-battle-allies li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px; padding-inline-start: 24px; }
+#quest-battle-allies progress, #quest-battle-allies button:not(.quest-skill-drag) { grid-column: 2; }
+#quest-battle-allies progress { width: 100%; }
+#quest-battle-hud progress[data-critical] { accent-color: #7fff7f; }
+#quest-battle-hud progress[data-critical="true"] { accent-color: #ffff00; }
+#quest-battle-allies .quest-ally-attack { display: grid; justify-items: center; gap: 4px; }
+#quest-battle-allies .quest-ally-portrait { width: 48px; height: 48px; object-fit: contain; }
+#quest-battle-allies .quest-ally-portrait[hidden] { display: none; }
+#quest-battle-allies .quest-skill-drag { touch-action: none; }
+#quest-battle-allies .quest-ally-wait { grid-column: 2; }
+#quest-battle-enemies { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; margin: 0; }
+#quest-battle-enemies li { display: grid; gap: 2px; }
+dialog { max-width: min(760px, 94vw); max-height: 90vh; overflow: auto; color: inherit; background: #151b28; border: 1px solid #8099bd; }
+dialog::backdrop { background: #0009; }
+dialog button { margin: 4px; }
+dialog li, dialog label { overflow-wrap: anywhere; }
+#scene-asset-import button { min-height: 44px; padding: 6px 12px; }
+#scene-asset-import #boot-asset-status, #scene-asset-import #boot-asset-results p { white-space: pre-line; overflow-wrap: anywhere; }
+button:disabled { opacity: .5; cursor: wait; }
+
+#offline-gacha-inventory ol {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  max-height: 38vh;
+  overflow-y: auto;
+  touch-action: pan-y;
+  list-style: none;
+  padding: 0;
+}
+#offline-gacha-inventory li > button {
+  width: 100%;
+  height: 100%;
+  padding: 4px;
+  overflow-wrap: anywhere;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+#offline-unit-detail canvas { width: 96px; height: 96px; }
+.owned-unit-thumbnail-frame { display: inline-block; width: 40px; height: 40px; }
+.owned-unit-thumbnail { width: 100%; height: 100%; }
+
+#scene {
+  background-color: #000;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}

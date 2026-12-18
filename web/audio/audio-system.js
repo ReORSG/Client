@@ -1,0 +1,317 @@
+import {rustCore} from "../shared/rust-core.js";
+import {prepareDecodedAudio, validatePcm} from "./decoded-audio.js";
+
+export {HcaWorker} from "./decode-worker-client.js";
+
+const REFILL_POLL_MS = 25;
+const IDLE_POLL_MS = 50;
+
+export class AudioSystem {
+  #core = new (rustCore().AudioMixerCore)();
+  #foregroundChange = Promise.resolve();
+  #foreground = true;
+  #policy(method, ...args) {
+    const result=JSON.parse(this.#core.call(method,JSON.stringify(args)));
+    if(!result.ok)throw new Error(result.error);
+    return result.value;
+  }
+  constructor(onError=()=>{}) {
+    this.context=null;this.onError=onError;this.playbacks=new Set();this.bgm=null;this.pendingBgm=null;
+  }
+  async prepare(data,assets) {
+    data.signal?.throwIfAborted();
+    return assets.decodeForUse(data.file, data.useKind, data.signal, async ({bytes, hash, assetPath, isCurrentAsset}) => {
+      const decoded = await this.prepareBytes(bytes, hash, data.file.split("/").at(-1), "hca",
+        {persistKey:data.persistKey, signal:data.signal});
+      return {...decoded, assetPath, isCurrentAsset};
+    }, resource => resource.dispose());
+  }
+  async prepareBytes(bytes, hash, filename, codec = "hca", options) {
+    return prepareDecodedAudio(bytes, hash, filename, codec, options);
+  }
+  unlock() {
+    if (!this.#foreground) return Promise.resolve();
+    if (!this.context) {
+      const context = this.context = new AudioContext();
+      context.addEventListener?.("statechange", () => {
+        if (!this.#core || this.context !== context || !this.#foreground) return;
+        this.#discardStalePlayback();
+        if (context.state === "running") this.onPermissionChange?.(false);
+        else if (this.bgm?.started || this.pendingBgm) this.onPermissionChange?.(true);
+      });
+    }
+    const discardedPending = this.#discardStalePlayback();
+    return this.context.resume().then(() => {
+      if (!this.#foreground || this.context.state !== "running") return;
+      this.onPermissionChange?.(false);
+      if (!this.pendingBgm) return discardedPending
+        ? {ok:false,error:"stale_audio",state:"not_requested"} : undefined;
+      const {resource, prepared, isCurrent} = this.pendingBgm;
+      this.pendingBgm = null;
+      this.#policy("clearPending");
+      return this.play(resource, "bgm", prepared, isCurrent);
+    });
+  }
+  setForeground(value) {
+    this.#foreground = value;
+    const context = this.context;
+    const change = this.#foregroundChange.catch(() => {}).then(async () => {
+      if (!this.#core || !context || this.context !== context || context.state === "closed" ||
+          this.#foregroundChange !== change) return;
+      if (!value && context.state === "running") {
+        await context.suspend();
+        this.backgroundPaused = true;
+      } else if (value) {
+        this.#discardStalePlayback();
+        // Web Audio retains the scheduled buffers and clock while suspended or interrupted.
+        // Resume the same BGM even when the OS interrupted it before the page was hidden.
+        if (this.backgroundPaused || (context.state !== "running" && this.bgm?.started)) {
+          try { await context.resume(); }
+          catch (error) {
+            if (this.#foreground && this.context === context) this.onPermissionChange?.(true);
+            throw error;
+          }
+          this.backgroundPaused = context.state !== "running";
+          if (this.#foreground && this.context === context)
+            this.onPermissionChange?.(this.backgroundPaused);
+        }
+      }
+    });
+    this.#foregroundChange = change;
+    return change;
+  }
+  setVolume(kind,value){const volume=this.#policy("volume",kind,value);for(const p of this.playbacks)if(p.kind===kind)p.gain.gain.value=volume;}
+  setVolumePercent(kind, percent) {
+    const volume = this.#policy("volumePercent", kind, percent);
+    for (const playback of this.playbacks) if (playback.kind === kind) playback.gain.gain.value = volume;
+  }
+  transition(nextBgm = null, silence = false) {
+    for (const id of this.#policy("transition", nextBgm, silence))
+      [...this.playbacks].find(playback => playback.id === id)?.stop();
+    if (silence || this.pendingBgm?.resource.hash !== nextBgm)
+      this.#discardPendingBgm();
+  }
+  #discardPendingBgm() {
+    const pending = this.pendingBgm;
+    this.pendingBgm = null;
+    pending?.prepared?.dispose();
+  }
+  #discardStalePlayback() {
+    for (const playback of this.playbacks) {
+      if (!playback.isCurrent()) playback.stop();
+    }
+    if (this.pendingBgm && !this.pendingBgm.isCurrent()) {
+      this.#discardPendingBgm();
+      this.#policy("clearPending");
+      return true;
+    }
+    return false;
+  }
+  async prepareBgmPlayback(resource, signal) {
+    signal?.throwIfAborted();
+    if (this.bgm?.hash === resource.hash || this.pendingBgm?.resource.hash === resource.hash) return null;
+    const worker = await resource.open(signal);
+    let node, gain;
+    try {
+      const first = await worker.request("pull", {}, [], signal);
+      validatePcm(first.pcm, resource.sampleRate);
+      if (first.eof) await worker.request("reset", {}, [], signal);
+      signal?.throwIfAborted();
+      if (this.context) {
+        node = pcmNode(this.context, first.pcm, resource.sampleRate);
+        gain = this.context.createGain();
+        // A prepared gain has no input until playback starts, so connecting it keeps the old BGM intact.
+        gain.connect(this.context.destination);
+      }
+      return {worker, first: first.pcm, node, gain, dispose() {
+        node?.disconnect();
+        gain?.disconnect();
+        worker.close();
+      }};
+    } catch (error) {
+      node?.disconnect();
+      gain?.disconnect();
+      worker.close();
+      throw error;
+    }
+  }
+  async play(resource,kind,prepared = null,isCurrent = () => true) {
+    const sceneCurrent = isCurrent;
+    isCurrent = () => sceneCurrent() && (resource.isCurrentAsset?.() ?? true);
+    if (!isCurrent()) {
+      prepared?.dispose();
+      return {ok:false,error:"stale_audio",state:"not_requested"};
+    }
+    const decision=this.#policy("begin",kind,resource.hash,this.context?.state==="running");
+    if (decision.duplicate) {
+      if (kind === "bgm" && this.pendingBgm?.resource.hash === resource.hash) {
+        // The prepared PCM matches the hash, but permission resumes against the new Scene's asset.
+        this.pendingBgm.resource = resource;
+        this.pendingBgm.isCurrent = isCurrent;
+      } else if (kind === "bgm" && this.bgm?.hash === resource.hash) {
+        this.bgm.assetPath = resource.assetPath;
+        this.bgm.isCurrent = isCurrent;
+      }
+      prepared?.dispose();
+      return {ok:true,state:this.bgm?.state ?? "permission_pending"};
+    }
+    if(decision.stop!==null&&decision.stop!==undefined)[...this.playbacks].find(p=>p.id===decision.stop)?.stop();
+    if (kind === "bgm") {
+      this.bgm = null;
+      this.#discardPendingBgm();
+      if (decision.pending) this.pendingBgm = {resource, prepared, isCurrent};
+    }
+    if (decision.permission_pending) {
+      this.onPermissionChange?.(true);
+      if (!decision.pending) prepared?.dispose();
+      return {ok:false,error:"permission_pending",state:"permission_pending"};
+    }
+    if(decision.dropped)return {ok:true,dropped:true,state:"not_requested"};
+    const context=this.context;let gain;
+    try {
+      gain = prepared?.gain ?? context.createGain();
+      gain.gain.value = decision.volume;
+      if (!prepared?.gain) gain.connect(context.destination);
+    }
+    catch(error){prepared?.dispose();this.#policy("stop",decision.id);gain?.disconnect();throw error;}
+    const playback={id:decision.id,kind,hash:resource.hash,assetPath:resource.assetPath,gain,nodes:new Set(),stopped:false,started:false,worker:null,timer:null,clock:null,
+      cancellation:new AbortController(),
+      isCurrent,
+      state:prepared ? "ready" : "preparing",
+      stop: () => this.#stopPlayback(playback, gain)};
+    this.playbacks.add(playback);if(kind==="bgm")this.bgm=playback;
+    try {
+      playback.worker=prepared?.worker ?? await resource.open(playback.cancellation.signal);
+      if (playback.stopped || !playback.isCurrent() || !this.#policy("current",playback.id,decision.epoch)) {
+        if (playback.stopped) playback.worker.close();
+        else playback.stop();
+        return {ok:false,error:"stale_audio",state:"not_requested"};
+      }
+      playback.clock = new (rustCore().AudioClock)(context.currentTime);
+      if (prepared) {
+        const node = prepared.node ?? pcmNode(context, prepared.first, resource.sampleRate);
+        schedulePcm(context, gain, playback, node, resource.sampleRate);
+        playback.started = true;
+      }
+      await this.#pumpPlayback(context, gain, playback, resource, kind, () => playback.isCurrent());
+      if (playback.state === "failed") return {ok:false,error:playback.failureCode,state:playback.state};
+      if (playback.stopped && playback.state !== "ended")
+        return {ok:false,error:"stale_audio",state:"not_requested"};
+      return {ok:true,playback,state:playback.state};
+    } catch (error) {
+      const stale = playback.stopped || (!playback.started && !playback.isCurrent());
+      playback.stop();
+      if (stale) return {ok:false,error:"stale_audio",state:"not_requested"};
+      throw error;
+    }
+  }
+  invalidateAsset({path, old_hash}) {
+    if (!this.#core) return;
+    if (this.pendingBgm?.resource.assetPath === path && this.pendingBgm.resource.hash === old_hash) {
+      this.#discardPendingBgm();
+      this.#policy("clearPending");
+    }
+    for (const playback of this.playbacks) {
+      if (playback.assetPath === path && playback.hash === old_hash) playback.stop();
+    }
+  }
+  #pumpPlayback(context, gain, playback, resource, kind, isCurrent) {
+    let eof = false;
+    const pump = async () => {
+      if (playback.stopped) return;
+      if (!playback.started && !isCurrent()) { playback.stop(); return; }
+      try {
+        if (context.state !== "running") {
+          playback.timer = setTimeout(pump, IDLE_POLL_MS);
+          return;
+        }
+        if (eof) {
+          if (!playback.nodes.size) {
+            playback.state = "ended";
+            playback.stop();
+          }
+          else playback.timer = setTimeout(pump, IDLE_POLL_MS);
+          return;
+        }
+        // Refill below 250 ms; each worker pull supplies at most ~500 ms plus one codec frame.
+        if (playback.clock.refill(context.currentTime)) {
+          const part = await playback.worker.request("pull", {}, [], playback.cancellation.signal);
+          if (playback.stopped) return;
+          if (!playback.started && !isCurrent()) { playback.stop(); return; }
+          if (!(part.pcm instanceof Float32Array) || typeof resource.sampleRate !== "number")
+            throw new Error("Invalid worker PCM");
+          if (part.pcm.length) {
+            if (kind === "se" && !playback.started && !this.#policy("effectReady", playback.id)) {
+              playback.stop();
+              return;
+            }
+            const node = pcmNode(context, part.pcm, resource.sampleRate);
+            schedulePcm(context, gain, playback, node, resource.sampleRate);
+            playback.started = true;
+          } else validatePcm(part.pcm, resource.sampleRate);
+          if (part.eof) {
+            if (kind === "bgm") await playback.worker.request("reset", {}, [], playback.cancellation.signal);
+            else eof = true;
+          }
+        }
+        if (!playback.stopped) playback.timer = setTimeout(pump, REFILL_POLL_MS);
+      } catch (error) {
+        if (!playback.stopped && (playback.started || isCurrent())) {
+          playback.state = "failed";
+          playback.failureCode = error.supportCode ?? "audio_output_failed";
+          this.onError(error.message, playback.failureCode);
+        }
+        playback.stop();
+      }
+    };
+    return pump();
+  }
+  #stopPlayback(playback, gain) {
+    if (playback.stopped) return;
+    playback.stopped = true;
+    playback.cancellation.abort();
+    if (playback.state !== "failed" && playback.state !== "ended") playback.state = "not_requested";
+    this.#policy("stop", playback.id);
+    playback.clock?.free();
+    playback.clock = null;
+    clearTimeout(playback.timer);
+    playback.worker?.close();
+    for (const node of playback.nodes) {
+      node.onended = null;
+      try { node.stop(); } catch {}
+      node.disconnect();
+    }
+    gain.disconnect();
+    this.playbacks.delete(playback);
+    if (this.bgm === playback) this.bgm = null;
+  }
+  destroy(){if(!this.#core)return;this.#discardPendingBgm();this.#policy("clearPending");for(const p of [...this.playbacks])p.stop();this.context?.close();this.#core.free();this.#core=null;}
+}
+function pcmNode(context, samples, rate) {
+  let pcm;
+  try { pcm = new (rustCore().StereoPcm)(samples, rate); }
+  catch (error) { throw typeof error === "string" ? new Error(error) : error; }
+  try {
+    const buffer = context.createBuffer(2, pcm.frames(), rate);
+    for (let channel = 0; channel < 2; channel++) {
+      pcm.copy_channel(channel, buffer.getChannelData(channel));
+    }
+    const node = context.createBufferSource();
+    node.buffer = buffer;
+    return node;
+  } finally {
+    pcm.free();
+  }
+}
+function schedulePcm(context, gain, playback, node, rate) {
+  playback.nodes.add(node);
+  node.connect(gain);
+  node.onended = () => {
+    playback.nodes.delete(node);
+    node.disconnect();
+  };
+  const start = playback.clock.schedule(context.currentTime, node.buffer.length, rate);
+  playback.startedAt = playback.clock.started();
+  node.start(start);
+  playback.state = "playing";
+}

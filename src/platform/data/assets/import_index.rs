@@ -1,0 +1,36 @@
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub struct AssetImportIndex(crate::assets::browser_policy::DictionaryImportIndex);
+
+#[wasm_bindgen]
+impl AssetImportIndex {
+    #[wasm_bindgen(constructor)]
+    pub fn new(text: &str, extension: &str) -> Result<AssetImportIndex, JsValue> {
+        crate::assets::browser_policy::DictionaryImportIndex::new(text, extension)
+            .map(Self)
+            .map_err(JsValue::from_str)
+    }
+
+    pub fn plan(&self, input: &str) -> String {
+        crate::serialization::value::response(
+            serde_json::from_str::<[serde_json::Value; 4]>(input)
+                .map_err(|_| "Invalid asset import arguments")
+                .and_then(|[name, size, digest, group]| self.0.plan(&name, &size, &digest, &group)),
+        )
+    }
+    pub fn preflight(&self, input: &str) -> String {
+        crate::serialization::value::response(
+            serde_json::from_str::<[serde_json::Value; 2]>(input)
+                .map_err(|_| "Invalid asset import arguments")
+                .and_then(|[name, size]| self.0.preflight(&name, &size)),
+        )
+    }
+    pub fn candidate_paths(&self, input: &str) -> String {
+        crate::serialization::value::response(
+            serde_json::from_str::<[serde_json::Value; 2]>(input)
+                .map_err(|_| "Invalid asset import arguments")
+                .and_then(|[name, size]| self.0.candidate_paths(&name, &size)),
+        )
+    }
+}

@@ -1,0 +1,100 @@
+import {AudioSystem} from "../../audio/audio-system.js";
+import {verifyTrialAudio} from "../../audio/trial-audio.js";
+import {audioErrorMessages, sceneDataMessages, writerStopMessage} from "../../data/game-assets/game-data-diagnostics.js";
+import {WebGLRenderer} from "../../graphics/webgl-renderer.js";
+import {boundary, fail, ok} from "../../shared/io.js";
+import {userError} from "../../shared/user-error.js";
+import {onlineFormationEntryMessages} from "../gameplay-entry.js";
+import {SceneAssets} from "../scene-assets.js";
+import {SceneRuntime} from "../scene-runtime.js";
+import {SceneView} from "../scene-view.js";
+
+export async function prepareSceneRuntime(wasm, distribution, {
+  onAudio, onView, onMissingAsset = () => {}, createAssets = options => new SceneAssets(options), trial = false, core, signal,
+}) {
+  const showError = (detail, text = "画面を表示できませんでした。", code = "SCENE_DISPLAY_FAILED", failure) => {
+    const error = document.querySelector("#error");
+    const missing = code === "ASSET_LOCAL_MISSING" || failure?.exception?.supportCode === "ASSET_LOCAL_MISSING";
+    onMissingAsset(missing ? failure?.path ?? failure?.exception?.assetPath ?? detail?.path ?? null : undefined);
+    const message = missing
+      ? "ゲーム素材を追加すると続けられます。" + sceneDataMessages.ASSET_LOCAL_MISSING
+      : text;
+    error.textContent = userError(code, message, detail, {
+      record:code === "SCENE_TRANSITION_TIMEOUT" || failure?.reason === "writer_stop_unconfirmed" ? true : undefined,
+      component:"scene", operation:"display", exception:failure?.exception, occurrence:failure?.exception,
+      detail:failure ? {...failure.logContext, error:detail, path:failure.path,
+        diagnostic:failure.diagnostic ?? failure.reason ?? failure.logContext?.diagnostic,
+        scene:failure.scene ?? failure.retryScene ?? failure.logContext?.scene,
+        reference:failure.reference, http_status:failure.httpStatus ?? failure.logContext?.http_status} : detail,
+    });
+    error.hidden = false;
+  };
+  const sceneErrors = {
+    ...sceneDataMessages,
+    SCENE_ACTION_FAILED: "画面の操作を完了できませんでした。",
+    SCENE_ASSET_LOAD_FAILED: "画面の画像を読み込めませんでした。",
+    CHARACTER_FALLBACK_LOAD_FAILED: "キャラクターの代替画像を確認できませんでした。設定から配布データを再取得してください。",
+    ...onlineFormationEntryMessages,
+    STORAGE_LOCK_UNAVAILABLE: "このブラウザーでは素材データを安全に確認できません。",
+    STORAGE_BUSY: "素材データを更新しています。処理が終わってから、もう一度お試しください。",
+    SCENE_ENTRY_STORAGE_FAILED: "保存済みの素材データを確認できませんでした。",
+    ASSET_IMPORT_RECOVERY_REQUIRED: "素材データの処理が終わってから、もう一度お試しください。",
+    AUDIO_PLAYBACK_FAILED: "音声を再生できませんでした。",
+    VIDEO_PLAYBACK_FAILED: "動画を再生できませんでした。",
+    GRAPHICS_INTERRUPTED: "画面の描画が一時的に中断されました。",
+    GRAPHICS_RESTORE_FAILED: "画面の描画を再開できませんでした。",
+    GRAPHICS_DRAW_FAILED: "ゲーム画面を描画できませんでした。",
+    SCENE_ANIMATION_FAILED: "画面のアニメーションを続けられませんでした。",
+  };
+  const showSceneError = (detail, code, failure) => {
+    const text = failure?.reason === "writer_stop_unconfirmed" ? writerStopMessage :
+      failure?.userMessage ?? (Object.hasOwn(sceneErrors, code) ? sceneErrors[code] : undefined);
+    const message = failure?.dictionaryRepair && text
+      ? text + "タイトルの設定から「使用中の辞書を再取得」をお試しください。"
+      : text;
+    showError(detail, message, code, failure);
+  };
+  const rendering = await boundary(() => new WebGLRenderer(document.querySelector("#scene"), showSceneError));
+  if (!rendering.ok) return {...rendering,
+    startupCode: rendering.code ?? "GRAPHICS_INITIALIZE_FAILED",
+    startupMessage: rendering.code === "GRAPHICS_UNSUPPORTED"
+      ? "このブラウザーではゲーム画面を描画できません。WebGL 2 に対応したブラウザーでお試しください。"
+      : "ゲーム画面の描画を開始できませんでした。"};
+  const renderer = rendering.value;
+  if (signal?.aborted) {
+    renderer.destroy();
+    signal.throwIfAborted();
+  }
+  const audio = trial ? null : new AudioSystem((detail, code) =>
+    showError(detail, audioErrorMessages[code] ?? "音声を再生できませんでした。", code ?? "AUDIO_PLAYBACK_FAILED"));
+  onAudio(audio);
+  const audioDecoder = trial ? verifyTrialAudio : (data, assets) => audio.prepare(data, assets);
+  const sceneAssets = createAssets({audioDecoder});
+  const distributionIdentity = name => ({version:distribution.version,
+    generation:sceneAssets.dictionaryGenerationId ?? (name === "title" ? 0 : null)});
+  const view = new SceneView(renderer, sceneAssets, {
+    audio,
+    titleFade:trial ? null : document.querySelector("#title-fade"),
+    setLoading: value => { document.querySelector("#loading").hidden = !value; },
+    onError: showSceneError,
+    distributionIdentity,
+    isCurrent: ticket => {
+      const identity = distributionIdentity(ticket.name);
+      return ticket.version === identity.version && ticket.generation === identity.generation;
+    },
+  });
+  onView(view);
+  const questSceneTransition = Symbol();
+  const runtime = new SceneRuntime(wasm, view, distribution.readScene, questSceneTransition, {trial, core});
+  view.canTransition = (name, authorization) => {
+    if (name === "scene_downloading") return fail("この画面は初回準備中に表示されます。");
+    const questController = authorization === questSceneTransition;
+    if (["loading", "quest_battle"].includes(name) && !questController)
+      return fail("クエストの開始処理が必要です。");
+    if (runtime.questBattle && !runtime.questBattle.completed &&
+        !(questController && ["loading", "quest_battle", "quest_result"].includes(name)))
+      return fail("クエストの戦闘中は画面を切り替えられません。");
+    return ok(null);
+  };
+  return ok({runtime, view, audio, sceneAssets, questSceneTransition, sceneErrors, showError, showSceneError});
+}

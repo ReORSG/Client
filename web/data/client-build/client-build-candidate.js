@@ -1,0 +1,213 @@
+import {assetPolicy, boundary, digest, fail, ok, readOpfsFileIfPresent} from "../../shared/io.js";
+import {rustCore} from "../../shared/rust-core.js";
+import {projectBuildMetadata} from "../distribution/distribution-manifest-projection.js";
+import {GAME_ASSETS_MANIFEST_PATH} from "../game-assets/asset-source.js";
+import {isCatalogFeatureKind} from "../game-assets/game-assets-files.js";
+import {validateStaticSources} from "../distribution/static-source-validation.js";
+import {cacheDistributionManifest, indexedScenePaths, manifestHashHeader, manifestPlacementInput, storeStaticFile,
+  verifyCachedStaticFile, verifyCachedStaticResponse} from "../distribution/distribution-files.js";
+import {restoreActiveManifestFile} from "../distribution/distribution-downloads.js";
+import {checkPublishedClientBuild} from "./client-build-manifests.js";
+import {buildCandidatePrefix, staticManifestPath} from "../distribution/distribution-cache-names.js";
+import {buildStorageParts, matchesClientBuild, selectedClientBuild} from "./client-build-storage.js";
+import {SCENE_INDEX, isOptionalScene} from "../distribution/distribution-plan.js";
+import {prepareFile} from "./staging/build-file.js";
+import {prepareManagedAssets} from "./staging/managed-assets.js";
+import {buildPackageStaging} from "./staging/build-packages.js";
+import {assetMatches} from "../storage/asset-blob.js";
+
+async function retainOrCacheManifest(cache, url, candidate, entry, repairActive, signal) {
+  if (repairActive) {
+    const existing = await boundary(async () => {
+      const response = await cache.match(url);
+      if (!response?.ok || response.headers.get(manifestHashHeader) !== entry.sha256 ||
+          response.headers.get("Content-Type") !== "application/json")
+        return null;
+      return verifyCachedStaticResponse(response, entry, "manifest", signal);
+    });
+    signal?.throwIfAborted();
+    if (existing.kind === "storage_full") throw existing.exception;
+    if (existing.ok && existing.value?.ok) return existing.value;
+  }
+  await cacheDistributionManifest(cache, url, candidate.bytes, entry.sha256);
+  return verifyCachedStaticFile(cache, url, entry, "manifest", {signal});
+}
+
+function validateBuildMarkers(candidate, contents) {
+  const decoder = new TextDecoder("utf-8", {fatal:true});
+  const page = decoder.decode(contents.get("index.html"));
+  const html = new DOMParser().parseFromString(page, "text/html");
+  const worker = decoder.decode(contents.get("sw.js"));
+  if (html.querySelector('meta[name="client-build-id"]')?.content !== String(candidate.id) ||
+      !worker.split(/\r?\n/).includes(`const CLIENT_BUILD_ID = ${candidate.id};`))
+    return {...fail("起動ページまたはService WorkerのBuild IDが配布目録と一致しません。"),
+      diagnostic:"client_build_id_mismatch"};
+  return ok(null);
+}
+
+function initialSceneAssetSource(acquire) {
+  const assets = new Map();
+  let queue = Promise.resolve();
+  return {
+    read(path) {
+      if (assets.has(path)) return assets.get(path);
+      if (!acquire) throw new Error("初回準備画面の検証済み依存範囲にありません: " + path);
+      const load = acquire;
+      const asset = queue.then(() => load(path));
+      assets.set(path, asset);
+      queue = asset.then(() => undefined, () => undefined);
+      return asset;
+    },
+    freeze() {
+      acquire = null;
+      return queue;
+    },
+    close() {
+      acquire = null;
+      assets.clear();
+    },
+  };
+}
+
+export async function stageClientBuild(candidate, scope, onProgress, {
+  readSource = null, repairActive = false, allowUnavailableFeatures = false, initial = false,
+  onInitialScene, signal, expectedActive,
+} = {}) {
+  signal?.throwIfAborted();
+  let cacheName = buildCandidatePrefix + candidate.manifestHash;
+  let prior;
+  let repairMetadata;
+  if (repairActive) {
+    const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
+    if (pending || preparing || dictionaryJournal)
+      return {...fail("Clientの更新または辞書の切り替えが終わってから修復してください。"),
+        kind:"deferred", diagnostic:"build_or_dictionary_update_pending"};
+    if (active?.id !== candidate.id || active.manifestHash !== candidate.manifestHash ||
+        (expectedActive && !matchesClientBuild(active, expectedActive)))
+      return fail("修復するClient Buildが変更されました。");
+    repairMetadata = new Map();
+    if (candidate.generation) projectBuildMetadata(candidate.generation, repairMetadata);
+    const gameAssets = repairMetadata.get(GAME_ASSETS_MANIFEST_PATH);
+    const gameAssetsHash = gameAssets && await digest(gameAssets);
+    signal?.throwIfAborted();
+    if (!gameAssets || gameAssetsHash !== active.gameAssetsHash)
+      return {...fail("修復するGameAssets目録が使用中のBuildと一致しません。"),
+        path:GAME_ASSETS_MANIFEST_PATH, diagnostic:"game_assets_manifest_mismatch"};
+    cacheName = active.cacheName;
+    prior = active;
+  } else if (!initial && candidate.generation?.schema_version === 4) {
+    prior = selectedClientBuild() ?? (await reorsgClientBuildState()).active;
+  }
+  const cache = await caches.open(cacheName);
+  const manifest = manifestPlacementInput(candidate.manifestHash, candidate.files);
+  const plan = assetPolicy("clientBuildStagingPlan", manifest, Boolean(candidate.generation), initial);
+  if (!plan.ok || plan.value.invalid_path)
+    return fail("更新候補の配布パスが不正です。");
+  const manifestUrl = new URL(staticManifestPath, scope);
+  const manifestParts = buildStorageParts(candidate.id, staticManifestPath);
+  const manifestEntry = {path:staticManifestPath, size_bytes:candidate.bytes.byteLength, sha256:candidate.manifestHash};
+  const existing = !repairActive && await readOpfsFileIfPresent(manifestParts);
+  const manifestMatches = existing && await assetMatches(existing, manifestEntry.size_bytes, manifestEntry.sha256, signal);
+  if (existing && !manifestMatches)
+    return {...fail("同じBuild IDに異なる配布目録が保存されています。"), diagnostic:"client_build_manifest_conflict"};
+  signal?.throwIfAborted();
+  const cachedManifest = await retainOrCacheManifest(cache, manifestUrl, candidate, manifestEntry, repairActive, signal);
+  if (!cachedManifest.ok) return cachedManifest;
+  signal?.throwIfAborted();
+  if (!manifestMatches) {
+    const savedManifest = repairActive
+      ? await restoreActiveManifestFile(candidate, staticManifestPath, candidate.bytes, signal)
+      : await storeStaticFile(manifestParts, candidate.bytes, manifestEntry, "manifest", signal);
+    if (!savedManifest.ok) return savedManifest;
+  }
+  const contents = new Map();
+  const unavailable = new Map();
+  const sourceOptions = {readSource, reuseStored:repairActive || (initial && manifestMatches), signal,
+    priorId:prior?.id ?? selectedClientBuild()?.id};
+  const {order} = plan.value;
+  let received = 0;
+  const receivedByFile = new Map();
+  const packages = buildPackageStaging(candidate, scope, cache, plan.value, {signal, onProgress, onBytes:recordBytes, prior, repairActive});
+  const totalBytes = packages.totalBytes;
+  const progress = () => onProgress("Clientを取得・検証中", contents.size, manifest.files.length,
+    {received, total:Number.isSafeInteger(totalBytes) ? totalBytes : null});
+  function recordBytes(key, bytes) {
+    const previous = receivedByFile.get(key) ?? 0;
+    if (bytes <= previous) return;
+    received += bytes - previous;
+    receivedByFile.set(key, bytes);
+    progress();
+  }
+  progress();
+  const entryIndexes = new Map(manifest.files.map((entry, index) => [entry.path, index]));
+  let initialProgressPath;
+  async function collect(index) {
+    const entry = manifest.files[index];
+    if (contents.has(entry.path)) return ok(contents.get(entry.path));
+    const unpacked = await packages.prepare(entry.path);
+    if (!unpacked.ok) return unpacked;
+    const saved = await prepareFile(cache, candidate, entry, scope, plan.value.files[index].content_type, {
+      ...sourceOptions,
+      onBytes:bytes => recordBytes(entry.path, bytes),
+    });
+    signal?.throwIfAborted();
+    if (saved.ok) {
+      contents.set(entry.path, saved.value);
+      progress();
+    }
+    return saved;
+  }
+  async function collectBuildAsset(path) {
+    const index = entryIndexes.get(path);
+    if (index === undefined) throw new Error("初回準備用の素材が配布目録にありません: " + path);
+    const saved = await collect(index);
+    if (!saved.ok) throw new Error(saved.error);
+    return {blob:new Blob([saved.value]), hash:manifest.files[index].sha256};
+  }
+  for (const index of order ?? manifest.files.keys()) {
+    const entry = manifest.files[index];
+    const saved = await collect(index);
+    if (!saved.ok) {
+      const scene = entry.kind === "scene_json" && isOptionalScene(entry.path);
+      if (!allowUnavailableFeatures || (!scene && !isCatalogFeatureKind(entry.kind)) ||
+          !["missing", "network"].includes(saved.kind)) return saved;
+      await cache.delete(new URL(entry.path, scope));
+      unavailable.set(entry.path, saved);
+      continue;
+    }
+    if (initial && onInitialScene && entry.path === SCENE_INDEX) {
+      const indexDocument = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(saved.value));
+      initialProgressPath = indexedScenePaths(indexDocument, manifest.files).get("scene_downloading");
+    }
+    if (initial && entry.path === initialProgressPath && contents.has(SCENE_INDEX) && onInitialScene) {
+      const preview = initialSceneAssetSource(collectBuildAsset);
+      try {
+        await onInitialScene({path:entry.path, indexBytes:contents.get(SCENE_INDEX), sceneBytes:saved.value,
+          readBuildAsset:preview.read, closeBuildAssets:preview.close});
+      } finally {
+        await preview.freeze();
+      }
+    }
+  }
+  if (!contents.has("index.html") || !contents.has("sw.js"))
+    return fail("起動ページまたはService Workerが配布目録にありません。");
+  const marks = validateBuildMarkers(candidate, contents);
+  if (!marks.ok) return marks;
+  if (repairMetadata) {
+    for (const [path, bytes] of repairMetadata) contents.set(path, bytes);
+  } else if (candidate.generation) projectBuildMetadata(candidate.generation, contents);
+  const validated = await validateStaticSources(rustCore(), contents, unavailable, new Set(unavailable.keys()));
+  signal?.throwIfAborted();
+  if (!validated.ok) return validated;
+  const managed = await prepareManagedAssets(cache, candidate, scope, contents, onProgress, sourceOptions, unavailable);
+  signal?.throwIfAborted();
+  if (!managed.ok) return managed;
+  if (readSource || repairActive) return ok({cacheName, managed:managed.value});
+  if (initial) return ok({cacheName, managed:managed.value, unavailable});
+  const published = await checkPublishedClientBuild(candidate, signal);
+  signal?.throwIfAborted();
+  if (!published.ok) return published;
+  if (published.value.changed)
+    return {...fail("取得中に公開Buildが変わりました。"), nextCandidate:published.value};
+  return ok({cacheName, managed:managed.value, unavailable});
+}

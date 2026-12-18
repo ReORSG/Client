@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#151b28">
+<meta name="client-build-id" content="">
+<title>ReORSG</title>
+<link rel="stylesheet" href="./style.css">
+<link rel="manifest" href="./manifest.webmanifest">
+</head>
+<body>
+<main>
+<canvas id="scene" aria-label="ゲーム画面"></canvas>
+<div id="title-fade" aria-hidden="true"></div>
+<section id="startup" role="status">
+<div id="startup-content">
+<h1>ReORSG</h1>
+<p id="message">起動しています…</p>
+<progress id="startup-progress" aria-label="配布処理の進捗" hidden></progress>
+<span id="startup-progress-count" hidden></span>
+<p id="startup-progress-bytes" hidden></p>
+<button id="startup-download-cancel" type="button" hidden>ダウンロードを中止</button>
+<div id="recovery" hidden>
+<p id="recovery-description">タイトルを準備できませんでした。保存済みデータは削除していません。</p>
+<a id="startup-asset-import" class="recovery-action-link" href="../../?repair=assets">素材を取り込む</a>
+<p id="startup-distribution-status" hidden></p>
+<details id="startup-error-context" hidden><summary>起動エラーの詳細</summary><p></p></details>
+<div id="startup-master-diagnostics" hidden></div>
+<div id="recovery-retry-actions" class="recovery-actions">
+<button id="retry">タイトルを再試行</button>
+<button id="redownload">配布データを再ダウンロード</button>
+<button id="recovery-open-settings" type="button">設定</button>
+<button type="button" data-client-build-check disabled>更新を確認</button>
+<button type="button" data-client-build-apply hidden>更新して再読み込み</button>
+<button type="button" data-client-build-defer hidden>後で更新</button>
+<button type="button" data-client-build-discard hidden>更新候補を削除</button>
+<p role="status" data-client-build-status></p>
+<div>
+<button type="button" data-error-log-download>エラーログをダウンロード</button>
+<button type="button" data-error-log-share hidden>端末に保存・共有</button>
+<a data-error-log-save hidden>error.log を保存</a>
+<p role="status" data-error-log-status></p>
+<p role="status" data-error-log-result></p>
+</div>
+<button id="reload">ページを再読込</button>
+</div>
+</div>
+</div>
+</section>
+<div id="loading" hidden><p role="status">読み込み中…</p><progress aria-label="読み込み中"></progress></div>
+<p id="quest-loading-status" role="status" hidden></p>
+<aside id="scene-notice">
+<button id="resume-audio" type="button" hidden>音声を再開</button>
+<p id="error" role="alert" hidden></p>
+<button id="scene-import-assets" type="button" hidden>素材を取り込む</button>
+<button id="scene-retry" hidden>シーンを再ダウンロード</button>
+<p id="scene-repair-status" role="status" hidden></p>
+<button id="quest-wave-retry" type="button" hidden>クエスト進行を再試行</button>
+<button id="quest-wave-recover" type="button" hidden>保存データを確認して復旧</button>
+<p id="quest-wave-status" role="status" hidden></p>
+<button id="open-initial-ownership" type="button" hidden>所持モードを選ぶ</button>
+</aside>
+<dialog id="initial-ownership" aria-labelledby="initial-ownership-heading">
+<h2 id="initial-ownership-heading">初回の所持モード</h2>
+<p>確定したモードは、ゲーム進行全体を初期化するまで変更できません。</p>
+<form>
+<fieldset>
+<legend>所持モードを選択</legend>
+<p><label><input type="radio" name="mode" value="standard" required> スタンダードモード（初期キャラクター3体）</label></p>
+<p><label><input type="radio" name="mode" value="ur_ssr_complete"> UR・SSRコンプリートモード（UR・SSRと初期キャラクター3体）</label></p>
+<p><label><input type="radio" name="mode" value="full_complete"> フルコンプリートモード（全キャラクター）</label></p>
+</fieldset>
+<p role="status"></p>
+<button type="submit">確定</button>
+<button type="button" data-cancel>後で選ぶ</button>
+</form>
+</dialog>
+<button id="open-settings" type="button" hidden>設定</button>
+<dialog id="asset-settings" aria-labelledby="settings-heading">
+<h2 id="settings-heading">設定</h2>
+<form id="offline-story-settings" hidden>
+<p data-ownership-mode></p>
+<p data-story-unlock-warning>全開放を確定すると、ストーリー固有の初回報酬と全 Quest の固定初回クリア報酬を受け取れなくなります。ゲーム進行を初期化しても資格は戻りません。</p>
+<label><input type="checkbox" required> 初回報酬資格が失われることを確認しました</label>
+<button type="submit" disabled>ストーリー全開放を確定</button>
+<p role="status"></p>
+</form>
+<p id="active-client-version">Client バージョン未確定</p>
+<p>パーティクル演出はGravityモードの簡易描画に対応しています。</p>
+<div class="recovery-actions">
+<button id="settings-distribution-repair" type="button">ゲームデータを再ダウンロード</button>
+<button id="settings-dictionary-repair" type="button">使用中の辞書を再取得</button>
+<button id="settings-dictionary-update" type="button">素材辞書を更新</button>
+<button id="settings-credits" type="button">クレジット</button>
+<button id="settings-import-assets" type="button">素材を取り込む</button>
+</div>
+<div id="settings-local-data"></div>
+<label><input id="allow-auto-update" type="checkbox">自動更新を有効にする</label>
+<button id="reset-auto-update" type="button">運営の初期設定に戻す</button>
+<label><input id="allow-dictionary-update" type="checkbox">素材辞書を自動更新する</label>
+<p id="operator-dictionary-policy" role="status"></p>
+<p id="dictionary-release-status" role="status"></p>
+<p id="dictionary-repair-status" role="status"></p>
+<p id="dictionary-apply-status" role="status"></p>
+<p id="asset-settings-status" role="status"></p>
+<form id="audio-settings">
+<fieldset>
+<legend>音量</legend>
+<label>BGM <input name="bgm" type="range" min="0" max="100" value="100"></label>
+<label>SE <input name="se" type="range" min="0" max="100" value="100"></label>
+<label>Voice <input name="voice" type="range" min="0" max="100" value="100"></label>
+<button type="button" data-audio-defaults>初期値へ戻す</button>
+<button type="submit">音量を保存</button>
+</fieldset>
+<p role="status"></p>
+</form>
+<form id="auto-sale-lock-settings" hidden>
+<label>追加取得時の自動売却ロック
+<select name="rank">
+<option value="">無効</option>
+<option>NORMAL</option>
+<option>RARE</option>
+<option>SUPER RARE</option>
+<option>SUPER SUPER RARE</option>
+<option>ULTRA RARE</option>
+</select>
+</label>
+<button type="submit">自動ロック設定を保存</button>
+<p role="status"></p>
+</form>
+<button type="button" data-client-build-check disabled>更新を確認</button>
+<button type="button" data-client-build-apply hidden>更新して再読み込み</button>
+<button type="button" data-client-build-defer hidden>後で更新</button>
+<button type="button" data-client-build-discard hidden>更新候補を削除</button>
+<p role="status" data-client-build-status></p>
+<div>
+<button type="button" data-error-log-download>エラーログをダウンロード</button>
+<button type="button" data-error-log-share hidden>端末に保存・共有</button>
+<a data-error-log-save hidden>error.log を保存</a>
+<p role="status" data-error-log-status></p>
+<p role="status" data-error-log-result></p>
+</div>
+<details id="quest-start-settings" hidden>
+<summary>Quest 開始設定</summary>
+<form>
+<label>操作 <select name="auto_mode"><option value="manual">手動</option><option value="auto">自動</option></select></label>
+<label>速度 <select name="speed_multiplier"><option value="1">通常</option><option value="2">2倍</option><option value="4">4倍</option></select></label>
+<button type="submit" disabled>保存</button>
+<p role="status"></p>
+</form>
+</details>
+<button id="return-title" type="button">タイトルへ戻る</button>
+</dialog>
+<dialog id="scene-asset-import" aria-labelledby="scene-asset-import-heading">
+  <h2 id="scene-asset-import-heading">ゲーム素材の取り込み</h2>
+  <p>お持ちのゲーム素材を選んでください。元ファイルは変更せず、外部に送信しません。</p>
+  <button id="boot-asset-zip-picker" type="button">ZIPを選ぶ</button>
+  <input id="boot-asset-zip" type="file" accept=".zip,application/zip" hidden>
+  <button id="boot-asset-folder-picker" type="button">フォルダーを選ぶ</button>
+  <input id="boot-asset-folder" type="file" webkitdirectory multiple hidden>
+  <p id="boot-asset-folder-unavailable" hidden>このブラウザーではフォルダーを選べません。ZIPまたは複数ファイルを選んでください。</p>
+  <button id="boot-asset-picker" type="button">ファイルを選ぶ（複数可）</button>
+  <input id="boot-asset-files" type="file" accept=".png,.jpg,.hca,.usm,.plist,.exportjson,.json,.html,.css,.js" multiple hidden>
+  <button id="boot-asset-cancel" type="button" hidden>中止</button>
+  <p id="boot-asset-status" role="status"></p>
+  <p id="boot-asset-summary" hidden></p>
+  <details id="boot-asset-details" hidden>
+    <summary>取り込みの明細</summary>
+    <label>絞り込み <select id="boot-asset-filter"></select></label>
+    <ul id="boot-asset-results"></ul>
+    <button id="boot-asset-prev" type="button">前へ</button>
+    <span id="boot-asset-page"></span>
+    <button id="boot-asset-next" type="button">次へ</button>
+  </details>
+  <button id="boot-asset-save" type="button" hidden>取り込む</button>
+  <button id="scene-import-return" type="button">元の画面へ戻る</button>
+  <button id="scene-import-title-retry" type="button" hidden>タイトル再試行</button>
+</dialog>
+<dialog id="credits" aria-labelledby="credits-heading">
+<h2 id="credits-heading">クレジット</h2>
+<p><a href="./LICENSE">Clientの著作権・ライセンス表記</a></p>
+<form method="dialog"><button type="submit">戻る</button></form>
+</dialog>
+<aside id="game-data-panel">
+<p id="game-data-task" hidden></p>
+<progress id="game-data-progress" aria-label="ゲームデータ取得の進捗" hidden></progress>
+<span id="game-data-progress-count" hidden></span>
+<p id="game-data-status" role="status" hidden></p>
+<section id="offline-quest-selection" aria-labelledby="offline-quest-selection-title" hidden>
+<h2 id="offline-quest-selection-title">クエスト選択</h2>
+<label>クエスト <select></select></label>
+<p role="status"></p>
+<button id="offline-quest-start" type="button">開始</button>
+<button id="offline-quest-check-revision" type="button" hidden>修正版を確認</button>
+<button id="offline-quest-repair-alternative" type="button" hidden></button>
+</section>
+<section id="offline-quest-party" aria-labelledby="offline-quest-party-title" hidden>
+<h3 id="offline-quest-party-title">クエスト編成</h3>
+<label>陣形 <select></select></label>
+<button data-party-formation-picker type="button" hidden>陣形を変更</button>
+<select data-party-slot aria-label="パーティ" hidden></select>
+<textarea data-party-name aria-label="パーティ名" rows="1" hidden></textarea>
+<fieldset data-party-members aria-label="配置と装備"></fieldset>
+<p data-party-summary></p>
+<dialog data-party-picker aria-label="編成の選択">
+<div data-party-picker-options></div>
+<form method="dialog"><button>閉じる</button></form>
+</dialog>
+<p role="status"></p>
+<button data-party-save type="button">編成を保存</button>
+<button data-party-replace type="button" hidden>旧編成を引き継がずに再編集</button>
+<button data-party-discard type="button" hidden>未保存の変更を破棄</button>
+<button data-party-reload type="button" hidden>変更を破棄して最新の編成を読み込む</button>
+</section>
+<section id="offline-quest-recovery" aria-labelledby="offline-quest-recovery-title" hidden>
+<h2 id="offline-quest-recovery-title">Quest の再開データを利用できません</h2>
+<p id="offline-quest-recovery-status" role="status"></p>
+<button id="offline-quest-resume" type="button" hidden>再開</button>
+<button id="offline-quest-recovery-retry" type="button">再試行</button>
+<button id="offline-quest-recovery-delete" type="button">保存データを削除</button>
+</section>
+<section id="offline-quest-reward" aria-labelledby="offline-quest-reward-title" hidden>
+<h2 id="offline-quest-reward-title">Quest 報酬</h2>
+<p id="offline-quest-reward-status" role="status"></p>
+<ul id="offline-quest-reward-items"></ul>
+<section id="offline-quest-reward-reductions" aria-labelledby="offline-quest-reward-reductions-title" hidden>
+<h3 id="offline-quest-reward-reductions-title">受取時に減らした数量</h3>
+<ul id="offline-quest-reward-reductions-list"></ul>
+</section>
+<button id="offline-quest-reward-action" type="button">閉じる</button>
+<button id="offline-quest-reward-home" type="button" hidden>ホームへ戻る</button>
+</section>
+<section id="offline-quest-defeat" aria-labelledby="offline-quest-defeat-title" hidden>
+<h2 id="offline-quest-defeat-title">クエスト失敗</h2>
+<p role="status"></p>
+<button id="offline-quest-defeat-retry" type="button">コンティニュー（聖王石1個）</button>
+<button id="offline-quest-defeat-decline" type="button">撤退</button>
+<button id="offline-quest-defeat-home" type="button" hidden>ホームへ戻る</button>
+</section>
+<section id="offline-gacha-controls" aria-label="ガチャの操作" hidden>
+<p data-gacha-balances role="status"></p>
+<p data-gacha-draw-progress role="status" hidden></p>
+<ul data-gacha-fixed-options hidden></ul>
+<p data-gacha-binding-status role="status" hidden></p>
+<button type="button" data-gacha-data-repair hidden>抽選データを再取得</button>
+<p data-gacha-data-status role="status"></p>
+</section>
+<details id="offline-draw-result" hidden>
+<summary>オフラインガチャ結果</summary>
+<label>操作 ID <select id="offline-draw-history"></select></label>
+<button id="offline-draw-lookup" type="button">結果を照会</button>
+<p id="offline-draw-status" role="status"></p>
+<ol id="offline-draw-awards"></ol>
+<button id="offline-inventory-retry" type="button" hidden>所持データの同期を再試行</button>
+</details>
+<section id="offline-gacha-inventory" aria-labelledby="offline-inventory-title" hidden>
+<h2 id="offline-inventory-title">所持キャラクター</h2>
+<p role="status"></p>
+<p>詳細を見るにはカードを1秒長押ししてください。</p>
+<details id="offline-unit-order">
+<summary>並び替え・属性</summary>
+<div aria-label="並び順" data-unit-sort></div>
+<button type="button" data-unit-direction>昇順</button>
+<button type="button" data-unit-display>表示項目 名前</button>
+<div aria-label="属性">
+<button type="button" data-unit-attribute="all" aria-pressed="true">ALL</button>
+<button type="button" data-unit-attribute="0" aria-pressed="false">斬</button>
+<button type="button" data-unit-attribute="2" aria-pressed="false">打</button>
+<button type="button" data-unit-attribute="1" aria-pressed="false">突</button>
+<button type="button" data-unit-attribute="3" aria-pressed="false">遠</button>
+</div>
+</details>
+<details id="offline-unit-sale-locks">
+<summary>個体売却・売却ロックの一括操作</summary>
+<label>対象個体 <select multiple></select></label>
+<button type="button" data-sale-lock>ロックを設定</button>
+<button type="button" data-sale-unlock>ロックを解除</button>
+<button type="button" data-unit-sell>売却</button>
+<p role="status"></p>
+</details>
+<ol></ol>
+<button id="offline-unit-inventory-retry" type="button" hidden>所持データの同期を再試行</button>
+</section>
+<section id="offline-unit-detail" aria-label="キャラクター詳細" hidden>
+<canvas width="96" height="96" aria-hidden="true" hidden></canvas>
+<p data-unit-detail-status role="status"></p>
+<button data-unit-sale-lock type="button" aria-pressed="false">売却ロックを設定</button>
+<button id="offline-unit-detail-back" type="button">一覧へ戻る</button>
+</section>
+<p id="offline-unit-enhancement-status" role="status" hidden>キャラクター強化は現在利用できません。</p>
+<button id="game-data-retry" hidden>ゲームデータを再ダウンロード</button>
+<div id="game-data-master-diagnostics" hidden></div>
+<section id="offline-home-tools" aria-label="ホームのローカル操作" hidden>
+<details>
+<summary>残高・Episode Pt・クエスト履歴</summary>
+<p role="status"></p>
+<section data-home-progress></section>
+</details>
+</section>
+</aside>
+<section id="quest-battle-hud" aria-label="クエストの戦闘状況" hidden>
+<p id="quest-battle-wave"></p>
+<p id="quest-battle-combo"></p>
+<p id="quest-battle-drops"></p>
+<ol id="quest-battle-panels" aria-label="通常行動キュー"></ol>
+<ol id="quest-battle-skill-queue" aria-label="Skill 専用キュー"></ol>
+<ul id="quest-battle-allies" aria-label="味方の行動"></ul>
+<ul id="quest-battle-enemies" aria-label="敵の状態"></ul>
+<button id="quest-battle-auto" type="button" aria-pressed="false">Auto</button>
+<button id="quest-battle-speed" type="button">速度 1倍</button>
+</section>
+</main>
+<script type="module" src="./startup.js"></script>
+</body>
+</html>

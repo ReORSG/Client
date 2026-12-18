@@ -1,0 +1,203 @@
+import init, * as wasm from "../pkg/reorsg_client.js";
+import {SceneAssets} from "../scene/scene-assets.js";
+import {setRustCore} from "../shared/rust-core.js";
+import {QUEST_IDLE_ASSET_WRITE_LOCKS, deletionPolicy, generation as deletionGeneration, offlineTransaction,
+  withLocks} from "./storage/offline-store.js";
+import {requireSettledAssetOperations} from "./storage/asset-operation-guard.js";
+import {beginAssetWriterRecovery, verifyAssetWriterStopped} from "./storage/asset-writer-state.js";
+import {matchesClientBuild, selectClientBuild, selectedClientBuild} from "./client-build/client-build-storage.js";
+import {managedAssetPathKeys} from "./managed-assets/managed-asset-paths.js";
+import {createAssetImportDictionaries} from "./legacy-import/asset-import-dictionaries.js";
+import {MAX_BATCH_ITEMS} from "./legacy-import/asset-import-records.js";
+import {recoverDirectImportBatches} from "./legacy-import/direct-placement/asset-direct-placement.js";
+import {requestBuildWorker} from "./distribution/distribution-worker.js";
+import {installDictionarySettingsUI} from "./dictionary/dictionary-settings-ui.js";
+import {verifyPublishedDictionary} from "./dictionary/published-dictionary.js";
+import {updateManifestChecks} from "./client-build/client-build-discovery.js";
+import {saveOperatorPolicy} from "./dictionary/dictionary-update-policy.js";
+import {countImportDirectory} from "./legacy-import/input/asset-import-directory.js";
+import {recoverZipStages, verifyRecoveryCapacity, withRecoveryZip} from "./recovery-zip-import.js";
+import {groupRecoveryDestinations, inspectRecoveryDestinations, planRecoverySource,
+  conflictingChoices} from "./recovery-import-plan.js";
+import {placeRecoveryBatch} from "./recovery-import-placement.js";
+import {importDestinations, pendingRecoveryImports, recoverInterruptedImports} from "./storage/recovery-import-journal.js";
+import "../build-state.js";
+
+
+function reject(message) { throw new Error(message); }
+
+export async function openRecoveryUpdateSettings(elements) {
+  await init();
+  setRustCore(wasm);
+  return installDictionarySettingsUI(elements);
+}
+
+export async function checkRecoveryUpdates() {
+  await init();
+  setRustCore(wasm);
+  const active = (await reorsgClientBuildState()).active;
+  if (!active) reject("初回データの取得が必要です。");
+  const [build, policy, dictionary] = await Promise.all(updateManifestChecks(active, true));
+  if (policy.ok && policy.value.ok) await saveOperatorPolicy(policy.value.value.text);
+  const registration = await navigator.serviceWorker.getRegistration();
+  if (registration) await registration.update();
+  if (!build.ok || !build.value.ok) throw new Error(build.value?.error ?? build.error);
+  const candidate = build.value.value;
+  const version = dictionary.ok ? dictionary.value.version : null;
+  const summary = candidate.changed ? `更新があります。公開 Build: ${candidate.id}` : "Client は最新版です。";
+  return version == null ? summary : `${summary} 公開素材辞書: ${version}`;
+}
+
+// A Bootstrap shell can remain open while the active recovery Build changes.
+export async function importRecoveryAssets(selection, options) {
+  if (!Array.isArray(selection)) return importRecoveryAssetSelection(selection, options);
+  const legacyResults = entries => entries.map(entry => ({...entry, file:entry.file ?? {name:entry.label}}));
+  const entries = await importRecoveryAssetSelection({kind:"file", files:selection}, {
+    ...options,
+    async confirmPlan(entries, validate) {
+      if (!await options.confirmPlan(legacyResults(entries))) return null;
+      const selected = new Set();
+      await validate(selected);
+      return selected;
+    },
+  });
+  return legacyResults(entries);
+}
+
+export async function importRecoveryAssetSelection(selection, {signal, onProgress, confirmPlan, runtimeAssets, expectedEpoch}) {
+  await init();
+  setRustCore(wasm);
+  const epoch = expectedEpoch ?? await deletionGeneration();
+  signal.throwIfAborted();
+  const owner = await requestBuildWorker("client-build-owner");
+  if (!owner?.ok) reject("素材の取込を開始できません。戦闘や更新が終わり、他の画面を閉じてからお試しください。");
+  try {
+    return await withLocks(QUEST_IDLE_ASSET_WRITE_LOCKS, async () => {
+      await offlineTransaction((_state, control) => ({answer:deletionPolicy("guard", control, epoch)}));
+      return importUnderLock(selection, owner.clientId, {signal, onProgress, confirmPlan, runtimeAssets});
+    });
+  } finally {
+    if (!(await requestBuildWorker("client-build-release"))?.ok)
+      reject("素材取込の排他を解除できませんでした。ページを再読み込みしてください。");
+  }
+}
+
+async function importUnderLock(selection, clientId, options) {
+  const {signal, onProgress} = options;
+  const state = await reorsgClientBuildState();
+  if (!state.active?.dictionary || state.preparing?.owner !== clientId || state.pending || state.dictionaryJournal)
+    reject("有効な素材辞書を確認できません。配布データの修復後にお試しください。");
+  if (options.runtimeAssets && !matchesClientBuild(selectedClientBuild(), state.active))
+    reject("現在の画面と有効な配布データが一致しません。タイトルを再試行してください。");
+  selectClientBuild(state.active);
+  const assets = options.runtimeAssets ?? new SceneAssets();
+  const generation = state.active.dictionary.generation_id;
+  await verifyPublishedDictionary(state.active.dictionary, parts => assets.readFile(parts));
+  await beginAssetWriterRecovery();
+  await verifyAssetWriterStopped();
+  await recoverDirectImportBatches(assets);
+  const interrupted = await pendingRecoveryImports();
+  if (interrupted.length) {
+    onProgress("中断した素材取込を復旧中", 0, interrupted.length);
+    await recoverInterruptedImports(interrupted);
+    onProgress("中断した素材取込を復旧", interrupted.length, interrupted.length);
+  }
+  await requireSettledAssetOperations();
+  await recoverZipStages();
+  const managed = await managedAssetPathKeys();
+  const dictionaries = createAssetImportDictionaries(assets, generation);
+  try {
+    const process = sources => processSelection(sources, dictionaries, managed, assets, state.active, options,
+      selection.kind === "zip" ? "ZIP 素材を展開・保存中" : "素材を保存中");
+    if (selection.kind === "zip") return await withRecoveryZip(selection.files[0],
+      {signal, onProgress, activeHash:state.active.manifestHash}, process);
+    const sources = selection.directory
+      ? (await countImportDirectory(selection.directory, signal, count => onProgress("フォルダーを列挙中", count), false))
+        .map(source => ({name:source.name, label:source.path, open:() => source.useFile(file => file)}))
+      : selection.files.map(file => ({name:file.name, size:file.size,
+        label:file.webkitRelativePath || file.name, open:() => file}));
+    onProgress("選択素材を列挙", sources.length, sources.length);
+    return await process(sources);
+  } finally {
+    dictionaries.dispose();
+  }
+}
+
+async function processSelection(sources, dictionaries, managed, assets, active, {signal, onProgress, confirmPlan}, saveTask) {
+  const entries = [];
+  for (const [index, source] of sources.entries()) {
+    if (index % MAX_BATCH_ITEMS === 0) await new Promise(resolve => setTimeout(resolve, 0));
+    signal.throwIfAborted();
+    onProgress("辞書を照合中", index, sources.length);
+    try {
+      entries.push(await planRecoverySource(source, dictionaries, managed, signal));
+    } catch (error) {
+      if (signal.aborted || error.reason === "writer_stop_unconfirmed" || error.name === "QuotaExceededError") throw error;
+      entries.push({label:source.label, status:"failed", reason:error.message, reasonCode:error.supportCode});
+    }
+  }
+  const destinations = importDestinations();
+  const groups = await groupRecoveryDestinations(entries, signal, onProgress);
+  await inspectRecoveryDestinations(groups, destinations, signal, onProgress);
+  for (const entry of entries) {
+    if (entry.status !== "matched") continue;
+    if (!entry.writePaths.length) entry.status = "identical";
+    else if (entry.writePaths.some(path => entry.previous.has(path))) entry.status = "replacement";
+  }
+  const selected = await confirmPlan(entries, async choices => {
+    if (conflictingChoices(groups, choices)) reject("同じ保存先に対して内容が異なる素材が選ばれています。");
+    const writes = new Map();
+    for (const entry of entries) {
+      if (entry.status !== "matched" && !choices.has(entry)) continue;
+      for (const path of entry.writePaths) writes.set(path, entry.size + (entry.previous.get(path)?.size ?? 0));
+    }
+    // Every new copy and its backup can coexist until the batch commits.
+    await verifyRecoveryCapacity([...writes.values()].reduce((sum, bytes) => sum + bytes, 0));
+  });
+  signal.throwIfAborted();
+  if (!selected) return entries;
+  for (const entry of entries) {
+    if (selected.has(entry)) entry.status = "matched";
+    else if (entry.status === "replacement") entry.status = "kept";
+  }
+  const progress = (done, total, detail) => onProgress(saveTask, done, total, detail);
+  await saveSelection(entries.filter(entry => entry.status === "matched"), active, destinations, assets, signal, progress);
+  return entries;
+}
+
+async function saveSelection(entries, active, destinations, assets, signal, onProgress) {
+  const written = new Set();
+  let pending = [];
+  let pendingPaths = new Set();
+  let done = 0;
+  const changed = [];
+  const progress = () => onProgress(++done, entries.length);
+  const flush = async () => {
+    if (!pending.length) return;
+    await placeRecoveryBatch(pending, active, destinations, signal, progress, items => {
+      changed.push(...items);
+      for (const item of items) for (const entry of item.entries) written.add(entry.destination_path);
+    }, (task, detail) => onProgress(done, entries.length, {...detail, task}));
+    pending = [];
+    pendingPaths = new Set();
+  };
+  try {
+    for (const entry of entries) {
+      signal.throwIfAborted();
+      if (pending.length === MAX_BATCH_ITEMS || entry.writePaths.some(path => pendingPaths.has(path))) await flush();
+      signal.throwIfAborted();
+      entry.writePaths = entry.writePaths.filter(path => !written.has(path));
+      if (!entry.writePaths.length) {
+        entry.status = "identical";
+        progress();
+        continue;
+      }
+      pending.push(entry);
+      for (const path of entry.writePaths) pendingPaths.add(path);
+    }
+    await flush();
+    signal.throwIfAborted();
+  } finally {
+    assets.invalidateImportedAssets(changed, active.dictionary.generation_id);
+  }
+}

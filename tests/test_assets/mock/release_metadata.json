@@ -1,0 +1,14 @@
+{
+  "id": 123456,
+  "tag_name": "fixture-v1",
+  "assets": [
+    {
+      "name": "game_assets_manifest.json",
+      "browser_download_url": "https://github.com/ReHydrangeaOdyssey/GameAssets/releases/download/fixture-v1/game_assets_manifest.json"
+    },
+    {
+      "name": "asset_dictionary_sha256.json",
+      "browser_download_url": "https://github.com/ReHydrangeaOdyssey/GameAssets/releases/download/fixture-v1/asset_dictionary_sha256.json"
+    }
+  ]
+}

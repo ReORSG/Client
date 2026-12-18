@@ -1,0 +1,80 @@
+{
+  "note": "公開検証と編集変換の区別。invalid_public は当該QuestのReady不成立。",
+  "editor_cases": [
+    {
+      "input": [
+        "11",
+        12
+      ],
+      "expected_public": [
+        11,
+        12
+      ]
+    },
+    {
+      "input": [
+        "Fixture UF",
+        0
+      ],
+      "expected": "explicit_selection_required"
+    },
+    {
+      "input": [
+        "011",
+        0
+      ],
+      "expected": "explicit_selection_required"
+    }
+  ],
+  "public_cases": [
+    {
+      "input": [
+        11,
+        12
+      ],
+      "valid": true
+    },
+    {
+      "input": [
+        0,
+        12
+      ],
+      "valid": true
+    },
+    {
+      "input": [
+        0,
+        0
+      ],
+      "valid": true
+    },
+    {
+      "input": [
+        "11",
+        12
+      ],
+      "valid": false
+    },
+    {
+      "input": [
+        11,
+        11
+      ],
+      "valid": false
+    },
+    {
+      "input": [
+        4294967295,
+        0
+      ],
+      "valid": false
+    },
+    {
+      "input": [
+        9999,
+        0
+      ],
+      "valid": false
+    }
+  ]
+}
