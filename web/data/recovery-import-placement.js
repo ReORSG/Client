@@ -1,7 +1,7 @@
 import {allocateLocalId} from "./storage/offline-store.js";
 import {trackDestinationWrites} from "./storage/asset-writer-state.js";
 import {backupPath, finishRecoveryImport, parallelRecoveryItems, persistRecoveryImport,
-  restoreImportItem, streamImportBlob, writeImportBytes} from "./storage/recovery-import-journal.js";
+  restoreImportItem, streamImportBlob, verifyImportSize, writeImportBytes, writeImportStream} from "./storage/recovery-import-journal.js";
 
 async function prepareBackups(journal, batch, destinations, signal, onProgress) {
   await parallelRecoveryItems(journal.items, async (item, itemIndex) => {
@@ -18,29 +18,71 @@ async function prepareBackups(journal, batch, destinations, signal, onProgress) 
   });
 }
 
-async function saveItem(journal, index, candidate, destinations, signal, onProgress, stopForQuota) {
-  const item = journal.items[index];
-  try {
-    for (const {destination_path:path} of item.entries) {
-      signal.throwIfAborted();
-      const {directory, name} = await destinations.locate(path, true);
-      await writeImportBytes(directory, name, item.size, use => candidate.stream(signal, use), signal,
-        detail => onProgress("素材を保存中", detail));
-    }
-    return {...item, saved:true};
-  } catch (error) {
+async function writeItem(item, candidate, destinations, signal, progress) {
+  const handles = [];
+  for (const {destination_path:path} of item.entries) {
+    signal.throwIfAborted();
+    const {directory, name} = await destinations.locate(path, true);
+    signal.throwIfAborted();
+    handles.push(await writeImportStream(directory, name, item.size,
+      use => candidate.stream(signal, use), signal, progress));
+  }
+  return handles;
+}
+
+async function saveBatchItems(journal, batch, destinations, signal, onDone, onProgress, stopForQuota, stopped) {
+  const results = journal.items.map(item => ({...item, saved:false}));
+  const written = [];
+  const failures = new Map();
+  const fail = (index, error) => {
     if (error.ioStopUnconfirmed || error.reason === "writer_stop_unconfirmed") throw error;
     if (error.name === "QuotaExceededError") {
-      candidate.storageFull = true;
+      batch[index].storageFull = true;
       stopForQuota();
     }
+    failures.set(index, error);
+  };
+  let completed = 0;
+  const writing = detail => onProgress("素材を書き込み中", {...detail, completed, total:batch.length});
+  writing({phaseStart:true});
+  await parallelRecoveryItems(batch, async (candidate, index) => {
+    try {
+      const handles = await writeItem(journal.items[index], candidate, destinations, signal, writing);
+      written.push({index, handles});
+    } catch (error) {
+      fail(index, error);
+    }
+    completed++;
+    writing({phaseEnd:completed === batch.length});
+  }, () => signal.aborted || stopped());
+
+  // Every started writable has closed or aborted before metadata I/O begins.
+  completed = 0;
+  const verifying = detail => onProgress("保存結果を確認しています", {...detail, completed, total:written.length});
+  verifying({phaseStart:true});
+  await parallelRecoveryItems(written, async ({index, handles}) => {
+    try {
+      for (const handle of handles) await verifyImportSize(handle, journal.items[index].size);
+      results[index].saved = true;
+    } catch (error) {
+      fail(index, error);
+    }
+    completed++;
+    verifying({phaseEnd:completed === written.length});
+    if (results[index].saved) onDone();
+  });
+  if (failures.size) {
     onProgress("未完了の保存を元に戻しています", {recovering:true});
-    await restoreImportItem(journal, index, destinations);
-    candidate.status = signal.aborted ? "unfinished" : "failed";
-    candidate.reason = error.message;
-    candidate.reasonCode = error.supportCode;
-    return {...item, saved:false};
+    await parallelRecoveryItems([...failures], async ([index, error]) => {
+      await restoreImportItem(journal, index, destinations);
+      const candidate = batch[index];
+      candidate.status = signal.aborted ? "unfinished" : "failed";
+      candidate.reason = error.message;
+      candidate.reasonCode = error.supportCode;
+      onDone();
+    });
   }
+  return results;
 }
 
 export async function placeRecoveryBatch(batch, active, destinations, signal, onDone, onCommitted, onProgress = () => {}) {
@@ -67,13 +109,8 @@ export async function placeRecoveryBatch(batch, active, destinations, signal, on
       await prepareBackups(planned, batch, destinations, signal, onProgress);
       await persistRecoveryImport(prepared, planned);
       writing = true;
-      const results = prepared.items.map(item => ({...item, saved:false}));
-      await parallelRecoveryItems(batch, async (candidate, index) => {
-        results[index] = await saveItem(prepared, index, candidate, destinations, signal, onProgress,
-          () => { stopped = true; });
-        onDone();
-      }, () => signal.aborted || stopped);
-      return results;
+      return saveBatchItems(prepared, batch, destinations, signal, onDone, onProgress,
+        () => { stopped = true; }, () => stopped);
     });
   } catch (error) {
     if (!writing && error.reason !== "writer_stop_unconfirmed") await finishRecoveryImport(planned);

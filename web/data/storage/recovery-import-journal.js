@@ -140,9 +140,11 @@ export function streamImportBlob(blob, signal, use) {
   })();
 }
 
-export async function writeImportBytes(directory, name, size, stream, signal, progress = () => {}) {
+export async function writeImportStream(directory, name, size, stream, signal, progress = () => {}) {
+  signal?.throwIfAborted();
   progress({waiting:true});
   const handle = await directory.getFileHandle(name, {create:true});
+  signal?.throwIfAborted();
   const writer = await handle.createWritable();
   let written = 0;
   try {
@@ -167,9 +169,18 @@ export async function writeImportBytes(directory, name, size, stream, signal, pr
     }
     throw error;
   }
+  return handle;
+}
+
+export async function verifyImportSize(handle, size, progress = () => {}) {
   progress({waiting:true});
   if ((await handle.getFile()).size !== size) throw new Error("保存サイズが一致しません。");
-  progress({bytes:written, verified:true});
+  progress({bytes:size, verified:true});
+}
+
+export async function writeImportBytes(directory, name, size, stream, signal, progress = () => {}) {
+  const handle = await writeImportStream(directory, name, size, stream, signal, progress);
+  await verifyImportSize(handle, size, progress);
   return handle;
 }
 
