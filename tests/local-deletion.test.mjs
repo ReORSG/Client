@@ -1413,6 +1413,57 @@ test("recovery import opens no unmatched files and directly saves new single-pat
   assert.equal(committed.length, attempted - 1);
   assert.equal(env.files.has("assets/images/parallel/group-0.png"), false);
   assert.deepEqual(await pendingRecoveryImports(), []);
+
+  const controller = new AbortController();
+  const staged = Array.from({length:32}, (_, index) => ({
+    size:1, status:"matched", previous:new Map(),
+    writePaths:[`./assets/images/parallel/verify-${index}.png`],
+    async stream(_signal, use) { await use(new Uint8Array([index])); },
+  }));
+  staged[0].writePaths.push("./assets/images/parallel/verify-extra.png");
+  let open = 0, verified = 0, checking = 0, peakChecking = 0, earlyChecks = 0;
+  const phases = [];
+  const observed = {...destinations, async locate(path, create) {
+    const {directory, name} = await destinations.locate(path, create);
+    if (!directory) return {directory, name};
+    return {name, directory:{...directory, async getFileHandle(filename, options) {
+      const handle = await directory.getFileHandle(filename, options);
+      return {...handle, async createWritable() {
+        const writer = await handle.createWritable();
+        open++;
+        return {...writer, async close() {
+          if (filename === "verify-extra.png") {
+            controller.abort();
+            await new Promise(resolve => setTimeout(resolve, 20));
+          }
+          await writer.close();
+          open--;
+        }, async abort() { await writer.abort(); open--; }};
+      }, async getFile() {
+        if (open !== 0) earlyChecks++;
+        verified++;
+        peakChecking = Math.max(peakChecking, ++checking);
+        try {
+          await new Promise(resolve => setTimeout(resolve, 5));
+          if (filename === "verify-extra.png") return new Blob([]);
+          return await handle.getFile();
+        } finally { checking--; }
+      }};
+    }}};
+  }};
+  await withLocks(ASSET_STORAGE_WRITE_LOCKS, () => placeRecoveryBatch(
+    staged, active, observed, controller.signal, () => {}, items => { committed = items; },
+    (task, detail) => { if (detail.phaseStart) phases.push(task); }));
+  assert.equal(open, 0);
+  assert.equal(earlyChecks, 0);
+  assert.ok(verified > 1 && verified < 33);
+  assert.ok(peakChecking > 1 && peakChecking <= 16);
+  assert.deepEqual(phases, ["素材を書き込み中", "保存結果を確認しています"]);
+  assert.ok(committed.length > 0 && committed.length < staged.length);
+  assert.equal(committed.length, verified - 2);
+  assert.equal(env.files.has("assets/images/parallel/verify-0.png"), false);
+  assert.equal(env.files.has("assets/images/parallel/verify-extra.png"), false);
+  assert.deepEqual(await pendingRecoveryImports(), []);
 });
 
 test("multi-path import preserves matching bytes while verifying every destination", async t => {
