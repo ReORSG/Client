@@ -162,6 +162,16 @@ export function installSettingsPanel({assetSettings, openSettings, recovery, red
   return {
     loadAudio,
     discardAudioDraft() { audioSettings?.discardDraft(); },
+    discardUnconfirmed() {
+      audioSettings?.discardDraft();
+      cacheClearUI?.discardUnconfirmed();
+      if (!assetSettings.open) return;
+      const {runtime, questStartSettings} = readState();
+      const title = runtime?.active?.scene === "title";
+      if (!storySettings.busy) void storySettings.load(title);
+      if (!savingRank) void loadSaleLockRank(title);
+      if (questStartSettings?.panel.open && !questStartSettings.busy) void questStartSettings.load();
+    },
     get busy() { return storySettings.busy || savingRank || audioSettings?.busy || readState().questStartSettings?.busy || cacheClearUI?.busy; },
   };
 }

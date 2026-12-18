@@ -681,7 +681,11 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   if (initialResources) gameAssets.permitInitialOwnershipAfterTitle(initialResources);
   runtime.server = new ServerRuntime(wasm, config);
   activeRuntime = runtime;
-  localControllers.start();
+  localControllers.start(() => {
+    partyView.discardUnconfirmed();
+    settingsPanel.discardUnconfirmed();
+    assetImportDialog?.discardUnconfirmed();
+  });
   pendingDispose=null;
   document.querySelector("#startup").hidden = true;
   if (initialResources) {

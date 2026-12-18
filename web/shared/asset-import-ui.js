@@ -257,6 +257,9 @@ export function installAssetImportUI(root, {importSelection, onBusy = () => {}, 
     get busy() { return busy; },
     get blocked() { return blocked; },
     cancel() { if (busy && !controller.signal.aborted) cancel.onclick(); },
+    discardUnconfirmed() {
+      if (busy && save.onclick && !controller.signal.aborted) cancel.onclick();
+    },
     invalidate() { unavailable = true; updateControls(); },
     reset() {
       if (busy || blocked) return;

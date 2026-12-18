@@ -2533,18 +2533,20 @@ test("page visibility and WebGL availability gate Quest input and progression", 
   }
   const events = [];
   const questVisibility = [];
+  let discarded = 0;
   const renderer = {canvas:new EventTarget(), lost:false};
   const runtime = {
     gameAssets:{setQuestForeground(value) { questVisibility.push(value); }}, questPresentation:{setForeground() {}},
     questVoice:{setForeground() {}}, cancelQuestInput:() => events.push("cancel input"),
   };
   const dispose = installQuestForeground(runtime,{async setForeground(value) { events.push(value); }},
-    {showError:() => assert.fail("Visibility change should succeed"), renderer});
+    {showError:() => assert.fail("Visibility change should succeed"), renderer, discardUnconfirmed:() => discarded++});
   t.after(dispose);
   await Promise.resolve();
   globals.document.hidden = true;
   globals.document.dispatchEvent(new Event("visibilitychange"));
   assert.deepEqual(events,[true,"cancel input",false]);
+  assert.equal(discarded,0);
   globals.document.hidden = false;
   globals.document.dispatchEvent(new Event("visibilitychange"));
   renderer.lost = true;
@@ -2554,6 +2556,7 @@ test("page visibility and WebGL availability gate Quest input and progression", 
   renderer.lost = false;
   renderer.canvas.dispatchEvent(new Event("webglcontextrestored"));
   assert.deepEqual(questVisibility,[true,false,true,false,true]);
+  assert.equal(discarded,1);
 });
 
 test("a button activates without pointer capture or a working audio device", () => {

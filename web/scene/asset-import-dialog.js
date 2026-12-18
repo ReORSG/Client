@@ -151,6 +151,7 @@ export function installSceneAssetImport({readState, canOpen, beforeSettings, ret
   return {
     get busy() { return ui.busy || opening; },
     get open() { return dialog.open; },
+    discardUnconfirmed() { ui.discardUnconfirmed(); },
     offer(path) {
       const {runtime, view} = readState();
       missing = path === undefined || !available(runtime) || !view?.current ? null : {runtime, scene:view.current, path};

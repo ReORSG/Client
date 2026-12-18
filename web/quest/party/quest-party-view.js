@@ -106,6 +106,17 @@ export class QuestPartyView {
 
   get editing() { return this.#edit !== null; }
 
+  discardUnconfirmed() {
+    if (this.picker.open) this.picker.close();
+    const edit = this.#edit;
+    if (!edit?.collection || edit.saving) return;
+    edit.draft = {...edit.draft, party_name:edit.original.party_name};
+    edit.dirty = edit.equipmentEdits.size > 0 || draftIdentity(edit.draft) !== draftIdentity(edit.original);
+    this.discard.hidden = !edit.dirty;
+    if (edit.conflict) this.name.value = edit.original.party_name;
+    else this.#renderRows();
+  }
+
   requestClose() {
     if (this.#edit?.saving) return fail("編成を保存中です。");
     if (this.#edit?.dirty) {

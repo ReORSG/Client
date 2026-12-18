@@ -29,6 +29,11 @@ export class LocalDeletionUI {
     this.dialog.addEventListener("close",()=>{if(this.changed)this.onComplete();});
   }
   setScene(name){this.button.hidden=name!=="title";if(name!=="title"&&this.dialog.open)this.dialog.close();}
+  discardUnconfirmed() {
+    if(!this.dialog.open||this.changed)return;
+    if(this.busy)this.discardPending=true;
+    else this.dialog.close();
+  }
   action(label,handler) {const button=element("button",label);button.type="button";button.onclick=()=>this.run(handler);this.dialog.append(button);return button;}
   async run(handler) {
     if(this.busy)return;this.busy=true;
@@ -37,7 +42,11 @@ export class LocalDeletionUI {
       const result=await boundary(handler);
       if(!result.ok)this.status.textContent=operationError(result);
     }
-    finally{this.busy=false;this.dialog.querySelectorAll("button,input").forEach(node=>node.disabled=false);}
+    finally{
+      this.busy=false;this.dialog.querySelectorAll("button,input").forEach(node=>node.disabled=false);
+      if(this.discardPending&&!this.changed&&this.dialog.open)this.dialog.close();
+      this.discardPending=false;
+    }
   }
   page(title) {
     this.dialog.replaceChildren(element("h2",title));

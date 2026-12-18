@@ -109,8 +109,12 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
   };
   return {
     deletionUI,
-    start() {
-      disposeForeground = installQuestForeground(runtime, audio, {showError, renderer:view.renderer, verifyCurrent:verifyForeground});
+    start(discardUnconfirmed) {
+      disposeForeground = installQuestForeground(runtime, audio, {showError, renderer:view.renderer, verifyCurrent:verifyForeground,
+        discardUnconfirmed:() => {
+          deletionUI.discardUnconfirmed();
+          discardUnconfirmed?.();
+        }});
       frame = requestAnimationFrame(tick);
     },
   };

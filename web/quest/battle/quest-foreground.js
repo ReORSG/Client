@@ -1,10 +1,16 @@
-export function installQuestForeground(runtime, audio, {showError, renderer, verifyCurrent}) {
+export function installQuestForeground(runtime, audio, {showError, renderer, verifyCurrent, discardUnconfirmed}) {
   const lifecycle = new AbortController();
   let foregroundSerial = 0;
   let pagePresent = true;
+  let wasBackground = document.hidden;
 
   async function foreground(visible) {
     const serial = ++foregroundSerial;
+    if (!visible) wasBackground = true;
+    else if (wasBackground) {
+      wasBackground = false;
+      discardUnconfirmed?.();
+    }
     if (visible && verifyCurrent) {
       runtime.gameAssets.setQuestForeground(false);
       runtime.questPresentation.setForeground(false);
