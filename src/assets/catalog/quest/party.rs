@@ -322,7 +322,7 @@ impl Catalog {
             .collect();
         choices["candidate_grid"] = json!({
             "columns": CANDIDATE_COLUMNS,
-            "scene": "edit_quest_formation",
+            "scene": "quest_edit_formation",
             "frame": "ui.window.unit_single",
             "remove": {"reference": "ui.button.select_remove_unit_single", "row": 0, "column": 0},
             "candidates": slots,

@@ -3418,7 +3418,27 @@ fn unresolved_skill_blocks_only_its_quest() {
             .unwrap()["candidate_grid"]
             .clone()
     };
+    let mut equipped = economy.clone();
+    equipped["owned_unit_settings_revision"] = json!(1);
+    equipped["owned_unit_settings"] = json!({});
+    for (id, slots) in [(1, [0, 0]), (2, [4, 0]), (3, [2, 1]), (4, [1, 0])] {
+        equipped["owned_unit_settings"][id.to_string()] = json!({"quest_arena_ability_ids":slots,"guild_battle_ability_ids":[0,0],"follower_owned_instance_ids":[0,0]});
+    }
+    let sorted = complete_catalog
+        .owned_list(&equipped, &json!({"sort":"ability","display":"ability"}))
+        .unwrap();
+    assert_eq!(
+        sorted
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["owned_instance_id"].as_u64().unwrap())
+            .collect::<Vec<_>>(),
+        vec![1, 4, 2, 3]
+    );
+    assert_eq!(sorted[0]["display_value"], "未装備 / 未装備");
     let candidates = grid(json!({"sort":"acquisition"}));
+    assert_eq!(candidates["scene"], "quest_edit_formation");
     assert_eq!(candidates["frame"], "ui.window.unit_single");
     let remove = json!({"reference":"ui.button.select_remove_unit_single","row":0,"column":0});
     assert_eq!(candidates["remove"], remove);

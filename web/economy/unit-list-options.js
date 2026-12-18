@@ -1,11 +1,11 @@
 const sorts = [
   ["party", "パーティ", false], ["acquisition", "入手時間", true], ["rarity", "レアリティ", true],
-  ["level", "Lv", true], ["ep", "EpLv", true], ["ability", "アビリティ", false],
+  ["level", "Lv", true], ["ep", "EpLv", true], ["ability", "アビリティ", true],
   ["limit_break", "限界突破", true], ["bp", "BP", true], ["hp", "HP", true],
   ["attack", "攻撃", true], ["defense", "防御", true], ["speed", "速度", true],
   ["name", "名前", true], ["follower", "従者", false], ["total", "総合", false],
 ];
-const displays = ["name", "ep", "limit_break", "level", "hp", "attack", "defense", "speed", "bp"]
+const displays = ["name", "ep", "limit_break", "level", "hp", "attack", "defense", "speed", "bp", "ability"]
   .map(key => sorts.find(([item]) => item === key));
 
 export function installUnitListOptions(panel, apply) {

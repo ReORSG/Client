@@ -3288,13 +3288,13 @@ test("Gacha activates only exact buttons within the active Gacha Scene", async (
   });
   runtime.registerOfflineSceneActions({});
   const saveParty = actions.get("save_quest_party");
-  assert.equal(saveParty.scene,"edit_quest_formation");
+  assert.equal(saveParty.scene,"quest_edit_formation");
   assert.equal(actions.has("open_quest_party"),false);
   assert.equal(actions.has("open_quest_select"),false);
   assert.equal(actions.has("return_home"),false);
   runtime.active = {scene:"quest_select"};
   assert.equal((await saveParty.execute({})).ok,false);
-  runtime.active = {scene:"edit_quest_formation"};
+  runtime.active = {scene:"quest_edit_formation"};
   assert.equal((await saveParty.execute({})).ok,true);
   assert.equal(actions.has("normal_gacha"),false);
   const draws = [];

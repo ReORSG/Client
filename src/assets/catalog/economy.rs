@@ -33,6 +33,38 @@ impl Catalog {
         let Some(mode) = options["display"].as_str().filter(|mode| *mode != "name") else {
             return Ok(rows);
         };
+        if mode == "ability" {
+            let settings = state
+                .get("owned_unit_settings")
+                .map(|_| crate::quest::party_storage::owned_unit_settings(state))
+                .transpose()?;
+            for owned in rows.as_array_mut().unwrap() {
+                let unit = settings
+                    .as_ref()
+                    .and_then(|units| units.get(&owned["owned_instance_id"].as_u64()?));
+                owned["display_value"] = json!(unit.map(|setting| {
+                    setting
+                        .quest_arena_ability_ids
+                        .iter()
+                        .map(|&id| {
+                            if id == 0 {
+                                return "未装備".to_owned();
+                            }
+                            self.candidate
+                                .as_ref()
+                                .and_then(|sources| sources.abilities.get(&id))
+                                .filter(|ability| !ability.name.trim().is_empty())
+                                .map_or_else(
+                                    || format!("Ability #{id}"),
+                                    |ability| ability.name.clone(),
+                                )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" / ")
+                }));
+            }
+            return Ok(rows);
+        }
         for owned in rows.as_array_mut().unwrap() {
             let id = owned["character_id"].as_u64().unwrap() as u32;
             let master = self
@@ -74,6 +106,7 @@ impl Catalog {
                     | "level"
                     | "limit_break"
                     | "ep"
+                    | "ability"
                     | "rarity"
                     | "bp"
                     | "hp"
@@ -86,6 +119,9 @@ impl Catalog {
             return Err("この並び順に必要な情報を確認できません。".into());
         }
         let masters = self.candidate.as_ref().map(|source| &source.characters);
+        let settings = (key == Some("ability") && state.get("owned_unit_settings").is_some())
+            .then(|| crate::quest::party_storage::owned_unit_settings(state))
+            .transpose()?;
         let mut rows = Vec::new();
         for owned in inventory.as_array().unwrap() {
             if owned["owned_instance_id"] == 0 {
@@ -120,8 +156,22 @@ impl Catalog {
                 Some("defense") => master.map(|entry| u64::from(entry.defense)),
                 Some("speed") => master.map(|entry| u64::from(entry.speed)),
                 _ => None,
+            }
+            .map(|value| (value, 0_u64));
+            let instance = owned["owned_instance_id"].as_u64().unwrap();
+            let sort = if key == Some("ability") {
+                settings
+                    .as_ref()
+                    .and_then(|units| units.get(&instance))
+                    .map(|setting| {
+                        let slots = setting.quest_arena_ability_ids;
+                        let equipped = slots.iter().filter(|&&id| id != 0).count() as u64;
+                        (equipped, u64::from(slots[0]))
+                    })
+            } else {
+                sort
             };
-            rows.push((sort, owned["owned_instance_id"].as_u64().unwrap(), owned));
+            rows.push((sort, instance, owned));
         }
         if key.is_some() {
             let descending = options["descending"] == true;
