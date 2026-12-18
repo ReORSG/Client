@@ -4,7 +4,7 @@ use crate::serialization::value::Outcome;
 use crate::ui::scene::Scene;
 use scene_logic::{
     asset::{AssetPath, PathUse},
-    document::{DocumentLayoutError, SceneDocument, ScrollGroupError, button_appearance},
+    document::{AudioBindings, DocumentLayoutError, SceneDocument, ScrollGroupError},
     edit::{AssetRef, Kind},
     layout::{LayoutError, Node, SceneLayout},
     loading::{Binding, Dependency, Plan, Priority, Role, Stage},
@@ -515,6 +515,7 @@ impl View {
             .collect();
         let mut state = Self {
             scene_name: document.scene.clone(),
+            document: Some(document.clone()),
             order: layout
                 .draw_order()
                 .map(|reference| reference.as_str().to_owned())
@@ -528,16 +529,9 @@ impl View {
             state.register(reference, node, layers.get(reference).copied())?;
         }
         state.groups(document)?;
-        state.validate_events(&document.assets.se)?;
-        state.effects = state
-            .models
-            .keys()
-            .filter_map(|reference| {
-                state
-                    .effect_reference(reference)
-                    .map(|effect| (reference.clone(), effect.as_str().to_owned()))
-            })
-            .collect();
+        let audio =
+            AudioBindings::from_layout(layout).map_err(|_| "Invalid Scene audio registration")?;
+        state.effects = state.validate_events(&audio)?;
         if let Some((reference, node)) = layout
             .nodes
             .iter()
@@ -545,6 +539,9 @@ impl View {
         {
             state.register(reference, node, None)?;
         }
+        state.visible = state.with_visibility_graph(|graph, on, overrides| {
+            Ok(state.visibility_value(&graph.visibility(on, overrides)))
+        })?;
         Ok(state)
     }
 
@@ -619,15 +616,19 @@ pub(super) fn scheduled_files(
 }
 
 fn critical_sources(kind: Kind, data: &Value) -> Result<Vec<&Value>, &'static str> {
-    if kind == Kind::Button {
-        button_appearance(data, PathUse::Runtime).map_err(|_| "Invalid Scene button appearance")?;
-    }
     let kind = match kind {
         Kind::Button => "button",
         Kind::Toggle => "toggle button",
         _ => return Ok(vec![data]),
     };
-    Ok(scene_geometry::image_state_sources(kind, data)?
+    Ok(scene_geometry::image_state_sources(kind, data)
+        .map_err(|error| {
+            if kind == "button" {
+                "Invalid Scene button appearance"
+            } else {
+                error
+            }
+        })?
         .into_iter()
         .flat_map(|(_, parts)| parts)
         .collect())

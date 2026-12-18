@@ -2,9 +2,8 @@ use super::View;
 use crate::presentation::animation::read_matrix;
 use crate::serialization::value::{Outcome, number};
 use scene_logic::animation::{AnimationClock, HiddenPlayback};
-use scene_logic::document::resolve_attached_effect;
 use scene_logic::drawing::{Placement, Rect};
-use scene_logic::edit::{AssetRef, Kind};
+use scene_logic::edit::AssetRef;
 use scene_logic::{button::ButtonVisual, geometry::Affine};
 use serde_json::{Value, json};
 
@@ -20,11 +19,9 @@ fn button_visual(model: &Value, pressed: bool) -> ButtonVisual {
 
 impl View {
     pub(super) fn effect_reference(&self, reference: &str) -> Option<AssetRef> {
-        let model = self.models.get(reference)?;
-        // Scene preparation has already checked the registration against the sound catalogue.
-        resolve_attached_effect(&model["data"], |name| AssetRef::new(Kind::Se, name))
-            .ok()
-            .flatten()
+        self.effects
+            .get(reference)
+            .and_then(|effect| AssetRef::parse(effect))
     }
 
     pub(super) fn sprite(&self, reference: &str, pressed: &Value) -> Outcome {

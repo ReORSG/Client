@@ -614,8 +614,8 @@ test("cancelled battle Scene preparation releases decoded button images without 
   const bitmap = {close() { released.push("closed"); }};
   const state = {signal:controller.signal, ready:new Set()};
   const model = {kind:"button", ref:"ui.button.begin", data:{state:{
-    idle:{file:"./assets/ui/idle.png", uv:{}},
-    "on push":{file:"./assets/ui/push.png", uv:{}},
+    idle:{file:"./assets/ui/idle.png", uv:{u0:0,v0:0,u1:1,v1:1}},
+    "on push":{file:"./assets/ui/push.png", uv:{u0:0,v0:0,u1:1,v1:1}},
   }}};
   await loadSceneModel({
     renderer:{release:resource => released.push(resource), prepareImages:() => assert.fail("Cancelled bitmap uploaded")},
@@ -639,8 +639,8 @@ test("independent button reads start together and release an image arriving afte
   const bitmap = {width:16,height:16,close(){ released.push("closed"); }};
   const state = {ready:new Set()};
   const model = {kind:"button", ref:"ui.button.begin", data:{state:{
-    idle:{file:"./assets/ui/idle.png", uv:{}},
-    "on push":{file:"./assets/ui/push.png", uv:{}},
+    idle:{file:"./assets/ui/idle.png", uv:{u0:0,v0:0,u1:1,v1:1}},
+    "on push":{file:"./assets/ui/push.png", uv:{u0:0,v0:0,u1:1,v1:1}},
   }}};
   const load = loadSceneModel({renderer:{release:image => released.push(image),
     prepareImages:() => assert.fail("Failed button uploaded")}}, state, model, {
@@ -3412,8 +3412,9 @@ test("Scene audio uses explicit BGM selection and invalidates old effects after 
   let finishOld;
   const old = new Promise(resolve => { finishOld = resolve; });
   const assets = {audio: ({file}) => {
-    reads.push(file);
-    return file === "old" ? old : Promise.resolve({hash:file});
+    const name = file.split("/").at(-1).replace(/\.hca$/, "");
+    reads.push(name);
+    return name === "old" ? old : Promise.resolve({hash:name});
   }};
   const audio = {
     transition: hash => calls.push(["commit", hash]),
@@ -3435,7 +3436,7 @@ test("Scene audio uses explicit BGM selection and invalidates old effects after 
   const errors = [];
   const view = new SceneView(renderer, assets, {audio, onError:error => errors.push(error)});
   const scene = {version:2, scene:"title", assets:{ui:{image:{},button:{},"toggle button":{},window:{}},animation:{},background:{},se:{},
-    bgm:{old:{file:"old"},new:{file:"new"}}}, asset_order:[],critical:[],prefetch:[]};
+    bgm:{old:{file:"./assets/audio/old.hca"},new:{file:"./assets/audio/new.hca"}}}, asset_order:[],critical:[],prefetch:[]};
   const initialDraws = [];
   renderer.setNodes = nodes => initialDraws.push(nodes);
   const animation = {ref:"animation.entry", pending:true, data:{se:"entry"},
@@ -3476,7 +3477,7 @@ test("Scene audio uses explicit BGM selection and invalidates old effects after 
   finishOld({hash:"old"});
   assert.equal((await older).ok, false);
   assert.equal((await view.switchBgm("unknown")).ok, false);
-  const withPrefetch = {...scene, assets:{...scene.assets, se:{warm:{file:"warm"}}}, prefetch:["se.warm"]};
+  const withPrefetch = {...scene, assets:{...scene.assets, se:{warm:{file:"./assets/audio/warm.hca"}}}, prefetch:["se.warm"]};
   const beforeExplicit = reads.length;
   const explicit = await view.prepare(withPrefetch, {}, {bgm:"old"});
   assert.equal(explicit.ok, true, explicit.error);
@@ -3510,7 +3511,7 @@ test("Scene audio uses explicit BGM selection and invalidates old effects after 
   assert.match(optional.value.bgmError.message,/initial PCM unavailable/);
   await view.dispose(optional.value);
 
-  const sceneWithEffect = {...scene, assets:{...scene.assets, se:{tap:{file:"tap"}}}};
+  const sceneWithEffect = {...scene, assets:{...scene.assets, se:{tap:{file:"./assets/audio/tap.hca"}}}};
   const effectScene = await view.prepare(sceneWithEffect, {});
   assert.equal(view.commit(effectScene.value).ok, true);
   assert.equal(isInitialBgmCurrent(),false);
@@ -3657,7 +3658,7 @@ test("Scene drawing keeps animated parts between their neighboring sprite layers
   const image = name => ({name, width:16, height:16, close(){}});
   const parts = [image("part-a"), image("part-b")];
   const view = new SceneView(renderer, {
-    image: async ({file}) => image(file),
+    image: async ({file}) => image(file.split("/").at(-1).replace(/\.png$/, "")),
     animation: async () => ({
       images:parts,
       evaluate:() => ({finished:true, nodes:parts.map((image, index) => ({
@@ -3670,7 +3671,7 @@ test("Scene drawing keeps animated parts between their neighboring sprite layers
   const placement = {px:10, py:20, sx:2, sy:1, rotate:0};
   const references = ["ui.image.below", "animation.center", "ui.image.above"];
   const scene = {version:2,scene:"home",assets:{ui:{button:{},window:{},"toggle button":{},
-    image:{below:{...placement, file:"below"}, above:{...placement, file:"above"}}},
+    image:{below:{...placement, file:"./assets/ui/below.png"}, above:{...placement, file:"./assets/ui/above.png"}}},
     animation:{center:placement}, background:{}, bgm:{}, se:{}}, asset_order:references, critical:references,prefetch:[],
     scroll_groups:{list:{px:0, py:0, width:100, height:80, scroll_x:true, scroll_y:false,
       members:references}}};
@@ -3739,7 +3740,7 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   }};
   const view=new SceneView(renderer,assets);
   const toggle=defaults=>({px:0,py:0,sx:1,sy:1,rotate:0,default:defaults,group:"choice",
-    state:{on:{uv:{u0:0,v0:0,u1:1,v1:1}},off:{uv:{u0:0,v0:0,u1:1,v1:1}}}});
+    state:{on:{file:"./assets/ui/on.png",uv:{u0:0,v0:0,u1:1,v1:1}},off:{file:"./assets/ui/off.png",uv:{u0:0,v0:0,u1:1,v1:1}}}});
   const refs=["ui.toggle button.a","ui.toggle button.b"];
   const revealed = "ui.button.revealed";
   const sprite = {uv:{u0:0,v0:0,u1:1,v1:1}};

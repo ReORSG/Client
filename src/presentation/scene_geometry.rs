@@ -1,8 +1,12 @@
 use super::Outcome;
 use crate::serialization::value::number;
-use scene_logic::asset::PathUse;
-use scene_logic::document::{VisualError, WindowBinding, button_render_sources, placement};
+use scene_logic::asset::{ImageSource, PathUse};
+use scene_logic::document::{
+    VisualError, WindowBinding, button_appearance, button_render_sources, image_source, placement,
+    visual_sources,
+};
 use scene_logic::drawing::Rect;
+use scene_logic::edit::Kind;
 use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
 use scene_logic::uv::{TextureSize, UvRect};
 use scene_logic::window::{Fill, OutputLimits, SCALE_RANGE, SliceMode, Window};
@@ -44,6 +48,7 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
         }
         "imageGeometry" => image(a, &args[1]),
         "buttonGeometry" => super::button_geometry::compose(a, &args[1], &args[2]),
+        "sceneButtonGeometry" => super::button_geometry::compose_authored(a, &args[1], &args[2]),
         "imageStateSources" => Ok(json!(image_state_sources(
             a.as_str().ok_or("Invalid Scene image kind")?,
             &args[1],
@@ -59,31 +64,35 @@ pub(crate) fn image_state_sources<'a>(
     kind: &str,
     data: &'a Value,
 ) -> Result<Vec<(&'static str, Vec<&'a Value>)>, &'static str> {
-    let repeated = kind == "button" && data.get("repeat_width").is_some();
     let (states, sources) = match kind {
-        "button" => (
-            ["idle", "on push"],
-            button_render_sources(data).map_err(|_| "expected idle and on push states")?,
-        ),
-        "toggle button" => (
-            ["off", "on"],
-            ["off", "on"].map(|state| [data["state"].get(state), None, None]),
-        ),
+        "button" => {
+            button_appearance(data, PathUse::Runtime).map_err(|error| match error {
+                VisualError::Field("state") => "expected idle and on push states",
+                VisualError::Field("uv") => "Missing Scene image state",
+                _ => "Invalid Scene button appearance",
+            })?;
+            (
+                ["idle", "on push"],
+                button_render_sources(data).map_err(|_| "expected idle and on push states")?,
+            )
+        }
+        "toggle button" => {
+            visual_sources(Kind::Toggle, data, PathUse::Runtime).map_err(|error| match error {
+                VisualError::Field("state" | "uv") => "Missing Scene image state",
+                _ => "Invalid Scene toggle appearance",
+            })?;
+            (
+                ["off", "on"],
+                ["off", "on"].map(|state| [data["state"].get(state), None, None]),
+            )
+        }
         _ => return Ok(vec![("normal", vec![data])]),
     };
-    states
+    Ok(states
         .into_iter()
         .zip(sources)
-        .map(|(state, parts)| {
-            let image = parts[0]
-                .filter(|image| !image.is_null())
-                .ok_or("Missing Scene image state")?;
-            if !repeated && image["source"].is_null() && image["uv"].is_null() {
-                return Err("Missing Scene image state");
-            }
-            Ok((state, parts.into_iter().flatten().collect()))
-        })
-        .collect()
+        .map(|(state, parts)| (state, parts.into_iter().flatten().collect()))
+        .collect())
 }
 
 pub(crate) fn transform(data: &Value, scale_in_geometry: bool) -> Outcome {
@@ -136,7 +145,16 @@ fn uv_rect(uv: Option<&Value>) -> Result<UvRect, &'static str> {
 }
 
 fn image(image: &Value, data: &Value) -> Outcome {
-    let uv = uv_rect(data.get("uv").filter(|uv| !uv.is_null()))?;
+    let uv = if data.get("file").is_some() || data.get("source").is_some() {
+        match image_source(data, PathUse::Runtime, false)
+            .map_err(|_| "scene_definition_error: invalid image source")?
+        {
+            ImageSource::File { uv, .. } => uv.unwrap_or(UvRect::FULL),
+            ImageSource::PlistSprite { .. } => UvRect::FULL,
+        }
+    } else {
+        uv_rect(data.get("uv").filter(|uv| !uv.is_null()))?
+    };
     let invalid_size = "scene_definition_error: invalid image size";
     let width = pixel_dimension(&image["width"]).map_err(|_| invalid_size)?;
     let height = pixel_dimension(&image["height"]).map_err(|_| invalid_size)?;
@@ -237,21 +255,23 @@ fn read_window(data: &Value) -> Result<(Window, UvRect), &'static str> {
 }
 
 fn window(image: &Value, data: &Value) -> Outcome {
-    let (window, uv) = if data.get("file").is_some() {
-        let binding = window_binding(data)?;
-        (binding.window, binding.uv)
-    } else {
-        // Geometry-only requests can supply already-resolved texture dimensions.
-        read_window(data)?
-    };
     let texture = TextureSize::new(
         pixel_dimension(&image["width"])?,
         pixel_dimension(&image["height"])?,
     )
     .ok_or(INVALID_SLICE)?;
-    let geometry = window
-        .geometry(texture, uv, WINDOW_LIMITS)
-        .map_err(|_| INVALID_SLICE)?;
+    let (geometry, fill) = if data.get("file").is_some() {
+        let binding = window_binding(data)?;
+        (
+            binding.geometry(texture, WINDOW_LIMITS),
+            binding.window.fill,
+        )
+    } else {
+        // Geometry-only requests can supply already-resolved texture dimensions.
+        let (window, uv) = read_window(data)?;
+        (window.geometry(texture, uv, WINDOW_LIMITS), window.fill)
+    };
+    let geometry = geometry.map_err(|_| INVALID_SLICE)?;
     let [width, height] = geometry.size.map(f64::from);
     let patches: Vec<_> = geometry
         .patches
@@ -262,7 +282,7 @@ fn window(image: &Value, data: &Value) -> Outcome {
             let [u0, v0, u1, v1] = patch.uv.edges();
             let [repeat_x, repeat_y] = patch.repetitions;
             json!({"x":x,"y":y,"width":width,"height":height,"u0":u0,"v0":v0,"u1":u1,"v1":v1,
-            "repeatX":repeat_x,"repeatY":repeat_y,"tiled":window.fill == Fill::Repeat})
+            "repeatX":repeat_x,"repeatY":repeat_y,"tiled":fill == Fill::Repeat})
         })
         .collect();
     Ok(json!({"width":width,"height":height,"patches":patches}))

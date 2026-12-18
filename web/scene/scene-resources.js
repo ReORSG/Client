@@ -50,7 +50,7 @@ export async function loadSceneModel(view, state, model, assets, schedule) {
           images.push(image);
           surfaces.push(image);
         }
-        sprites.set(key, spriteState(model, parts, surfaces));
+        sprites.set(key, spriteState(model, key, parts, surfaces));
       }
       view.renderer.prepareImages(images);
       for (const image of images) state.images.add(image);
@@ -86,13 +86,13 @@ export async function loadSceneModel(view, state, model, assets, schedule) {
   }
 }
 
-function spriteState(model, parts, surfaces) {
+function spriteState(model, key, parts, surfaces) {
   const [source] = parts;
   const [image] = surfaces;
   if (parts.length > 1) {
-    const {width,height,layers} = buttonGeometry(surfaces.map((surface, index) => ({
-      width:surface.width, height:surface.height, uv:parts[index].uv,
-    })), model.data.repeat_width, source.edge_layout);
+    const {width,height,layers} = buttonGeometry(surfaces.map(surface => ({
+      width:surface.width, height:surface.height,
+    })), model.data, key);
     return {geometry:{width,height}, surfaces, layers:layers.map(([index, patch]) => ({
       image:surfaces[index], geometry:{width,height, patches:[patch]},
     }))};

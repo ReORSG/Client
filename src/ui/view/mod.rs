@@ -4,10 +4,12 @@ mod prepare;
 
 use crate::serialization::value::{Outcome, number};
 use scene_logic::animation::AnimationClock;
+use scene_logic::document::SceneDocument;
 use scene_logic::scroll::ScrollViewport;
 use scene_logic::transition::Ticket;
+use scene_logic::visibility::{Graph, Visibility};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 struct SceneScrollGroup {
     data: Value,
@@ -17,6 +19,8 @@ struct SceneScrollGroup {
 #[derive(Default)]
 pub struct View {
     scene_name: String,
+    document: Option<SceneDocument>,
+    visible: Value,
     models: BTreeMap<String, Value>,
     effects: BTreeMap<String, String>,
     groups: BTreeMap<String, SceneScrollGroup>,
@@ -48,39 +52,54 @@ impl View {
         json!({"models":self.models.iter().collect::<Vec<_>>(),"groups":groups,"order":self.order,"overrides":self.overrides})
     }
     fn visibility(&self) -> Outcome {
-        super::visibility::evaluate_models(
-            &self
-                .models
-                .iter()
-                .map(|(name, model)| (name.as_str(), model))
-                .collect(),
-            self.groups.keys().map(String::as_str).collect(),
-            self.overrides
-                .iter()
-                .map(|(name, &open)| (name.as_str(), open))
-                .collect(),
-        )
+        Ok(if self.visible.is_null() {
+            json!({"visible":[],"groupVisibility":[]})
+        } else {
+            self.visible.clone()
+        })
+    }
+    fn visibility_value(&self, visibility: &Visibility<'_>) -> Value {
+        let nodes: Vec<_> = self
+            .models
+            .keys()
+            .map(|name| (name, visibility.nodes.contains(name.as_str())))
+            .collect();
+        json!({"visible":nodes,"groupVisibility":visibility.groups.iter().collect::<Vec<_>>()})
     }
     fn with_visibility_graph<T>(
         &self,
         operation: impl FnOnce(
-            &scene_logic::visibility::Graph<'_>,
+            &Graph<'_>,
+            &BTreeSet<&str>,
             &BTreeMap<&str, bool>,
         ) -> Result<T, &'static str>,
     ) -> Result<T, &'static str> {
-        super::visibility::with_graph(
-            &self
-                .models
-                .iter()
-                .map(|(name, model)| (name.as_str(), model))
-                .collect(),
-            self.groups.keys().map(String::as_str).collect(),
-            self.overrides
-                .iter()
-                .map(|(name, &open)| (name.as_str(), open))
-                .collect(),
-            operation,
-        )
+        let document = self.document.as_ref().ok_or("Invalid Scene document")?;
+        let layout = document
+            .layout()
+            .map_err(|_| "Invalid Scene asset layout")?;
+        let graph = document.visibility_graph(&layout).map_err(|error| {
+            use scene_logic::{document::DocumentVisibilityError, visibility::GraphError};
+            match error {
+                DocumentVisibilityError::Graph(GraphError::InvalidExclusiveGroup(_)) => {
+                    "Invalid exclusive toggle defaults"
+                }
+                _ => "Invalid Scene visibility graph",
+            }
+        })?;
+        // The authored graph is immutable. Toggle choices and group overrides belong to this visit.
+        let on = self
+            .models
+            .iter()
+            .filter(|(_, model)| model["on"] == true)
+            .map(|(name, _)| name.as_str())
+            .collect();
+        let overrides = self
+            .overrides
+            .iter()
+            .map(|(name, &open)| (name.as_str(), open))
+            .collect();
+        operation(&graph, &on, &overrides)
     }
     pub fn call(&mut self, method: &str, a: &Value) -> Outcome {
         let reference = a[0].as_str().unwrap_or_default();

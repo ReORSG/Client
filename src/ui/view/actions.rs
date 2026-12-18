@@ -3,7 +3,7 @@ use super::{
     prepare::{report_readiness, scheduled_files},
 };
 use crate::serialization::value::Outcome;
-use scene_logic::document::{EffectBindingError, resolve_attached_effect, scroll_commands};
+use scene_logic::document::{AudioBindings, EffectBindingError, scroll_commands};
 use scene_logic::loading::{Priority, Stage};
 use scene_logic::scroll::apply_group_commands;
 use scene_logic::visibility::Visibility;
@@ -13,26 +13,31 @@ use std::collections::{BTreeMap, BTreeSet};
 struct TogglePlan {
     output: Value,
     changes: Vec<(String, bool)>,
+    visibility: Value,
 }
 
 impl View {
     pub(super) fn validate_events(
         &self,
-        sound_effects: &BTreeMap<String, Value>,
-    ) -> Result<(), &'static str> {
+        audio: &AudioBindings<'_, '_>,
+    ) -> Result<BTreeMap<String, String>, &'static str> {
         let groups = self
             .groups
             .keys()
             .map(|name| (name.as_str(), false))
             .collect();
+        let mut effects = BTreeMap::new();
         for (reference, model) in &self.models {
             let mut shown = BTreeSet::new();
-            resolve_attached_effect(&model["data"], |name| sound_effects.get(name)).map_err(
-                |error| match error {
+            let effect = audio
+                .attached_effect(&model["data"])
+                .map_err(|error| match error {
                     EffectBindingError::InvalidName => "Invalid Scene SE",
                     EffectBindingError::UnknownName(_) => "Unknown Scene SE",
-                },
-            )?;
+                })?;
+            if let Some(effect) = effect {
+                effects.insert(reference.clone(), effect.reference.to_owned());
+            }
             if model["kind"] == "button" {
                 let commands =
                     scroll_commands(&model["data"]).map_err(|_| "Invalid button scroll event")?;
@@ -83,13 +88,13 @@ impl View {
                 }
             }
         }
-        self.visibility()?;
-        Ok(())
+        Ok(effects)
     }
     pub(super) fn events(&mut self, events: &Value) -> Result<(), &'static str> {
         let button = json!({"events": events});
-        let changes = self.scroll_event_changes(&button, None)?;
+        let (changes, visibility) = self.scroll_event_changes(&button, None)?;
         self.overrides.extend(changes);
+        self.visible = visibility;
         Ok(())
     }
 
@@ -99,8 +104,10 @@ impl View {
             .get(reference)
             .filter(|model| model["kind"] == "button")
             .ok_or("Unknown Scene button")?;
-        let changes = self.scroll_event_changes(&model["data"], model["group"].as_str())?;
+        let (changes, visibility) =
+            self.scroll_event_changes(&model["data"], model["group"].as_str())?;
         self.overrides.extend(changes);
+        self.visible = visibility;
         Ok(())
     }
 
@@ -108,20 +115,26 @@ impl View {
         &self,
         button: &Value,
         source_group: Option<&str>,
-    ) -> Result<BTreeMap<String, bool>, &'static str> {
+    ) -> Result<(BTreeMap<String, bool>, Value), &'static str> {
         let commands = scroll_commands(button).map_err(|_| "Invalid scroll event")?;
         if commands.is_empty() {
-            return Ok(BTreeMap::new());
+            return Ok((BTreeMap::new(), self.visible.clone()));
         }
-        self.with_visibility_graph(|graph, overrides| {
+        self.with_visibility_graph(|graph, current, overrides| {
             let mut pending = BTreeMap::new();
-            let visibility = graph.visibility(&graph.initial_on(), overrides);
+            let visibility = graph.visibility(current, overrides);
             apply_group_commands(&visibility.groups, &mut pending, source_group, &commands)
                 .map_err(|_| "Invalid scroll event")?;
-            Ok(pending
-                .into_iter()
-                .map(|(group, open)| (group.to_owned(), open))
-                .collect())
+            let mut next = overrides.clone();
+            next.extend(pending.iter().map(|(&group, &open)| (group, open)));
+            let visibility = self.visibility_value(&graph.visibility(current, &next));
+            Ok((
+                pending
+                    .into_iter()
+                    .map(|(group, open)| (group.to_owned(), open))
+                    .collect(),
+                visibility,
+            ))
         })
     }
 
@@ -135,11 +148,10 @@ impl View {
             .models
             .get_key_value(reference)
             .ok_or("Toggle unavailable")?;
-        self.with_visibility_graph(|graph, overrides| {
-            let current = graph.initial_on();
-            let before = graph.visibility(&current, overrides);
+        self.with_visibility_graph(|graph, current, overrides| {
+            let before = graph.visibility(current, overrides);
             let on = graph
-                .propose_toggle(reference, model["enabled"] != false, &current, &before)
+                .propose_toggle(reference, model["enabled"] != false, current, &before)
                 .map_err(|_| "Toggle unavailable")?;
             let after = graph.visibility(&on, overrides);
             let plan = self.toggle_plan_for(&before, &after, ready, scene)?;
@@ -154,6 +166,7 @@ impl View {
             Ok(TogglePlan {
                 output: plan,
                 changes,
+                visibility: self.visibility_value(&after),
             })
         })
     }
@@ -222,6 +235,7 @@ impl View {
         for (name, on) in plan.changes {
             self.models.get_mut(&name).expect("existing toggle")["on"] = json!(on);
         }
+        self.visible = plan.visibility;
         Ok(self.models[reference]["on"].clone())
     }
 }
