@@ -70,7 +70,7 @@ def publication_kind(path, classifications):
 
 def classify_repository_data(path, raw):
     if allowed_path("offline_item_csv", path):
-        if raw.decode("utf-8-sig").splitlines()[:1] == ["ID,Name,Description"]:
+        if raw.decode("utf-8-sig").splitlines()[:1] == ["ID,Name,IconFileName"]:
             return "offline_item_csv"
     return "repository_data"
 
