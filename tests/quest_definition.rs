@@ -125,10 +125,28 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         assert!(deletion::resume_with_economy(&control, &json!([]), state).is_ok());
         let control = deletion::progress(control, "settings/quest_party.json").unwrap();
         assert!(deletion::finish(control).is_ok());
-        let reset =
-            prepare_ownership_reset(&prepared.economy, "broken", &initial_sources, &ranks).unwrap();
+        let mut old_party = prepared.party_payload.clone();
+        old_party["revision"] = json!(7);
+        let reset = prepare_ownership_reset(
+            &prepared.economy,
+            &old_party.to_string(),
+            &initial_sources,
+            &ranks,
+        )
+        .unwrap();
         assert_eq!(reset.party_payload["revision"], 1);
         assert_eq!(reset.economy["owned_characters"][0]["owned_instance_id"], 4);
+        assert_eq!(
+            prepare_placement_reset(
+                &prepared.economy,
+                &old_party.to_string(),
+                &initial_sources,
+                &ranks
+            )
+            .unwrap()
+            .party_payload["revision"],
+            1
+        );
     }
     assert!(
         prepared

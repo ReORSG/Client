@@ -582,7 +582,7 @@ pub fn prepare_initial_quest_economy_after_reset(
 /// Prepares the two data sets for a single durable all-ownership reset.
 pub fn prepare_ownership_reset(
     economy: &Value,
-    placement_text: &str,
+    _placement_text: &str,
     sources: &Sources,
     ranks: &BTreeMap<u32, u8>,
 ) -> Result<InitialQuestEconomy, String> {
@@ -604,7 +604,6 @@ pub fn prepare_ownership_reset(
         .ok_or("Inventory revision exhausted")?;
     let settings_revision = incrementable_safe_u64(&economy[UNIT_SETTINGS_REVISION])
         .ok_or("Owned unit settings revision exhausted")?;
-    let next_revision = reset_party_revision(placement_text)?;
     let first_id = gacha_storage::owned_ids(economy, INITIAL_MEMBER_COUNT as u32)?;
     let mut replacement = storage::initial_state(sources)?;
     let inventory = replacement["owned_characters"]
@@ -629,7 +628,7 @@ pub fn prepare_ownership_reset(
     economy[UNIT_SETTINGS_REVISION] = json!(settings_revision + 1);
     economy["owned_sale_locks"] = json!({});
     economy["leader"] = leader;
-    let party_payload = initial_quest_parties(sources, &economy, next_revision)?;
+    let party_payload = initial_quest_parties(sources, &economy, INITIAL_PARTY_REVISION)?;
     Ok(InitialQuestEconomy {
         economy,
         party_payload,
@@ -638,7 +637,7 @@ pub fn prepare_ownership_reset(
 
 pub fn prepare_placement_reset(
     economy: &Value,
-    placement_text: &str,
+    _placement_text: &str,
     sources: &Sources,
     ranks: &BTreeMap<u32, u8>,
 ) -> Result<InitialQuestEconomy, String> {
@@ -653,7 +652,6 @@ pub fn prepare_placement_reset(
         .as_array()
         .ok_or("Invalid Quest inventory")?;
     initial_leader(sources, inventory, ranks)?;
-    let next_revision = reset_party_revision(placement_text)?;
     let characters = sources
         .characters
         .values()
@@ -661,19 +659,12 @@ pub fn prepare_placement_reset(
         .map(|character| character.id)
         .collect();
     let economy = remove_duplicate_initial_characters(economy, &characters)?;
-    let party_payload = initial_quest_parties(sources, &economy, next_revision)?;
+    // The confirmed deletion advances the deletion generation, invalidating old editor tokens.
+    let party_payload = initial_quest_parties(sources, &economy, INITIAL_PARTY_REVISION)?;
     Ok(InitialQuestEconomy {
         economy,
         party_payload,
     })
-}
-
-fn reset_party_revision(text: &str) -> Result<u64, &'static str> {
-    match SavedPlacementCollection::parse(text) {
-        Ok(placement) => Ok(revision(&json!(placement.revision))? + 1),
-        // An explicit deletion advances the deletion generation, invalidating old editors.
-        Err(_) => Ok(INITIAL_PARTY_REVISION),
-    }
 }
 
 pub(super) fn remove_duplicate_initial_characters(
