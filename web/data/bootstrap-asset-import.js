@@ -161,7 +161,10 @@ async function processSelection(sources, dictionaries, managed, assets, active, 
     else if (entry.status === "replacement") entry.status = "kept";
   }
   const progress = (done, total, detail) => onProgress(saveTask, done, total, detail);
-  await saveSelection(entries.filter(entry => entry.status === "matched"), active, destinations, assets, signal, progress);
+  const matched = entries.filter(entry => entry.status === "matched");
+  if (matched.every(entry => Number.isSafeInteger(entry.readOrder)))
+    matched.sort((left, right) => left.readOrder - right.readOrder);
+  await saveSelection(matched, active, destinations, assets, signal, progress);
   return entries;
 }
 
@@ -170,14 +173,22 @@ async function saveSelection(entries, active, destinations, assets, signal, onPr
   let pending = [];
   let pendingPaths = new Set();
   let done = 0;
+  let lastProgress = -Infinity;
   const changed = [];
-  const progress = () => onProgress(++done, entries.length);
+  const report = (detail, force = false) => {
+    const now = performance.now();
+    if (!force && now - lastProgress < 100) return;
+    lastProgress = now;
+    onProgress(done, entries.length, detail);
+  };
+  const progress = () => { done++; report(undefined, done === entries.length); };
+  report(undefined, true);
   const flush = async () => {
     if (!pending.length) return;
     await placeRecoveryBatch(pending, active, destinations, signal, progress, items => {
       changed.push(...items);
       for (const item of items) for (const entry of item.entries) written.add(entry.destination_path);
-    }, (task, detail) => onProgress(done, entries.length, {...detail, task}));
+    }, (task, detail) => report({...detail, task}, detail.recovering === true));
     pending = [];
     pendingPaths = new Set();
   };
@@ -197,6 +208,7 @@ async function saveSelection(entries, active, destinations, assets, signal, onPr
     }
     await flush();
     signal.throwIfAborted();
+    report(undefined, true);
   } finally {
     assets.invalidateImportedAssets(changed, active.dictionary.generation_id);
   }

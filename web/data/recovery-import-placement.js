@@ -1,10 +1,10 @@
 import {allocateLocalId} from "./storage/offline-store.js";
 import {trackDestinationWrites} from "./storage/asset-writer-state.js";
-import {backupPath, finishRecoveryImport, persistRecoveryImport,
+import {backupPath, finishRecoveryImport, parallelRecoveryItems, persistRecoveryImport,
   restoreImportItem, streamImportBlob, writeImportBytes} from "./storage/recovery-import-journal.js";
 
 async function prepareBackups(journal, batch, destinations, signal, onProgress) {
-  for (const [itemIndex, item] of journal.items.entries()) {
+  await parallelRecoveryItems(journal.items, async (item, itemIndex) => {
     for (const [entryIndex, entry] of item.entries.entries()) {
       signal.throwIfAborted();
       const old = await destinations.read(entry.destination_path);
@@ -15,10 +15,10 @@ async function prepareBackups(journal, batch, destinations, signal, onProgress) 
       await writeImportBytes(directory, name, old.size, use => streamImportBlob(snapshot, signal, use), signal,
         detail => onProgress("既存素材を保全中", detail));
     }
-  }
+  });
 }
 
-async function saveItem(journal, index, candidate, destinations, signal, onProgress) {
+async function saveItem(journal, index, candidate, destinations, signal, onProgress, stopForQuota) {
   const item = journal.items[index];
   try {
     for (const {destination_path:path} of item.entries) {
@@ -29,13 +29,16 @@ async function saveItem(journal, index, candidate, destinations, signal, onProgr
     }
     return {...item, saved:true};
   } catch (error) {
-    if (error.ioStopUnconfirmed) throw error;
+    if (error.ioStopUnconfirmed || error.reason === "writer_stop_unconfirmed") throw error;
+    if (error.name === "QuotaExceededError") {
+      candidate.storageFull = true;
+      stopForQuota();
+    }
     onProgress("未完了の保存を元に戻しています", {recovering:true});
     await restoreImportItem(journal, index, destinations);
     candidate.status = signal.aborted ? "unfinished" : "failed";
     candidate.reason = error.message;
     candidate.reasonCode = error.supportCode;
-    if (error.name === "QuotaExceededError") candidate.storageFull = true;
     return {...item, saved:false};
   }
 }
@@ -64,15 +67,12 @@ export async function placeRecoveryBatch(batch, active, destinations, signal, on
       await prepareBackups(planned, batch, destinations, signal, onProgress);
       await persistRecoveryImport(prepared, planned);
       writing = true;
-      const results = [];
-      for (const [index, candidate] of batch.entries()) {
-        if (signal.aborted || stopped) results.push({...prepared.items[index], saved:false});
-        else {
-          results.push(await saveItem(prepared, index, candidate, destinations, signal, onProgress));
-          stopped = candidate.storageFull === true;
-          onDone();
-        }
-      }
+      const results = prepared.items.map(item => ({...item, saved:false}));
+      await parallelRecoveryItems(batch, async (candidate, index) => {
+        results[index] = await saveItem(prepared, index, candidate, destinations, signal, onProgress,
+          () => { stopped = true; });
+        onDone();
+      }, () => signal.aborted || stopped);
       return results;
     });
   } catch (error) {

@@ -1,4 +1,4 @@
-import {assetPolicy, opfsDirectory} from "../../shared/io.js";
+import {assetPolicy, opfsDirectory, requireNormalClientStorage} from "../../shared/io.js";
 import {assetImportTransaction} from "./offline-store.js";
 import {verifyAssetWriterStopped, trackDestinationWrites} from "./asset-writer-state.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "../managed-assets/managed-asset-paths.js";
@@ -9,6 +9,34 @@ const validSize = size => Number.isSafeInteger(size) && size >= 0;
 const validHash = hash => typeof hash === "string" && /^(?:[0-9a-f]{64})?$/.test(hash);
 const backupName = (item, entry) => `${item}-${entry}`;
 const backupRoot = id => [...importScratch, `save-${id}`];
+const MAX_CONCURRENT_IMPORTS = 16;
+
+// All tasks are part of the Controller's current I/O ticket. Stop assigning
+// new work on failure, but join every started operation before draining it.
+export async function parallelRecoveryItems(items, work, stopped = () => false) {
+  let next = 0;
+  let failure;
+  const rememberFailure = error => {
+    const issue = error || new Error("素材処理が停止しました。");
+    if (!failure || issue.ioStopUnconfirmed || issue.reason === "writer_stop_unconfirmed") {
+      failure = issue.reason === "writer_stop_unconfirmed" && !issue.ioStopUnconfirmed
+        ? Object.assign(new Error(issue.message, {cause:issue}), {ioStopUnconfirmed:true}) : issue;
+    }
+  };
+  const run = async () => {
+    while (!failure && !stopped() && next < items.length) {
+      const index = next++;
+      try {
+        await work(items[index], index);
+      } catch (error) {
+        rememberFailure(error);
+      }
+    }
+  };
+  const settled = await Promise.allSettled(Array.from({length:Math.min(items.length, MAX_CONCURRENT_IMPORTS)}, run));
+  for (const result of settled) if (result.status === "rejected") rememberFailure(result.reason);
+  if (failure) throw failure;
+}
 
 export function checkedRecoveryImport(journal) {
   const {operation_id, build_id, generation, revision, phase, items} = journal;
@@ -61,21 +89,27 @@ export function persistRecoveryImport(journal, previous = null) {
 
 export function importDestinations() {
   const folders = new Map();
-  async function folder(parts, create) {
+  function folder(parts, create) {
     const key = parts.join("/");
-    if (folders.has(key)) {
-      const cached = await folders.get(key);
-      if (cached || !create) return cached;
-    }
-    const read = opfsDirectory(parts, create).catch(error => {
+    const cached = folders.get(key);
+    if (cached && (!create || cached.create)) return cached.promise;
+    const entry = {create};
+    entry.promise = (async () => {
+      const existing = cached && await cached.promise;
+      if (existing) return existing;
+      if (!parts.length) return opfsDirectory([], create);
+      const parent = await folder(parts.slice(0, -1), create);
+      return parent ? parent.getDirectoryHandle(parts.at(-1), {create}) : null;
+    })().catch(error => {
       if (!create && error.name === "NotFoundError") return null;
-      folders.delete(key);
+      if (folders.get(key) === entry) folders.delete(key);
       throw error;
     });
-    folders.set(key, read);
-    return read;
+    folders.set(key, entry);
+    return entry.promise;
   }
   const locate = async (path, create = false) => {
+    if (create) requireNormalClientStorage();
     const parts = path.slice(2).split("/");
     const name = parts.pop();
     return {directory:await folder(parts, create), name};
@@ -160,11 +194,13 @@ export async function restoreImportItem(journal, itemIndex, destinations) {
 
 export async function finishRecoveryImport(journal) {
   await verifyAssetWriterStopped();
-  try {
-    const root = await opfsDirectory(importScratch);
-    await root.removeEntry(backupRoot(journal.operation_id).at(-1), {recursive:true});
-  } catch (error) {
-    if (error.name !== "NotFoundError") throw error;
+  if (journal.items.some(item => item.entries.some(entry => entry.oldSize !== null))) {
+    try {
+      const root = await opfsDirectory(importScratch);
+      await root.removeEntry(backupRoot(journal.operation_id).at(-1), {recursive:true});
+    } catch (error) {
+      if (error.name !== "NotFoundError") throw error;
+    }
   }
   await assetImportTransaction(({batches}) => batches.delete(journal.operation_id), true);
 }

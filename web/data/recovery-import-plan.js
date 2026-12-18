@@ -1,6 +1,6 @@
 import {assetPolicy} from "../shared/io.js";
 import {assetHash} from "./storage/asset-blob.js";
-import {streamImportBlob} from "./storage/recovery-import-journal.js";
+import {parallelRecoveryItems, streamImportBlob} from "./storage/recovery-import-journal.js";
 import {dictionaryPlan, dictionaryPreflight} from "./legacy-import/asset-import-dictionaries.js";
 import {requireUserAssetDestinations} from "./legacy-import/asset-import-confirmation.js";
 import {MAX_BATCH_ITEMS} from "./legacy-import/asset-import-records.js";
@@ -34,7 +34,7 @@ export async function planRecoverySource(source, dictionaries, managed, signal) 
     throw new Error("名称表示用の保存先が不正です。");
   const paths = checked(assetPolicy("assetOperationDestinations", plan.paths.map(path => "./assets/" + path)));
   requireUserAssetDestinations(paths, managed);
-  return {name, label, size, hash, paths, status:"matched", open,
+  return {name, label, size, hash, paths, status:"matched", open, readOrder:source.readOrder,
     stream:source.stream ?? (async (signal, use) => streamImportBlob(await open(), signal, use)),
     previous:new Map(), writePaths:[]};
 }
@@ -119,30 +119,43 @@ export async function groupRecoveryDestinations(entries, signal, onProgress = ()
   return groups;
 }
 
+async function inspectDestination(path, candidates, old, signal) {
+  for (const group of candidates) {
+    const active = group.filter(entry => entry.status !== "failed");
+    if (!active.length) continue;
+    const candidate = active[0];
+    let identical = false;
+    try {
+      identical = old?.size === candidate.size && await sameBytes(await candidate.open(), old, candidate.size, signal);
+    } catch (error) {
+      if (signal.aborted || error.reason === "writer_stop_unconfirmed" || error.name === "QuotaExceededError") throw error;
+      for (const entry of active) Object.assign(entry,
+        {status:"failed", reason:error.message, reasonCode:error.supportCode});
+      continue;
+    }
+    for (const entry of active) {
+      if (!identical) entry.writePaths.push(path);
+      if (old) entry.previous.set(path, old);
+    }
+  }
+}
+
 export async function inspectRecoveryDestinations(groups, destinations, signal, onProgress = () => {}) {
   let inspected = 0;
-  for (const [path, candidates] of groups) {
-    signal.throwIfAborted();
-    onProgress("保存先の内容を確認中", inspected++, groups.size);
-    if (!candidates.length) continue;
-    const old = await destinations.read(path);
-    for (const group of candidates) {
-      const active = group.filter(entry => entry.status !== "failed");
-      if (!active.length) continue;
-      const candidate = active[0];
-      let identical = false;
-      try {
-        identical = old?.size === candidate.size && await sameBytes(await candidate.open(), old, candidate.size, signal);
-      } catch (error) {
-        if (signal.aborted || error.reason === "writer_stop_unconfirmed" || error.name === "QuotaExceededError") throw error;
-        for (const entry of active) Object.assign(entry,
-          {status:"failed", reason:error.message, reasonCode:error.supportCode});
-        continue;
-      }
-      for (const entry of active) {
-        if (!identical) entry.writePaths.push(path);
-        if (old) entry.previous.set(path, old);
-      }
+  const paths = [...groups];
+  for (let offset = 0; offset < paths.length; offset += MAX_BATCH_ITEMS) {
+    const batch = paths.slice(offset, offset + MAX_BATCH_ITEMS);
+    const existing = new Array(batch.length);
+    await parallelRecoveryItems(batch, async ([path, candidates], index) => {
+      signal.throwIfAborted();
+      if (candidates.length) existing[index] = await destinations.read(path);
+    });
+    // Opening a candidate may stage a ZIP payload under its own writer ticket.
+    // Keep those comparisons sequential while destination metadata reads overlap.
+    for (const [index, [path, candidates]] of batch.entries()) {
+      signal.throwIfAborted();
+      await inspectDestination(path, candidates, existing[index], signal);
+      onProgress("保存先の内容を確認中", ++inspected, groups.size);
     }
   }
   onProgress("保存先の内容を確認中", inspected, groups.size);
