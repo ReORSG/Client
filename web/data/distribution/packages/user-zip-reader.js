@@ -57,7 +57,7 @@ export function createZipReader(core) {
         recordEnd += metadata("descriptor", descriptor, entry, location.zip64);
       }
       entries.push({entry, dataOffset: location.data, recordEnd});
-      onFound(entries.length);
+      onFound(entries.length, directory.count);
     }
     if (offset !== directoryEnd) throw new Error("ZIP central directory size does not match its entries");
     const order = metadata("order", new Uint8Array(),

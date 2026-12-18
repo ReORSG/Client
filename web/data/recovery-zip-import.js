@@ -29,7 +29,7 @@ export async function verifyRecoveryCapacity(required) {
     throw new DOMException("素材を取り込むための空き容量を確保できません。", "QuotaExceededError");
 }
 
-async function inspectZip(archive, signal, activeHash) {
+async function inspectZip(archive, signal, activeHash, onProgress) {
   const workerUnavailable = cause => Object.assign(new Error("ZIP の検証に必要な処理を起動できませんでした。", {cause}),
     {supportCode:"ASSET_IMPORT_ZIP_WORKER_UNAVAILABLE"});
   signal.throwIfAborted();
@@ -47,6 +47,7 @@ async function inspectZip(archive, signal, activeHash) {
       signal.addEventListener("abort", cancel, {once:true});
       signal.throwIfAborted();
       worker.onmessage = ({data}) => {
+        if (data.type === "progress") onProgress("ZIP の構造を検証中", data.count, data.total);
         if (data.type === "complete") resolve(data.entries);
         if (data.type === "failed") reject(Object.assign(new Error(data.error),
           {supportCode:data.code ?? "ASSET_IMPORT_ZIP_INVALID"}));
@@ -65,8 +66,8 @@ async function inspectZip(archive, signal, activeHash) {
 }
 
 export async function withRecoveryZip(archive, {signal, onProgress, activeHash}, use) {
-  onProgress("ZIP の構造を検証中", 0, 1);
-  const locations = await inspectZip(archive, signal, activeHash);
+  onProgress("ZIP の構造を検証中", 0);
+  const locations = await inspectZip(archive, signal, activeHash, onProgress);
   signal.throwIfAborted();
   onProgress("ZIP の候補を列挙", locations.length, locations.length);
   const operation = await allocateLocalId("operation_id");

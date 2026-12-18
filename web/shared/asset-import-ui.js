@@ -81,9 +81,11 @@ export function renderAssetImportResults(root, entries, choices = null, onChoice
   draw();
 }
 
-function createImportProgress(status, signal) {
+function createImportProgress(status, signal, selection) {
   let timer, waiting = false, progressKey;
-  let progressText = "素材辞書を確認しています";
+  let progressText = selection.kind === "zip"
+    ? `ZIPを受け付けました：${selection.files[0].name}\n素材辞書を確認しています`
+    : "素材辞書を確認しています";
   let lastProgress = performance.now(), lastRendered = lastProgress;
   const stop = () => { if (timer !== undefined) clearInterval(timer); timer = undefined; };
   function show() {
@@ -177,12 +179,18 @@ export function installAssetImportUI(root, {importSelection, onBusy = () => {}, 
     zipPicker.textContent = addMore ? "不足分を追加（ZIP）" : "ZIPを選ぶ";
   }
   const render = () => renderAssetImportResults(root, entries);
+  function canSelect() {
+    if (busy || blocked || unavailable) return false;
+    if (canStart()) return true;
+    status.textContent = "現在は素材の取り込みを開始できません。画面の準備が完了してから選び直してください。";
+    return false;
+  }
   async function start(selection) {
-    if (busy || blocked || unavailable || !canStart()) return;
+    if (!canSelect()) return;
     busy = true;
     controller = new AbortController();
     const {signal} = controller;
-    const progress = createImportProgress(status, signal);
+    const progress = createImportProgress(status, signal, selection);
     let verifying = false;
     onBusy(true);
     updateControls();
@@ -232,10 +240,10 @@ export function installAssetImportUI(root, {importSelection, onBusy = () => {}, 
       onBusy(false);
     }
   }
-  picker.addEventListener("click", () => { if (canStart()) files.click(); });
-  zipPicker.addEventListener("click", () => { if (canStart()) zip.click(); });
+  picker.addEventListener("click", () => { if (canSelect()) files.click(); });
+  zipPicker.addEventListener("click", () => { if (canSelect()) zip.click(); });
   folderPicker.addEventListener("click", async () => {
-    if (selecting || !canStart()) return;
+    if (selecting || !canSelect()) return;
     if (directoryInput) { folder.click(); return; }
     let directory;
     selecting = true;
