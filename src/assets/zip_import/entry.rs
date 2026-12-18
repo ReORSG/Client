@@ -34,6 +34,16 @@ pub struct Entry {
     pub zip64_sizes: bool,
 }
 
+impl Entry {
+    pub(super) fn raw_name_len(&self) -> usize {
+        self.raw_name.len()
+    }
+
+    pub(super) fn has_descriptor(&self) -> bool {
+        self.flags & DATA_DESCRIPTOR != 0
+    }
+}
+
 pub fn central_record_size(bytes: &[u8]) -> Result<usize> {
     if u32_at(bytes, 0)? != CENTRAL_SIGNATURE {
         return Err("Invalid ZIP central entry signature");

@@ -5,12 +5,15 @@ use serde::Serialize;
 mod entry;
 #[path = "zip_import/inflate.rs"]
 mod inflate;
+#[path = "zip_import/inspection.rs"]
+mod inspection;
 pub use entry::{
-    CENTRAL_HEADER_SIZE, Entry, LOCAL_HEADER_SIZE, central_entry, central_record_size,
+    CENTRAL_HEADER_SIZE, Entry, LOCAL_HEADER_SIZE, Local, central_entry, central_record_size,
     descriptor_size, local_record_size, validate_local,
 };
 pub use entry::{package_central_entry, package_local_entry};
 pub use inflate::{CHUNK_SIZE, Inflate};
+pub use inspection::Inspection;
 
 const END_SIGNATURE: u32 = 0x0605_4b50;
 const ZIP64_END_SIGNATURE: u32 = 0x0606_4b50;
@@ -166,7 +169,7 @@ pub fn zip64_directory(bytes: &[u8], offset: u64, locator: u64) -> Result<Direct
     )
 }
 
-pub fn checked_order(entries: &[(String, u64, u64)], central: u64) -> Result<Vec<usize>> {
+pub fn checked_order(entries: &[(impl AsRef<str>, u64, u64)], central: u64) -> Result<Vec<usize>> {
     let mut ranges: Vec<_> = entries
         .iter()
         .map(|(_, start, end)| (*start, *end))
@@ -183,14 +186,16 @@ pub fn checked_order(entries: &[(String, u64, u64)], central: u64) -> Result<Vec
     order.sort_unstable_by(|&a, &b| {
         entries[a]
             .0
+            .as_ref()
             .trim_end_matches('/')
-            .cmp(entries[b].0.trim_end_matches('/'))
+            .cmp(entries[b].0.as_ref().trim_end_matches('/'))
     });
     if order.windows(2).any(|pair| {
-        entries[pair[0]].0.trim_end_matches('/') == entries[pair[1]].0.trim_end_matches('/')
+        entries[pair[0]].0.as_ref().trim_end_matches('/')
+            == entries[pair[1]].0.as_ref().trim_end_matches('/')
     }) {
         return Err("Duplicate ZIP entry path");
     }
-    order.sort_unstable_by(|&a, &b| entries[a].0.cmp(&entries[b].0));
+    order.sort_unstable_by(|&a, &b| entries[a].0.as_ref().cmp(entries[b].0.as_ref()));
     Ok(order)
 }

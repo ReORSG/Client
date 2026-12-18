@@ -22,9 +22,6 @@ pub fn zip_import_metadata(method: &str, bytes: &[u8], input: &str) -> String {
             "layout" => Ok(json!({
                 "endWindow": zip::END_WINDOW,
                 "zip64End": zip::ZIP64_END_SIZE,
-                "centralHeader": zip::CENTRAL_HEADER_SIZE,
-                "localHeader": zip::LOCAL_HEADER_SIZE,
-                "descriptorMax": 24,
                 "chunkSize": zip::CHUNK_SIZE,
             })),
             "end" => value(zip::archive_end(bytes, number(&args, 0)?)),
@@ -33,26 +30,6 @@ pub fn zip_import_metadata(method: &str, bytes: &[u8], input: &str) -> String {
                 number(&args, 0)?,
                 number(&args, 1)?,
             )),
-            "centralSize" => value(zip::central_record_size(bytes)),
-            "central" => value(zip::central_entry(bytes)),
-            "localSize" => value(zip::local_record_size(bytes)),
-            "local" => {
-                let entry = serde_json::from_value(args[0].clone()).map_err(|e| e.to_string())?;
-                value(zip::validate_local(&entry, bytes, number(&args, 1)?))
-            }
-            "descriptor" => {
-                let entry = serde_json::from_value(args[0].clone()).map_err(|e| e.to_string())?;
-                value(zip::descriptor_size(
-                    &entry,
-                    bytes,
-                    args[1].as_bool().ok_or("Invalid descriptor width")?,
-                ))
-            }
-            "order" => {
-                let entries: Vec<_> =
-                    serde_json::from_value(args[0].clone()).map_err(|e| e.to_string())?;
-                value(zip::checked_order(&entries, number(&args, 1)?))
-            }
             _ => Err("Unknown ZIP metadata request".into()),
         }
     })();
@@ -63,6 +40,44 @@ pub fn zip_import_metadata(method: &str, bytes: &[u8], input: &str) -> String {
     .to_string()
 }
 
+fn safe_size(value: f64) -> Result<u64, JsValue> {
+    if !value.is_finite()
+        || value.fract() != 0.0
+        || !(0.0..=MAX_SAFE_INTEGER as f64).contains(&value)
+    {
+        return Err(JsValue::from_str("Invalid ZIP size"));
+    }
+    Ok(value as u64)
+}
+
+#[wasm_bindgen]
+pub struct ZipInspection(zip::Inspection);
+
+#[wasm_bindgen]
+impl ZipInspection {
+    #[wasm_bindgen(constructor)]
+    pub fn new(offset: f64, size: f64, count: f64) -> Result<Self, JsValue> {
+        zip::Inspection::new(safe_size(offset)?, safe_size(size)?, safe_size(count)?)
+            .map(Self)
+            .map_err(JsValue::from_str)
+    }
+
+    pub fn next_read(&self) -> Result<String, JsValue> {
+        serde_json::to_string(&self.0.next_read().map_err(JsValue::from_str)?)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    pub fn push(&mut self, bytes: &[u8]) -> Result<f64, JsValue> {
+        self.0.push(bytes).map_err(JsValue::from_str)?;
+        Ok(self.0.completed() as f64)
+    }
+
+    pub fn finish(&self) -> Result<String, JsValue> {
+        serde_json::to_string(&self.0.finish().map_err(JsValue::from_str)?)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+}
+
 #[wasm_bindgen]
 pub struct ZipImportDecoder(zip::Inflate);
 
@@ -70,18 +85,14 @@ pub struct ZipImportDecoder(zip::Inflate);
 impl ZipImportDecoder {
     #[wasm_bindgen(constructor)]
     pub fn new(method: u16, compressed: f64, uncompressed: f64, crc: u32) -> Result<Self, JsValue> {
-        let size = |value: f64| {
-            if !value.is_finite()
-                || value.fract() != 0.0
-                || !(0.0..=MAX_SAFE_INTEGER as f64).contains(&value)
-            {
-                return Err(JsValue::from_str("Invalid ZIP size"));
-            }
-            Ok(value as u64)
-        };
-        zip::Inflate::new(method, size(compressed)?, size(uncompressed)?, crc)
-            .map(Self)
-            .map_err(JsValue::from_str)
+        zip::Inflate::new(
+            method,
+            safe_size(compressed)?,
+            safe_size(uncompressed)?,
+            crc,
+        )
+        .map(Self)
+        .map_err(JsValue::from_str)
     }
     pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
         self.0.push(bytes).map_err(JsValue::from_str)
