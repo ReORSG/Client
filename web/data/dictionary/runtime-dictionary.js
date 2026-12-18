@@ -52,6 +52,7 @@ export async function readRuntimeDictionary(readFile, extension, {optional = fal
     const result = assetPolicy("runtimeDictionaryText", text, key);
     if (!result.ok) throw new Error(result.error);
     return {paths:new Set(result.value.paths), canonicalOverrides:result.value.canonicalOverrides,
+      uniqueImageNames:result.value.uniqueImageNames,
       effects:key === "exportjson" ? new Map(Object.entries(result.value.effects)) : null,
       audio:null};
   }

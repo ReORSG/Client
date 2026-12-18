@@ -173,9 +173,18 @@ pub(super) fn runtime_paths(data: &Value, extension: &str) -> Result<Value, &'st
         Ok(dictionary)
     } else {
         let paths = dictionary_paths(data, extension)?;
-        Ok(
-            json!({"paths":paths,"canonicalOverrides":runtime_path_overrides(paths.iter().copied())}),
-        )
+        let mut result = json!({"paths":paths,"canonicalOverrides":runtime_path_overrides(paths.iter().copied())});
+        if matches!(extension, "png" | "jpg") {
+            let mut names = BTreeMap::new();
+            for (name, entry) in data.as_object().ok_or("invalid_dictionary_object")? {
+                let candidates = entry_paths(entry)?;
+                if let [path] = candidates.as_slice() {
+                    names.insert(dictionary_name_key(name), *path);
+                }
+            }
+            result["uniqueImageNames"] = json!(names);
+        }
+        Ok(result)
     }
 }
 

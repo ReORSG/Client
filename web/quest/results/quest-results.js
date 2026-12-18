@@ -8,7 +8,7 @@ import {QuestRewardView} from "./quest-reward-view.js";
 
 export function mountQuestResultViews(runtime, {
   current, getHomeVisit, returnToQuestSelect, returnHome, restoreQuest, refreshGameData,
-  enterQuestScene, questSceneTransition, runAdmission,
+  enterQuestScene, questSceneTransition, runAdmission, itemIcon,
 }) {
   const rewardView = new QuestRewardView(document.querySelector("#offline-quest-reward"),
     id => runtime.gameAssets.offlineItemLabel(id), async () => {
@@ -17,7 +17,7 @@ export function mountQuestResultViews(runtime, {
         if (restored && current()) await refreshGameData();
       }
       return returnToQuestSelect();
-    }, () => runtime.gameAssets.characterChoices(), returnHome, clearReturnedStory);
+    }, () => runtime.gameAssets.characterChoices(), returnHome, clearReturnedStory, itemIcon);
   const defeatView = new QuestDefeatView(document.querySelector("#offline-quest-defeat"), returnToQuestSelect,
     () => window.confirm("撤退すると、このクエストの未受取報酬と再開データを失います。撤退しますか？"), returnHome);
   const isEnteringDefeatRetry = installQuestResults(runtime, {

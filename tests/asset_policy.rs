@@ -600,6 +600,15 @@ fn raw_dictionary_validation_rejects_duplicate_paths_before_resolution() {
         "two.png": {"path":"Art/work.png","paths":{}},
     });
     assert!(dispatch("dictionary", &json!([colliding_paths, "png"])).is_err());
+    let icons = json!({
+        "Icon.PNG":{"path":"relocated/other.png","paths":{}},
+        "ambiguous.png":{"path":"","paths":{("a".repeat(64)): ["one.png", "two.png"]}},
+    });
+    let resolved = dispatch("runtimeDictionaryText", &json!([icons.to_string(), "png"])).unwrap();
+    assert_eq!(
+        resolved["uniqueImageNames"],
+        json!({"icon.png":"relocated/other.png"})
+    );
     assert_eq!(
         dispatch("assetPathKey", &json!(["Art/WORK.PNG"])).unwrap(),
         "Art/work.png"

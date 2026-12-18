@@ -63,7 +63,7 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
             id.to_string(),
             OfflineItem {
                 name: String::new(),
-                description: String::new(),
+                icon_file_name: String::new(),
             },
         );
     }
@@ -287,7 +287,7 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         );
     }
     let path = "./assets/data/offline_items.csv";
-    let csv = "ID,Name,Description\n1,聖王石,\n2,ゴールド,\n3,騎士ポイント,\n4,騎士メダル,\n10, ,\n11,検証用アイテム,\n";
+    let csv = "ID,Name,IconFileName\n1,聖王石,\n2,ゴールド,\n3,騎士ポイント,\n4,騎士メダル,\n10, ,\n11,検証用アイテム,test_icon.png\n";
     catalog
         .validate(
             &json!({"schema_version":1,"files":[{
@@ -307,6 +307,24 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     assert_eq!(rows[5], json!({"item_id":10,"name":"Item #10","amount":0}));
     assert_eq!(rows[6]["name"], catalog.offline_item_label(11));
     assert_eq!(catalog.offline_item_label(11), "検証用アイテム");
+    assert_eq!(
+        catalog.offline_item_icon_filename(11).as_deref(),
+        Some("test_icon.png")
+    );
+    assert_eq!(catalog.offline_item_icon_filename(8), None);
+    assert_eq!(catalog.offline_item_icon_filename(10), None);
+    for invalid in ["../test_icon.png", "https://example.com/icon.png", "icon"] {
+        assert!(
+            reorsg_client::assets::offline_item_source::parse(&format!(
+                "ID,Name,IconFileName\n11,Example,{invalid}\n"
+            ))
+            .is_err()
+        );
+    }
+    assert!(
+        reorsg_client::assets::offline_item_source::parse("ID,Name,Description\n11,Example,\n")
+            .is_err()
+    );
     assert_eq!(catalog.offline_item_label(2), "ゴールド");
     let mut saved = balances.clone();
     saved["episode_pt_by_character_id"] = json!({"1009":8,"10":3});

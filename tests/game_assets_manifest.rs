@@ -105,7 +105,7 @@ fn permanent_gacha_failures_are_separate_from_quest_readiness() {
             });
     let rows = [
         ("./assets/data/character/character_master.csv", "character_csv", characters),
-        ("./assets/data/items.csv", "offline_item_csv", format!("ID,Name,Description\n1,{},\n",
+        ("./assets/data/items.csv", "offline_item_csv", format!("ID,Name,IconFileName\n1,{},\n",
             reorsg_client::assets::offline_item_source::known_name(1).unwrap())),
         ("./assets/data/skill/skill_master.csv", "skill_csv",
          "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,ENEMY_ONE_ATTACK,,1,0,0\n".into()),

@@ -332,6 +332,35 @@ export class SceneAssets {
     const path = index.get(name);
     return path ? this.image({file:"./assets/" + path}) : null;
   }
+  async imageByOriginalName(name) {
+    if (!name) return null;
+    const extension = extensionOf(name);
+    if (extension !== "png" && extension !== "jpg") return null;
+    await this.paths(extension, true);
+    const index = this.dictionaries.get(extension)?.uniqueImageNames;
+    if (!index || !Object.hasOwn(index, name.toLowerCase())) return null;
+    return this.image({file:"./assets/" + index[name.toLowerCase()]});
+  }
+  async prependItemIcon(element, name) {
+    let image;
+    try {
+      const generation = this.dictionaryGenerationId;
+      image = await this.imageByOriginalName(name);
+      if (!image || !element.isConnected || generation !== this.dictionaryGenerationId) return;
+      const canvas = element.ownerDocument.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      canvas.style.width = "2em";
+      canvas.style.height = "2em";
+      canvas.style.objectFit = "contain";
+      canvas.style.verticalAlign = "middle";
+      canvas.setAttribute("aria-hidden", "true");
+      canvas.getContext("2d").drawImage(image, 0, 0);
+      element.prepend(canvas);
+    } catch {
+      // Icons use the existing text-only fallback when the image is unavailable.
+    } finally { image?.close(); }
+  }
   async hasCanonicalAssetKey(key, extension) {
     const index = await this.#canonicalPathIndex(extension, false);
     if (key === null) throw new Error("Invalid asset path");

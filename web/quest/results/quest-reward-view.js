@@ -6,7 +6,7 @@ import {updateQuestReward} from "../storage/quest-reward-storage.js";
 function renderLines(list, lines) {
   list.replaceChildren(...lines.map(text => {
     const item = list.ownerDocument.createElement("li");
-    item.textContent = text;
+    item.textContent = typeof text === "string" ? text : text.text;
     return item;
   }));
 }
@@ -16,9 +16,10 @@ export class QuestRewardView {
   #result = null;
   #action = null;
   #labelsRequest = null;
-  constructor(panel, itemLabel, onAcknowledged, characterChoices, returnHome, onReturned) {
+  constructor(panel, itemLabel, onAcknowledged, characterChoices, returnHome, onReturned, itemIcon) {
     this.panel = panel;
     this.itemLabel = itemLabel;
+    this.itemIcon = itemIcon;
     this.onAcknowledged = onAcknowledged;
     this.characterChoices = characterChoices;
     this.returnHome = returnHome;
@@ -178,9 +179,9 @@ export class QuestRewardView {
   #renderItems(result, labels) {
     const items = [];
     const label = reward => `${this.itemLabel(reward.item_id)} × ${reward.count}`;
-    for (const reward of result.fixed_rewards ?? []) items.push(`固定報酬 ${label(reward)}`);
-    for (const reward of result.drops ?? []) items.push(`ドロップ ${label(reward)}`);
-    if (result.gold_reward) items.push(label(result.gold_reward));
+    for (const reward of result.fixed_rewards ?? []) items.push({text:`固定報酬 ${label(reward)}`, id:reward.item_id});
+    for (const reward of result.drops ?? []) items.push({text:`ドロップ ${label(reward)}`, id:reward.item_id});
+    if (result.gold_reward) items.push({text:label(result.gold_reward), id:result.gold_reward.item_id});
     const episode = new Map(Object.entries(result.episode_summary ?? {}));
     const savedOrder = Array.isArray(result.episode_participant_order) ? result.episode_participant_order : [];
     const order = new Set([...savedOrder.map(String), ...episode.keys()]);
@@ -201,6 +202,9 @@ export class QuestRewardView {
     if (result.episode_display_issue === "episode_participant_limit_exceeded")
       items.push("参加者の保存情報が上限を超えているため、Episode PtとEpLvを表示できません。");
     renderLines(this.items, items);
+    if (this.itemIcon) items.forEach((item, index) => {
+      if (typeof item !== "string") void this.itemIcon(this.items.children[index], item.id);
+    });
     const reductions = result.reward_applied === true ? result.recovery_reductions : null;
     const changes = [
       ...(reductions?.items ?? []).map(({item_id,reduction}) => `${this.itemLabel(item_id)} −${reduction}`),

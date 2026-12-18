@@ -259,7 +259,7 @@ pub(super) const MAX_DROP_SLOTS: usize = 4;
 #[serde(deny_unknown_fields)]
 pub struct OfflineItem {
     pub name: String,
-    pub description: String,
+    pub icon_file_name: String,
 }
 
 pub(crate) fn present_option<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>

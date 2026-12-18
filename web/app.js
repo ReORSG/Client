@@ -540,7 +540,8 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   };
   runtime.returnForQuestRecovery = name => view.renderer.restoreFailed ? openQuestStartupRecovery()
     : runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
-  const homeView = installOfflineHomeView(runtime, {current:isCurrentRuntime});
+  const itemIcon = (element, id) => sceneAssets.prependItemIcon(element, runtime.gameAssets.offlineItemIconFilename(id));
+  const homeView = installOfflineHomeView(runtime, {current:isCurrentRuntime, itemIcon});
   installHomeRewardGate(view, runtime);
   installInitialOwnershipGate(view, runtime);
   const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
@@ -597,6 +598,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     current:isCurrentRuntime, getHomeVisit, returnToQuestSelect, restoreQuest,
     returnHome:() => runtime.returnForQuestRecovery("home"),
     refreshGameData:() => prepareGameData(false), enterQuestScene, questSceneTransition, runAdmission,
+    itemIcon,
   });
   const disposeLocal = runtime.disposeLocalControllers;
   runtime.disposeLocalControllers = () => {

@@ -1,7 +1,7 @@
 import {boundary} from "../../shared/io.js";
 import {OFFLINE_SAVE_CHANNEL} from "../../data/storage/offline-store.js";
 
-function renderList(root, title, values, describe) {
+function renderList(root, title, values, describe, icon) {
   const section = document.createElement("section");
   const heading = document.createElement("h3");
   heading.textContent = title;
@@ -10,6 +10,7 @@ function renderList(root, title, values, describe) {
     const item = document.createElement("li");
     item.textContent = describe(value);
     list.append(item);
+    if (icon) void icon(item, value.item_id);
   }
   if (!values.length) {
     const empty = document.createElement("li");
@@ -42,7 +43,7 @@ function resultText(record, itemLabel) {
   return [identity, state, ...details].join("・");
 }
 
-export function installOfflineHomeView(runtime, {current}) {
+export function installOfflineHomeView(runtime, {current, itemIcon}) {
   const panel = document.querySelector("#offline-home-tools");
   const details = panel.querySelector("details");
   const status = panel.querySelector("[role=status]");
@@ -65,7 +66,7 @@ export function installOfflineHomeView(runtime, {current}) {
     if (!result.value) { status.textContent = "オフライン経済は未初期化です。"; return; }
     const {balances, episode, history, itemLabels} = result.value;
     status.textContent = "";
-    renderList(content, "アイテム残高", balances, entry => `${entry.name}：${entry.amount}`);
+    renderList(content, "アイテム残高", balances, entry => `${entry.name}：${entry.amount}`, itemIcon);
     renderList(content, "Episode Pt", episode, entry =>
       `${entry.name ? `${entry.name} / ID ${entry.character_id}` : `Character ID ${entry.character_id}`}：${entry.points}`);
     renderList(content, "クエスト履歴", history, record => resultText(record, id => itemLabels[id]));

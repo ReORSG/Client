@@ -16,8 +16,8 @@
     {
       "path": "./assets/data/item/fixture_offline_item.csv",
       "kind": "offline_item_csv",
-      "size_bytes": 90,
-      "sha256": "7e7f8a94d7993320081c16011b038cca1f85e208acdaf16b556c279c712e637c"
+      "size_bytes": 91,
+      "sha256": "968d218067a5b693c5c9cb5825631c71396a37754b974c449cc072a7288e654c"
     },
     {
       "path": "./assets/data/quest_metadata/10.json",

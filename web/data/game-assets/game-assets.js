@@ -274,6 +274,7 @@ export class GameAssets {
     return readOfflineHomeProgress(state => JSON.parse(this.#core.home_progress(JSON.stringify(state), collections)));
   }
   offlineItemLabel(id) { return this.#core.offline_item_label(id); }
+  offlineItemIconFilename(id) { return this.#core.offline_item_icon_filename(id); }
   questRewardCapacity(id, partyText, cleared) {
     const result = JSON.parse(this.#core.quest_reward_capacity(JSON.stringify(id) ?? "null", partyText, cleared));
     if (!result.ok && result.error?.startsWith("blocked_spec:")) {

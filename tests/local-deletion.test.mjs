@@ -2885,7 +2885,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n" +
       [1001,1002,1003,1004,1005].map(id => `${id},0,${id === 1001 ? 0 : 1},100,1,1,1,1,0,0,0,0,0,0\n`).join("")],
     ["./assets/data/items.csv", "offline_item_csv",
-      "ID,Name,Description\n" + itemNames.map((name,index) => `${index+1},${name},\n`).join("")],
+      "ID,Name,IconFileName\n" + itemNames.map((name,index) => `${index+1},${name},\n`).join("")],
     ["./assets/data/skill/skill_master.csv", "skill_csv",
       "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,ENEMY_ONE_ATTACK,,1,0,0\n"],
     [fallbackPath, "fallback_asset", png],

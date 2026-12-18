@@ -181,4 +181,7 @@ impl GameAssetsCore {
     pub fn offline_item_label(&self, id: u32) -> String {
         self.0.offline_item_label(id)
     }
+    pub fn offline_item_icon_filename(&self, id: u32) -> Option<String> {
+        self.0.offline_item_icon_filename(id)
+    }
 }

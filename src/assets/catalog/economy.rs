@@ -320,6 +320,15 @@ impl Catalog {
         offline_item_source::known_name(id)
             .map_or_else(|| format!("Item #{id}（Master未収録）"), str::to_owned)
     }
+    pub fn offline_item_icon_filename(&self, id: u32) -> Option<String> {
+        self.candidate
+            .as_ref()?
+            .items
+            .get(&id.to_string())
+            .map(|item| &item.icon_file_name)
+            .filter(|name| !name.is_empty())
+            .cloned()
+    }
 }
 impl Catalog {
     pub fn owned_detail(

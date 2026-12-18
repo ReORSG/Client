@@ -41,7 +41,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     };
     let initial_sources = Sources {
         items: reorsg_client::assets::offline_item_source::parse(
-            "ID,Name,Description\n1,聖王石,\n2,ゴールド,\n3,騎士ポイント,\n4,騎士メダル,\n",
+            "ID,Name,IconFileName\n1,聖王石,\n2,ゴールド,\n3,騎士ポイント,\n4,騎士メダル,\n",
         ).unwrap(),
         characters: character_source::parse(concat!(
             "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n",
@@ -3201,7 +3201,7 @@ fn unresolved_skill_blocks_only_its_quest() {
         (
             "./assets/data/items.csv",
             "offline_item_csv",
-            "ID,Name,Description\n5,Example,\n",
+            "ID,Name,IconFileName\n5,Example,\n",
         ),
     ] {
         complete_files.insert(path.to_owned(), text.to_owned());
