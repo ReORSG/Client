@@ -225,6 +225,14 @@ class AssetRouting(unittest.TestCase):
                 write(f"dictionaries/9/{extension}/assets_dict.json", "{}")
 
             self.assertEqual(server.required_distribution_manifest(root), (7, 9))
+            # Both dictionary manifests agree; only compatibility with the Build differs.
+            unsupported = json.dumps({**json.loads(dictionary), "dictionary_schema_version": 2})
+            for manifest_path in (root / server.DICTIONARY_MANIFEST, pinned):
+                manifest_path.write_text(unsupported, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Build が使用中の辞書 Schema に対応していません"):
+                server.required_distribution_manifest(root)
+            for manifest_path in (root / server.DICTIONARY_MANIFEST, pinned):
+                manifest_path.write_text(dictionary, encoding="utf-8")
             omitted = [entry for entry in fixed_files if entry["path"] != "./" + server.QUEST_RECOVERY_MODULE]
             without_recovery = json.dumps({**json.loads(build_manifest), "files":omitted})
             write("static_manifest.json", without_recovery)
