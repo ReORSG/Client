@@ -33,6 +33,8 @@ pub struct Enemy {
     pub drop: BTreeMap<u32, Drop>,
 }
 
+pub(crate) const MAX_BOSSES_PER_WAVE: usize = 1;
+
 pub struct FixedEnemy {
     pub enemy: Enemy,
     pub slot: u8,
@@ -55,6 +57,14 @@ impl Placement {
                 if enemies.is_empty() || enemies.len() > usize::from(BOARD_SIZE) {
                     return Err("Invalid fixed Quest enemy count");
                 }
+                if enemies
+                    .iter()
+                    .filter(|entry| entry.enemy.bosstype != 0)
+                    .count()
+                    > MAX_BOSSES_PER_WAVE
+                {
+                    return Err("More than one Quest boss in a Wave");
+                }
                 let mut occupied = OccupiedSlots::default();
                 for enemy in enemies {
                     for &slot in std::iter::once(&enemy.slot).chain(&enemy.multi) {
@@ -76,6 +86,15 @@ impl Placement {
                     || u32::try_from(candidates.len()).is_err()
                 {
                     return Err("Invalid automatic Quest placement");
+                }
+                // Automatic placement draws candidates with replacement, so one boss candidate
+                // can produce multiple bosses whenever more than one enemy may be drawn.
+                if usize::from(*max_count) > MAX_BOSSES_PER_WAVE
+                    && candidates.iter().any(|enemy| enemy.bosstype != 0)
+                {
+                    return Err(
+                        "Automatic placement can produce more than one Quest boss in a Wave",
+                    );
                 }
             }
         }

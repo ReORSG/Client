@@ -126,6 +126,15 @@ pub(super) fn validate_wave(
     if count == 0 || count > u64::from(BOARD_SIZE) {
         return Err(bad());
     }
+    if plan
+        .enemies
+        .iter()
+        .filter(|enemy| enemy.bosstype != 0)
+        .count()
+        > crate::quest::placement::MAX_BOSSES_PER_WAVE
+    {
+        return Err(bad());
+    }
     let mut occupied = OccupiedSlots::default();
     for enemy in &plan.enemies {
         let id = &enemy.identity;

@@ -3014,6 +3014,10 @@ fn enemy_fields_and_wave_references_are_strict() {
     let drop = &mut invalid_placement["wave1"]["placement"]["slots"]["1"]["drop"];
     *drop = json!({"5":{"probability":0,"count":1}});
     assert!(definition(&invalid_placement.to_string(), &items).is_err());
+    let mut bosses = quest();
+    let boss = json!({"id":9,"bosstype":1,"multi":[],"drop":{"5":{"probability":1,"count":1}}});
+    bosses["wave1"]["placement"]["slots"] = json!({"1":boss,"2":boss});
+    assert!(definition(&bosses.to_string(), &items).is_err());
     let mut chests = quest();
     chests["enemy_status"]["9"]["objecttype"] = json!(2);
     chests["wave1"]["placement"]["slots"]["2"] = chests["wave1"]["placement"]["slots"]["1"].clone();
