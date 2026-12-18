@@ -17,7 +17,22 @@ import {fetchDictionaryPolicy, saveOperatorPolicy} from "./dictionary/dictionary
 
 export {repairInstalledBuild, prepareReplacementBuild} from "./client-build/bootstrap-build-recovery.js";
 
-export async function installFirstBuild({id, hash, onProgress, progressCanvas, signal, onCommitStart, allowPartial = false}) {
+async function rememberInitialValidationFailure(id, hash, dictionaryHash, result) {
+  const incompatible = ["dictionary_managed_path_conflict", "dictionary_scene_path_unavailable", "invalid_scene"];
+  if (result.kind !== "invalid_published_data" && !incompatible.includes(result.diagnostic)) return result;
+  const failure = {ok:false, error:result.error, kind:result.kind, code:result.code,
+    path:result.path, dataType:result.dataType, diagnostic:result.diagnostic, logContext:result.logContext};
+  await reorsgClientBuildState(current => {
+    const stage = current.initialStage;
+    if (!current.active && stage?.phase === "staged" && stage.id === id && stage.manifestHash === hash &&
+        stage.dictionary?.hash === dictionaryHash)
+      return {...current, initialStage:{...stage, validationFailure:{dictionaryHash, failure}}};
+  });
+  return result;
+}
+
+export async function installFirstBuild({id, hash, onProgress, progressCanvas, signal, onCommitStart, allowPartial = false,
+  refreshDictionary = false}) {
   await init();
   setRustCore(wasm);
   return withLocks(["reorsg-bootstrap-install"], async () => {
@@ -43,6 +58,7 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
     const staged = await stageInitialBuildDictionary({
       id, hash, scope, initialStage:state.initialStage, onProgress, signal,
       supportedSchemas:published.value.generation.supported_dictionary_schema_versions,
+      refreshDictionary,
     });
     if (!staged.ok) return staged;
     signal?.throwIfAborted();
@@ -77,12 +93,12 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
           },
         });
         signal?.throwIfAborted();
-        if (!built.ok) return built;
+        if (!built.ok) return rememberInitialValidationFailure(id, hash, dictionary.hash, built);
         const compatible = await verifyBuildDictionaryCompatibility({
           ...published.value, cacheName:built.value.cacheName,
         }, scope, record, {unavailableScenes:new Set(built.value.unavailable.keys())});
         signal?.throwIfAborted();
-        if (!compatible.ok) return compatible;
+        if (!compatible.ok) return rememberInitialValidationFailure(id, hash, dictionary.hash, compatible);
         const complete = built.value.unavailable.size === 0;
         if (!complete && !allowPartial) {
           const [path, failure] = built.value.unavailable.entries().next().value;

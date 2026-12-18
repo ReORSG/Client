@@ -2,6 +2,7 @@ const status = document.querySelector("#boot-status");
 const progress = document.querySelector("#boot-progress");
 const retry = document.querySelector("#boot-retry");
 const install = document.querySelector("#boot-install");
+const refreshInstall = document.querySelector("#boot-refresh-install");
 const installCancel = document.querySelector("#boot-install-cancel");
 const usePrepared = document.querySelector("#boot-use-prepared");
 const repair = document.querySelector("#boot-repair");
@@ -64,7 +65,10 @@ function showAcquisitionFailure(failure, build) {
     ? "端末の空き容量が不足しています。空き容量を確保してから取得を再試行してください。"
     : failure.error ?? failure.message;
   const path = failure.path ?? failure.logContext?.path;
-  status.textContent = [message, path].filter(Boolean).join("\n");
+  const publishedError = failure.kind === "invalid_published_data" ||
+    ["dictionary_managed_path_conflict", "dictionary_scene_path_unavailable", "invalid_scene"].includes(failure.diagnostic);
+  status.textContent = [message, path, publishedError ? "修正版が公開されたら「修正版を確認」を押してください。" : null]
+    .filter(Boolean).join("\n");
   retry.hidden = false;
 }
 
@@ -149,6 +153,7 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
   retry.hidden = true;
   retry.textContent = "再試行";
   install.hidden = true;
+  refreshInstall.hidden = true;
   usePrepared.hidden = true;
   repair.hidden = true;
   replacementApply.hidden = true;
@@ -207,6 +212,7 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
         questRecovery.textContent = "クエストの保存データを確認";
         if (state.ready) retry.textContent = "タイトル再試行";
         repair.hidden = false;
+        refreshInstall.hidden = false;
         questRecovery.hidden = false;
         retry.hidden = false;
         return;
@@ -215,6 +221,7 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
         initialAcquisitionPending = false;
         install.textContent = "初回データの取得を再開";
         status.textContent = "初回データの取得が途中です。再開すると取得済みデータを検証します。";
+        refreshInstall.hidden = false;
       } else {
         status.textContent = "この端末で初めて起動するには、配布データが必要です。";
       }
@@ -244,7 +251,7 @@ function startInitialAcquisition() {
   void acquire(false, false, true);
 }
 
-async function acquire(repairing, allowPartial = false, startupCheck = false) {
+async function acquire(repairing, allowPartial = false, startupCheck = false, refreshRelease = false) {
   if (install.disabled) return;
   questInspection = null;
   initialAcquisitionPending = false;
@@ -259,6 +266,7 @@ async function acquire(repairing, allowPartial = false, startupCheck = false) {
   replacement = null;
   replacementApply.hidden = true;
   install.disabled = true;
+  refreshInstall.disabled = true;
   repair.disabled = true;
   questRecovery.disabled = true;
   questAction.hidden = true;
@@ -272,7 +280,12 @@ async function acquire(repairing, allowPartial = false, startupCheck = false) {
   try {
     const controller = navigator.serviceWorker.controller;
     if (!controller) throw new Error("起動用の Service Worker が準備中です。準備ができたら再試行してください。");
-    if (!repairing && initialPrepared?.controller === controller) prepared = initialPrepared.prepared;
+    if (refreshRelease) {
+      initialPrepared = null;
+      status.textContent = "修正版の配布目録を確認しています…";
+      prepared = await requestBootstrap(controller, repairing ? "bootstrap-replacement-prepare" : "bootstrap-refresh-prepare",
+        BOOTSTRAP_RECOVERY_TIMEOUT_MS, signal);
+    } else if (!repairing && initialPrepared?.controller === controller) prepared = initialPrepared.prepared;
     else if (repairing) prepared = await requestBootstrap(controller, "bootstrap-repair-prepare", undefined, signal);
     else {
       status.textContent = "ダウンロードチェック中";
@@ -293,6 +306,7 @@ async function acquire(repairing, allowPartial = false, startupCheck = false) {
     if (!result.ok) {
       initialPrepared = null;
       showAcquisitionFailure(result, prepared);
+      refreshInstall.hidden = false;
       return;
     }
     if (result.value?.requiresPartialConfirmation) {
@@ -307,7 +321,7 @@ async function acquire(repairing, allowPartial = false, startupCheck = false) {
     if (prepared.replacing) {
       replacement = result.value;
       replacementApply.hidden = false;
-      status.textContent = `使用中の Build ${replacement.previousId} は修復できません。候補 Build ${replacement.id} の配布データを検証しました。`;
+      status.textContent = `使用中の Build ${replacement.previousId} を保持しています。候補 Build ${replacement.id} の配布データを検証しました。`;
       return;
     }
     initialPrepared = null;
@@ -320,12 +334,14 @@ async function acquire(repairing, allowPartial = false, startupCheck = false) {
     } else {
       initialPrepared = null;
       showAcquisitionFailure(exception, prepared);
+      refreshInstall.hidden = false;
     }
   } finally {
     initialDownload = null;
     installCancel.hidden = true;
     progress.hidden = true;
     install.disabled = false;
+    refreshInstall.disabled = false;
     repair.disabled = false;
     questRecovery.disabled = false;
   }
@@ -335,6 +351,7 @@ function bootstrapPreparationFailure(prepared) {
   const messages = {
     fixed_build_unavailable:"使用中の Build の固定配布が終了しているため、この世代は修復できません。",
     replacement_build_unavailable:"使用中の Build は修復できません。最新候補の配布目録も確認できませんでした。",
+    replacement_build_unchanged:"新しい Client Build は公開されていません。使用中の配布データを保持しています。",
     fixed_build_manifest_conflict:"固定世代の目録が、照合元の目録の SHA-256 と一致しません。",
     manifest_cache_write_unverified:"起動用の配布目録が正しく保存されたことを確認できませんでした。再試行してください。",
     published_build_manifest_request_failed:"公開中の配布目録を取得できませんでした。時間をおいて再試行してください。",
@@ -348,6 +365,7 @@ function bootstrapPreparationFailure(prepared) {
     insufficient_storage:"端末の空き容量が不足しています。空き容量を確保してから再試行してください。",
     storage_unavailable:"端末の保存領域を利用できません。このサイトのデータ保存を許可してから再試行してください。",
     startup_manifest_response_timeout:"配布先から応答がありませんでした。接続を確認して再試行してください。",
+    bootstrap_worker_timeout:"起動用の Service Worker から応答がありません。Clientのタブをすべて閉じてから開き直し、再試行してください。",
   };
   return {ok:false, path:prepared?.path ?? "static_manifest.json",
     logContext:prepared?.logContext,
@@ -396,6 +414,7 @@ async function acquirePrepared(prepared, repairing, signal, allowPartial) {
 }
 
 install.addEventListener("click", () => void acquire(false));
+refreshInstall.addEventListener("click", () => void acquire(!repair.hidden, false, false, true));
 usePrepared.addEventListener("click", () => {
   if (!usePrepared.hidden) void acquire(false, true);
 });
@@ -469,6 +488,10 @@ questRecovery.addEventListener("click", () => withQuestRecoveryControls(async ()
 const updateSettings = document.querySelector("#boot-update-settings");
 const checkUpdate = document.querySelector("#boot-check-update");
 checkUpdate?.addEventListener("click", async () => {
+  if (!install.hidden) {
+    await acquire(false, false, false, true);
+    return;
+  }
   checkUpdate.disabled = true;
   status.textContent = "更新を確認しています…";
   try {
@@ -545,7 +568,7 @@ void import("./shared/asset-import-ui.js").then(({installAssetImportUI}) => {
     canStart:() => !initialDownload && !retry.disabled,
     onBusy(busy) {
       if (busy) {
-        const controls = [retry, install, repair, replacementApply, questRecovery, questRetry, questAction, checkUpdate];
+        const controls = [retry, install, refreshInstall, repair, replacementApply, questRecovery, questRetry, questAction, checkUpdate];
         const disabled = controls.map(control => control.disabled);
         controls.forEach(control => { control.disabled = true; });
         restoreImportControls = () => controls.forEach((control, index) => { control.disabled = disabled[index]; });
