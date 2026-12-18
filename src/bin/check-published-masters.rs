@@ -45,6 +45,11 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
             )
             .into());
         }
+        // Scene format validation belongs to the authoring tools and runtime loader.
+        // Publication still verifies the exact bytes against the fixed manifest.
+        if entry.kind == "scene_json" {
+            continue;
+        }
         let text = String::from_utf8(bytes).map_err(|error| format!("{}: {error}", entry.path))?;
         files.insert(entry.path.clone(), text);
     }
