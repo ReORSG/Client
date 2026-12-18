@@ -141,6 +141,23 @@ impl RestoredWave {
                 })
             })
             .collect::<Vec<_>>();
+        let boss = self
+            .plans
+            .iter()
+            .find(|plan| plan.wave_index == self.wave_index)
+            .and_then(|plan| plan.enemies.iter().find(|enemy| enemy.bosstype != 0))
+            .and_then(|enemy| {
+                self.roster
+                    .find(Side::Enemy, enemy.identity.character_instance_id)
+            })
+            .map(|placed| {
+                let actor = &placed.battle.actor;
+                json!({
+                    "instance_id":placed.instance_id,"id":actor.id,
+                    "hp":actor.hp.current_hp,"max_hp":actor.hp.max_hp,
+                    "attribute":actor.attribute as u8,
+                })
+            });
         json!({
             "wave_index": self.wave_index,
             "wave_count": self.plans.len(),
@@ -151,6 +168,7 @@ impl RestoredWave {
             "accepts_input": accepts_input,
             "allies": allies,
             "enemies": enemies,
+            "boss": boss,
             "panels":self.queues.panels().iter().enumerate().map(|(index, panel)| {
                 let actor = self.queues.normal().get(index).and_then(|&(instance, side)| {
                     self.roster.find(side, instance)
