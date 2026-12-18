@@ -1464,59 +1464,65 @@ test("import enumeration reserves IDs and remains incomplete until all source in
   await assert.rejects(commitDirectImportBatch(2, 1, outcomes));
 });
 
-test("user ZIP accepts a nested ZIP64 entry with a descriptor and validates exact names and CRC", async () => {
-  function archive(name, crc = 0x3610a686) {
-    const compressed = deflateRawSync("hello");
+function zip64Fixture(local, central, count, comment = "") {
+  const directoryOffset = local.reduce((size, part) => size + part.length, 0);
+  const directorySize = central.reduce((size, part) => size + part.length, 0);
+  const end64 = Buffer.alloc(56);
+  end64.writeUInt32LE(0x06064b50);
+  end64.writeBigUInt64LE(44n, 4);
+  end64.writeBigUInt64LE(BigInt(count), 24);
+  end64.writeBigUInt64LE(BigInt(count), 32);
+  end64.writeBigUInt64LE(BigInt(directorySize), 40);
+  end64.writeBigUInt64LE(BigInt(directoryOffset), 48);
+  const locator = Buffer.alloc(20);
+  locator.writeUInt32LE(0x07064b50);
+  locator.writeBigUInt64LE(BigInt(directoryOffset + directorySize), 8);
+  locator.writeUInt32LE(1, 16);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50);
+  end.writeUInt16LE(0xffff, 8);
+  end.writeUInt16LE(0xffff, 10);
+  end.writeUInt32LE(0xffffffff, 12);
+  end.writeUInt32LE(0xffffffff, 16);
+  end.writeUInt16LE(Buffer.byteLength(comment), 20);
+  return new Blob([...local, ...central, end64, locator, end, comment]);
+}
+
+test("user ZIP accepts a nested ZIP64 entry with a descriptor and validates exact names and CRC", async t => {
+  function archive(name, crc = 0x3610a686, stored = null, descriptorCrc = crc) {
+    const compressed = stored ?? deflateRawSync("hello");
+    const uncompressed = stored?.length ?? 5;
+    const method = stored ? 0 : 8;
     const extra = Buffer.alloc(20);
     extra.writeUInt16LE(1);
     extra.writeUInt16LE(16, 2);
-    extra.writeBigUInt64LE(5n, 4);
+    extra.writeBigUInt64LE(BigInt(uncompressed), 4);
     extra.writeBigUInt64LE(BigInt(compressed.length), 12);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50);
     local.writeUInt16LE(45, 4);
     local.writeUInt16LE(8, 6);
-    local.writeUInt16LE(8, 8);
+    local.writeUInt16LE(method, 8);
     local.writeUInt32LE(0xffffffff, 18);
     local.writeUInt32LE(0xffffffff, 22);
     local.writeUInt16LE(name.length, 26);
     local.writeUInt16LE(extra.length, 28);
     const descriptor = Buffer.alloc(24);
     descriptor.writeUInt32LE(0x08074b50);
-    descriptor.writeUInt32LE(crc, 4);
+    descriptor.writeUInt32LE(descriptorCrc, 4);
     descriptor.writeBigUInt64LE(BigInt(compressed.length), 8);
-    descriptor.writeBigUInt64LE(5n, 16);
+    descriptor.writeBigUInt64LE(BigInt(uncompressed), 16);
     const central = Buffer.alloc(46);
     central.writeUInt32LE(0x02014b50);
     central.writeUInt16LE(45, 6);
     central.writeUInt16LE(8, 8);
-    central.writeUInt16LE(8, 10);
+    central.writeUInt16LE(method, 10);
     central.writeUInt32LE(crc, 16);
     central.writeUInt32LE(0xffffffff, 20);
     central.writeUInt32LE(0xffffffff, 24);
     central.writeUInt16LE(name.length, 28);
     central.writeUInt16LE(extra.length, 30);
-    const directoryOffset = local.length + name.length + extra.length + compressed.length + descriptor.length;
-    const directorySize = central.length + name.length + extra.length;
-    const end64 = Buffer.alloc(56);
-    end64.writeUInt32LE(0x06064b50);
-    end64.writeBigUInt64LE(44n, 4);
-    end64.writeBigUInt64LE(1n, 24);
-    end64.writeBigUInt64LE(1n, 32);
-    end64.writeBigUInt64LE(BigInt(directorySize), 40);
-    end64.writeBigUInt64LE(BigInt(directoryOffset), 48);
-    const locator = Buffer.alloc(20);
-    locator.writeUInt32LE(0x07064b50);
-    locator.writeBigUInt64LE(BigInt(directoryOffset + directorySize), 8);
-    locator.writeUInt32LE(1, 16);
-    const end = Buffer.alloc(22);
-    end.writeUInt32LE(0x06054b50);
-    end.writeUInt16LE(0xffff, 8);
-    end.writeUInt16LE(0xffff, 10);
-    end.writeUInt32LE(0xffffffff, 12);
-    end.writeUInt32LE(0xffffffff, 16);
-    end.writeUInt16LE(7, 20);
-    return new Blob([local, name, extra, compressed, descriptor, central, name, extra, end64, locator, end, "comment"]);
+    return zip64Fixture([local, name, extra, compressed, descriptor], [central, name, extra], 1, "comment");
   }
 
   const name = Buffer.from([0x82, ...Buffer.from("/fixture.png")]);
@@ -1530,6 +1536,59 @@ test("user ZIP accepts a nested ZIP64 entry with a descriptor and validates exac
   const damaged = archive(name, 0);
   const [damagedEntry] = await readZipEntries(damaged);
   await assert.rejects(streamZipEntry(damaged, damagedEntry, undefined, () => {}), /CRC32 mismatch/);
+
+  const stored = Buffer.alloc(16 * 1024 * 1024);
+  const sparse = archive(name, 0, stored);
+  let sparseBytes = 0;
+  const [sparseEntry] = await readZipEntries({size:sparse.size, slice(start, finish) {
+    sparseBytes += finish - start;
+    return sparse.slice(start, finish);
+  }});
+  assert.equal(sparseEntry.entry.compressed, stored.length);
+  assert.ok(sparseBytes < 1024 * 1024, "The isolated payload should not be read during inspection");
+  await assert.rejects(readZipEntries(archive(name, 0, stored, 1)), /Invalid ZIP data descriptor/);
+
+  // Exercise the actual inspection read count across central and local window boundaries.
+  // The entries are synthetic Stored records; payload CRC is checked only when extracted.
+  const count = 70_000;
+  const prefix = "fixtures/" + "a".repeat(70) + "/";
+  const nameSize = prefix.length + 5 + ".png".length;
+  const payloadSize = 128;
+  const localSize = 30 + nameSize + payloadSize;
+  const centralSize = 46 + nameSize;
+  const localBytes = Buffer.alloc(localSize * count);
+  const centralBytes = Buffer.alloc(centralSize * count);
+  for (let index = 0; index < count; index++) {
+    const name = prefix + String(index).padStart(5, "0") + ".png";
+    const local = index * localSize;
+    const central = (count - index - 1) * centralSize;
+    localBytes.writeUInt32LE(0x04034b50, local);
+    localBytes.writeUInt32LE(payloadSize, local + 18);
+    localBytes.writeUInt32LE(payloadSize, local + 22);
+    localBytes.writeUInt16LE(nameSize, local + 26);
+    localBytes.write(name, local + 30);
+    centralBytes.writeUInt32LE(0x02014b50, central);
+    centralBytes.writeUInt32LE(payloadSize, central + 20);
+    centralBytes.writeUInt32LE(payloadSize, central + 24);
+    centralBytes.writeUInt16LE(nameSize, central + 28);
+    centralBytes.writeUInt32LE(local, central + 42);
+    centralBytes.write(name, central + 46);
+  }
+  const large = zip64Fixture([localBytes], [centralBytes], count);
+  let reads = 0;
+  let largestRead = 0;
+  const started = performance.now();
+  const locations = await readZipEntries({size:large.size, slice(start, finish) {
+    reads++;
+    largestRead = Math.max(largestRead, finish - start);
+    return large.slice(start, finish);
+  }});
+  assert.equal(locations.length, count);
+  assert.equal(locations[0].entry.path, prefix + "00000.png");
+  assert.equal(locations.at(-1).dataOffset, (count - 1) * localSize + 30 + nameSize);
+  assert.ok(reads < 100, `70,000 entries required ${reads} Blob reads`);
+  assert.ok(largestRead <= 8 * 1024 * 1024);
+  t.diagnostic(`${count} entries: ${reads} Blob reads in ${Math.round(performance.now() - started)} ms`);
 });
 
 test("file and ZIP direct placement write once and reject invalid format or CRC", async t => {
