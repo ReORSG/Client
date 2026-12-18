@@ -302,37 +302,29 @@ impl Scene {
             .map_err(|error| format!("{}: {error}", reference.as_str()))?;
         }
         let transitions = button_transitions(layout).map_err(|(reference, error)| {
-            let value = &layout.nodes[&reference].data["transition"];
+            let data = layout.nodes[&reference].data;
+            let value = if reference.parts().0 == Kind::Background {
+                &data["button"]["transition"]
+            } else {
+                &data["transition"]
+            };
             format!("{}: {}", reference.as_str(), transition_error(value, error))
         })?;
-        let mut result: Vec<_> = transitions
+        Ok(transitions
             .into_iter()
             .map(|(reference, binding)| {
-                let value = &layout.nodes[&reference].data["transition"];
+                let data = layout.nodes[&reference].data;
+                let value = if reference.parts().0 == Kind::Background {
+                    &data["button"]["transition"]
+                } else {
+                    &data["transition"]
+                };
                 (
                     reference.as_str().to_owned(),
                     ParsedTransition { value, binding },
                 )
             })
-            .collect();
-        for (reference, node) in &layout.nodes {
-            if reference.parts().0 != Kind::Background {
-                continue;
-            }
-            let Some(button) = node.data.get("button") else {
-                continue;
-            };
-            if let Some(value) = button.get("transition") {
-                let binding = TransitionBinding::parse(value).map_err(|error| {
-                    format!("{}: {}", reference.as_str(), transition_error(value, error))
-                })?;
-                result.push((
-                    reference.as_str().to_owned(),
-                    ParsedTransition { value, binding },
-                ));
-            }
-        }
-        Ok(result)
+            .collect())
     }
 }
 
