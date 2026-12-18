@@ -4,10 +4,12 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) const SCENE_DIRECTORY: &str = "assets/scene/";
-const INITIAL_SCENES: [&str; 2] = [
-    "assets/scene/scene_index.json",
-    "assets/scene/scene_downloading.json",
-];
+const INDEX: &str = "assets/scene/scene_index.json";
+
+fn scene_name(path: &str) -> Option<&str> {
+    scene_logic::index::scene_relative_name(path.strip_prefix(SCENE_DIRECTORY)?)
+        .map(|name| name.as_str())
+}
 
 pub(super) fn download_plan(files: &Value, initial: bool) -> Result<Value, &'static str> {
     let files = files.as_array().ok_or("invalid_distribution_files")?;
@@ -50,23 +52,18 @@ pub(crate) fn managed_download_plan(
 }
 
 fn initial_scene_order(files: &[Value], path: impl Fn(&Value) -> &Value) -> Vec<usize> {
-    let priority = INITIAL_SCENES.map(|scene| files.iter().position(|file| path(file) == scene));
+    let priority = [
+        files.iter().position(|file| path(file) == INDEX),
+        files
+            .iter()
+            .position(|file| path(file).as_str().and_then(scene_name) == Some("scene_downloading")),
+    ];
     let remaining = (0..files.len()).filter(|index| !priority.contains(&Some(*index)));
     priority.into_iter().flatten().chain(remaining).collect()
 }
 
 pub(super) fn is_optional_scene(path: &str) -> bool {
-    if INITIAL_SCENES.contains(&path) || path == "assets/scene/title.json" {
-        return false;
-    }
-    path.strip_prefix(SCENE_DIRECTORY)
-        .and_then(|path| path.strip_suffix(".json"))
-        .is_some_and(|name| {
-            let mut bytes = name.bytes();
-            bytes.next().is_some_and(|first| first.is_ascii_lowercase())
-                && bytes
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
-        })
+    scene_name(path).is_some_and(|name| !matches!(name, "title" | "scene_downloading"))
 }
 
 pub(super) fn scene_inventory(files: &Value, active_build: bool) -> Result<Value, &'static str> {

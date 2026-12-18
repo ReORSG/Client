@@ -187,12 +187,9 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
     match entry.kind.as_str() {
         "character_quest_display_json" | "skill_quest_display_json" => {}
         "scene_json" => {
-            let name = entry
-                .path
-                .strip_prefix("./assets/scene/")
-                .and_then(|p| p.strip_suffix(".json"))
-                .ok_or("invalid_scene_path")?;
-            crate::ui::scene::Scene::parse(text, name)?;
+            let name =
+                scene_logic::index::scene_path_name(&entry.path).ok_or("invalid_scene_path")?;
+            crate::ui::scene::Scene::parse(text, name.as_str())?;
         }
         "display_dictionary" => {
             let values: BTreeMap<String, u32> = crate::serialization::json::parse(text)?;

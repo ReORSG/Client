@@ -62,6 +62,7 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
     }
     let mut previous: Option<&str> = None;
     let mut masters = BTreeSet::new();
+    let mut scenes = BTreeSet::new();
     for entry in &manifest.files {
         let path = validated_manifest_path(&entry.path, previous)?;
         previous = Some(&entry.path);
@@ -75,6 +76,13 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
             return Err("invalid_size_or_hash".into());
         }
         validate_entry_kind(entry, path, &mut masters)?;
+        if entry.kind == "scene_json" {
+            let name =
+                scene_logic::index::scene_path_name(&entry.path).ok_or("invalid_scene_path")?;
+            if !scenes.insert(name) {
+                return Err("duplicate_scene_name".into());
+            }
+        }
     }
     Ok(manifest)
 }
@@ -97,17 +105,10 @@ fn validate_entry_kind<'a>(
 ) -> Result<(), String> {
     match entry.kind.as_str() {
         "scene_json" => {
-            let name = path
+            if path
                 .strip_prefix("scene/")
-                .and_then(|p| p.strip_suffix(".json"))
-                .ok_or("invalid_scene_path")?;
-            if name == "scene_index"
-                || name.contains('/')
-                || name.is_empty()
-                || !name
-                    .bytes()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
-                || !name.as_bytes()[0].is_ascii_lowercase()
+                .and_then(scene_logic::index::scene_relative_name)
+                .is_none()
             {
                 return Err("invalid_scene_path".into());
             }
@@ -180,7 +181,7 @@ fn reserved_repository_path(path: &str) -> bool {
         && !path.starts_with("fallback_assets/")
         && !path.starts_with("gacha/")
         && !path.starts_with("quest/")
-        && (!path.starts_with("scene/") || path == "scene/scene_index.json")
+        && !path.starts_with("scene/")
         && !path.starts_with("dict/png/")
         && !path.starts_with("dict/jpg/")
         && !path.starts_with("dict/hca/")

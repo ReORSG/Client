@@ -249,7 +249,26 @@ fn client_display_inputs_use_their_own_manifest_kinds() {
     use std::collections::BTreeMap;
     assert!(manifest(&entry("scene_json", "./assets/scene/title.json")).is_ok());
     assert!(manifest(&entry("scene_json", "./assets/scene/scene_index.json")).is_err());
-    assert!(manifest(&entry("scene_json", "./assets/scene/nested/title.json")).is_err());
+    assert!(manifest(&entry("scene_json", "./assets/scene/nested/title.json")).is_ok());
+    assert!(manifest(&entry("scene_json", "./assets/scene/Nested/title.json")).is_err());
+    let scene_path = "./assets/scene/nested/title.json";
+    let nested = manifest(&entry("scene_json", scene_path)).unwrap();
+    let scene = json!({"version":2,"scene":"title","assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{},"button":{},"toggle button":{},"window":{}}},"asset_order":[],"critical":[],"prefetch":[]});
+    assert!(
+        sources(
+            &nested,
+            &BTreeMap::from([(scene_path.to_owned(), scene.to_string())])
+        )
+        .is_ok()
+    );
+    let repeated = json!({"schema_version":1,"files":[
+        {"kind":"scene_json","path":scene_path,"size_bytes":1,"sha256":"a".repeat(64)},
+        {"kind":"scene_json","path":"./assets/scene/title.json","size_bytes":1,"sha256":"a".repeat(64)}
+    ]});
+    assert_eq!(
+        manifest(&repeated.to_string()).err().as_deref(),
+        Some("duplicate_scene_name")
+    );
     assert!(
         manifest(&entry(
             "fallback_asset",

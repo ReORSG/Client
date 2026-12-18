@@ -2,10 +2,7 @@ use reorsg_client::assets::{
     browser_policy, gacha_source, game_assets, master_diagnostics, release_source,
 };
 use reorsg_client::serialization;
-use scene_logic::{
-    index::{SceneIndex, SceneIndexDocument},
-    transition::SceneName,
-};
+use scene_logic::index::SceneIndexDocument;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
@@ -89,14 +86,12 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
 }
 
 fn write_scene_index() -> Result<(), Box<dyn std::error::Error>> {
-    let names: Vec<String> = serde_json::from_reader(io::stdin().lock())?;
-    let names = names
-        .iter()
-        .map(|name| SceneName::new(name).ok_or_else(|| format!("Invalid Scene name: {name:?}")))
-        .collect::<Result<Vec<_>, _>>()?;
-    let index = SceneIndex::build(names, |bytes| Sha256::digest(bytes).into())
-        .map_err(|error| format!("Invalid Scene index: {error:?}"))?;
-    serde_json::to_writer(io::stdout().lock(), &SceneIndexDocument::from_index(&index))?;
+    let paths: Vec<String> = serde_json::from_reader(io::stdin().lock())?;
+    let index = SceneIndexDocument::from_paths(paths.iter().map(String::as_str), |bytes| {
+        Sha256::digest(bytes).into()
+    })
+    .map_err(|error| format!("Invalid Scene index: {error:?}"))?;
+    serde_json::to_writer(io::stdout().lock(), &index)?;
     Ok(())
 }
 

@@ -3,12 +3,12 @@ use std::collections::BTreeSet;
 
 const SCENE_DIRECTORY: &str = "assets/scene/";
 const INDEX: &str = "assets/scene/scene_index.json";
-const TITLE: &str = "assets/scene/title.json";
 const CONFIG: &str = "runtime_config.json";
 const GAME_ASSETS_SOURCE: &str = "game_assets_source.json";
 
 fn distributed_scene_name(path: &str) -> Option<&str> {
-    path.strip_prefix(SCENE_DIRECTORY)?.strip_suffix(".json")
+    scene_logic::index::scene_relative_name(path.strip_prefix(SCENE_DIRECTORY)?)
+        .map(|name| name.as_str())
 }
 
 fn failure(kind: &str, path: &str, diagnostic: &str) -> Value {
@@ -27,11 +27,11 @@ impl StaticSources {
     pub fn declare_missing_scene(&mut self, path: &str) {
         if distributed_scene_name(path).is_some() {
             self.scene_files.insert(path.to_owned());
-            if path == TITLE {
+            if distributed_scene_name(path) == Some("title") {
                 self.title_validated = false;
-            } else if path == INDEX {
-                self.scene_index = None;
             }
+        } else if path == INDEX {
+            self.scene_index = None;
         }
     }
     pub fn insert(&mut self, path: &str, bytes: &[u8]) -> Value {
@@ -39,8 +39,10 @@ impl StaticSources {
             CONFIG => self.config = None,
             INDEX => self.scene_index = None,
             GAME_ASSETS_SOURCE => self.game_assets_source = None,
-            TITLE => self.title_validated = false,
             _ => {}
+        }
+        if distributed_scene_name(path) == Some("title") {
+            self.title_validated = false;
         }
         if path.starts_with(SCENE_DIRECTORY) {
             self.scene_files.insert(path.to_owned());
@@ -61,7 +63,7 @@ impl StaticSources {
             if let Err(error) = crate::ui::scene::Scene::from_json_value(value, name) {
                 return failure("scene", path, &error);
             }
-            if path == TITLE {
+            if name == "title" {
                 self.title_validated = true;
             }
         } else {
@@ -103,16 +105,21 @@ impl StaticSources {
             .iter()
             .filter(|path| path.as_str() != INDEX)
             .count();
-        let mut path = String::new();
+        let mut indexed_paths = BTreeSet::new();
         let mut indexed_names = BTreeSet::new();
         if scene_count != scenes.len()
             || scenes.iter().any(|scene| {
                 let name = scene["scene_name"].as_str().unwrap_or_default();
-                path.clear();
-                path.push_str(SCENE_DIRECTORY);
-                path.push_str(name);
-                path.push_str(".json");
-                !indexed_names.insert(name) || !self.scene_files.contains(path.as_str())
+                let Some(path) = scene["path"]
+                    .as_str()
+                    .and_then(|path| path.strip_prefix("./"))
+                else {
+                    return true;
+                };
+                distributed_scene_name(path) != Some(name)
+                    || !indexed_names.insert(name)
+                    || !indexed_paths.insert(path)
+                    || !self.scene_files.contains(path)
             })
         {
             return failure("scene", INDEX, "unresolved_scene");
@@ -121,7 +128,13 @@ impl StaticSources {
             return failure("static", CONFIG, "unresolved_scene");
         }
         if !indexed_names.contains("title") || !self.title_validated {
-            return failure("scene", TITLE, "unresolved_scene");
+            let path = scenes
+                .iter()
+                .find(|scene| scene["scene_name"] == "title")
+                .and_then(|scene| scene["path"].as_str())
+                .and_then(|path| path.strip_prefix("./"))
+                .unwrap_or(INDEX);
+            return failure("scene", path, "unresolved_scene");
         }
         json!({"ok":true,"value":index})
     }

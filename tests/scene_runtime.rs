@@ -328,14 +328,14 @@ fn transition_tickets_and_activation_gates_reject_repetition() {
         state
             .call(
                 "setIndex",
-                &json!([{"scenes":[{"scene_name":"title","scene_id":1}]},{"title":"000000000001"}])
+                &json!([{"scenes":[{"scene_name":"title","scene_id":1,"path":"./assets/scene/start/title.json"}]},{"title":"000000000001"}])
             )
             .is_err()
     );
     state
         .call(
             "setIndex",
-            &json!([{"scenes":[{"scene_name":"title","scene_id":187_957_198_079_504u64}]}]),
+            &json!([{"scenes":[{"scene_name":"title","scene_id":187_957_198_079_504u64,"path":"./assets/scene/start/title.json"}]}]),
         )
         .unwrap();
     assert_eq!(
@@ -343,8 +343,8 @@ fn transition_tickets_and_activation_gates_reject_repetition() {
             .call(
                 "setIndex",
                 &json!([{"scenes":[
-                    {"scene_name":"title","scene_id":187_957_198_079_504u64},
-                    {"scene_name":"title","scene_id":187_957_198_079_504u64}
+                    {"scene_name":"title","scene_id":187_957_198_079_504u64,"path":"./assets/scene/start/title.json"},
+                    {"scene_name":"title","scene_id":187_957_198_079_504u64,"path":"./assets/scene/other/title.json"}
                 ]}])
             )
             .unwrap_err(),
@@ -475,7 +475,7 @@ fn quest_admission_can_continue_once_after_the_loading_scene_commits() {
         let digest = Sha256::digest(name);
         let mut bytes = [0; 8];
         bytes[2..].copy_from_slice(&digest[..6]);
-        json!({"scene_name":name,"scene_id":u64::from_be_bytes(bytes)})
+        json!({"scene_name":name,"scene_id":u64::from_be_bytes(bytes),"path":format!("./assets/scene/{name}.json")})
     });
     state.call("setIndex", &json!([{"scenes":scenes}])).unwrap();
     let verify = |state: &mut Runtime, ticket: &serde_json::Value| {
@@ -543,7 +543,7 @@ fn hidden_event_buttons_require_valid_scene_routes_before_they_are_shown() {
         .call(
             "setIndex",
             &json!([{"scenes":[{
-                "scene_name":"title","scene_id":187_957_198_079_504u64
+                "scene_name":"title","scene_id":187_957_198_079_504u64,"path":"./assets/scene/title.json"
             }]}]),
         )
         .unwrap();

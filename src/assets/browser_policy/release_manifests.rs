@@ -343,8 +343,6 @@ pub(super) fn static_manifest(text: &str) -> Result<Value, &'static str> {
         "LICENSE",
         "pkg/reorsg_client.js",
         "pkg/reorsg_client_bg.wasm",
-        "assets/scene/title.json",
-        "assets/scene/scene_downloading.json",
         SCENE_INDEX_PATH,
         "assets/fallback_assets/character.png",
     ];
@@ -355,6 +353,15 @@ pub(super) fn static_manifest(text: &str) -> Result<Value, &'static str> {
             .any(|entry| entry.path.strip_prefix("./") == Some(*path))
     }) {
         return Err("missing_required_static_manifest_entry");
+    }
+    for name in ["title", "scene_downloading"] {
+        if !manifest.files.iter().any(|entry| {
+            entry.kind == "scene_json"
+                && scene_logic::index::scene_path_name(&entry.path)
+                    .is_some_and(|scene| scene.as_str() == name)
+        }) {
+            return Err("missing_required_static_manifest_entry");
+        }
     }
     let projected = json!({"schema_version":1, "files":assets}).to_string();
     game_assets::manifest(&projected).map_err(|_| "invalid_static_manifest_game_assets")?;

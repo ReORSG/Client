@@ -29,9 +29,9 @@ pub(super) fn initial_scene_names(
     if names.is_empty() {
         return Err("Empty initial Scene index");
     }
-    let expected: BTreeSet<_> = names
-        .iter()
-        .map(|name| format!("{SCENE_DIRECTORY}{name}.json"))
+    let expected: BTreeSet<_> = document
+        .paths()
+        .map(|(_, path)| path.strip_prefix("./").expect("verified path").to_owned())
         .collect();
     let mut listed = BTreeSet::new();
     for path in manifest_paths

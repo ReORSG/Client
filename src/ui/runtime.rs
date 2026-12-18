@@ -287,6 +287,14 @@ impl Runtime {
                     .as_str()
                     .and_then(SceneName::new)
                     .ok_or("invalid Scene name")?;
+                if entry.as_object().is_none_or(|fields| fields.len() != 3)
+                    || entry["path"]
+                        .as_str()
+                        .and_then(scene_logic::index::scene_path_name)
+                        != Some(name)
+                {
+                    return Err("invalid Scene path");
+                }
                 let id = read_id(&entry["scene_id"]).ok_or("invalid SceneID")?;
                 Ok((name, id))
             })
