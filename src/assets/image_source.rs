@@ -1,4 +1,5 @@
-use scene_logic::asset::{AssetPath, ImageSource, PathUse};
+use scene_logic::asset::{ImageSource, PathUse};
+use scene_logic::document::image_source;
 use serde_json::{Value, json};
 
 pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
@@ -33,32 +34,26 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
 }
 
 pub(crate) fn validate_plist_sprite_source(source: &Value) -> Result<(), &'static str> {
-    let fields = ["type", "plist", "sprite"];
-    if source.as_object().is_none_or(|object| {
-        object.len() != fields.len() || fields.iter().any(|field| !object.contains_key(*field))
-    }) || source["type"] != "plist_sprite"
-    {
-        return Err("Invalid plist source");
-    }
-    let path = source["plist"]
-        .as_str()
-        .and_then(|path| AssetPath::new(path, PathUse::Runtime).ok())
-        .ok_or("Invalid plist source")?;
-    let sprite = source["sprite"].as_str().ok_or("Invalid plist source")?;
-    ImageSource::plist(path, sprite, None).map_err(|_| "Invalid plist source")?;
-    Ok(())
+    validate_plist_record(&json!({"source": source}))
 }
 
-// The pinned common parser still accepts the retired texture key. Enforce the current
-// three-field source contract at the Client boundary until that parser is updated.
+fn validate_plist_record(record: &Value) -> Result<(), &'static str> {
+    match image_source(record, PathUse::Runtime, false) {
+        Ok(ImageSource::PlistSprite { .. }) => Ok(()),
+        _ => Err("Invalid plist source"),
+    }
+}
+
+// The Scene envelope defers validation of individual asset records. Locate plist
+// declarations (including embedded assets) before passing them to the common parser.
 pub(crate) fn validate_scene_plist_sources(value: &Value) -> Result<(), &'static str> {
     match value {
         Value::Object(fields) => {
-            if let Some(source) = fields
+            if fields
                 .get("source")
-                .filter(|source| source["type"] == "plist_sprite")
+                .is_some_and(|source| source["type"] == "plist_sprite")
             {
-                validate_plist_sprite_source(source)?;
+                validate_plist_record(value)?;
             }
             for child in fields.values() {
                 validate_scene_plist_sources(child)?;
