@@ -87,9 +87,12 @@ export class SceneInput {
   isInside(event, reference) {
     if (reference === "start_game")
       return this.onTitleBackground(event) && this.buttonHits(event).length === 0;
-    if (reference === "background.main") {
+    if (/^(?:[1-9]\d*\/)?background\.main$/.test(reference)) {
       const hits = this.buttonHits(event);
-      return hits.length === 1 && hits[0].ref === reference && hits[0].interactive;
+      const layer = ref => Number(/^[1-9]\d*(?=\/)/.exec(ref)?.[0] ?? 0);
+      const own = layer(reference);
+      const relevant = hits.filter(hit => layer(hit.ref) >= own);
+      return relevant.length === 1 && relevant[0].ref === reference && relevant[0].interactive;
     }
     const renderer = this.view.renderer;
     const node = renderer.nodes.find(node => node.ref === reference);
@@ -108,7 +111,7 @@ export class SceneInput {
     const renderer = this.view.renderer;
     if (this.pressedLayout !== renderer.pointerLayoutRevision ||
         renderer.pointerLayoutCurrent?.() === false) return false;
-    if (reference !== "start_game" && reference !== "background.main" && renderer.hitPath) {
+    if (reference !== "start_game" && !/^(?:[1-9]\d*\/)?background\.main$/.test(reference) && renderer.hitPath) {
       const node = renderer.nodes.find(node => node.ref === reference);
       return Boolean(node?.interactive && renderer.hitPath(node, [event, ...(event.getCoalescedEvents?.() ?? [])]));
     }
@@ -132,10 +135,12 @@ export class SceneInput {
       if (this.#core && view.current === origin) view.onError(error, code, detail);
     };
     const playEffect = () => {
-      if (view.current !== origin || !origin.models.has(pointer.ref)) return;
+      if (view.current !== origin) return;
+      const control = view.control?.(pointer.ref) ?? {state:origin, reference:pointer.ref};
+      if (!control.state.models.has(control.reference)) return;
       try {
-        const effect = view.logic(origin, "effectReference", pointer.ref);
-        if (effect) view.playAudio(origin, effect, "se");
+        const effect = view.logic(control.state, "effectReference", control.reference);
+        if (effect) view.playAudio(control.state, effect, "se");
       }
       catch (error) { report(error.message, "AUDIO_PLAYBACK_FAILED"); }
     };
@@ -157,27 +162,35 @@ export class SceneInput {
     const viewport = view.renderer.view;
     const origin = view.renderer.pointerOrigin();
     if (!origin) return;
-    const state = view.current;
-    const models = state.order.filter(model => model.group && model.states.size);
-    const displays = view.logic(state, "spriteNodes", models.map(model => [model.ref, model.matrix]), null);
-    const content = models.flatMap((model, index) => {
-      const {sprite, node} = displays[index];
-      const geometry = model.states.get(sprite.key)?.geometry;
-      return geometry ? [[model.group, node.matrix, [geometry.width, geometry.height]]] : [];
-    });
-    for (const node of view.renderer.nodes) {
-      const model = state.models.get(node.ref);
-      if (model?.group && model.animation && node.geometry) {
-        content.push([model.group, node.matrix, [node.geometry.width, node.geometry.height]]);
+    const layers = view.layers?.() ?? [view.current];
+    for (const state of [...layers].reverse()) {
+      const models = state.order.filter(model => model.group && model.states.size);
+      const displays = view.logic(state, "spriteNodes", models.map(model => [model.ref, model.matrix]), null);
+      const content = models.flatMap((model, index) => {
+        const {sprite, node} = displays[index];
+        const geometry = model.states.get(sprite.key)?.geometry;
+        return geometry ? [[model.group, node.matrix, [geometry.width, geometry.height]]] : [];
+      });
+      for (const node of view.renderer.nodes) {
+        const prefix = state.layerIndex ? `${state.layerIndex}/` : null;
+        const ref = prefix ? node.ref?.startsWith(prefix) && node.ref.slice(prefix.length) : node.ref;
+        const model = ref && state.models.get(ref);
+        if (model?.group && model.animation && node.geometry) {
+          content.push([model.group, node.matrix, [node.geometry.width, node.geometry.height]]);
+        }
       }
+      const target = renderGeometry("wheel", viewport, origin,
+        event.clientX,event.clientY,event.deltaX,event.deltaY,
+        [...state.groups],Object.fromEntries(state.groupVisibility),event.deltaMode,event.shiftKey,content);
+      if (!target) continue;
+      event.preventDefault();
+      const group = state.groups.get(target.name);
+      if (group.x !== target.x || group.y !== target.y) {
+        if (state.layerIndex) view.scroll(target.name, target.x, target.y, state.layerIndex);
+        else view.scroll(target.name, target.x, target.y);
+      }
+      return;
     }
-    const target = renderGeometry("wheel", viewport, origin,
-      event.clientX,event.clientY,event.deltaX,event.deltaY,
-      [...state.groups],Object.fromEntries(state.groupVisibility),event.deltaMode,event.shiftKey,content);
-    if (!target) return;
-    event.preventDefault();
-    const group = state.groups.get(target.name);
-    if (group.x !== target.x || group.y !== target.y) view.scroll(target.name, target.x, target.y);
   }
 
   cancel() {

@@ -20,6 +20,21 @@ pub fn valid_name(name: &str) -> bool {
     SceneName::new(name).is_some()
 }
 
+pub(crate) fn layer_reference(value: &str) -> Option<(usize, AssetRef)> {
+    if let Some(reference) = AssetRef::parse(value) {
+        return Some((0, reference));
+    }
+    if let Some((layer, reference)) = value.split_once('/') {
+        let index = layer.parse::<usize>().ok()?;
+        if index == 0 || index.to_string() != layer {
+            return None;
+        }
+        Some((index, AssetRef::parse(reference)?))
+    } else {
+        None
+    }
+}
+
 pub fn online_formation_entry_block(
     name: &str,
     connected: bool,

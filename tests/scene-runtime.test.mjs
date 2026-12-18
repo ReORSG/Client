@@ -3125,27 +3125,36 @@ test("a guarded Scene transition prepares the field before committing once", asy
 
 test("normal Scene navigation uses the authored destination without a business binding", async () => {
   const button = navButton({mode:"conditional", routes:[{condition:"ready", scene:"edit_quest_formation"}]});
-  const scenes = ["edit_quest_formation", "home"].map(scene_name => ({
+  const scenes = ["edit_quest_formation", "home", "hud", "picker"].map(scene_name => ({
     scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0, 12), 16),
   }));
   let permitted = true;
   const requests = [];
+  let preparedOverlays = [];
+  let overlayCycle = false;
   const runtime = new SceneRuntime(core, {
     canTransition(name) {
       requests.push(name);
       return permitted ? {ok:true} : {ok:false, error:"Unsaved changes"};
     },
     checkEntry:() => ({ok:true}), setLoading() {}, isCurrent:() => true,
-    prepare:() => ({ok:true, value:{ready:new Set()}}), commit:() => ({ok:true}),
+    prepare:(_scene, _ticket, {overlays}) => {
+      preparedOverlays = overlays.map(layer => layer.scene);
+      return {ok:true, value:{ready:new Set()}};
+    }, commit:() => ({ok:true}),
+    buttonData:reference => reference === "background.main" || reference === "ui.button.navigate" ||
+      reference === "3/ui.button.navigate" ? button : undefined,
     applyEvents:() => ({ok:true}),
   }, async scene => ({ok:true, value:new TextEncoder().encode(JSON.stringify({
-    version:2, scene, assets:{bgm:{}, se:{}, background:scene === "home" ? {main:{file:"./assets/background.png",button:{transition:button.transition}}} : {}, animation:{}, ui:{
-      image:{}, button:scene === "home" ? {navigate:button} : {}, "toggle button":{}, window:{},
-    }}, asset_order:scene === "home" ? ["ui.button.navigate"] : [], critical:[], prefetch:[],
+    version:2, scene, overlays:scene === "home" ? ["hud", "picker"] : scene === "hud" ? [overlayCycle ? "home" : "picker"] : [],
+    assets:{bgm:{}, se:{}, background:scene === "home" ? {main:{file:"./assets/background.png",button:{transition:button.transition}}} : {}, animation:{}, ui:{
+      image:{}, button:["home","picker"].includes(scene) ? {navigate:button} : {}, "toggle button":{}, window:{},
+    }}, asset_order:["home","picker"].includes(scene) ? ["ui.button.navigate"] : [], critical:[], prefetch:[],
   }))}));
   assert.equal(runtime.setIndex({scenes}).ok, true);
   assert.equal(runtime.registerCondition("ready", () => true).ok, true);
   assert.equal((await runtime.transition("home", "version", 1)).ok, true);
+  assert.deepEqual(preparedOverlays, ["hud", "picker", "picker"]);
   permitted = false;
   const activate = activationId => runtime.activate("ui.button.navigate", {activationId, version:"version", generation:1});
   assert.equal((await activate(1)).error, "Unsaved changes");
@@ -3154,6 +3163,18 @@ test("normal Scene navigation uses the authored destination without a business b
   assert.equal((await runtime.activate("background.main", {activationId:2, version:"version", generation:1})).ok, true);
   assert.equal(runtime.active.scene, "edit_quest_formation");
   assert.deepEqual(requests, ["home", "edit_quest_formation", "edit_quest_formation"]);
+  assert.equal((await runtime.transition("home", "version", 1)).ok, true);
+  assert.equal((await runtime.activate("3/ui.button.navigate", {activationId:3, version:"version", generation:1})).ok,true);
+  assert.equal(runtime.active.scene,"edit_quest_formation");
+  overlayCycle = true;
+  const failed = await runtime.transition("home", "version", 1);
+  assert.equal(failed.ok, false);
+  assert.deepEqual(failed.overlayPath, ["home", "hud", "home"]);
+  assert.equal(runtime.active.scene, "edit_quest_formation");
+  overlayCycle = false;
+  assert.equal(runtime.setIndex({scenes:scenes.filter(entry => entry.scene_name !== "picker")}).ok,true);
+  assert.equal((await runtime.transition("home", "version", 1)).code,"SCENE_DATA_MISSING");
+  assert.equal(runtime.active.scene,"edit_quest_formation");
 });
 
 test("Scene Action prevents unauthorized or duplicate authored transitions", () => {
@@ -3733,6 +3754,38 @@ test("Scene drawing keeps animated parts between their neighboring sprite layers
     webgl.drawSprites();
     assert.ok(uploaded.at(-1)[1][0] > uploaded[0][1][0]);
     assert.equal(webgl.hit(shifted, 640 + below.matrix[4], 360 - below.matrix[5]), true);
+    const overlay = name => ({version:2,scene:name,assets:{bgm:{unused:{file:"./assets/unused.hca"}},se:{},background:{},animation:{},ui:{
+      image:{},button:{},window:{},"toggle button":{shared:{...placement, default:"off",state:{
+        off:{file:`./assets/ui/${name}-off.png`,uv:{u0:0,v0:0,u1:1,v1:1}},
+        on:{file:`./assets/ui/${name}-on.png`,uv:{u0:0,v0:0,u1:1,v1:1}},
+      }}}}}, asset_order:["ui.toggle button.shared"],critical:["ui.toggle button.shared"],prefetch:[]});
+    const hud = overlay("hud"), picker = overlay("picker");
+    const composited = await view.prepare({...scene,overlays:["hud","picker"]},null,{overlays:[hud,picker]});
+    assert.equal(composited.ok,true,composited.error);
+    assert.equal(view.commit(composited.value).ok,true);
+    assert.deepEqual(renderer.nodes.slice(-2).map(node => node.ref),["1/ui.toggle button.shared","2/ui.toggle button.shared"]);
+    assert.equal((await view.toggle("2/ui.toggle button.shared")).ok,true);
+    assert.deepEqual(renderer.nodes.slice(-2).map(node => node.image.name),["hud-off","picker-on"]);
+    const reversed = await view.prepare({...scene,overlays:["picker","hud"]},null,{overlays:[picker,hud]});
+    assert.equal(reversed.ok,true,reversed.error);
+    assert.equal(view.commit(reversed.value).ok,true);
+    assert.deepEqual(renderer.nodes.slice(-2).map(node => node.image.name),["picker-off","hud-off"]);
+    const readImage = view.assets.image;
+    view.assets.image = async (data, options) => {
+      if (data.file.endsWith("hud-on.png")) throw new Error("Overlay image unavailable");
+      return readImage(data, options);
+    };
+    const unavailable = await view.prepare({...scene,overlays:["hud","picker"]},null,{overlays:[hud,picker]});
+    assert.equal(unavailable.ok,false);
+    assert.equal(view.current,reversed.value);
+    assert.deepEqual(renderer.nodes.slice(-2).map(node => node.image.name),["picker-off","hud-off"]);
+    view.assets.image = readImage;
+    const nestedHud = {...hud,overlays:["picker"]};
+    const repeated = await view.prepare({...scene,overlays:["hud","picker"]},null,{overlays:[nestedHud,picker,picker]});
+    assert.equal(repeated.ok,true,repeated.error);
+    assert.equal(view.commit(repeated.value).ok,true);
+    assert.equal((await view.toggle("3/ui.toggle button.shared")).ok,true);
+    assert.deepEqual(renderer.nodes.slice(-3).map(node => node.image.name),["hud-off","picker-off","picker-on"]);
   } finally {
     view.destroy();
   }

@@ -1,5 +1,5 @@
 use scene_logic::{
-    edit::{AssetRef, Kind},
+    edit::Kind,
     input::{Context, Hit, HitSelection, Input as SharedInput, Press, Target},
 };
 use serde_json::{Value, json};
@@ -86,22 +86,25 @@ impl Input {
                     } else {
                         (hit, true)
                     };
-                let reference = reference
-                    .as_str()
-                    .and_then(AssetRef::parse)
-                    .ok_or("Invalid pointer reference")?;
+                let wire = reference.as_str().ok_or("Invalid pointer reference")?;
+                let (layer, reference) =
+                    super::scene::layer_reference(wire).ok_or("Invalid pointer reference")?;
                 let target = match reference.parts().0 {
-                    Kind::Toggle => Target::Toggle(reference.as_str().to_owned()),
-                    Kind::Button => Target::Button(reference.as_str().to_owned()),
+                    Kind::Toggle => Target::Toggle(wire.to_owned()),
+                    Kind::Button => Target::Button(wire.to_owned()),
                     Kind::Background if reference.as_str() == "background.main" => {
-                        Target::Background(reference.as_str().to_owned())
+                        Target::Background(wire.to_owned())
                     }
                     _ => return Err("Invalid pointer reference"),
                 };
-                Ok(Hit { target, enabled })
+                Ok((layer, Hit { target, enabled }))
             })
             .collect::<Result<Vec<_>, &str>>()?;
-        let mut targets = targets;
+        let front = targets.iter().map(|(layer, _)| *layer).max().unwrap_or(0);
+        let mut targets: Vec<_> = targets
+            .into_iter()
+            .filter_map(|(layer, hit)| (layer == front).then_some(hit))
+            .collect();
         if targets
             .iter()
             .any(|hit| !matches!(hit.target, Target::Background(_)))
@@ -113,7 +116,11 @@ impl Input {
             pointer,
             &targets,
             background.then(|| "start_game".to_owned()),
-            HitSelection::Unique,
+            if front == 0 {
+                HitSelection::Unique
+            } else {
+                HitSelection::Frontmost
+            },
         );
         Ok(json!(press.is_some()))
     }

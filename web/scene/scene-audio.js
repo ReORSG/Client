@@ -79,7 +79,7 @@ export async function switchSceneBgm(view, name, signal) {
 
 export function playSceneAudio(view, state, reference, kind) {
   const pending = prepareSceneAudio(state, reference);
-  const isCurrent = () => view.current === state && !state.disposed && state.audio.get(reference) === pending;
+  const isCurrent = () => (view.isLayerCurrent?.(state) ?? view.current === state) && !state.disposed && state.audio.get(reference) === pending;
   return pending?.then(resource => {
     if (!isCurrent()) return;
     if (resource) return view.audio?.play(resource, kind, null, isCurrent);

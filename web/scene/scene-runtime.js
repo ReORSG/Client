@@ -10,6 +10,7 @@ export class SceneRuntime {
   #adapters;
   #readScene;
   #active = null;
+  #activeLayers = [];
   #sceneStack = [];
   #activations = new Map();
   #bindings = new Map();
@@ -47,6 +48,7 @@ export class SceneRuntime {
     this.#activations.clear();
     this.#bindingLoad = null;
     this.#active = null;
+    this.#activeLayers = [];
     this.#core?.free();
     this.#core = null;
     this.#lifetime.abort();
@@ -255,12 +257,12 @@ export class SceneRuntime {
   #drainFailure() {
     return {...fail("前の画面準備が終了するまでお待ちください。"), code:"SCENE_TRANSITION_DRAINING"};
   }
-  async #load(name, signal, beforeDeadline = () => true) {
+  async #load(name, signal, beforeDeadline = () => true, layerOnly = false) {
     signal?.throwIfAborted();
     if (!this.#core) return fail("Scene準備要求が失効しました");
     const index = this.#index;
     if (!index.has(name)) return {...fail("Sceneが登録されていません: " + name), code:"SCENE_DATA_MISSING"};
-    const ready = await this.#adapters.checkEntry(name, signal);
+    const ready = layerOnly ? ok(null) : await this.#adapters.checkEntry(name, signal);
     signal?.throwIfAborted();
     if (!this.#core || !beforeDeadline()) return fail("Scene準備要求が失効しました");
     if (!ready.ok) return ready;
@@ -276,7 +278,7 @@ export class SceneRuntime {
     const path = "assets/scene/" + name + ".json";
     if (!result.ok) return {...result, code:"SCENE_DATA_INVALID", path};
     const scene = result.value;
-    if (name === "quest_select" && this.gameAssets) {
+    if (!layerOnly && name === "quest_select" && this.gameAssets) {
       const questRoutes = this.gameAssets.questRoutes();
       if (!questRoutes.ok) return questRoutes;
       const checked = this.#call("questRouteIssue", scene, questRoutes.value);
@@ -286,7 +288,7 @@ export class SceneRuntime {
           : checked.error), code:"SCENE_DATA_INVALID", path, diagnostic:"quest_route_binding_invalid"};
       }
     }
-    if (name === "gacha") {
+    if (!layerOnly && name === "gacha") {
       const invalid = [...this.#gachaButtons].find(button => scene.assets.ui.button[button]?.transition);
       if (invalid) return {...fail(`ui.button.${invalid}: ガチャボタンにScene遷移は設定できません。`),
         code:"SCENE_DATA_INVALID", path, diagnostic:"gacha_button_transition"};
@@ -302,12 +304,31 @@ export class SceneRuntime {
     }
     return ok(scene);
   }
+  async #loadOverlays(scene, signal, beforeDeadline) {
+    if (!scene.overlays?.length) return ok([]);
+    const documents = new Map([[scene.scene, scene]]);
+    for (const document of documents.values()) {
+      for (const name of document.overlays ?? []) {
+        if (documents.has(name)) continue;
+        const loaded = await this.#load(name, signal, beforeDeadline, true);
+        if (!loaded.ok) return loaded;
+        documents.set(name, loaded.value);
+      }
+    }
+    const resolved = this.#call("resolveOverlayOrder", scene, Object.fromEntries(documents));
+    if (!resolved.ok) return resolved;
+    if (resolved.value.error) return {...fail(resolved.value.error), code:"SCENE_DATA_INVALID",
+      scene:scene.scene, path:`./assets/scene/${scene.scene}.json`, overlayPath:resolved.value.path};
+    return ok(resolved.value.order.map(name => documents.get(name)));
+  }
   async checkReady(name, version, generation, signal) {
     const ticket = {name, version, generation};
     const checked = await boundary(async () => {
       const loaded = await this.#load(name, signal);
       if (!loaded.ok) return loaded;
-      const ready = await this.#adapters.validateCritical(loaded.value, undefined, {signal});
+      const overlays = await this.#loadOverlays(loaded.value, signal);
+      if (!overlays.ok) return overlays;
+      const ready = await this.#adapters.validateCritical(loaded.value, undefined, {signal, overlays:overlays.value});
       signal?.throwIfAborted();
       if (!ready.ok) return ready;
       return this.#adapters.isCurrent(ticket) ? ok(null) : fail("Scene準備中に配布データが変更されました");
@@ -319,6 +340,8 @@ export class SceneRuntime {
     const loaded = await this.#load(ticket.name, signal, beforeDeadline);
     if (!loaded.ok) return loaded;
     const scene = loaded.value;
+    const overlays = await this.#loadOverlays(scene, signal, beforeDeadline);
+    if (!overlays.ok) return overlays;
     const bgm = this.#bgmSelector?.(scene, this.#active);
     if (bgm != null && typeof bgm !== "string") return fail("Invalid Scene BGM selection");
     signal?.throwIfAborted();
@@ -327,7 +350,7 @@ export class SceneRuntime {
       if (!this.#core || !beforeDeadline()) throw new Error("stale Scene completion");
       this.#core.bind_preparation(core, JSON.stringify(ticket));
     };
-    const prepared = await this.#adapters.prepare(scene, ticket, {bgm, signal, bindPreparation});
+    const prepared = await this.#adapters.prepare(scene, ticket, {bgm, signal, bindPreparation, overlays:overlays.value});
     if (!prepared.ok) return prepared;
     const current = () => !!this.#core && !signal?.aborted && beforeDeadline() &&
       this.#flag("isPending", ticket) && this.#adapters.isCurrent(ticket);
@@ -365,6 +388,7 @@ export class SceneRuntime {
         if (!result.ok) return result;
         committed = true;
         this.#active = scene;
+        this.#activeLayers = overlays.value;
         this.#sceneGeneration++;
         this.#activations.clear();
         staged?.publish();
@@ -422,7 +446,20 @@ export class SceneRuntime {
     if (scene.scene === "loading") return fail("クエストの準備中です。");
     const control = this.#call("activationControl", reference);
     if (!control.ok) return control;
-    const {kind, name} = control.value;
+    const {kind, name, layer} = control.value;
+    if (layer > 0) {
+      const child = this.#activeLayers[layer - 1];
+      if (!child) return fail("Unknown overlay Scene layer");
+      if (kind === "toggle button") return this.#activateToggle(scene, reference, context);
+      const button = this.#adapters.buttonData?.(reference);
+      if (!button) return fail("Unknown overlay Scene button");
+      if (kind === "button") {
+        const events = await this.#adapters.applyEvents(button.events ?? [], reference);
+        if (!events.ok) return events;
+      }
+      if (!this.#activationCurrent(scene, context)) return fail("Sceneの操作が失効しました");
+      return button.transition ? this.#followTransition(scene, button.transition, context) : ok(null);
+    }
     if (kind === "toggle button") return this.#activateToggle(scene, reference, context);
     if (kind === "background") {
       const button = this.#adapters.buttonData

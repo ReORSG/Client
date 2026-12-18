@@ -62,7 +62,7 @@ export async function loadSceneModel(view, state, model, assets, schedule) {
     if (cancelled()) return;
     model.error = String(error?.message ?? error);
     model.loadFailure = {exception:error, path:error?.assetPath ?? path, supportCode:error?.supportCode};
-    if (!state.disposed && view.current === state && view.presentation(state).get(model.ref))
+    if (!state.disposed && (view.isLayerCurrent?.(state) ?? view.current === state) && view.presentation(state).get(model.ref))
       view.onError(model.ref + ": " + model.error, "SCENE_ASSET_LOAD_FAILED",
         {...model.loadFailure, reference:model.ref, scene:state.scene.scene});
   } finally {
@@ -76,7 +76,7 @@ export async function loadSceneModel(view, state, model, assets, schedule) {
       }
     } else reads?.finish();
   }
-  if (view.current === state && !state.disposed) {
+  if ((view.isLayerCurrent?.(state) ?? view.current === state) && !state.disposed) {
     try {
       view.refresh();
     } catch (exception) {

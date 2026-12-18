@@ -20,6 +20,17 @@ export class SceneView {
   #preparations = new Set();
   #previousDuringDraw;
 
+  layers(state = this.current) { return state ? [state, ...(state.layers ?? [])] : []; }
+  isLayerCurrent(state) { return Boolean(state && !state.disposed && this.layers().includes(state)); }
+  control(reference) {
+    if (!this.current || typeof reference !== "string") return null;
+    const prefix = /^[1-9]\d*\//.exec(reference)?.[0];
+    const layer = prefix ? Number(prefix.slice(0, -1)) : 0;
+    const state = this.layers()[layer];
+    const local = prefix ? reference.slice(prefix.length) : reference;
+    return state && {state, reference:local};
+  }
+
   constructor(renderer, assets, {
     setLoading = () => {},
     onError = () => {},
@@ -100,6 +111,7 @@ export class SceneView {
       try {
         this.refreshInvalidatedAssets(state, batch.paths);
         const invalidatedAudio = invalidateSceneAudio(state, batch.paths);
+        for (const child of state.layers ?? []) invalidateSceneAudio(child, batch.paths);
         const desiredBgm = state.pendingBgmReference ?? state.bgmReference;
         if (invalidatedAudio.includes(desiredBgm)) {
           void this.switchBgm(desiredBgm.slice("bgm.".length)).then(result => {
@@ -122,7 +134,8 @@ export class SceneView {
     if (!state || state.disposed) return;
     const foreground = this.#animationForeground();
     try {
-      this.logic(state, "animationForeground", foreground, performance.now());
+      const now = performance.now();
+      for (const layer of this.layers(state)) this.logic(layer, "animationForeground", foreground, now);
       if (foreground) this.refresh();
       else if (this.animationFrame != null) {
         cancelAnimationFrame(this.animationFrame);
@@ -136,9 +149,9 @@ export class SceneView {
   refreshInvalidatedAssets(state, paths) {
     const usesInvalidatedAsset = reads => reads && [...reads.paths].some(path => paths.has(path));
     let changed = false;
-    for (const model of state.models.values()) {
+    for (const layer of this.layers(state)) for (const model of layer.models.values()) {
       if (!usesInvalidatedAsset(model.assetReads)) continue;
-      invalidateSceneModel(state, model, this.renderer);
+      invalidateSceneModel(layer, model, this.renderer);
       changed = true;
     }
     for (const video of this.videos) {
@@ -178,23 +191,44 @@ export class SceneView {
       return [reference, files, completed, prepared];
     });
   }
-  async validateCritical(scene, assets, {signal} = {}) {
-    const prepared = await this.prepare(scene, null, {assets, criticalOnly: true, signal});
+  async validateCritical(scene, assets, {signal, overlays} = {}) {
+    const prepared = await this.prepare(scene, null, {assets, criticalOnly: true, signal, overlays});
     if (!prepared.ok) return prepared;
     await this.dispose(prepared.value);
     return ok(null);
   }
-  async prepare(scene,ticket,{assets=this.assets,criticalOnly=false,bgm,signal,bindPreparation}={}) {
+  async prepare(scene, ticket, options = {}) {
+    const root = await this.#prepareLayer(scene, ticket, options);
+    if (!root.ok) return root;
+    const state = root.value;
+    const overlays = options.overlays ?? [];
+    if (scene.overlays?.length && !overlays.length) {
+      await this.dispose(state);
+      return fail("Overlay Scene dependencies are unavailable");
+    }
+    if (!overlays.length) return root;
+    state.layers = [];
+    try {
+      for (const child of overlays) {
+        const prepared = await this.#prepareLayer(child, null, {...options, overlay:true, bindPreparation:undefined});
+        if (!prepared.ok) { await this.dispose(state); return prepared; }
+        prepared.value.layerIndex = state.layers.length + 1;
+        state.layers.push(prepared.value);
+      }
+      return root;
+    } catch (error) { await this.dispose(state); return fail(error.message); }
+  }
+  async #prepareLayer(scene,ticket,{assets=this.assets,criticalOnly=false,bgm,signal,bindPreparation,overlay=false}={}) {
     const state={scene,ticket,assets,signal,core:new (rustCore().SceneViewCore)(),models:new Map(),ready:new Set(),images:new Set(),animations:new Set(),audio:new Map(),disposed:false,groups:new Map(),overrides:new Map(),plannedReferences:new Set()};
     try {
       signal?.throwIfAborted();
-      const selected = this.selectBgm(scene, bgm);
+      const selected = overlay ? ok(null) : this.selectBgm(scene, bgm);
       if (!selected.ok) {
         await this.dispose(state);
         return selected;
       }
       this.sync(state, this.logic(state, "initialize", scene));
-      if (scene.scene === "quest_select" && this.readQuestRouteProgress && !criticalOnly) {
+      if (!overlay && scene.scene === "quest_select" && this.readQuestRouteProgress && !criticalOnly) {
         const progress = await this.readQuestRouteProgress();
         signal?.throwIfAborted();
         if (!progress.ok) {
@@ -205,7 +239,7 @@ export class SceneView {
       }
       bindPreparation?.(state.core);
       signal?.throwIfAborted();
-      const planArguments = [scene, selected.value, criticalOnly, this.requireVisibleAssets];
+      const planArguments = [scene, selected.value, criticalOnly, overlay || this.requireVisibleAssets];
       const plan = this.logic(state, "loadPlan", ...planArguments);
       state.plannedReferences = new Set(plan.loadOrder);
       state.requiredReferences = new Set(plan.required);
@@ -271,7 +305,8 @@ export class SceneView {
     });
   }
   buttonData(reference) {
-    const model = this.current?.models.get(reference);
+    const control = this.control(reference);
+    const model = control?.state.models.get(control.reference);
     if ((model?.kind === "button" || model?.kind === "background") &&
         this.renderer.nodes.some(node => node.ref === reference && node.interactive)) {
       return model.kind === "background" ? model.data.button : model.data;
@@ -293,34 +328,49 @@ export class SceneView {
     const visible = this.presentation(state);
     const pointer = this.pointer;
     const pressedReference = pointer?.ref;
-    const {nodes, running} = buildSceneNodes(this, state, visible, pressedReference, pendingEffects);
+    const root = buildSceneNodes(this, state, visible, pressedReference, pendingEffects);
+    const {nodes} = root;
+    let running = root.running;
     for(const [ref,item] of this.dynamic){nodes.splice(Math.min(item.layer,nodes.length),0,{...item.node,ref});}
     if (this.questField) nodes.splice(this.questField.layer, 0, ...this.questField.nodes);
+    for (const child of state.layers ?? []) {
+      const prefix = `${child.layerIndex}/`;
+      const effects = pendingEffects ? [] : undefined;
+      const frame = buildSceneNodes(this, child, this.presentation(child),
+        pressedReference?.startsWith(prefix) ? pressedReference.slice(prefix.length) : undefined, effects);
+      running ||= frame.running;
+      for (const node of frame.nodes) nodes.push({...node, ref:prefix + node.ref});
+      if (effects) for (const reference of effects) pendingEffects.push({state:child, reference});
+    }
     this.renderer.setNodes(nodes);
     if(running&&this.#animationForeground()&&!this.animationFrame)this.animationFrame=requestAnimationFrame(()=>{this.animationFrame=null;try{this.refresh();}catch(error){this.onError(error.message,"SCENE_ANIMATION_FAILED");}});
     if (pointer && pressedReference !== "start_game" &&
         !nodes.some(node => node.ref === pressedReference && node.interactive)) this.cancelPointer();
   }
   commit(state, _previous, drawCurrent) {
-    if (state.assetFailure) return state.assetFailure;
+    const layers = this.layers(state);
+    const failure = () => layers.find(layer => layer.assetFailure)?.assetFailure;
+    if (failure()) return failure();
     if(state.disposed||this.renderer.lost)return fail("Scene is no longer drawable");
     const old=this.current,oldDynamic=this.dynamic,oldField=this.questField;
     const pendingEffects = [];
     this.cancelPointer();this.current=state;this.dynamic=new Map();this.questField=state.questField ?? null;
     this.#previousDuringDraw = old;
     try {
-      if (state.stalePrefetch?.size) {
-        for (const [reference, path] of state.stalePrefetch) {
-          const model = state.models.get(reference);
-          if (model) invalidateSceneModel(state, model, this.renderer);
-          else invalidateSceneAudio(state, new Set([path]), reference);
+      for (const layer of layers) {
+        if (layer.stalePrefetch?.size) {
+          for (const [reference, path] of layer.stalePrefetch) {
+            const model = layer.models.get(reference);
+            if (model) invalidateSceneModel(layer, model, this.renderer);
+            else invalidateSceneAudio(layer, new Set([path]), reference);
+          }
+          layer.stalePrefetch.clear();
         }
-        state.stalePrefetch.clear();
+        if (!this.#animationForeground()) this.logic(layer, "animationForeground", false, performance.now());
       }
-      if (!this.#animationForeground()) this.logic(state, "animationForeground", false, performance.now());
       this.refresh(pendingEffects);
       if (drawCurrent && !drawCurrent()) throw new Error("Scene準備要求が失効しました");
-      if (state.assetFailure) throw new Error(state.assetFailure.error);
+      if (failure()) throw new Error(failure().error);
     } catch (error) {
       this.current = old;
       this.dynamic = oldDynamic;
@@ -331,12 +381,14 @@ export class SceneView {
       } catch (restoreError) {
         return fail(`${error.message}\n画面の復元にも失敗しました: ${restoreError.message}`);
       }
-      return state.assetFailure ?? fail(error.message);
+      return failure() ?? fail(error.message);
     } finally {
       this.#previousDuringDraw = undefined;
     }
-    this.#preparations.delete(state);
-    if (state.stalePrefetch?.size) this.#queueAssetRefresh(state, state.stalePrefetch.values());
+    for (const layer of layers) {
+      this.#preparations.delete(layer);
+      if (layer.stalePrefetch?.size) this.#queueAssetRefresh(state, layer.stalePrefetch.values());
+    }
     if (state.scene.scene === "loading") state.firstDrawAt = performance.now();
     for(const video of [...this.videos])video.stop();this.videos.clear();this.dynamic.clear();
     old?.bgmRequest?.abort();
@@ -345,7 +397,8 @@ export class SceneView {
     this.#titleFadeAnimation = state.scene.scene === "title"
       ? this.titleFade?.animate?.([{opacity:1}, {opacity:0}], {duration:TITLE_FADE_IN_DURATION_MS, easing:"linear"})
       : undefined;
-    activateSceneAudio(this, state, pendingEffects);
+    activateSceneAudio(this, state, pendingEffects.filter(effect => typeof effect === "string"));
+    for (const effect of pendingEffects) if (typeof effect !== "string") this.playAudio(effect.state, effect.reference, "se");
     this.onCommit(state.scene.scene);
     if(old)this.dispose(old);
     for (const model of state.models.values()) {
@@ -358,6 +411,7 @@ export class SceneView {
     this.#preparations.delete(state);
     if(state.disposed)return;
     state.disposed=true;state.core.free();
+    const children = (state.layers ?? []).map(child => this.dispose(child));
     try {
       state.preparedBgm?.dispose();
       disposeSceneVisuals(state, this.renderer);
@@ -367,10 +421,12 @@ export class SceneView {
       for (const queue of state.toggleReadQueues ?? []) queue.dispose();
       state.toggleReadQueues?.clear();
     }
+    await Promise.all(children);
   }
   applyEvents(events, reference) {
-    const state=this.current;if(!state)return fail("No active Scene");
-    const result=reference===undefined ? this.command(state,"events",events) : this.command(state,"buttonEvents",reference);
+    const control = reference === undefined ? {state:this.current} : this.control(reference);
+    const state=control?.state;if(!state)return fail("No active Scene");
+    const result=reference===undefined ? this.command(state,"events",events) : this.command(state,"buttonEvents",control.reference);
     if(!result.ok)return result;
     this.sync(state);this.refresh();return ok(null);
   }
@@ -389,8 +445,10 @@ export class SceneView {
     }
   }
   async toggle(ref, activationCurrent = () => true) {
-    const state = this.current;
-    const current = () => this.current === state && !state.disposed && !this.loading && activationCurrent();
+    const control = this.control(ref);
+    const state = control?.state;
+    ref = control?.reference;
+    const current = () => this.isLayerCurrent(state) && !this.loading && activationCurrent();
     if (!state?.models.has(ref) || !current() || this.toggleBusy) return fail("Toggle unavailable");
     this.toggleBusy=true;
     let schedule;
@@ -444,15 +502,15 @@ export class SceneView {
       this.toggleBusy=false;
     }
   }
-  scroll(group,x,y) {
-    if(!this.current)return fail("Invalid scroll request");
-    const result=this.command(this.current,"scroll",group,x,y);if(!result.ok)return result;
-    this.sync(this.current);this.cancelPointer();this.refresh();return result;
+  scroll(group,x,y,layerIndex=0) {
+    const state=this.layers()[layerIndex];if(!state)return fail("Invalid scroll request");
+    const result=this.command(state,"scroll",group,x,y);if(!result.ok)return result;
+    this.sync(state);this.cancelPointer();this.refresh();return result;
   }
   setButtonEnabled(reference, enabled) {
-    if(!this.current)return fail("Invalid button enable request");
-    const result=this.command(this.current,"enable",reference,enabled);if(!result.ok)return result;
-    this.sync(this.current);
+    const control=this.control(reference);if(!control)return fail("Invalid button enable request");
+    const result=this.command(control.state,"enable",control.reference,enabled);if(!result.ok)return result;
+    this.sync(control.state);
     if(!enabled&&this.pointer?.ref===reference)this.cancelPointer();
     this.refresh();return result;
   }

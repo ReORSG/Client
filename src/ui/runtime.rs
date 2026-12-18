@@ -173,9 +173,9 @@ impl Runtime {
                 Ok(json!(format!("{id}/{}", reference.as_str())))
             }
             "activationControl" => {
-                let reference = a[0]
+                let (layer, reference) = a[0]
                     .as_str()
-                    .and_then(AssetRef::parse)
+                    .and_then(super::scene::layer_reference)
                     .ok_or("unknown Scene button")?;
                 let (kind, name) = reference.parts();
                 let kind = match kind {
@@ -184,7 +184,30 @@ impl Runtime {
                     Kind::Background if name == "main" => "background",
                     _ => return Err("unknown Scene button"),
                 };
-                Ok(json!({"kind":kind,"name":name}))
+                Ok(json!({"kind":kind,"name":name,"layer":layer}))
+            }
+            "resolveOverlayOrder" => {
+                let root = scene_logic::document::SceneDocument::from_value(a[0].clone(), None)
+                    .map_err(|_| "Invalid overlay root Scene")?;
+                let children = a[1].as_object().ok_or("Invalid overlay catalogue")?;
+                let resolved = scene_logic::document::resolve_overlays(&root, |name| {
+                    if !self.index.contains_key(name.as_str()) {
+                        return Err("Scene not registered".into());
+                    }
+                    let child = children
+                        .get(name.as_str())
+                        .ok_or("Overlay Scene unavailable")?;
+                    scene_logic::document::SceneDocument::from_value(
+                        child.clone(),
+                        Some(name.as_str()),
+                    )
+                });
+                Ok(match resolved {
+                    Ok(scenes) => {
+                        json!({"order":scenes.into_iter().map(|scene| scene.scene).collect::<Vec<_>>() })
+                    }
+                    Err(error) => json!({"error":error.to_string(),"path":error.path}),
+                })
             }
             _ => Err("Unknown Scene runtime operation"),
         }
