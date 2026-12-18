@@ -34,6 +34,8 @@ export async function checkInitialSceneResourceFiles(sceneIndex, files, readScen
   const verifiedFiles = new Set();
   const verifiedAtlases = new Set();
   const verifiedAnimations = new Set();
+  const documents = new Map();
+  let hasOverlays = false;
   let completed = 0;
   onProgress?.(completed, names.value.length);
   for (const scene of names.value) {
@@ -42,8 +44,11 @@ export async function checkInitialSceneResourceFiles(sceneIndex, files, readScen
     const check = await boundary(async () => {
       const loaded = await readScene(scene, signal);
       if (!loaded.ok) return {...loaded, exception:loaded.exception, scene, path:loaded.path ?? scenePath};
-      const references = assetPolicy("initialSceneResourceReferences", decoder.decode(loaded.value), scene);
+      const text = decoder.decode(loaded.value);
+      const references = assetPolicy("initialSceneResourceReferences", text, scene);
       if (!references.ok) return {...references, scene, path:scenePath};
+      documents.set(scene, text);
+      hasOverlays ||= Boolean(references.value.overlays?.length);
       if (references.value.unresolved_se !== null)
         return {...fail("効果音の登録を解決できません。"), scene, path:scenePath, reference:references.value.unresolved_se};
       for (const reference of references.value.files) {
@@ -90,6 +95,12 @@ export async function checkInitialSceneResourceFiles(sceneIndex, files, readScen
       return loaded.ok ? ok(null) : {...loaded, exception:loaded.exception, scene, path:loaded.path ?? scenePath};
     });
     onProgress?.(++completed, names.value.length);
+  }
+  if (hasOverlays) {
+    const graph = assetPolicy("initialSceneOverlayGraph", Object.fromEntries(documents));
+    if (!graph.ok) return graph;
+    if (graph.value) return {...fail(graph.value.error), code:"SCENE_DATA_INVALID", overlayPath:graph.value.path,
+      scene:graph.value.path[0], path:`./assets/scene/${graph.value.path[0]}.json`};
   }
   return ok(null);
 }

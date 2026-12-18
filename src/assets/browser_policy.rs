@@ -153,6 +153,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             .map_err(|_| "invalid_scene")?;
             scene.startup_resource_references()
         }
+        "initialSceneOverlayGraph" => dictionary::initial_scene_overlay_graph(&a[0]),
         "sceneDictionaryPaths" | "sceneRuntimeDictionaryPaths" | "sceneDictionaryCompatibility" => {
             dictionary::scene_paths(
                 method,

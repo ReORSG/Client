@@ -62,8 +62,13 @@ export async function displayInitialProgressScene(wasm, {
       canvas.hidden = false;
       renderer = new WebGLRenderer(canvas, reportPreviewError);
       view = new SceneView(renderer, assets, {audio, onError:reportPreviewError, requireVisibleAssets:true});
-      const runtime = new SceneRuntime(wasm, view, name =>
-        name === sceneName ? ok(sceneBytes) : fail("初回準備用Sceneだけを読み込めます。"));
+      const runtime = new SceneRuntime(wasm, view, async (name, readSignal) => {
+        if (name === sceneName) return ok(sceneBytes);
+        readSignal?.throwIfAborted();
+        const asset = await readBuildAsset(`assets/scene/${name}.json`);
+        readSignal?.throwIfAborted();
+        return ok(new Uint8Array(await asset.blob.arrayBuffer()));
+      });
       try {
         const indexed = runtime.setIndex(sceneIndex);
         if (!indexed.ok) return indexed;

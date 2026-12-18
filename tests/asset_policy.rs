@@ -107,6 +107,29 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
     )
     .unwrap();
     assert!(refs["unresolved_se"].is_null());
+    let mut overlay_root = scene.clone();
+    overlay_root["overlays"] = json!(["hud"]);
+    let mut overlay = scene.clone();
+    overlay["scene"] = json!("hud");
+    let catalogue = |child: &serde_json::Value| json!({"title":overlay_root.to_string(),"hud":child.to_string()});
+    assert!(
+        dispatch("initialSceneOverlayGraph", &json!([catalogue(&overlay)]))
+            .unwrap()
+            .is_null()
+    );
+    overlay["overlays"] = json!(["title"]);
+    assert_eq!(
+        dispatch("initialSceneOverlayGraph", &json!([catalogue(&overlay)])).unwrap()["path"],
+        json!(["hud", "title", "hud"])
+    );
+    assert!(
+        dispatch(
+            "initialSceneOverlayGraph",
+            &json!([{"title":overlay_root.to_string()}])
+        )
+        .unwrap()["error"]
+            .is_string()
+    );
     let mut audio = scene.clone();
     audio["assets"]["animation"]["spark"]["se"] = json!("spark_effect");
     let audio_refs = |scene: &serde_json::Value| {

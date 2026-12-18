@@ -55,6 +55,36 @@ pub(super) fn initial_scene_names(
     Ok(json!(names))
 }
 
+pub(super) fn initial_scene_overlay_graph(value: &Value) -> Result<Value, &'static str> {
+    use scene_logic::{
+        document::{SceneDocument, resolve_overlays},
+        transition::SceneName,
+    };
+    let entries = value.as_object().ok_or("Invalid overlay Scene catalogue")?;
+    let mut documents = BTreeMap::new();
+    for (name, text) in entries {
+        let name = SceneName::new(name).ok_or("Invalid overlay Scene name")?;
+        let document =
+            SceneDocument::parse(text.as_str().ok_or("Invalid overlay Scene text")?, name)
+                .map_err(|_| "Invalid overlay Scene document")?;
+        documents.insert(name.as_str(), document);
+    }
+    for root in documents
+        .values()
+        .filter(|document| !document.overlays.is_empty())
+    {
+        if let Err(error) = resolve_overlays(root, |name| {
+            documents
+                .get(name.as_str())
+                .cloned()
+                .ok_or("Overlay Scene is not registered".to_owned())
+        }) {
+            return Ok(json!({"error":error.to_string(),"path":error.path}));
+        }
+    }
+    Ok(Value::Null)
+}
+
 pub(super) fn scene_paths(
     method: &str,
     text: &str,

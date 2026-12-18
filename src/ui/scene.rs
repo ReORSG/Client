@@ -256,6 +256,7 @@ impl Scene {
         })?;
         Ok(serde_json::json!({
             "files": files, "atlases": atlases, "animations": animations, "unresolved_se": unresolved_se,
+            "overlays": self.overlays,
         }))
     }
 
