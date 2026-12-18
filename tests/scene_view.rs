@@ -327,6 +327,23 @@ fn attached_effects_inherit_scene_and_toggle_binding_priorities() {
     for name in ["tap", "optional", "hidden"] {
         definition["assets"]["se"][name] = json!({"file":format!("./assets/{name}.hca")});
     }
+    let mut background = definition.clone();
+    background["assets"]["background"]["main"] = json!({"file":"./assets/background.png", "button":{"se":"tap","transition":{"mode":"normal","scene":"home"}}});
+    background["critical"] = json!(["background.main"]);
+    let mut background_view = View::default();
+    background_view
+        .call("initialize", &json!([background]))
+        .unwrap();
+    assert_eq!(
+        background_view
+            .call("effectReference", &json!(["background.main"]))
+            .unwrap(),
+        "se.tap"
+    );
+    let frame = background_view.call("frameNodes", &json!([{"background.main":{"matrix":[1,0,0,1,0,0],"states":["normal"],"ready":true}}, null])).unwrap();
+    assert_eq!(frame[0]["interactive"], true);
+    background["assets"]["background"]["main"]["button"]["se"] = json!("unknown");
+    assert!(View::validate_definition(&background).is_err());
     definition["critical"] = json!(["ui.toggle button.a"]);
     definition["prefetch"] = json!(["ui.toggle button.b"]);
     definition["assets"]["ui"]["toggle button"]["b"]["events"] = json!([

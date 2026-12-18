@@ -2594,6 +2594,7 @@ test("a button activates without pointer capture or a working audio device", () 
 
 test("title background taps exclude buttons and wait for home entry validation", async () => {
   let ready = false;
+  let authoredBackground = false;
   const checked = [];
   const canvas = {addEventListener(){}, removeEventListener(){}};
   const renderer = {canvas, nodes:[{button:true, interactive:false, ref:"ui.button.login"}],
@@ -2609,7 +2610,8 @@ test("title background taps exclude buttons and wait for home entry validation",
     prepare:async scene => ({ok:true,value:{scene,models:new Map(),ready:new Set()}}),
     commit(state) { view.current = state; return {ok:true}; },
   }, async scene => ({ok:true,value:new TextEncoder().encode(JSON.stringify({
-    version:2,scene,assets:{bgm:{},se:{},background:{},animation:{},
+    version:2,scene,assets:{bgm:{},se:{},background:authoredBackground && scene === "title" ?
+      {main:{file:"./assets/background.png",button:{transition:{mode:"normal",scene:"home"}}}} : {},animation:{},
       ui:{image:{},button:{},"toggle button":{},window:{}}},asset_order:[],critical:[],prefetch:[],
   }))}));
   const index = ["home","title"].map(scene_name => ({scene_name,
@@ -2650,6 +2652,18 @@ test("title background taps exclude buttons and wait for home entry validation",
     assert.equal(restored.value.scene.scene,"home");
     assert.deepEqual(restored.value.display,{page:2});
     assert.equal((await runtime.popScene("version",1)).ok,false);
+    authoredBackground = true;
+    assert.equal((await runtime.transition("title", "version", 1)).ok,true);
+    renderer.nodes.unshift({button:true,interactive:true,ref:"background.main"});
+    renderer.hit = (node, x) => node.ref === "background.main" ? x > 0 : x === 20;
+    action = undefined;
+    input.press(pointer(20));
+    input.release(pointer(20));
+    assert.equal(action,undefined);
+    input.press(pointer(10));
+    input.release(pointer(10));
+    assert.equal((await action).ok,true);
+    assert.equal(runtime.active.scene,"home");
   } finally { input.destroy(); }
 });
 
@@ -3125,7 +3139,7 @@ test("normal Scene navigation uses the authored destination without a business b
     prepare:() => ({ok:true, value:{ready:new Set()}}), commit:() => ({ok:true}),
     applyEvents:() => ({ok:true}),
   }, async scene => ({ok:true, value:new TextEncoder().encode(JSON.stringify({
-    version:2, scene, assets:{bgm:{}, se:{}, background:{}, animation:{}, ui:{
+    version:2, scene, assets:{bgm:{}, se:{}, background:scene === "home" ? {main:{file:"./assets/background.png",button:{transition:button.transition}}} : {}, animation:{}, ui:{
       image:{}, button:scene === "home" ? {navigate:button} : {}, "toggle button":{}, window:{},
     }}, asset_order:scene === "home" ? ["ui.button.navigate"] : [], critical:[], prefetch:[],
   }))}));
@@ -3137,7 +3151,7 @@ test("normal Scene navigation uses the authored destination without a business b
   assert.equal((await activate(1)).error, "Unsaved changes");
   assert.equal(runtime.active.scene, "home");
   permitted = true;
-  assert.equal((await activate(2)).ok, true);
+  assert.equal((await runtime.activate("background.main", {activationId:2, version:"version", generation:1})).ok, true);
   assert.equal(runtime.active.scene, "edit_quest_formation");
   assert.deepEqual(requests, ["home", "edit_quest_formation", "edit_quest_formation"]);
 });

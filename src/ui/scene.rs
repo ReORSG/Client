@@ -145,7 +145,29 @@ impl Scene {
 
     pub(crate) fn decode_value(value: Value, expected_name: Option<&str>) -> Result<Self, String> {
         crate::assets::image_source::validate_scene_plist_sources(&value)?;
-        SceneDocument::from_value(value, expected_name).map(Self)
+        let document = SceneDocument::from_value(value, expected_name)?;
+        for (name, entry) in &document.assets.background {
+            let Some(button) = entry.get("button") else {
+                continue;
+            };
+            if name != "main"
+                || !button.as_object().is_some_and(|fields| {
+                    fields
+                        .keys()
+                        .all(|key| matches!(key.as_str(), "se" | "transition"))
+                })
+            {
+                return Err(format!("background.{name}: invalid background button"));
+            }
+            resolve_attached_effect(button, |name| document.assets.se.get(name))
+                .map_err(|_| format!("background.{name}: invalid background button SE"))?;
+            if let Some(value) = button.get("transition") {
+                TransitionBinding::parse(value).map_err(|error| {
+                    format!("background.{name}: {}", transition_error(value, error))
+                })?;
+            }
+        }
+        Ok(Self(document))
     }
 
     fn validate_attached_text(layout: &SceneLayout<'_, Value>) -> Result<(), String> {
@@ -223,6 +245,7 @@ impl Scene {
     }
 
     fn unresolved_sound_effect(&self, entry: &Value) -> Option<String> {
+        let entry = entry.get("button").unwrap_or(entry);
         match resolve_attached_effect(entry, |name| self.assets.se.get(name)) {
             Ok(_) => None,
             Err(EffectBindingError::UnknownName(name)) => Some(name.to_owned()),
@@ -282,7 +305,7 @@ impl Scene {
             let value = &layout.nodes[&reference].data["transition"];
             format!("{}: {}", reference.as_str(), transition_error(value, error))
         })?;
-        Ok(transitions
+        let mut result: Vec<_> = transitions
             .into_iter()
             .map(|(reference, binding)| {
                 let value = &layout.nodes[&reference].data["transition"];
@@ -291,7 +314,25 @@ impl Scene {
                     ParsedTransition { value, binding },
                 )
             })
-            .collect())
+            .collect();
+        for (reference, node) in &layout.nodes {
+            if reference.parts().0 != Kind::Background {
+                continue;
+            }
+            let Some(button) = node.data.get("button") else {
+                continue;
+            };
+            if let Some(value) = button.get("transition") {
+                let binding = TransitionBinding::parse(value).map_err(|error| {
+                    format!("{}: {}", reference.as_str(), transition_error(value, error))
+                })?;
+                result.push((
+                    reference.as_str().to_owned(),
+                    ParsedTransition { value, binding },
+                ));
+            }
+        }
+        Ok(result)
     }
 }
 
@@ -320,6 +361,8 @@ fn title_gameplay_button(button: &Value) -> bool {
                     | "unit_list"
                     | "unit_detail"
                     | "unit_enhance"
+                    | "quest_edit_formation"
+                    | "party_select"
                     | "edit_quest_formation"
                     | "edit_arena_formation"
                     | "edit_guild_formation"

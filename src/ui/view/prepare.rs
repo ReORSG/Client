@@ -531,7 +531,6 @@ impl View {
         state.groups(document)?;
         let audio =
             AudioBindings::from_layout(layout).map_err(|_| "Invalid Scene audio registration")?;
-        state.effects = state.validate_events(&audio)?;
         if let Some((reference, node)) = layout
             .nodes
             .iter()
@@ -539,6 +538,7 @@ impl View {
         {
             state.register(reference, node, None)?;
         }
+        state.effects = state.validate_events(&audio)?;
         state.visible = state.with_visibility_graph(|graph, on, overrides| {
             Ok(state.visibility_value(&graph.visibility(on, overrides)))
         })?;

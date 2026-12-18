@@ -181,6 +181,7 @@ impl Runtime {
                 let kind = match kind {
                     Kind::Button => "button",
                     Kind::Toggle => "toggle button",
+                    Kind::Background if name == "main" => "background",
                     _ => return Err("unknown Scene button"),
                 };
                 Ok(json!({"kind":kind,"name":name}))

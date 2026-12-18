@@ -272,9 +272,9 @@ export class SceneView {
   }
   buttonData(reference) {
     const model = this.current?.models.get(reference);
-    if (model?.kind === "button" &&
+    if ((model?.kind === "button" || model?.kind === "background") &&
         this.renderer.nodes.some(node => node.ref === reference && node.interactive)) {
-      return model.data;
+      return model.kind === "background" ? model.data.button : model.data;
     }
   }
   presentation(state) {

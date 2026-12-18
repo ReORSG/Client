@@ -93,11 +93,21 @@ impl Input {
                 let target = match reference.parts().0 {
                     Kind::Toggle => Target::Toggle(reference.as_str().to_owned()),
                     Kind::Button => Target::Button(reference.as_str().to_owned()),
+                    Kind::Background if reference.as_str() == "background.main" => {
+                        Target::Background(reference.as_str().to_owned())
+                    }
                     _ => return Err("Invalid pointer reference"),
                 };
                 Ok(Hit { target, enabled })
             })
             .collect::<Result<Vec<_>, &str>>()?;
+        let mut targets = targets;
+        if targets
+            .iter()
+            .any(|hit| !matches!(hit.target, Target::Background(_)))
+        {
+            targets.retain(|hit| !matches!(hit.target, Target::Background(_)));
+        }
         let press = self.state.press(
             CURRENT_CONTEXT,
             pointer,

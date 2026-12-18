@@ -424,6 +424,12 @@ export class SceneRuntime {
     if (!control.ok) return control;
     const {kind, name} = control.value;
     if (kind === "toggle button") return this.#activateToggle(scene, reference, context);
+    if (kind === "background") {
+      const button = this.#adapters.buttonData
+        ? this.#adapters.buttonData(reference) : scene.assets.background.main?.button;
+      if (!button) return fail("unknown Scene background button");
+      return button.transition ? this.#followTransition(scene, button.transition, context) : ok(null);
+    }
     const button = this.#adapters.buttonData
       ? this.#adapters.buttonData(reference)
       : scene.assets.ui.button[name];

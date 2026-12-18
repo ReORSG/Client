@@ -87,6 +87,10 @@ export class SceneInput {
   isInside(event, reference) {
     if (reference === "start_game")
       return this.onTitleBackground(event) && this.buttonHits(event).length === 0;
+    if (reference === "background.main") {
+      const hits = this.buttonHits(event);
+      return hits.length === 1 && hits[0].ref === reference && hits[0].interactive;
+    }
     const renderer = this.view.renderer;
     const node = renderer.nodes.find(node => node.ref === reference);
     return node?.interactive && renderer.hit(node, event.clientX, event.clientY);
@@ -104,7 +108,7 @@ export class SceneInput {
     const renderer = this.view.renderer;
     if (this.pressedLayout !== renderer.pointerLayoutRevision ||
         renderer.pointerLayoutCurrent?.() === false) return false;
-    if (reference !== "start_game" && renderer.hitPath) {
+    if (reference !== "start_game" && reference !== "background.main" && renderer.hitPath) {
       const node = renderer.nodes.find(node => node.ref === reference);
       return Boolean(node?.interactive && renderer.hitPath(node, [event, ...(event.getCoalescedEvents?.() ?? [])]));
     }

@@ -29,12 +29,15 @@ impl View {
         let mut effects = BTreeMap::new();
         for (reference, model) in &self.models {
             let mut shown = BTreeSet::new();
-            let effect = audio
-                .attached_effect(&model["data"])
-                .map_err(|error| match error {
-                    EffectBindingError::InvalidName => "Invalid Scene SE",
-                    EffectBindingError::UnknownName(_) => "Unknown Scene SE",
-                })?;
+            let data = if model["kind"] == "background" {
+                &model["data"]["button"]
+            } else {
+                &model["data"]
+            };
+            let effect = audio.attached_effect(data).map_err(|error| match error {
+                EffectBindingError::InvalidName => "Invalid Scene SE",
+                EffectBindingError::UnknownName(_) => "Unknown Scene SE",
+            })?;
             if let Some(effect) = effect {
                 effects.insert(reference.clone(), effect.reference.to_owned());
             }

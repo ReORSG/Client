@@ -70,6 +70,26 @@ fn overlapping_hits_and_cancel_cannot_activate() {
     let mut input = Input::default();
     assert_eq!(
         input
+            .call("press", &json!([1, ["background.main", "ui.button.a"]]))
+            .unwrap(),
+        true
+    );
+    assert_eq!(
+        input.call("cancel", &json!([])).unwrap()["ref"],
+        "ui.button.a"
+    );
+    assert_eq!(
+        input
+            .call("press", &json!([1, ["background.main"]]))
+            .unwrap(),
+        true
+    );
+    assert_eq!(
+        input.call("cancel", &json!([])).unwrap()["ref"],
+        "background.main"
+    );
+    assert_eq!(
+        input
             .call("press", &json!([1, ["ui.button.a", "ui.toggle button.b"]]))
             .unwrap(),
         false

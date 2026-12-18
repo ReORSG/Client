@@ -41,9 +41,9 @@ impl View {
             }
             _ => NORMAL,
         };
-        Ok(
-            json!({"key":key,"interactive":model["enabled"]!=false && ["button","toggle button"].contains(&kind)}),
-        )
+        let button = ["button", "toggle button"].contains(&kind)
+            || (kind == "background" && model["data"]["button"].is_object());
+        Ok(json!({"key":key,"button":button,"interactive":model["enabled"]!=false && button}))
     }
 
     pub(super) fn animation_time(&mut self, reference: &str, now: &Value) -> Outcome {
@@ -137,7 +137,7 @@ impl View {
             let kind = self.models[reference]["kind"].as_str();
             nodes.push(
                 json!({"reference":reference,"key":key,"node":display["node"],
-                "button":matches!(kind, Some("button" | "toggle button")),
+                "button":display["sprite"]["button"],
                 "interactive":display["sprite"]["interactive"] == true && resource["ready"] == true,
                 "hitKey":(kind == Some("button")).then_some(IDLE)}),
             );
