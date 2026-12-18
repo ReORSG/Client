@@ -667,7 +667,7 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   const bodies = {
     "runtime_config.json": '{"entry_scene":"title"}',
     "assets/scene/scene_index.json": JSON.stringify({scenes:["home", "title"].map(scene_name => ({
-      scene_name, scene_id: Number.parseInt(sha256(scene_name).slice(0, 12), 16),
+      scene_name, path:"./assets/scene/" + scene_name + ".json", scene_id: Number.parseInt(sha256(scene_name).slice(0, 12), 16),
     }))}),
     "assets/scene/title.json": JSON.stringify({version:2, scene:"title",
       assets:{bgm:{},se:{},background:{},animation:{},
@@ -837,7 +837,7 @@ test("fixed Build Scene repair requires the durable Active reference and request
   const baseUrl = new URL("https://client.test/game/");
   const version = "scene-repair-fixture";
   const id = createHash("sha256").update(version).digest().readUIntBE(0, 6);
-  const path = "assets/scene/home.json";
+  const path = "assets/scene/menu/home.json";
   const file = (path, kind, size_bytes = 1) => ({path:"./" + path, kind, size_bytes, sha256:"b".repeat(64)});
   const files = [
     file("LICENSE", "license"),
@@ -899,6 +899,7 @@ test("fixed Build Scene repair requires the durable Active reference and request
   selectClientBuild(build);
   const distribution = createDistributionScenes({cache:{}, baseUrl, activeBuild:build,
     manifest:{version:build.manifestHash, files:files.map(entry => ({...entry, path:entry.path.slice(2)}))}});
+  distribution.setIndex(new Map([["home", path], ["scene_downloading", "assets/scene/scene_downloading.json"], ["title", "assets/scene/title.json"]]));
   assert.deepEqual([...distribution.scenePaths], [path]);
   assert.equal((await distribution.repairScene("scene_downloading", () => assert.fail("Use Build recovery"))).ok, false);
   assert.equal(fetched, undefined);
@@ -1031,11 +1032,12 @@ test("initial distribution resumes only digest-matching staged files", async t =
 test("fixed first install adopts verified startup files with unavailable Scene and Gacha data", async () => {
   const source = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
   const scope = "https://client.test/game/";
-  const titlePath = "./assets/scene/title.json";
-  const homePath = "./assets/scene/home.json";
-  const progressPath = "./assets/scene/scene_downloading.json";
+  const titlePath = "./assets/scene/start/title.json";
+  const homePath = "./assets/scene/menu/home.json";
+  const progressPath = "./assets/scene/start/progress/scene_downloading.json";
   const indexPath = "./assets/scene/scene_index.json";
   const title = '{"scene":"title"}';
+  const indexBody = JSON.stringify({scenes:[["home", homePath], ["scene_downloading", progressPath], ["title", titlePath]].map(([scene_name, path]) => ({scene_name, path, scene_id:createHash("sha256").update(scene_name).digest().readUIntBE(0, 6)}))});
   const shell = [["./index.html","html"], ["./build-state.js","javascript"],
     ["./data/bootstrap-quest-recovery.js","javascript"],
     ["./pkg/reorsg_client.js","javascript"], ["./pkg/reorsg_client_bg.wasm","wasm"]];
@@ -1045,7 +1047,7 @@ test("fixed first install adopts verified startup files with unavailable Scene a
     files:[...startup, [titlePath,"scene_json"], [progressPath,"scene_json"], [indexPath,"scene_index"],
       [homePath,"scene_json"], ["./assets/quest/1.json","quest_json"],
       ["./assets/gacha/gacha_rare_0.json","gacha_json"]].map(([path, kind]) => ({
-      path, kind, size_bytes:title.length, sha256:createHash("sha256").update(title).digest("hex"),
+      path, kind, size_bytes:(path === indexPath ? indexBody : title).length, sha256:createHash("sha256").update(path === indexPath ? indexBody : title).digest("hex"),
     }))});
   let manifest = makeManifest(shell.slice(0, -1));
   const files = new Map();
@@ -1123,7 +1125,7 @@ test("fixed first install adopts verified startup files with unavailable Scene a
   assert.equal((await adopt()).ok,false);
   state.initialStage.dictionary = {hash:candidate.dictionary.manifest_sha256,
     generation_id:candidate.dictionary.generation_id};
-  await cache.put(new URL(indexPath, scope), new Response(title));
+  await cache.put(new URL(indexPath, scope), new Response(indexBody));
   const missingProgress = await adopt();
   assert.equal(missingProgress.reason,"invalid_candidate_cache");
   assert.equal(missingProgress.path,progressPath);
@@ -1153,8 +1155,8 @@ test("a missing Gacha table in an active fixed Build does not fail static startu
 });
 
 test("initial distribution requests the index and progress Scene before other Scenes", async () => {
-  const paths = ["assets/scene/title.json", "assets/scene/home.json",
-    "assets/scene/scene_downloading.json", "assets/scene/scene_index.json"];
+  const paths = ["assets/scene/start/title.json", "assets/scene/home.json",
+    "assets/scene/start/progress/scene_downloading.json", "assets/scene/scene_index.json"];
   const requested = [];
   const source = {
     files:paths.map(path => ({path, kind:"scene_json", required_for:"optional", size_bytes:0})),
@@ -1354,9 +1356,9 @@ test("Bootstrap restores a fixed Build shell from verified OPFS without network 
     ["data/bootstrap-quest-recovery.js", "javascript", script],
     ["build-state.js", "javascript", script], ["pkg/reorsg_client.js", "javascript", script],
     ["pkg/reorsg_client_bg.wasm", "wasm", "test wasm"],
-    ["assets/scene/title.json", "scene_json", "{}"],
-    ["assets/scene/scene_downloading.json", "scene_json", "{}"],
-    ["assets/scene/scene_index.json", "scene_index", "{}"],
+    ["assets/scene/start/title.json", "scene_json", "{}"],
+    ["assets/scene/start/progress/scene_downloading.json", "scene_json", "{}"],
+    ["assets/scene/scene_index.json", "scene_index", JSON.stringify({scenes:["scene_downloading", "title"].map(scene_name => ({scene_name, scene_id:createHash("sha256").update(scene_name).digest().readUIntBE(0, 6), path:scene_name === "title" ? "./assets/scene/start/title.json" : "./assets/scene/start/progress/scene_downloading.json"}))})],
     ["assets/fallback_assets/character.png", "fallback_asset",
       await readFile(new URL("./test_assets/client/assets/fallback_assets/character.png", import.meta.url))]];
   const files = shell.map(([path, kind, body]) =>
@@ -1381,7 +1383,7 @@ test("Bootstrap restores a fixed Build shell from verified OPFS without network 
     self:{location:new URL("sw.js", scope), registration:{scope}, reorsgClientBuildState:async () => ({active}),
       navigator:{storage:{getDirectory:async () => directory()}},
       addEventListener:(name, handler) => handlers.set(name, handler)},
-    indexedDB:{}, URL, Request, Response, TextDecoder, Uint8Array, crypto:webcrypto,
+    indexedDB:{}, URL, Request, Response, TextDecoder, TextEncoder, Uint8Array, crypto:webcrypto,
     caches:{open:async () => ({
       match:async url => cacheFiles.get(String(url))?.clone(),
       put:async (url, response) => cacheFiles.set(String(url), response),
@@ -1706,7 +1708,7 @@ test("runtime scene reads reject missing and modified entries in the active cach
     assert.equal(url.href, "https://client.invalid/assets/scene/title.json");
     return cached;
   }};
-  const read = (name = "title") => readVerifiedScene(cache, files, "https://client.invalid/", name);
+  const read = (name = "title") => readVerifiedScene(cache, files, "https://client.invalid/", "assets/scene/" + name + ".json");
   assert.equal((await read("other")).diagnostic, "unlisted_scene");
   assert.equal((await read()).diagnostic, "missing_file");
   cached = new Response("{}");
@@ -1949,12 +1951,14 @@ test("published dictionaries verify all ten files before exposing the runtime sn
   ].map(([path, kind]) => ({path:"./" + path, kind, ...metadata("{}")}));
   const buildManifest = () => JSON.stringify({schema_version:3,client_version:version,client_build_id:id,
     game_assets_commit_sha:"a".repeat(40),supported_dictionary_schema_versions:[1],files});
+  const sceneIndex = JSON.stringify({scenes:["scene_downloading", "title"].map(scene_name => ({scene_name, scene_id:createHash("sha256").update(scene_name).digest().readUIntBE(0, 6), path:"./assets/scene/" + scene_name + ".json"}))});
+  Object.assign(files.find(entry => entry.path === "./assets/scene/scene_index.json"), metadata(sceneIndex));
   let titleScene;
   const originalCaches = Object.getOwnPropertyDescriptor(globalThis, "caches");
   t.after(() => originalCaches ? Object.defineProperty(globalThis,"caches",originalCaches) : delete globalThis.caches);
   Object.defineProperty(globalThis,"caches",{configurable:true,value:{
     open:async () => ({match:async url => new Response(
-      url.pathname === "/assets/scene/title.json" ? titleScene : buildManifest())}),
+      url.pathname === "/assets/scene/title.json" ? titleScene : url.pathname === "/assets/scene/scene_index.json" ? sceneIndex : buildManifest())}),
   }});
   const collision = await verifyBuildDictionaryCompatibility({
     id, manifestHash:sha256(buildManifest()), generation:{supported_dictionary_schema_versions:[1]},
@@ -2614,7 +2618,7 @@ test("title background taps exclude buttons and wait for home entry validation",
       {main:{file:"./assets/background.png",button:{transition:{mode:"normal",scene:"home"}}}} : {},animation:{},
       ui:{image:{},button:{},"toggle button":{},window:{}}},asset_order:[],critical:[],prefetch:[],
   }))}));
-  const index = ["home","title"].map(scene_name => ({scene_name,
+  const index = ["home","title"].map(scene_name => ({scene_name, path:"./assets/scene/" + scene_name + ".json",
     scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16)}));
   assert.equal(runtime.setIndex({scenes:index}).ok,true);
   assert.equal((await runtime.transition("title","version",1)).ok,true);
@@ -2692,7 +2696,8 @@ test("Scene repair leaves business actions to a fresh input and ignores obsolete
       transition() { assert.fail("Repair must not enter the battle without its Controller"); },
     },
     distribution:{
-      files:[{required_for:"scene",path:"assets/scene/quest_battle.json"}],
+      files:[{required_for:"scene",path:"assets/scene/quest/battle/quest_battle.json"}],
+      sceneIndex:{scenes:[{scene_name:"quest_battle", path:"./assets/scene/quest/battle/quest_battle.json"}]},
       repairScene:() => new Promise(resolve => { repair = resolve; }),
     },
     sceneAssets,
@@ -2770,7 +2775,7 @@ test("Stopping a Scene runtime disposes a late preparation without publishing it
     dispose(value) { disposed.push(value); },
   }, () => ({ok:true,value:Buffer.from(JSON.stringify(scene))}));
   const scene_id = Number.parseInt(createHash("sha256").update("title").digest("hex").slice(0,12),16);
-  assert.equal(runtime.setIndex({scenes:[{scene_name:"title", scene_id}]}).ok, true);
+  assert.equal(runtime.setIndex({scenes:[{scene_name:"title", path:"./assets/scene/title.json", scene_id}]}).ok, true);
   const transition = runtime.transition("title", "version", 1);
   const signal = await preparing;
   assert.equal(signal.aborted, false);
@@ -2790,7 +2795,7 @@ test("Scene preparation can bind only the current transition ticket for its scen
   const scene = {version:2, scene:"title", assets:{bgm:{}, se:{}, background:{}, animation:{},
     ui:{image:{}, button:{}, "toggle button":{}, window:{}}}, asset_order:[], critical:["background.main"], prefetch:[]};
   scene.assets.background.main = {file:"./assets/title.png"};
-  const scenes = ["title", "home"].map(scene_name => ({scene_name,
+  const scenes = ["title", "home"].map(scene_name => ({scene_name, path:"./assets/scene/" + scene_name + ".json",
     scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16)}));
   try {
     assert.equal(runtimeCall("setIndex", {scenes}).ok, true);
@@ -2857,7 +2862,7 @@ test("Rust Scene state releases failed transitions and validates binding identit
           ui:{image:{},button:{},"toggle button":{},window:{}}},asset_order:[],critical:[],prefetch:[]};
         return {ok:true,value:new TextEncoder().encode(JSON.stringify(source))};
       });
-    assert.equal((await runtime.setIndex({scenes:[{scene_name:"title",scene_id:id}]})).ok,true);
+    assert.equal((await runtime.setIndex({scenes:[{scene_name:"title",path:"./assets/scene/title.json",scene_id:id}]})).ok,true);
     assert.equal(await runtime.transition("title","version",0),denied);
     assert.deepEqual(loading,[]);
     allowed = true;
@@ -2973,7 +2978,7 @@ function navButton(transition) {
 
 test("late Button events cannot invoke a business Action after the originating Scene leaves", async () => {
   const index = ["quest_select","home"].map(scene_name => ({
-    scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16),
+    scene_name, path:"./assets/scene/" + scene_name + ".json", scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16),
   }));
   let finishEvents;
   let generation = 1;
@@ -3045,7 +3050,7 @@ test("late Button events cannot invoke a business Action after the originating S
 test("a guarded Scene transition prepares the field before committing once", async () => {
   const events = [];
   const index = ["quest_select","quest_battle"].map(scene_name => ({
-    scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16),
+    scene_name, path:"./assets/scene/" + scene_name + ".json", scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16),
   }));
   const select = navButton({mode:"conditional",routes:[{condition:"ready",scene:"quest_battle"}]});
   const runtime = new SceneRuntime(core,{
@@ -3126,7 +3131,7 @@ test("a guarded Scene transition prepares the field before committing once", asy
 test("normal Scene navigation uses the authored destination without a business binding", async () => {
   const button = navButton({mode:"conditional", routes:[{condition:"ready", scene:"edit_quest_formation"}]});
   const scenes = ["edit_quest_formation", "home", "hud", "picker"].map(scene_name => ({
-    scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0, 12), 16),
+    scene_name, path:"./assets/scene/" + scene_name + ".json", scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0, 12), 16),
   }));
   let permitted = true;
   const requests = [];
@@ -3203,7 +3208,7 @@ test("an authored Quest entry returns to its origin when the deadline expires af
   const authorization = Symbol();
   const names = ["loading", "quest_battle", "quest_select", "quest_result"];
   const scenes = names.map(scene_name => ({
-    scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0, 12), 16),
+    scene_name, path:"./assets/scene/" + scene_name + ".json", scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0, 12), 16),
   }));
   const button = navButton({mode:"conditional", routes:[{condition:"ready", scene:"loading"}]});
   const events = [];
@@ -3319,7 +3324,7 @@ test("Gacha activates only exact buttons within the active Gacha Scene", async (
   assert.equal((await saveParty.execute({})).ok,true);
   assert.equal(actions.has("normal_gacha"),false);
   const draws = [];
-  const index = ["gacha","home"].map(scene_name => ({scene_name,
+  const index = ["gacha","home"].map(scene_name => ({scene_name, path:"./assets/scene/" + scene_name + ".json",
     scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16)}));
   const sceneRuntime = new SceneRuntime(core, {
     checkEntry:() => ({ok:true}), setLoading() {}, isCurrent:() => true,

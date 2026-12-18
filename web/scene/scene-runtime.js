@@ -1,4 +1,4 @@
-import {boundary, fail, fetchBytes, ok} from "../shared/io.js";
+import {boundary, fail, ok} from "../shared/io.js";
 import {resolveBindings} from "./scene-bindings.js";
 import {decodeScene, setSceneIndex} from "./scene-schema.js";
 
@@ -9,6 +9,7 @@ export class SceneRuntime {
   #core;
   #adapters;
   #readScene;
+  #scenePaths = new Map();
   #active = null;
   #activeLayers = [];
   #sceneStack = [];
@@ -26,7 +27,7 @@ export class SceneRuntime {
   #trial;
   #lifetime = new AbortController();
   #drainingTransition = null;
-  constructor(wasm, adapters, readScene = (name, signal) => fetchBytes("assets/scene/" + name + ".json", {signal}),
+  constructor(wasm, adapters, readScene = () => fail("Sceneの検証済み配布元がありません。"),
     questAuthorization = null, {trial = false, core = new wasm.SceneRuntimeCore()} = {}) {
     this.#wasm = wasm;
     this.#adapters = adapters;
@@ -69,7 +70,9 @@ export class SceneRuntime {
   }
   setIndex(index) {
     this.#bindingLoad = null;
-    return this.#core ? setSceneIndex(this.#core, index) : fail("Scene準備要求が失効しました");
+    const result = this.#core ? setSceneIndex(this.#core, index) : fail("Scene準備要求が失効しました");
+    if (result.ok) this.#scenePaths = new Map(index.scenes.map(entry => [entry.scene_name, entry.path.slice(2)]));
+    return result;
   }
   clearSceneStack() {
     this.#sceneStack.length = 0;
@@ -211,7 +214,7 @@ export class SceneRuntime {
     const controller = new AbortController();
     const sceneId = this.#index.get(ticket.name);
     const timeout = () => ({...fail("画面の準備が制限時間内に完了しませんでした。"),
-      code:"SCENE_TRANSITION_TIMEOUT", path:"./assets/scene/" + ticket.name + ".json",
+      code:"SCENE_TRANSITION_TIMEOUT", path:this.#scenePaths.get(ticket.name),
       logContext:{stage:"prepare_scene", scene:ticket.name, scene_id:sceneId, request_id:ticket.request,
         elapsed_ms:Math.floor(performance.now() - acceptedAt), timeout_ms:SCENE_TRANSITION_TIMEOUT_MS}});
     const beforeDeadline = () => performance.now() < deadline;
@@ -275,7 +278,7 @@ export class SceneRuntime {
         retryScene: name};
     }
     const result = decodeScene(this.#wasm, bytes.value, name);
-    const path = "assets/scene/" + name + ".json";
+    const path = this.#scenePaths.get(name);
     if (!result.ok) return {...result, code:"SCENE_DATA_INVALID", path};
     const scene = result.value;
     if (!layerOnly && name === "quest_select" && this.gameAssets) {
@@ -318,7 +321,7 @@ export class SceneRuntime {
     const resolved = this.#call("resolveOverlayOrder", scene, Object.fromEntries(documents));
     if (!resolved.ok) return resolved;
     if (resolved.value.error) return {...fail(resolved.value.error), code:"SCENE_DATA_INVALID",
-      scene:scene.scene, path:`./assets/scene/${scene.scene}.json`, overlayPath:resolved.value.path};
+      scene:scene.scene, path:this.#scenePaths.get(scene.scene), overlayPath:resolved.value.path};
     return ok(resolved.value.order.map(name => documents.get(name)));
   }
   async checkReady(name, version, generation, signal) {

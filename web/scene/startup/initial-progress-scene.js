@@ -65,7 +65,9 @@ export async function displayInitialProgressScene(wasm, {
       const runtime = new SceneRuntime(wasm, view, async (name, readSignal) => {
         if (name === sceneName) return ok(sceneBytes);
         readSignal?.throwIfAborted();
-        const asset = await readBuildAsset(`assets/scene/${name}.json`);
+        const entry = sceneIndex.scenes.find(entry => entry.scene_name === name);
+        if (!entry) return fail("SceneがIndexに登録されていません。");
+        const asset = await readBuildAsset(entry.path.slice(2));
         readSignal?.throwIfAborted();
         return ok(new Uint8Array(await asset.blob.arrayBuffer()));
       });

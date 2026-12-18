@@ -1,6 +1,5 @@
 import {assetPolicy} from "../../shared/io.js";
 
-export const INITIAL_PROGRESS_SCENE = "assets/scene/scene_downloading.json";
 export const SCENE_INDEX = "assets/scene/scene_index.json";
 
 export function distributionDownloadPlan(files, initial) {

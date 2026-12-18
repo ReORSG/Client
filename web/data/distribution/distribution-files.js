@@ -109,8 +109,11 @@ export async function storeCachedStaticFile(cache, entry, baseUrl) {
   if (!saved.ok) throw new Error(saved.error);
 }
 
-export function sceneDistributionPath(name) {
-  return "assets/scene/" + name + ".json";
+export function indexedScenePaths(index, files) {
+  const entries = files instanceof Map ? [...files.values()] : files;
+  const checked = assetPolicy("initialSceneNames", JSON.stringify(index), entries.map(entry => entry.path));
+  if (!checked.ok) throw new Error(checked.error);
+  return new Map(index.scenes.map(entry => [entry.scene_name, entry.path.slice(2)]));
 }
 
 export async function verifyCachedStaticFile(cache, url, entry, kind, {missing = "missing_cached_file", signal} = {}) {
@@ -135,13 +138,13 @@ export async function verifyCachedStaticResponse(response, entry, kind, signal) 
   return verified;
 }
 
-export async function readVerifiedScene(cache, files, baseUrl, name, signal) {
+export async function readVerifiedScene(cache, files, baseUrl, path, signal) {
   signal?.throwIfAborted();
-  const path = sceneDistributionPath(name);
+  if (!path) return corruptData("scene", "assets/scene/scene_index.json", "unlisted_scene");
   const entry = files instanceof Map ? files.get(path) : files.find(file => file.path === path);
   if (!entry) return corruptData("scene", path, "unlisted_scene");
   const result = await verifyCachedStaticFile(cache, new URL("./" + path, baseUrl), entry, "scene",
     {missing:"missing_file", signal});
   signal?.throwIfAborted();
-  return result;
+  return {...result, path};
 }

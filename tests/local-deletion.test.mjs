@@ -645,9 +645,13 @@ test("initial distribution verifies preview dependencies and reuses staged OPFS 
   const retriedFile = "assets/fallback_assets/retried.png";
   const unlistedFile = "assets/loading/legacy.png";
   env.files.set(unlistedFile, "legacy OPFS asset");
-  const filenames = ["index.html", "assets/scene/scene_index.json", "assets/scene/scene_downloading.json",
+  const progressScenePath = "assets/scene/start/progress/scene_downloading.json";
+  const filenames = ["index.html", "assets/scene/scene_index.json", progressScenePath,
     previewFile, retriedFile];
   const source = new Map(filenames.slice(1).map(path => [path, new TextEncoder().encode(path)]));
+  source.set("assets/scene/scene_index.json", new TextEncoder().encode(JSON.stringify({scenes:[{
+    scene_name:"scene_downloading", scene_id:createHash("sha256").update("scene_downloading").digest().readUIntBE(0, 6), path:"./" + progressScenePath,
+  }]})));
   const candidate = {id:7, bytes, manifestHash:hash(bytes), files:filenames.map(path => {
     const content = source.get(path) ?? new TextEncoder().encode(html);
     return {path:"./" + path, size_bytes:content.length, sha256:hash(content)};
@@ -3950,6 +3954,7 @@ async function checkDictionaryGroupActivation(t, keepAllSources) {
   const old = install(7,new Map([["index.html",oldHtml]]));
   const next = install(8,new Map([["index.html",newHtml],["pkg/game.wasm","new boot module"],
     ["game_assets_manifest.json", JSON.stringify(metadata)], ["game_assets_source.json", JSON.stringify(source)],
+    ["assets/scene/scene_index.json", JSON.stringify({scenes:[{scene_name:"title", scene_id:createHash("sha256").update("title").digest().readUIntBE(0, 6), path:"./assets/scene/title.json"}]})],
     ["assets/scene/title.json", title]]));
   const activeUrl = base + "active";
   const oldName = "reorsg-static-" + old.version;

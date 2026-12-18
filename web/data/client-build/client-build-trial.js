@@ -1,7 +1,7 @@
 import {setRustCore} from "../../shared/rust-core.js";
 import {confirmStartupBuild, rollbackStartupBuild} from "./client-build-startup.js";
 import {requestBuildWorker} from "../distribution/distribution-worker.js";
-import {cacheFile, readVerifiedScene, staticInventory, verifiedBytes} from "../distribution/distribution-files.js";
+import {cacheFile, indexedScenePaths, readVerifiedScene, staticInventory, verifiedBytes} from "../distribution/distribution-files.js";
 import {offlineTransaction} from "../storage/offline-store.js";
 import {openBuildFile} from "./client-build-storage.js";
 import {CHARACTER_FALLBACK, GAME_ASSETS_MANIFEST_PATH} from "../game-assets/asset-source.js";
@@ -48,7 +48,7 @@ async function inspectTrial(trial) {
   await verifyFallback(wasm, trial, files, cache, scope);
   const indexPath = "assets/scene/scene_index.json";
   const index = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(await cacheFile(cache, files.get(indexPath), scope)));
-  const title = requireSuccess(await readVerifiedScene(cache, files, scope, "title"));
+  const title = requireSuccess(await readVerifiedScene(cache, files, scope, indexedScenePaths(index, files).get("title")));
   const modules = await loadTrialModules(cache, files, scope);
   const candidateWasm = await cacheFile(cache, files.get("pkg/reorsg_client_bg.wasm"), scope);
   const channel = await openTrialAssets(trial.active.dictionary);

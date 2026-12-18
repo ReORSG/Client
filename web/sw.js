@@ -30,11 +30,7 @@ const FIXED_BUILD_SHELL = [
   ["./pkg/reorsg_client.js", "javascript"],
   ["./pkg/reorsg_client_bg.wasm", "wasm"],
 ];
-const FIXED_BUILD_STARTUP_SCENES = [
-  ["./assets/scene/title.json", "scene_json"],
-  ["./assets/scene/scene_downloading.json", "scene_json"],
-  ["./assets/scene/scene_index.json", "scene_index"],
-];
+const SCENE_INDEX_PATH = "./assets/scene/scene_index.json";
 const FIXED_BUILD_CHARACTER_FALLBACK = ["./assets/fallback_assets/character.png", "fallback_asset"];
 const BOOTSTRAP_FILES = new Map([
   ["index.html", "./bootstrap/index.html"],
@@ -221,8 +217,35 @@ function hasFixedBuildShell(manifest) {
   return missingFixedEntry(manifest, FIXED_BUILD_SHELL) === undefined;
 }
 
+async function startupSceneEntries(cache, manifest) {
+  const entry = manifest.files.find(entry => entry.path === SCENE_INDEX_PATH && entry.kind === "scene_index");
+  if (!entry) return null;
+  const response = await verifiedBootEntry(cache, entry) ?? await restoreFixedEntry(cache, manifest.client_build_id, entry);
+  if (!response) return null;
+  const index = await response.json().catch(() => null);
+  if (!Array.isArray(index?.scenes) || Object.keys(index).length !== 1) return null;
+  const listed = new Map(manifest.files.filter(entry => entry.kind === "scene_json").map(entry => [entry.path, entry]));
+  const names = new Map();
+  const ids = new Set();
+  for (const scene of index.scenes) {
+    if (!scene || Object.keys(scene).length !== 3 || typeof scene.scene_name !== "string" || typeof scene.path !== "string" ||
+        !/^[a-z][a-z0-9_]*$/.test(scene.scene_name) || scene.scene_name.length > 120 || scene.scene_name === "scene_index" ||
+        !/^\.\/assets\/scene\/(?:[a-z0-9_]+\/)*[a-z][a-z0-9_]*\.json$/.test(scene.path) ||
+        scene.path.split("/").at(-1) !== scene.scene_name + ".json" || names.has(scene.scene_name) || !listed.delete(scene.path)) return null;
+    const digest = await sha256(new TextEncoder().encode(scene.scene_name));
+    const id = Number.parseInt(digest.slice(0, 12), 16);
+    if (!id || scene.scene_id !== id || ids.has(id)) return null;
+    ids.add(id);
+    names.set(scene.scene_name, scene.path);
+  }
+  if (listed.size || !names.has("title") || !names.has("scene_downloading")) return null;
+  return [[SCENE_INDEX_PATH, "scene_index"], [names.get("title"), "scene_json"], [names.get("scene_downloading"), "scene_json"]];
+}
+
 async function fixedBuildShellFailure(cache, manifest) {
-  const required = [...FIXED_BUILD_SHELL, ...FIXED_BUILD_STARTUP_SCENES, FIXED_BUILD_CHARACTER_FALLBACK];
+  const startupScenes = await startupSceneEntries(cache, manifest);
+  if (!startupScenes) return {reason:"required_shell_entry_missing", path:SCENE_INDEX_PATH};
+  const required = [...FIXED_BUILD_SHELL, ...startupScenes, FIXED_BUILD_CHARACTER_FALLBACK];
   const missing = missingFixedEntry(manifest, required);
   if (missing) return {reason:"required_shell_entry_missing", path:missing[0]};
   const requiredPaths = new Set(required.map(([path]) => path));
@@ -941,10 +964,10 @@ async function readActiveBootstrapFile(path, navigation = false, fileHash) {
   return null;
 }
 
-function initialBuildOptionalEntry(entry) {
+function initialBuildOptionalEntry(entry, startupScenes) {
   const optionalScene = entry.kind === "scene_json" &&
-      /^\.\/assets\/scene\/[a-z][a-z0-9_]*\.json$/.test(entry.path) &&
-      !FIXED_BUILD_STARTUP_SCENES.some(([path]) => path === entry.path);
+      /^\.\/assets\/scene\/(?:[a-z0-9_]+\/)*[a-z][a-z0-9_]*\.json$/.test(entry.path) &&
+      !startupScenes.some(([path]) => path === entry.path);
   const gacha = entry.kind === "gacha_json" &&
     /^\.\/assets\/gacha\/gacha_(rare|normal)_(0|[1-9][0-9]*)\.json$/.test(entry.path);
   const quest = entry.kind === "quest_json" && /^\.\/assets\/quest\/(0|[1-9][0-9]*)\.json$/.test(entry.path);
@@ -964,7 +987,9 @@ async function adoptFixedBuild(candidate, clientId, deadline) {
   if (manifest?.client_build_id !== candidate.id ||
       !isFixedManifest(manifest) || !hasFixedBuildShell(manifest))
     return {ok:false, reason:"invalid_candidate_cache"};
-  const missingScene = missingFixedEntry(manifest, FIXED_BUILD_STARTUP_SCENES);
+  const startupScenes = await startupSceneEntries(cache, manifest);
+  if (!startupScenes) return {ok:false, reason:"invalid_candidate_cache", path:SCENE_INDEX_PATH};
+  const missingScene = missingFixedEntry(manifest, startupScenes);
   if (missingScene) return {ok:false, reason:"invalid_candidate_cache", path:missingScene[0],
     logContext:{stage:"verify_startup_scene_manifest", diagnostic:"missing_manifest_entry"}};
   if (!manifest.supported_dictionary_schema_versions?.includes(candidate.dictionary.dictionary_schema_version) ||
@@ -972,7 +997,7 @@ async function adoptFixedBuild(candidate, clientId, deadline) {
       candidate.dictionary.generation_id < 1 || !VERSION.test(candidate.gameAssetsHash))
     return {ok:false, reason:"invalid_initial_dictionary"};
   for (const entry of manifest.files) {
-    if (initialBuildOptionalEntry(entry) &&
+    if (initialBuildOptionalEntry(entry, startupScenes) &&
         !await cache.match(new URL(entry.path, self.location).href)) continue;
     if (!await bootEntryVerified(cache, entry)) return {ok:false, reason:"invalid_candidate_cache", path:entry.path,
       logContext:{stage:"verify_initial_build_cache", diagnostic:"missing_or_invalid_cached_file",

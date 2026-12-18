@@ -4,7 +4,7 @@ import {GAME_ASSETS_MANIFEST_PATH, GAME_ASSETS_SOURCE_PATH} from "../game-assets
 import {QUEST_RUN_LOCK, ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../storage/offline-store.js";
 import {assetPolicy, boundary, fail, ok} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
-import {cacheDistributionManifest, cacheFile, cacheStaticFile, readActiveCacheName, readVerifiedScene, staticInventory,
+import {cacheDistributionManifest, cacheFile, cacheStaticFile, indexedScenePaths, readActiveCacheName, readVerifiedScene, staticInventory,
   storeCachedStaticFile, writeStaticJournalStage} from "./distribution-files.js";
 import {recoverStaticRevision, staticChanges} from "./distribution-recovery.js";
 import {requestActivation} from "./distribution-worker.js";
@@ -44,7 +44,8 @@ async function planDistributionDictionary(staging, files, baseUrl, candidate) {
     if (!source.ok) return invalidPublishedData("game_assets", GAME_ASSETS_SOURCE_PATH, source.error);
     const replacement = await planStaticDictionaryReplacement(candidate.generation, source.value, metadata.value.files, candidate);
     if (replacement) {
-      const scene = await readVerifiedScene(staging, files, baseUrl, "title");
+      const index = JSON.parse(decoder.decode(await cacheFile(staging, files.get("assets/scene/scene_index.json"), baseUrl)));
+      const scene = await readVerifiedScene(staging, files, baseUrl, indexedScenePaths(index, files).get("title"));
       if (!scene.ok) return scene;
       const validated = await candidate.validateTitle(scene.value, replacement.next);
       return validated.ok ? ok({replacement}) : validated;

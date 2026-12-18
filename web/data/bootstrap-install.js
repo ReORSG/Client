@@ -54,9 +54,10 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
         commitSha:dictionary.sourceCommit, releaseTag:null, release:dictionary,
       }, null);
       let closePreview;
+      let progressScenePath = "./assets/scene/scene_index.json";
       const onError = (detail, code, exception) => reportError(code ?? "INITIAL_PROGRESS_SCENE_UNAVAILABLE", {
         component:"bootstrap", operation:"display_initial_progress", exception,
-        detail:{stage:"display_initial_progress", path:"./assets/scene/scene_downloading.json",
+        detail:{stage:"display_initial_progress", path:progressScenePath,
           ...(typeof detail === "object" ? detail : {})},
       });
       try {
@@ -64,13 +65,14 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
           allowUnavailableFeatures:true, initial:true, signal,
           async onInitialScene(definition) {
             if (!progressCanvas) return;
+            progressScenePath = "./" + definition.path;
             const attempt = await boundary(() => displayInitialProgressScene(wasm, {
               ...definition, canvas:progressCanvas, version:hash, dictionary:record, onError, signal,
             }));
             signal?.throwIfAborted();
             const preview = attempt.ok ? attempt.value : attempt;
             if (preview.ok) closePreview = preview.value;
-            else onError({path:preview.path ?? preview.exception?.assetPath ?? "./assets/scene/scene_downloading.json",
+            else onError({path:preview.path ?? preview.exception?.assetPath ?? progressScenePath,
               diagnostic:preview.diagnostic ?? "initial_progress_scene_unavailable"}, preview.code, preview.exception);
           },
         });

@@ -1,7 +1,7 @@
 import {assetPathKeys, assetPolicy, fail, fetchBytes, ok} from "../../shared/io.js";
 import {SceneAssets} from "../../scene/scene-assets.js";
 import {createCriticalSceneFileCheck} from "../../scene/startup/critical-assets.js";
-import {staticInventory, verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";
+import {cacheFile, indexedScenePaths, staticInventory, verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";
 import {isOptionalScene} from "../distribution/distribution-plan.js";
 
 const decoder = new TextDecoder("utf-8", {fatal:true});
@@ -14,9 +14,9 @@ function incompatible(path, diagnostic) {
     logContext:{stage:"verify_build_dictionary_compatibility"}};
 }
 
-async function checkScene(bytes, name, candidate, previous) {
+async function checkScene(bytes, name, path, candidate, previous) {
   const checked = assetPolicy("sceneDictionaryCompatibility", decoder.decode(bytes), name, Boolean(previous));
-  if (!checked.ok) return incompatible(`assets/scene/${name}.json`, checked.error);
+  if (!checked.ok) return incompatible(path, checked.error);
   const {paths, criticalBindings} = checked.value;
   for (const [path, extension, key] of paths) {
     if (key === null || !await candidate.hasCanonicalAssetKey(key, extension))
@@ -62,12 +62,13 @@ export async function verifyBuildDictionaryCompatibility(build, scope, dictionar
     for (const [key, path] of candidate.publishedDictionaryPaths()) {
       if (managed.has(key)) return incompatible(`./assets/${path}`, "dictionary_managed_path_conflict");
     }
-    for (const entry of inventory.files.values()) {
-      if (entry.kind !== "scene_json" || unavailableScenes?.has(entry.path)) continue;
-      const name = entry.path.slice("assets/scene/".length, -".json".length);
+    const index = JSON.parse(decoder.decode(await cacheFile(cache, inventory.files.get("assets/scene/scene_index.json"), scope)));
+    for (const [name, path] of indexedScenePaths(index, inventory.files)) {
+      const entry = inventory.files.get(path);
+      if (unavailableScenes?.has(entry.path)) continue;
       const scene = await readSceneForCompatibility(cache, scope, build, entry, fetchMissingOptionalScenes);
       if (!scene.ok) return scene;
-      const checked = await checkScene(scene.value, name, candidate, old);
+      const checked = await checkScene(scene.value, name, path, candidate, old);
       if (!checked.ok) return checked;
     }
     return ok(null);

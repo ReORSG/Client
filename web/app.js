@@ -300,6 +300,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     active_revision:versioned?.active_revision,
   };
   const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
+  title.setPath(sceneIndex.scenes.find(entry => entry.scene_name === "title")?.path);
   signal.throwIfAborted();
   if (!pendingDeletion) {
     const prepared = await prepareStartupDictionaries({

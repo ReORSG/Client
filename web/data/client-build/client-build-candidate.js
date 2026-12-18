@@ -4,13 +4,13 @@ import {projectBuildMetadata} from "../distribution/distribution-manifest-projec
 import {GAME_ASSETS_MANIFEST_PATH} from "../game-assets/asset-source.js";
 import {isCatalogFeatureKind} from "../game-assets/game-assets-files.js";
 import {validateStaticSources} from "../distribution/static-source-validation.js";
-import {cacheDistributionManifest, manifestHashHeader, manifestPlacementInput, storeStaticFile,
+import {cacheDistributionManifest, indexedScenePaths, manifestHashHeader, manifestPlacementInput, storeStaticFile,
   verifyCachedStaticFile, verifyCachedStaticResponse} from "../distribution/distribution-files.js";
 import {restoreActiveManifestFile} from "../distribution/distribution-downloads.js";
 import {checkPublishedClientBuild} from "./client-build-manifests.js";
 import {buildCandidatePrefix, staticManifestPath} from "../distribution/distribution-cache-names.js";
 import {buildStorageParts, matchesClientBuild, selectedClientBuild} from "./client-build-storage.js";
-import {INITIAL_PROGRESS_SCENE, SCENE_INDEX, isOptionalScene} from "../distribution/distribution-plan.js";
+import {SCENE_INDEX, isOptionalScene} from "../distribution/distribution-plan.js";
 import {prepareFile} from "./staging/build-file.js";
 import {prepareManagedAssets} from "./staging/managed-assets.js";
 import {buildPackageStaging} from "./staging/build-packages.js";
@@ -140,6 +140,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   }
   progress();
   const entryIndexes = new Map(manifest.files.map((entry, index) => [entry.path, index]));
+  let initialProgressPath;
   async function collect(index) {
     const entry = manifest.files[index];
     if (contents.has(entry.path)) return ok(contents.get(entry.path));
@@ -174,10 +175,14 @@ export async function stageClientBuild(candidate, scope, onProgress, {
       unavailable.set(entry.path, saved);
       continue;
     }
-    if (initial && entry.path === INITIAL_PROGRESS_SCENE && contents.has(SCENE_INDEX) && onInitialScene) {
+    if (initial && onInitialScene && entry.path === SCENE_INDEX) {
+      const indexDocument = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(saved.value));
+      initialProgressPath = indexedScenePaths(indexDocument, manifest.files).get("scene_downloading");
+    }
+    if (initial && entry.path === initialProgressPath && contents.has(SCENE_INDEX) && onInitialScene) {
       const preview = initialSceneAssetSource(collectBuildAsset);
       try {
-        await onInitialScene({indexBytes:contents.get(SCENE_INDEX), sceneBytes:saved.value,
+        await onInitialScene({path:entry.path, indexBytes:contents.get(SCENE_INDEX), sceneBytes:saved.value,
           readBuildAsset:preview.read, closeBuildAssets:preview.close});
       } finally {
         await preview.freeze();

@@ -1,7 +1,7 @@
 import {boundary, fail, fetchBytes, ok} from "../../shared/io.js";
 import {trackDestinationWrites} from "../storage/asset-writer-state.js";
 import {corruptData, invalidPublishedData} from "./distribution-errors.js";
-import {cacheStaticFile, readActiveCacheName, readVerifiedScene, sceneDistributionPath, storeStaticFile,
+import {cacheStaticFile, readActiveCacheName, readVerifiedScene, storeStaticFile,
   verifiedBytes} from "./distribution-files.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../storage/offline-store.js";
 import {staticPrefix} from "./distribution-cache-names.js";
@@ -17,26 +17,28 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
   const sceneFiles = new Map(scenes.map(index => [files[index].path, files[index]]));
   const repairableScenes = new Map(repairable.map(index => [files[index].path, index]));
   const scenePaths = new Set(repairableScenes.keys());
+  let indexedPaths = new Map();
+  const setIndex = paths => { indexedPaths = paths; };
   const readStoredScene = async (name, signal) => {
-    const path = sceneDistributionPath(name);
+    const path = indexedPaths.get(name);
     const entry = activeBuild && sceneFiles.get(path);
-    if (!entry) return readVerifiedScene(cache, sceneFiles, baseUrl, name, signal);
+    if (!entry) return readVerifiedScene(cache, sceneFiles, baseUrl, path, signal);
     if (cache) {
-      const cached = await boundary(() => readVerifiedScene(cache, sceneFiles, baseUrl, name, signal));
+      const cached = await boundary(() => readVerifiedScene(cache, sceneFiles, baseUrl, path, signal));
       if (cached.ok && cached.value.ok) return cached.value;
     }
     signal?.throwIfAborted();
     const stored = await readVerifiedFixedDistributionFile(activeBuild, entry, "scene");
     signal?.throwIfAborted();
-    return stored;
+    return {...stored, path};
   };
-  const readScene = (name, signal) => unavailable.get(sceneDistributionPath(name)) ?? readStoredScene(name, signal);
+  const readScene = (name, signal) => unavailable.get(indexedPaths.get(name)) ?? readStoredScene(name, signal);
   async function currentDistribution() {
     if (!activeBuild) return await readActiveCacheName(control, activeUrl) === staticPrefix + manifest.version;
     return activeBuild.manifestHash === manifest.version && await isActiveBuildWritable(activeBuild);
   }
   async function repairScene(name, validateScene) {
-    const path = sceneDistributionPath(name);
+    const path = indexedPaths.get(name);
     const index = repairableScenes.get(path);
     if (index === undefined) return {...fail("このSceneは個別に再取得できません。"), path};
     const previousFailure = unavailable.get(path);
@@ -72,7 +74,7 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
         storeStaticFile(parts, bytes.value, entry, "scene"));
       if (!saved.ok) return saved;
       if (cache) await cacheStaticFile(cache, new URL("./" + path, baseUrl), saved.value, "application/json");
-      const ready = cache ? await readVerifiedScene(cache, sceneFiles, baseUrl, name) : await readStoredScene(name);
+      const ready = cache ? await readVerifiedScene(cache, sceneFiles, baseUrl, path) : await readStoredScene(name);
       if (!ready.ok) return ready;
       unavailable.delete(path);
       return ok(null);
@@ -81,5 +83,5 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
     if (!outcome.ok && outcome.path === undefined) outcome.path = path;
     return outcome;
   }
-  return {unavailable, scenePaths, readScene, repairScene};
+  return {unavailable, scenePaths, readScene, repairScene, setIndex};
 }

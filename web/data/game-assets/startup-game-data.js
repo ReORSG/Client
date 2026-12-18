@@ -40,7 +40,7 @@ export async function checkInitialSceneResourceFiles(sceneIndex, files, readScen
   onProgress?.(completed, names.value.length);
   for (const scene of names.value) {
     signal?.throwIfAborted();
-    const scenePath = `./assets/scene/${scene}.json`;
+    const scenePath = sceneIndex.scenes.find(entry => entry.scene_name === scene).path;
     const check = await boundary(async () => {
       const loaded = await readScene(scene, signal);
       if (!loaded.ok) return {...loaded, exception:loaded.exception, scene, path:loaded.path ?? scenePath};
@@ -100,7 +100,7 @@ export async function checkInitialSceneResourceFiles(sceneIndex, files, readScen
     const graph = assetPolicy("initialSceneOverlayGraph", Object.fromEntries(documents));
     if (!graph.ok) return graph;
     if (graph.value) return {...fail(graph.value.error), code:"SCENE_DATA_INVALID", overlayPath:graph.value.path,
-      scene:graph.value.path[0], path:`./assets/scene/${graph.value.path[0]}.json`};
+      scene:graph.value.path[0], path:sceneIndex.scenes.find(entry => entry.scene_name === graph.value.path[0])?.path};
   }
   return ok(null);
 }
@@ -208,7 +208,7 @@ export async function checkSavedTitle(readScene, wasm, assets, signal) {
     return {...title, exception:title.exception, startupCode, startupMessage:"タイトルの画面データを確認できませんでした。"};
   }
   const schema = decodeCriticalSceneBindings(wasm, title.value, "title");
-  if (!schema.ok) return {...schema, startupCode:"SCENE_DATA_INVALID", path:"./assets/scene/title.json",
+  if (!schema.ok) return {...schema, startupCode:"SCENE_DATA_INVALID", path:title.path,
     startupMessage:"タイトルの画面データに問題があります。"};
   const bindings = schema.value;
   const checked = bindings.ok ? await confirmCriticalSceneBindings(bindings.value, assets, signal) : bindings;

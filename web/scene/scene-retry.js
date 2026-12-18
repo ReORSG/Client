@@ -25,7 +25,7 @@ export function installSceneRetry(view, {runtime, distribution, sceneVersion, sc
     if (repairCurrent() && name && result.code !== "ASSET_LOCAL_MISSING" &&
         result.exception?.supportCode !== "ASSET_LOCAL_MISSING" &&
         distribution.files.some(entry => (entry.required_for === "scene" || entry.kind === "scene_json") &&
-          entry.path === "assets/scene/" + name + ".json")) {
+          entry.path === distribution.sceneIndex.scenes.find(scene => scene.scene_name === name)?.path.slice(2))) {
       sceneRetry.hidden = false;
       sceneRetry.onclick = async () => {
         if (!repairCurrent() || sceneRetry.disabled) return;

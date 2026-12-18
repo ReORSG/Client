@@ -9,6 +9,7 @@ export function titlePreparation(controller, onStart) {
   let outcome;
   let timer;
   let resolveTimeout;
+  let scenePath = "./assets/scene/scene_index.json";
   const timeout = new Promise(resolve => { resolveTimeout = resolve; });
   const page = globalThis.window;
   const visibility = globalThis.document;
@@ -24,7 +25,7 @@ export function titlePreparation(controller, onStart) {
     if (elapsed < TITLE_PREPARE_TIMEOUT_MS) return;
     outcome = {...fail("タイトルの初回描画が制限時間内に完了しませんでした。"),
       startupCode:"TITLE_PREPARE_TIMEOUT", diagnostic:"title_prepare_timeout",
-      path:"./assets/scene/title.json",
+      path:scenePath,
       startupMessage:"タイトルの準備が時間内に完了しませんでした。起動をもう一度お試しください。",
       logContext:{stage:"prepare_title", elapsed_ms:Math.floor(elapsed), timeout_ms:TITLE_PREPARE_TIMEOUT_MS}};
     stop();
@@ -37,6 +38,7 @@ export function titlePreparation(controller, onStart) {
   stage.beforeDrawDeadline = () => !check();
   return {
     timeout, stop, check, stage,
+    setPath(path) { if (path) scenePath = path; },
     start(at = performance.now()) {
       if (stopped || startedAt !== undefined || controller.signal.aborted) return;
       startedAt = at;

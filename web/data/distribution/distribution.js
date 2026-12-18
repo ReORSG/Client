@@ -7,7 +7,7 @@ import {checkPublishedClientBuild, readRepairClientBuild} from "../client-build/
 import {readDistributionManifest, readStagedDistributionMetadata} from "./distribution-metadata.js";
 import {completeStagedRevision, persistDistributionFiles, reconcileActiveJournal} from "./distribution-persistence.js";
 import {collectDistributionFiles, restoreActiveManifestFile, verifyActiveDistribution} from "./distribution-downloads.js";
-import {cacheDistributionManifest, readActiveCacheName, writeStaticJournalStage} from "./distribution-files.js";
+import {cacheDistributionManifest, indexedScenePaths, readActiveCacheName, writeStaticJournalStage} from "./distribution-files.js";
 import {createDistributionScenes} from "./distribution-scenes.js";
 import {stageClientBuild} from "../client-build/client-build-candidate.js";
 import {projectBuildMetadata} from "./distribution-manifest-projection.js";
@@ -87,7 +87,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       if (!activeBuild || networkOnly) throw error;
       return null;
     });
-    const {unavailable, scenePaths, readScene, repairScene} = createDistributionScenes({
+    const {unavailable, scenePaths, readScene, repairScene, setIndex} = createDistributionScenes({
       cache, manifest, plannedFiles: planned.files, baseUrl, control, activeUrl, activeBuild,
     });
     const journalUrl = new URL(staticUpdateJournalKey, baseUrl);
@@ -124,7 +124,9 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       return validated;
     }
     if (stageRevision) return completeStagedRevision(stagingCache, manifestUrl, verified.value, unavailable);
-    const distribution = {...manifest, ...readStagedDistributionMetadata(staged),
+    const metadata = readStagedDistributionMetadata(staged);
+    setIndex(indexedScenePaths(metadata.sceneIndex, manifest.files));
+    const distribution = {...manifest, ...metadata,
       clientVersion:versioned ? identity.client_version : null, readScene, repairScene};
     if (activeBuild) {
       distribution.publicationFailures = [...unavailable.values(), ...collected.cacheFailures];
