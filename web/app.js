@@ -405,7 +405,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const assistHome = assistPanel.querySelector("[data-assist-home]");
   const isAssistCurrent = selection => isCurrentRuntime() && assistSelection === selection &&
     gameAssets.questCatalogRevision === selection.revision && sceneAssets.dictionaryGenerationId === selection.generation;
-  runtime.openOfflineAssistSelection = async (route, questId, continueTransition) => {
+  runtime.openOfflineAssistSelection = async (route, questId, continueTransition, questName) => {
     const origin = runtime.active;
     if (origin?.scene !== "quest/quest_select" || assistSelection) return fail("クエストを選び直してください。");
     const ready = gameAssets.questReady(questId);
@@ -417,7 +417,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
       const opened = await (continueTransition ? continueTransition("quest/assist_select")
         : runtime.transition("quest/assist_select", distribution.value.version, selection.generation));
       return opened.ok ? ok({candidates:selection.candidates}) : opened;
-    });
+    }, questName);
     if (!prepared.ok) {
       if (assistSelection === selection) assistSelection = null;
       return prepared;

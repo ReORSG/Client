@@ -1053,7 +1053,17 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         .is_err()
     );
     let acknowledged = apply(again["state"].clone(), "acknowledge", &json!([1])).unwrap();
-    let replay = apply(acknowledged["state"].clone(), "allocateRun", &capacity).unwrap();
+    let mut named_capacity = capacity.clone();
+    named_capacity
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"quest_id":23,"quest_name":"Fixture Quest"}));
+    let replay = apply(
+        acknowledged["state"].clone(),
+        "allocateRun",
+        &named_capacity,
+    )
+    .unwrap();
     assert_eq!(replay["answer"], 2);
     let mut duplicate_fixed = args.clone();
     duplicate_fixed[0] = json!(2);
@@ -1065,6 +1075,11 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     )
     .unwrap();
     let received = apply(repeat["state"].clone(), "receive", &json!([2])).unwrap();
+    assert_eq!(repeat["answer"]["quest_name"], "Fixture Quest");
+    assert_eq!(
+        received["state"]["results"]["2"]["quest_name"],
+        "Fixture Quest"
+    );
     assert_eq!(received["state"]["balances"]["4"], 7);
     assert_eq!(
         received["state"]["quest_clear_flags"],

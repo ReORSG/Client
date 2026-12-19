@@ -17,6 +17,7 @@ pub(crate) use sale_locks::prepare_owned_sale;
 pub(crate) use resume::UNSUPPORTED_CHECKPOINT_SCHEMA;
 
 const MAX_SAFE: u64 = super::data::MAX_OFFLINE_AMOUNT;
+pub(crate) const QUEST_DISPLAY_PENDING: &str = "quest_display_pending";
 const MAX_EPISODE_PT: u64 = 7_500;
 const EPISODE_LEVEL_THRESHOLDS: [u64; 5] = [500, 1_500, 3_000, 5_000, MAX_EPISODE_PT];
 
@@ -432,6 +433,18 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             }
             let id = allocatable_run_id(&state).ok_or("QuestRunIDの上限です")?;
             state["next_run_id"] = json!(id + 1);
+            state.as_object_mut().unwrap().remove(QUEST_DISPLAY_PENDING);
+            if let Some(quest_id) = a[1]["quest_id"]
+                .as_u64()
+                .and_then(|id| u32::try_from(id).ok())
+                && !super::categories::StoryPart::has_quest_id_format(quest_id)
+                && let Some(name) = a[1]["quest_name"]
+                    .as_str()
+                    .filter(|name| !name.trim().is_empty())
+            {
+                state[QUEST_DISPLAY_PENDING] =
+                    json!({"quest_run_id":id,"quest_id":quest_id,"quest_name":name});
+            }
             json!(id)
         }
         "questContinueQuote" => entry::continue_quote(&state, &a[0])?,
@@ -451,6 +464,11 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
                 state["balances"][&currency] = json!(balance);
                 state["offline_balance_revision"] = json!(revision);
                 state["next_run_id"] = json!(journal["new_run_id"].as_u64().unwrap() + 1);
+                if state[QUEST_DISPLAY_PENDING]["quest_run_id"] == journal["old_run_id"]
+                    && state[QUEST_DISPLAY_PENDING]["quest_id"] == journal["quest_id"]
+                {
+                    state[QUEST_DISPLAY_PENDING]["quest_run_id"] = journal["new_run_id"].clone();
+                }
                 state["quest_entry_pending"] = journal.clone();
             }
             journal

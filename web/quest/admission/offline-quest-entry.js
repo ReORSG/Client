@@ -73,7 +73,8 @@ export function installOfflineQuestEntry(runtime, {
       const projected = await projectParty(false);
       if (!projected.ok) return projected;
       const {formation_id, members, revision:party_revision} = projected.value;
-      return ok({party_snapshot:{formation_id, members}, party_revision, partyId:selection.partyId});
+      return ok({party_snapshot:{formation_id, members}, party_revision, partyId:selection.partyId,
+        ...(selection.questName ? {questName:selection.questName} : {})});
     });
     const entrance = checked.ok ? checked.value : checked;
     const started = !entrance.ok ? entrance : await enterQuest((canEnter, admission, beforeAllocation) => {
@@ -138,7 +139,7 @@ function installSortie(runtime, {current, getGeneration, acquireSelection, start
     return outcome;
   };
   runtime.prepareOfflineQuestSortie = (routeKey, openSelection) => prepare({routeKey, openSelection});
-  runtime.prepareOfflineAssistSortie = (routeKey, openSelection) => prepare({routeKey, openSelection, assist:true});
+  runtime.prepareOfflineAssistSortie = (routeKey, openSelection, questName) => prepare({routeKey, openSelection, assist:true, questName});
   runtime.prepareOfflineStoryRecovery = openSelection => prepare({recoverStoryCompleted:false, openSelection});
   runtime.prepareOfflineCompletedStoryRecovery = openSelection => prepare({recoverStoryCompleted:true, openSelection});
   runtime.disposeOfflineQuestSortie = async () => {
@@ -156,7 +157,7 @@ function invalidSortie() {
   return {...fail("出撃の選択状態が変わりました。クエストを選び直してください。"), code:"QUEST_SORTIE_CHANGED"};
 }
 
-async function prepareSortie(runtime, {routeKey, openSelection, assist = false, recoverStoryCompleted, current, getGeneration, acquireSelection, startQuest,
+async function prepareSortie(runtime, {routeKey, openSelection, assist = false, questName, recoverStoryCompleted, current, getGeneration, acquireSelection, startQuest,
   returnSortieHome, openQuestStartupRecovery, onClosed}) {
   const origin = runtime.active;
   const assets = runtime.gameAssets;
@@ -233,7 +234,7 @@ async function prepareSortie(runtime, {routeKey, openSelection, assist = false, 
     if (assist && (!Array.isArray(candidates) || !candidates.length)) return invalidSortie();
     const session = sortieSession({runtime, valid, checkRoute, selectionScene, ids, selectedPartyId, storage, startQuest,
       questId, catalog, generation:saveGeneration, revisions, current, returnSortieHome, openQuestStartupRecovery, onClosed,
-      candidates, parties:saved.value?.sortie_parties ?? [],
+      candidates, parties:saved.value?.sortie_parties ?? [], questName,
       interruptedStory:recoverStoryCompleted ? null : recoveredStory, completedStory:recoverStoryCompleted ? recoveredStory : null});
     retained = true;
     return ok(session);
@@ -246,7 +247,7 @@ const SORTIE_RETURN_INVALID = new Set(["SCENE_RETURN_FRAME_MISSING", "SCENE_RETU
   "QUEST_PARTY_NOT_CONFIGURED", "QUEST_PARTY_INVALID", "QUEST_ROUTE_DICTIONARY_UNAVAILABLE", "QUEST_SORTIE_CHANGED"]);
 
 function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selectedPartyId, storage, startQuest, questId, catalog, generation, revisions,
-  current, returnSortieHome, openQuestStartupRecovery, onClosed, interruptedStory, completedStory, candidates, parties}) {
+  current, returnSortieHome, openQuestStartupRecovery, onClosed, interruptedStory, completedStory, candidates, parties, questName}) {
   let starting = null;
   let cancelling = null;
   let releasing = null;
@@ -431,7 +432,7 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
         const checkedRoute = checkRoute();
         if (!checkedRoute.ok) return checkedRoute;
         return startQuest(questId, catalog, continueTransition,
-          {partyId, generation, revisions, storage, checkRoute, helper, current:() => !closed && valid()});
+          {partyId, generation, revisions, storage, checkRoute, helper, questName, current:() => !closed && valid()});
       }).then(result => result.ok ? result.value : result);
       try {
         const result = await starting;

@@ -372,7 +372,7 @@ class QuestStorage {
       this.#pending = null;
     }
   }
-  allocateRun(capacity, {current = () => true, verify = () => ok(null), questId, partyId = null, checkProgress} = {}) {
+  allocateRun(capacity, {current = () => true, verify = () => ok(null), questId, partyId = null, checkProgress, questName} = {}) {
     return this.#exclusive(async () => {
       const checked = await verify();
       if (!checked.ok) return checked;
@@ -381,7 +381,7 @@ class QuestStorage {
         const progress = checkProgress?.(state);
         if (progress && !progress.ok) return progress;
         const admission = checkNewAdmission(state, questId, undefined, partyId, this.#generation, this.#completedStoryRequest);
-        return admission.ok ? withClearStatus(state, questId, capacity, bounds => reduce(state, "allocateRun", bounds))
+        return admission.ok ? withClearStatus(state, questId, capacity, bounds => reduce(state, "allocateRun", bounds, {quest_id:questId, quest_name:questName}))
           : admission;
       });
     });

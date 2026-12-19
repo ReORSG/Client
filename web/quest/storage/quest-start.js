@@ -76,7 +76,7 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
     const inputs = await readStartInputs();
     if (!inputs.ok) return inputs;
     if (!active()) return fail("クエストの開始操作が更新されました。");
-    const {party_snapshot, party_revision, settings, partyId} = inputs.value;
+    const {party_snapshot, party_revision, settings, partyId, questName} = inputs.value;
     const selected = await storage.checkNewAdmission(questId, partyId ?? null, checkProgress);
     if (!selected.ok) return selected;
     if (!active()) return fail("クエストの開始操作が更新されました。");
@@ -99,7 +99,7 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
     if (!active()) return fail("クエストの開始操作が更新されました。");
     setStage?.("全 Wave の配置と開始状態を準備中", "quest_wave_preparation");
     const allocated = await storage.allocateRun(capacity, {
-      current:active, verify, questId, partyId, checkProgress,
+      current:active, verify, questId, partyId, checkProgress, questName,
     });
     if (!allocated.ok) return allocated;
     if (marker !== context.readCatalog().marker) return fail(QUEST_DATA_CHANGED);

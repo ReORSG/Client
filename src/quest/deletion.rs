@@ -93,6 +93,10 @@ pub fn prepare_progress_reset(state: &Value) -> Result<Value, &'static str> {
     for key in RESET_NULL_FIELDS {
         reset[key] = Value::Null;
     }
+    reset
+        .as_object_mut()
+        .unwrap()
+        .remove(storage::QUEST_DISPLAY_PENDING);
     reset["owned_characters"] = json!(vec![
         storage::empty_owned_slot();
         crate::assets::gacha_source::OWNERSHIP_LIMIT as usize

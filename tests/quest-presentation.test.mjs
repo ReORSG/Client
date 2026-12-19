@@ -1380,9 +1380,10 @@ test("Quest reward receipt retries navigation without acknowledging twice", asyn
     acknowledged++;
     return {ok:true,value:{reward_receipt_acknowledged:true}};
   };
-  view.show({quest_run_id:5,reward_applied:true,episode_summary:{13:{points:125,level:0},14:{points:100,level:0}},recovery_reductions:{
+  view.show({quest_run_id:5,quest_id:9,quest_name:"Fixture Quest",reward_applied:true,episode_summary:{13:{points:125,level:0},14:{points:100,level:0}},recovery_reductions:{
     items:[{item_id:2,reduction:7}],episode:[{character_id:13,reduction:2}],
   }});
+  assert.equal(controls.get("#offline-quest-reward-title").textContent,"Fixture Quest");
   assert.equal(controls.get("#offline-quest-reward-reductions").hidden,false);
   assert.deepEqual(controls.get("#offline-quest-reward-reductions-list").children.map(item => item.textContent),
     ["2 −7","Character ID 13 の Episode Pt −2"]);

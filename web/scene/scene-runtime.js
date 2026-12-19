@@ -483,7 +483,8 @@ export class SceneRuntime {
           if (!events.ok) return events;
           if (!this.#activationCurrent(scene, context)) return fail("Sceneの操作が失効しました");
           return this.#activateBinding(({continueTransition}) => this.openOfflineAssistSelection(
-            name, routes.value[name], continueTransition), scene, button.transition, context);
+            name, routes.value[name], continueTransition, button.texts?.length === 1 ? button.texts[0].text : undefined),
+            scene, button.transition, context);
         }
         return {...fail("助っ人選択画面と出撃パーティ選択画面の接続が未準備です。"), code:"QUEST_SORTIE_SCENE_UNAVAILABLE"};
       }

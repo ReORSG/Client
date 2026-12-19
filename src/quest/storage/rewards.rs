@@ -154,6 +154,19 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
     if let Some(context) = crate::quest::progress::take_story_quest_return(state, run, &a[1]) {
         result["return_context"] = context;
     }
+    let display = &state[super::QUEST_DISPLAY_PENDING];
+    if display["quest_run_id"] == run && display["quest_id"] == quest_id {
+        if let Some(name) = display["quest_name"]
+            .as_str()
+            .filter(|name| !name.trim().is_empty())
+        {
+            result["quest_name"] = json!(name);
+        }
+        state
+            .as_object_mut()
+            .unwrap()
+            .remove(super::QUEST_DISPLAY_PENDING);
+    }
     state["results"][&key] = result.clone();
     Ok(result)
 }
