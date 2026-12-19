@@ -3658,13 +3658,26 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     env.records.set("state", {...funded.value, auto_sale_lock_min_rank:null,
       balances:{...funded.value.balances,3:100}});
     nameDictionaryGeneration++;
-    for (const [id, rank] of [[1002,"SUPER RARE"],[1003,"SUPER SUPER RARE"],[1004,"ULTRA RARE"],[1005,"RARE"]]) {
+    for (const [id, rank] of [[1001,"RARE"],[1002,"SUPER RARE"],[1003,"SUPER SUPER RARE"],[1004,"ULTRA RARE"],[1005,"RARE"]]) {
       const path = `assets/memorial/json/collection/${id}.json`;
       const content = JSON.stringify({rank});
       nameDictionary[`${id}.json`] = {path:path.slice(7),paths:{}};
       env.files.set(path,content);
       await recordAssetVerification({import_id:id,original_filename:`${id}.json`,dictionary_generation_id:nameDictionaryGeneration,approved_at:1},
         [{destination_path:"./"+path,new_size_bytes:content.length,new_sha256:createHash("sha256").update(content).digest("hex")}]);
+    }
+    nameDictionary["CUT.json"] = {path:namesPath.slice(7),paths:{}};
+    env.files.set(namesPath, JSON.stringify({unitList:Array.from({length:5}, (_, index) => ({charaName:`Fixture ${index + 1}`}))}));
+    const helpers = await resumed.randomQuestHelpers();
+    assert.equal(helpers.ok,true,JSON.stringify(helpers));
+    assert.equal(helpers.value.length,10);
+    for (const helper of helpers.value) {
+      assert.ok([1003,1004].includes(helper.character_id));
+      assert.equal(helper.level,99);
+      assert.equal(helper.awakening_count,3);
+      assert.deepEqual(helper.ability_ids,[0,0]);
+      assert.deepEqual(helper.follower_character_ids,[0,0]);
+      assert.equal(helper.skill_allowed,false);
     }
     assert.equal((await prepareOfflineEconomy(null)).inventory.ok,true);
     assert.equal((await resumed.quoteDraw("normal", 0, 10)).ok, false);

@@ -8,7 +8,7 @@ const SAVED_COLLECTION_SCHEMA: u64 = 5;
 const MAX_SAVED_PARTIES: usize = 8;
 pub const MAX_REVISION: u64 = MAX_SAFE_INTEGER;
 pub(crate) const UNSUPPORTED_SCHEMA: &str = "unsupported Quest party schema";
-pub(super) const SLOT_COUNT: usize = 2;
+pub(crate) const SLOT_COUNT: usize = 2;
 pub(super) const MAX_OWNED_QUEST_MEMBERS: usize = 4;
 pub(super) const OWNED_MEMBER_LIMIT_ERROR: &str = "自分のキャラクターは最大4体まで配置できます。";
 

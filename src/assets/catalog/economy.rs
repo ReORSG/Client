@@ -343,6 +343,7 @@ impl Catalog {
         names: &Value,
         seed: u64,
     ) -> Result<Value, String> {
+        use crate::quest::character_growth::{MAX_AWAKENINGS, maximum_level};
         use crate::quest::progress::OwnershipMode;
         use game_logic::{model::Rarity, pseudorandom::Random};
 
@@ -374,9 +375,14 @@ impl Catalog {
                 let character_id = candidates[random.next_bounded(count) as usize];
                 let name = character_source::collection_name(character_id, names)
                     .ok_or("助っ人候補のキャラクター名を確認できません。")?;
+                let level = maximum_level(u64::from(character_id))
+                    .ok_or("助っ人候補の上限Lvを確認できません。")?;
+                let ability_ids = [0_u32; crate::quest::party::SLOT_COUNT];
+                let follower_character_ids = [0_u32; game_logic::follower::FOLLOWER_SLOT_COUNT];
                 Ok(
                     json!({"player_name":name,"character_id":character_id,"skill_allowed":false,
-                    "source_id":format!("{seed}:{index}")}),
+                    "source_id":format!("{seed}:{index}"),"level":level,"awakening_count":MAX_AWAKENINGS,
+                    "ability_ids":ability_ids,"follower_character_ids":follower_character_ids}),
                 )
             })
             .collect::<Result<Vec<_>, &str>>()?;

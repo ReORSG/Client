@@ -546,7 +546,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     for (const [index, candidate] of selection.candidates.entries()) {
       const button = assistPanel.ownerDocument.createElement("button");
       button.type = "button";
-      button.textContent = `${candidate.player_name}・Character ID ${candidate.character_id}${candidate.skill_allowed ? "" : "・Skill使用不可"}`;
+      button.textContent = `${candidate.player_name}・Character ID ${candidate.character_id}・Lv ${candidate.level}・覚醒 ${candidate.awakening_count}${candidate.skill_allowed ? "" : "・Skill使用不可"}`;
       button.setAttribute("aria-pressed", "false");
       button.disabled = !selection.session || selection.homeOffered === true;
       button.onclick = async () => {
