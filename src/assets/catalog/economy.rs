@@ -4,6 +4,28 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 impl Catalog {
+    pub fn character_icon_filenames(&self, character: u32) -> Vec<String> {
+        let Some(sources) = &self.candidate else {
+            return Vec::new();
+        };
+        let Some(master) = sources.characters.get(&character) else {
+            return Vec::new();
+        };
+        let skills = master.loadout.skill_ids().into_iter().filter_map(|id| {
+            sources
+                .skills
+                .get(&id)
+                .map(|skill| format!("skill_icon_{:04}.png", skill.icon_id))
+        });
+        let tactics = master.loadout.tactics_ids().into_iter().filter_map(|id| {
+            sources
+                .tactics
+                .get(&id)
+                .map(|tactic| format!("tactics_icon{:05}_0.png", tactic.icon_id))
+        });
+        skills.chain(tactics).collect()
+    }
+
     pub fn prepare_owned_sale(
         &self,
         state: &Value,
@@ -457,6 +479,7 @@ impl Catalog {
             None
         };
         Ok(json!({"owned":record,"master":master,"episode_pt":points,
+            "icon_filenames":self.character_icon_filenames(character),
             "sale_locked":locks.contains_key(&instance.to_string()),
             "quest_helper":helper,
             "inventory_revision":state["inventory_revision"],

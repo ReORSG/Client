@@ -7,7 +7,7 @@ import {installUnitSaleLocks} from "./unit-sale-locks.js";
 import {prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt} from "./offline-economy.js";
 
 export function installOfflineEconomyUI(runtime, {current, showError, repairGameData,
-  selectOwned = null, readOwnedCard = null, readOwnedList = null,
+  selectOwned = null, readOwnedCard = null, readOwnedList = null, renderOwnedIcons = null,
   readDrawReceipt = readOfflineDrawReceipt, readDrawHistory = readOfflineDrawHistory}) {
   const controls = document.querySelector("#offline-gacha-controls");
   const balanceStatus = controls.querySelector("[data-gacha-balances]");
@@ -25,7 +25,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
   const inventoryStatus = inventory.querySelector("[role=status]");
   const inventoryReadRetry = inventory.querySelector("#offline-unit-inventory-retry");
   const enhancementStatus = document.querySelector("#offline-unit-enhancement-status");
-  const characters = characterLists(() => runtime.gameAssets, showError, current);
+  const characters = characterLists(() => runtime.gameAssets, showError, current, renderOwnedIcons);
   const displayedDraws = new Map();
   const saleLocks = installUnitSaleLocks(inventory.querySelector("#offline-unit-sale-locks"), {
     readOwnedList,

@@ -200,4 +200,7 @@ impl GameAssetsCore {
     pub fn offline_item_icon_filename(&self, id: u32) -> Option<String> {
         self.0.offline_item_icon_filename(id)
     }
+    pub fn character_icon_filenames(&self, id: u32) -> Vec<String> {
+        self.0.character_icon_filenames(id)
+    }
 }

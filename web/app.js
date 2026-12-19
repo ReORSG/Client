@@ -513,6 +513,13 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const economyUI = installOfflineEconomyUI(runtime, {
     current: isCurrentRuntime, showError,
     readOwnedCard: id => sceneAssets.ownedCharacterCard(id),
+    renderOwnedIcons: (element, id) => {
+      for (const filename of gameAssets.characterIconFilenames(id)) {
+        const slot = document.createElement("span");
+        element.append(slot);
+        void sceneAssets.prependItemIcon(slot, filename);
+      }
+    },
     readOwnedList: options => gameAssets.ownedList(options, sceneAssets),
     selectOwned: async selection => {
       if (!isCurrentRuntime() || runtime.active?.scene !== "user/unit/list" || runtime.loading || unitSelection) return;
@@ -731,6 +738,13 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
       const rank = ["NORMAL", "RARE", "SUPER RARE", "SUPER SUPER RARE", "ULTRA RARE"][rarity];
       detailPanel.querySelector("[data-unit-detail-status]").textContent =
         `${identity}・Lv ${owned.level}・限界突破 ${owned.limit_break}・EpLv ${episode_level}（${episode_pt} Pt）・${stats}${rank ? "・" + rank : ""}`;
+      const icons = detailPanel.querySelector("[data-unit-detail-icons]");
+      icons.replaceChildren();
+      for (const filename of unitDetail.icon_filenames ?? []) {
+        const slot = document.createElement("span");
+        icons.append(slot);
+        void sceneAssets.prependItemIcon(slot, filename);
+      }
       void showUnitCard(unitDetail).catch(error => {
         if (isCurrentRuntime() && runtime.active?.scene === "unit_detail")
           showError(error.message, "キャラクター画像を表示できませんでした。");

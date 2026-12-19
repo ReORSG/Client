@@ -2,7 +2,7 @@ import {boundary, ok} from "../shared/io.js";
 import {portraitRect} from "../graphics/scene-geometry.js";
 import {installUnitCardHold} from "./unit-card-hold.js";
 
-export function characterLists(gameAssets, showError, current) {
+export function characterLists(gameAssets, showError, current, renderOwnedIcons = null) {
   let session;
   const requests = new WeakMap();
   const observers = new WeakMap();
@@ -33,6 +33,7 @@ export function characterLists(gameAssets, showError, current) {
         if (!thumbnail) continue;
         const {characterId, frame, fallback} = thumbnail;
         if (!isIntersecting) {
+          thumbnail.icons?.replaceChildren();
           thumbnail.pending = null;
           thumbnail.card?.remove();
           thumbnail.card = null;
@@ -40,6 +41,10 @@ export function characterLists(gameAssets, showError, current) {
           continue;
         }
         if (thumbnail.pending || thumbnail.card) continue;
+        if (thumbnail.icons) {
+          thumbnail.icons.replaceChildren();
+          renderOwnedIcons(thumbnail.icons, characterId);
+        }
         const ticket = Symbol();
         thumbnail.pending = ticket;
         void boundary(() => readCard(characterId)).then(result => {
@@ -93,7 +98,9 @@ export function characterLists(gameAssets, showError, current) {
         fallback = image;
       }
       if (observer) {
-        matches.set(item, {characterId:character_id, frame, fallback, card:null, pending:null});
+        const icons = select && renderOwnedIcons ? document.createElement("span") : null;
+        if (icons) target.append(icons);
+        matches.set(item, {characterId:character_id, frame, fallback, icons, card:null, pending:null});
       }
       const label = labels?.get(character_id);
       if (select) {
