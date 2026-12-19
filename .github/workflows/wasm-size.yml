@@ -46,7 +46,9 @@ jobs:
       - name: Check native Client and shared core
         run: |
           cargo +stable fmt --all --check
-          cargo +stable test --locked --all-targets --all-features
+          # GameAssets is not checked out in this code-only job. The HTTPS startup gate
+          # runs the compatibility test against the actual published distribution.
+          cargo +stable test --locked --all-targets --all-features -- --skip scene_dictionary_compatibility
           cargo +stable clippy --locked --all-targets --all-features -- -D warnings
           cargo +stable test --locked --manifest-path GameLogic/Cargo.toml
 
