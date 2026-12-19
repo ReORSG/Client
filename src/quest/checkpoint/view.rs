@@ -150,6 +150,7 @@ impl RestoredWave {
                 self.roster
                     .find(Side::Enemy, enemy.identity.character_instance_id)
             })
+            .filter(|placed| placed.battle.actor.hp.current_hp > 0.0)
             .map(|placed| {
                 let actor = &placed.battle.actor;
                 json!({
