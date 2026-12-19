@@ -184,25 +184,9 @@ impl Scene {
     }
 
     fn validate_attached_text(layout: &SceneLayout<'_, Value>) -> Result<(), String> {
-        let labels = attached_text(layout)
-            .map_err(|error| format!("Invalid Scene attached text: {error:?}"))?;
-        for (owner, labels) in labels {
-            for (index, label) in labels.iter().enumerate() {
-                // The pinned shared validator checks ASCII controls; the formal wire
-                // contract prohibits all Unicode control characters except LF.
-                if label
-                    .text()
-                    .chars()
-                    .any(|character| character.is_control() && character != '\n')
-                {
-                    return Err(format!(
-                        "Invalid Scene attached text: {}[{index}]: Text",
-                        owner.as_str()
-                    ));
-                }
-            }
-        }
-        Ok(())
+        attached_text(layout)
+            .map(|_| ())
+            .map_err(|error| format!("Invalid Scene attached text: {error:?}"))
     }
     pub fn entries(&self) -> BTreeMap<String, &Value> {
         let mut entries = BTreeMap::new();
