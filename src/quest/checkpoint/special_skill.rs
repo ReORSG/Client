@@ -11,14 +11,18 @@ impl RestoredCombatant {
         self.special_skills.iter().any(|state| state.code == code)
     }
 
-    pub(super) fn hit_damage(&mut self, damage: f32) -> f32 {
+    pub(super) fn hit_damage(&mut self, damage: f32) -> (f32, u32) {
         let old = self.special_skills.len();
         self.special_skills
             .retain(|state| state.code != SpecialCode::DamageNullification);
         if old != self.special_skills.len() {
-            0.0
+            (
+                0.0,
+                crate::quest::hit_options::SUPPRESS_DAMAGE_NUMBER
+                    | crate::quest::hit_options::DAMAGE_NULLIFIED,
+            )
         } else {
-            damage
+            (damage, 0)
         }
     }
 

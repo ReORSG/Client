@@ -172,7 +172,7 @@ impl RestoredWave {
         if action.side == Side::Enemy {
             self.last_ally_attacker = defender.battle.actor.id;
         }
-        let damage = attacker.battle.hit_damage(super::damage_math::secondary(
+        let (damage, display_options) = attacker.battle.hit_damage(super::damage_math::secondary(
             attack,
             defense,
             &mut random,
@@ -231,7 +231,7 @@ impl RestoredWave {
             gx,
             gy,
             side_flag: action.side == Side::Ally,
-            options: 0,
+            options: display_options,
         }))
     }
 }

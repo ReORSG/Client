@@ -1260,7 +1260,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .apply_normal_hit(&action, 2, fully_reduced_hit(), &sources)
         .unwrap();
     assert!(evade.evaded);
-    assert_eq!((evade.hp_loss, evade.options), (0.0, 256));
+    assert_eq!((evade.hp_loss, evade.options), (0.0, 256 | 0x06));
     assert_eq!(restored.controls.random.state(), expected_evasion.state());
     assert_eq!(
         restored.roster.enemies[0]
@@ -2287,7 +2287,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .apply_normal_hit(&evasion_action, 1, NormalHitModifiers::default(), &sources)
         .unwrap();
     assert!(evaded.evaded);
-    assert_eq!(evaded.options, 256);
+    assert_eq!(evaded.options, 256 | 0x06);
     assert!(evaded.counter.unwrap().knocked_out);
     assert_eq!(
         evasion_wave.roster.allies[0].battle.actor.hp.current_hp,

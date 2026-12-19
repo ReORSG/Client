@@ -62,7 +62,7 @@ impl RestoredWave {
         }
         let mut victim = recipient.battle.actor.clone();
         let previous_hp = victim.hp.current_hp;
-        let damage = recipient.battle.hit_damage(damage);
+        let (damage, display_options) = recipient.battle.hit_damage(damage);
         let resolved =
             super::damage_math::resolve_damage(&mut victim, damage, sources, &mut random)?;
         let remaining_hp = resolved.remaining_hp;
@@ -116,7 +116,7 @@ impl RestoredWave {
             gx,
             gy,
             side_flag: action.side == Side::Enemy,
-            options: 0,
+            options: display_options,
         }))
     }
 }

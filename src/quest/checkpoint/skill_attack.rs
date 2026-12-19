@@ -403,7 +403,7 @@ impl RestoredWave {
             .ok_or(Error::InvalidFormation)?;
         let mut actor = target.battle.actor.clone();
         let before = actor.hp.current_hp;
-        let amount = target.battle.hit_damage(amount);
+        let (amount, display_options) = target.battle.hit_damage(amount);
         let resolved = super::damage_math::resolve_damage(
             &mut actor,
             amount,
@@ -443,11 +443,12 @@ impl RestoredWave {
             hp_loss: resolved.hp_loss,
             remaining_hp,
             knocked_out,
-            options: if timing.timing_gate == 0 {
-                crate::quest::hit_options::BYPASS_DAMAGE_LOCK
-            } else {
-                0
-            },
+            options: display_options
+                | if timing.timing_gate == 0 {
+                    crate::quest::hit_options::BYPASS_DAMAGE_LOCK
+                } else {
+                    0
+                },
             timing,
         })
     }

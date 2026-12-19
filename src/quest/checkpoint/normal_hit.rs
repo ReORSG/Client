@@ -233,7 +233,7 @@ impl RestoredWave {
                 hp_loss: 0.0,
                 remaining_hp: before_hp,
                 knocked_out: false,
-                options,
+                options: options | crate::quest::hit_options::SUPPRESS_DAMAGE_NUMBER,
                 missed: true,
                 evaded: true,
                 status_applied: None,
@@ -285,7 +285,7 @@ impl RestoredWave {
                     hp_loss: 0.0,
                     remaining_hp: before_hp,
                     knocked_out: false,
-                    options,
+                    options: options | crate::quest::hit_options::SUPPRESS_DAMAGE_NUMBER,
                     missed: true,
                     evaded: true,
                     status_applied: None,
@@ -341,7 +341,7 @@ impl RestoredWave {
         } else {
             super::normal_status::Outcome::default()
         };
-        let damage = target
+        let (damage, display_options) = target
             .battle
             .hit_damage(super::damage_math::normal(input, &mut random)?);
         if action.side == Side::Ally {
@@ -404,7 +404,8 @@ impl RestoredWave {
         }
         self.controls.random = random;
         self.combo = combo;
-        let mut options = GAUGE_ON_DAMAGE | if shake_pending { CAMERA_SHAKE } else { 0 };
+        let mut options =
+            GAUGE_ON_DAMAGE | display_options | if shake_pending { CAMERA_SHAKE } else { 0 };
         if let Some(active) = self.active_normal.as_mut() {
             active.next_target += 1;
             active.status_checked.insert(original_target_instance);
