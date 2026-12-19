@@ -43,13 +43,17 @@ export function installTransitionLoading(assets, wasm, {trial}) {
     const context = canvas.getContext("2d");
     if (!context) { clearSprite(); return; }
     overlay.prepend(canvas);
+    let previousIndex;
     function draw(now) {
       if (request !== current) return;
       // Frame = floor(elapsed milliseconds × FPS / 1000) modulo the sheet's frame count.
       const index = Math.floor((now - started) * FRAMES_PER_SECOND / MILLISECONDS_PER_SECOND) % (COLUMNS * ROWS);
-      context.clearRect(0, 0, FRAME_SIZE, FRAME_SIZE);
-      context.drawImage(image, (index % COLUMNS) * FRAME_SIZE, Math.floor(index / COLUMNS) * FRAME_SIZE,
-        FRAME_SIZE, FRAME_SIZE, 0, 0, FRAME_SIZE, FRAME_SIZE);
+      if (index !== previousIndex) {
+        context.clearRect(0, 0, FRAME_SIZE, FRAME_SIZE);
+        context.drawImage(image, (index % COLUMNS) * FRAME_SIZE, Math.floor(index / COLUMNS) * FRAME_SIZE,
+          FRAME_SIZE, FRAME_SIZE, 0, 0, FRAME_SIZE, FRAME_SIZE);
+        previousIndex = index;
+      }
       frame = requestAnimationFrame(draw);
     }
     draw(performance.now());
