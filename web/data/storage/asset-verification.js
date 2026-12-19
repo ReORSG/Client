@@ -1,5 +1,6 @@
 import {assetHash} from "./asset-blob.js";
 import {assetImportTransaction} from "./offline-store.js";
+import {digest} from "../../shared/io.js";
 
 export function readAssetVerification(path) {
   return assetImportTransaction(({verification, handle, complete}) => {
@@ -9,20 +10,47 @@ export function readAssetVerification(path) {
 }
 
 export async function verifyStoredAsset(path, file, signal) {
+  const record = await checkedVerification(path, file, signal);
+  if (record === undefined) return null;
+  const actual = await assetHash(file, signal);
+  checkHash(record, actual, path);
+  return actual;
+}
+
+// Callers that already need all bytes can parse the exact bytes that were verified.
+export async function readVerifiedAssetBytes(path, file, signal) {
+  const record = await checkedVerification(path, file, signal);
+  const bytes = await file.arrayBuffer();
+  signal?.throwIfAborted();
+  if (bytes.byteLength !== file.size) throw new Error("Asset source changed while reading");
+  if (record !== undefined) {
+    const actual = await digest(bytes);
+    signal?.throwIfAborted();
+    checkHash(record, actual, path);
+  }
+  return bytes;
+}
+
+async function checkedVerification(path, file, signal) {
   signal?.throwIfAborted();
   const record = await readAssetVerification(path);
   signal?.throwIfAborted();
-  if (record === undefined) return null;
+  if (record === undefined) return undefined;
   if (record.schema_version !== 1 || record.path !== path || record.unavailable ||
       typeof record.sha256 !== "string" || !/^(?:[a-f0-9]{64})?$/.test(record.sha256) ||
       record.size_bytes !== file.size)
-    throw Object.assign(new Error("保存済み素材が検証記録と一致しません: " + path),
-      {supportCode:"ASSET_LOCAL_HASH_MISMATCH", assetPath:path});
-  const actual = await assetHash(file, signal);
+    throw hashMismatch(path);
+  return record;
+}
+
+function checkHash(record, actual, path) {
   if (record.sha256 && record.sha256 !== actual)
-    throw Object.assign(new Error("保存済み素材が検証記録と一致しません: " + path),
-      {supportCode:"ASSET_LOCAL_HASH_MISMATCH", assetPath:path});
-  return actual;
+    throw hashMismatch(path);
+}
+
+function hashMismatch(path) {
+  return Object.assign(new Error("保存済み素材が検証記録と一致しません: " + path),
+    {supportCode:"ASSET_LOCAL_HASH_MISMATCH", assetPath:path});
 }
 
 export function forgetAssetVerification(paths) {

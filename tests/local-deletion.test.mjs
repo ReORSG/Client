@@ -3494,6 +3494,18 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(await resumed.characterRarity(1001, characterAssets), 0);
     await recordAssetVerification({import_id:1, original_filename:"1001.json",
       dictionary_generation_id:nameDictionaryGeneration, approved_at:1}, [{destination_path:"./" + rankPath,
+      new_size_bytes:rankText.length, new_sha256:createHash("sha256").update(rankText).digest("hex")}]);
+    const verifiedRank = new Blob([rankText]);
+    const readRank = verifiedRank.arrayBuffer.bind(verifiedRank);
+    let rankReads = 0;
+    verifiedRank.arrayBuffer = () => { rankReads++; return readRank(); };
+    verifiedRank.slice = () => assert.fail("Verified JSON should not be read again for hashing");
+    env.readbacks.set(rankPath, verifiedRank);
+    assert.equal(await resumed.characterRarity(1001, characterAssets), 0);
+    assert.equal(rankReads, 1);
+    env.readbacks.delete(rankPath);
+    await recordAssetVerification({import_id:1, original_filename:"1001.json",
+      dictionary_generation_id:nameDictionaryGeneration, approved_at:1}, [{destination_path:"./" + rankPath,
       new_size_bytes:rankText.length, new_sha256:"b".repeat(64)}]);
     assert.equal(await resumed.characterRarity(1001, characterAssets), undefined);
     env.files.delete(rankPath);

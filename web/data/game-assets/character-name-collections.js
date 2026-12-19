@@ -1,11 +1,12 @@
 import {assetPolicy, boundary} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
 import {DECODER} from "./game-assets-files.js";
-import {verifyStoredAsset} from "../storage/asset-verification.js";
+import {readVerifiedAssetBytes} from "../storage/asset-verification.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 
 const collectionPaths = new WeakMap();
 const names = ["CUT", "STICK", "HIT", "SHOOT"];
+const MAX_COLLECTION_READS = 4;
 
 function withCollectionReadLocks(read) {
   const shared = {mode:"shared"};
@@ -30,7 +31,8 @@ async function activeCollectionPaths(sceneAssets) {
   return index;
 }
 
-async function readCollection(sceneAssets, paths, relative) {
+async function readCollection(sceneAssets, paths, relative, signal) {
+  signal?.throwIfAborted();
   const key = assetPolicy("assetPathKey", relative);
   if (!key.ok) throw new Error(key.error);
   const canonical = paths?.get(key.value);
@@ -40,8 +42,18 @@ async function readCollection(sceneAssets, paths, relative) {
   const file = await sceneAssets.readFile(path.slice(2).split("/"));
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok || file.size > limit.value) throw new Error("キャラクター表示用JSONが大きすぎます。");
-  await verifyStoredAsset(path, file);
-  return DECODER.decode(await file.arrayBuffer());
+  return DECODER.decode(await readVerifiedAssetBytes(path, file, signal));
+}
+
+async function readCollectionBatches(entries, read, signal) {
+  for (let offset = 0; offset < entries.length; offset += MAX_COLLECTION_READS) {
+    signal?.throwIfAborted();
+    // Wait for every started read before the shared storage locks can be released.
+    const batch = await Promise.allSettled(entries.slice(offset, offset + MAX_COLLECTION_READS).map(read));
+    const failure = batch.find(result => result.status === "rejected");
+    if (failure) throw failure.reason;
+  }
+  signal?.throwIfAborted();
 }
 
 export async function readCharacterRarities(sceneAssets, characterIds,
@@ -49,19 +61,19 @@ export async function readCharacterRarities(sceneAssets, characterIds,
   if (!sceneAssets) return new Map();
   const read = async () => {
     const paths = await activeCollectionPaths(sceneAssets);
-    const ranks = new Map();
-    const byPath = new Map();
+    const requestedPaths = new Map();
     for (const id of characterIds) {
       const requested = assetPolicy("characterRarityPath", id);
       if (!requested.ok) continue;
-      if (!byPath.has(requested.value)) {
-        const checkedRank = await boundary(() => readCollection(sceneAssets, paths, requested.value));
-        const rank = checkedRank.ok ? assetPolicy("characterCollectionRarity", checkedRank.value) : checkedRank;
-        byPath.set(requested.value, rank.ok && rank.value !== null ? rank.value : undefined);
-      }
-      ranks.set(id, byPath.get(requested.value));
+      requestedPaths.set(id, requested.value);
     }
-    return ranks;
+    const byPath = new Map();
+    await readCollectionBatches([...new Set(requestedPaths.values())], async relative => {
+      const checkedRank = await boundary(() => readCollection(sceneAssets, paths, relative));
+      const rank = checkedRank.ok ? assetPolicy("characterCollectionRarity", checkedRank.value) : checkedRank;
+      byPath.set(relative, rank.ok && rank.value !== null ? rank.value : undefined);
+    });
+    return new Map([...requestedPaths].map(([id, relative]) => [id, byPath.get(relative)]));
   };
   const checked = await boundary(() => storageLocked ? read() : withCollectionReadLocks(read));
   if (checked.ok) return checked.value;
@@ -74,13 +86,12 @@ export function readInitialOwnershipCollections(sceneAssets, baseIds, {storageLo
     signal?.throwIfAborted();
     const paths = await activeCollectionPaths(sceneAssets);
     const collections = {};
-    for (const id of baseIds) {
+    await readCollectionBatches([...baseIds], async id => {
       signal?.throwIfAborted();
       const relative = assetPolicy("characterRarityPath", id);
       if (!relative.ok) throw new Error(relative.error);
-      collections[id] = await readCollection(sceneAssets, paths, relative.value);
-    }
-    signal?.throwIfAborted();
+      collections[id] = await readCollection(sceneAssets, paths, relative.value, signal);
+    }, signal);
     return collections;
   };
   return storageLocked ? read() : withCollectionReadLocks(read);
