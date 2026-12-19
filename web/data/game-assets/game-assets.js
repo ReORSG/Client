@@ -220,6 +220,11 @@ export class GameAssets {
       JSON.stringify(Object.fromEntries(ranks.value)), JSON.stringify(expectedRevisions)));
   }
   initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
+  randomQuestHelpers(signal) {
+    const seed = crypto.getRandomValues(new BigUint64Array(1))[0].toString();
+    return this.#withOwnershipCollections("ur_ssr_complete", false, (core, _mode, collections) =>
+      core.random_quest_helpers(collections, seed), signal);
+  }
   prepareInitialOwnership(mode, {storageLocked = false, resetState = null} = {}) {
     return this.#withOwnershipCollections(mode, storageLocked, (core, modeJson, collections) =>
       resetState === null ? core.prepare_initial_ownership(modeJson, collections)
@@ -233,14 +238,14 @@ export class GameAssets {
     return this.#withOwnershipCollections("standard", storageLocked, (core, _modeJson, collections) =>
       core.prepare_placement_reset(JSON.stringify(state), placement, collections));
   }
-  async #withOwnershipCollections(mode, storageLocked, prepare) {
+  async #withOwnershipCollections(mode, storageLocked, prepare, signal) {
     const prepared = await boundary(async () => {
       const core = this.#core;
       const published = this.#published;
       const modeJson = JSON.stringify(mode);
       const ids = JSON.parse(core.initial_ownership_rank_ids(modeJson));
       if (!ids.ok) throw new Error(ids.error);
-      const collections = await readInitialOwnershipCollections(this.#characterAssets, ids.value, {storageLocked});
+      const collections = await readInitialOwnershipCollections(this.#characterAssets, ids.value, {storageLocked, signal});
       if (core !== this.#core || published !== this.#published)
         throw new Error("キャラクター配布の準備中にゲームデータが変更されました。");
       return JSON.parse(prepare(core, modeJson, JSON.stringify(collections)));

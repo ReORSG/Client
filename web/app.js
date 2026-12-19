@@ -27,7 +27,7 @@ import {installDictionarySettingsUI} from "./data/dictionary/dictionary-settings
 import {prepareStartupLocalAssets} from "./data/startup/startup-local-assets.js";
 import {deletionPolicy, generation, offlineTransaction} from "./data/storage/offline-store.js";
 import {installOfflineEconomyUI} from "./economy/offline-economy-ui.js";
-import {setOwnedSaleLocks} from "./economy/offline-economy.js";
+import {setOwnedSaleLocks, setQuestHelper} from "./economy/offline-economy.js";
 import {QuestPartyStorage} from "./quest/party/quest-party-storage.js";
 import {installQuestPartySceneView} from "./quest/party/quest-party-scene-view.js";
 import {createQuestRecovery} from "./quest/results/quest-recovery.js";
@@ -390,10 +390,66 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   let unitSelection = null;
   let unitDetail = null;
   const checkGameplay = view.checkEntry;
+  let assistSelection = null;
+  const assistPanel = document.querySelector("#offline-quest-assist");
+  const assistCandidates = assistPanel.querySelector("[data-assist-candidates]");
+  const assistStatus = assistPanel.querySelector("[role=status]");
+  const isAssistCurrent = selection => isCurrentRuntime() && assistSelection === selection &&
+    gameAssets.questCatalogRevision === selection.revision && sceneAssets.dictionaryGenerationId === selection.generation;
+  runtime.openOfflineAssistSelection = async (route, questId, continueTransition) => {
+    const origin = runtime.active;
+    if (origin?.scene !== "quest_select") return fail("クエストを選び直してください。");
+    const ready = gameAssets.questReady(questId);
+    if (!ready.ok) return ready;
+    const selection = {route, questId, revision:gameAssets.questCatalogRevision,
+      generation:sceneAssets.dictionaryGenerationId, candidates:[], selected:null};
+    assistSelection = selection;
+    const opened = await (continueTransition ? continueTransition("assist_select")
+      : runtime.transition("assist_select", distribution.value.version, selection.generation));
+    if (!opened.ok && assistSelection === selection) assistSelection = null;
+    return opened;
+  };
+  assistPanel.querySelector("[data-assist-back]").onclick = async () => {
+    if (runtime.active?.scene !== "assist_select") return;
+    const returned = await runtime.transition("quest_select", distribution.value.version, sceneAssets.dictionaryGenerationId);
+    if (!returned.ok) showError(returned.error, "クエスト選択へ戻れませんでした。");
+  };
+  function renderAssistCandidates(selection) {
+    assistCandidates.replaceChildren();
+    assistStatus.textContent = "助っ人を1体選択してください。";
+    for (const candidate of selection.candidates) {
+      const button = assistPanel.ownerDocument.createElement("button");
+      button.type = "button";
+      button.textContent = `${candidate.player_name}・${selection.names.get(candidate.character_id) ?? `Character ID ${candidate.character_id}`}・Skill使用不可`;
+      button.setAttribute("aria-pressed", "false");
+      button.onclick = () => {
+        if (!isAssistCurrent(selection) || runtime.active?.scene !== "assist_select") return;
+        selection.selected = candidate;
+        for (const item of assistCandidates.children) item.setAttribute("aria-pressed", String(item === button));
+        assistStatus.textContent = "助っ人を選択しました。戦闘参加に必要な設定を確認できるまで出撃できません。";
+      };
+      assistCandidates.append(button);
+    }
+  }
   view.readQuestRouteProgress = () => runtime.gameAssets.questRouteProgress();
   view.checkEntry = async (name, signal) => {
     const ready = await checkGameplay(name, signal);
     if (!ready.ok) return ready;
+    if (name === "assist_select") {
+      const selection = assistSelection;
+      if (!selection || !isAssistCurrent(selection) || runtime.active?.scene !== "quest_select")
+        return fail("助っ人選択に対応するクエストを確認できません。");
+      const routes = gameAssets.questRoutes();
+      if (!routes.ok) return routes;
+      if (routes.value[selection.route] !== selection.questId) return fail("クエストを選び直してください。");
+      const [candidates, names] = await Promise.all([gameAssets.randomQuestHelpers(signal), boundary(() => gameAssets.characterChoices())]);
+      signal?.throwIfAborted();
+      if (!isAssistCurrent(selection)) return fail("助っ人候補の準備中にゲームデータが変更されました。");
+      if (!candidates.ok) return candidates;
+      selection.candidates = candidates.value;
+      selection.names = new Map(names.ok ? names.value.map(({character_id, name}) => [character_id, name]) : []);
+      return ready;
+    }
     if (name === "unit_detail") {
       const selection = unitSelection;
       if (!selection || runtime.active?.scene !== "unit_list")
@@ -479,6 +535,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const detailPanel = document.querySelector("#offline-unit-detail");
   const detailCard = detailPanel.querySelector("canvas");
   const detailLock = detailPanel.querySelector("[data-unit-sale-lock]");
+  const detailHelper = detailPanel.querySelector("[data-unit-quest-helper]");
   const renderDetailLock = locked => {
     detailLock.textContent = locked ? "売却ロックを解除" : "売却ロックを設定";
     detailLock.setAttribute("aria-pressed", String(locked));
@@ -500,6 +557,25 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     detail.sale_locked = result.value.locked;
     detail.inventory_revision = result.value.inventory_revision;
     renderDetailLock(detail.sale_locked);
+  };
+  const renderDetailHelper = detail => {
+    const selected = detail.quest_helper?.owned_instance_id === detail.owned.owned_instance_id;
+    detailHelper.textContent = selected ? "助っ人設定中" : "助っ人に設定";
+    detailHelper.setAttribute("aria-pressed", String(selected));
+    detailHelper.disabled = selected || !detail.quest_helper;
+  };
+  detailHelper.onclick = async () => {
+    const detail = unitDetail;
+    const current = () => isCurrentRuntime() && unitDetail === detail && runtime.active?.scene === "unit_detail";
+    if (!detail || !current() || detailHelper.disabled) return;
+    detailHelper.disabled = true;
+    const {owned_instance_id, character_id} = detail.owned;
+    const result = await boundary(() => setQuestHelper({owned_instance_id, character_id},
+      detail.quest_helper, detail.inventory_revision, current));
+    if (!current()) return;
+    if (result.ok) detail.quest_helper = result.value;
+    else showError(result.error, "助っ人を設定できませんでした。");
+    renderDetailHelper(detail);
   };
   async function showUnitCard(detail) {
     const resolved = await boundary(() => sceneAssets.ownedCharacterCard(detail.owned.character_id));
@@ -621,11 +697,15 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     document.querySelector("#open-initial-ownership").hidden = !initialModePending || name !== "title";
     economyUI.setScene(name);
     homeView.setScene(name);
+    assistPanel.hidden = name !== "assist_select" || assistSelection === null;
+    if (!assistPanel.hidden) renderAssistCandidates(assistSelection);
+    else { assistSelection = null; assistCandidates.replaceChildren(); }
     detailPanel.hidden = name !== "unit_detail" || unitDetail === null;
     detailCard.hidden = true;
     if (!detailPanel.hidden) {
       detailLock.disabled = false;
       renderDetailLock(unitDetail.sale_locked);
+      renderDetailHelper(unitDetail);
       const {owned, master, name, episode_pt, episode_level, rarity} = unitDetail;
       const identity = `${name ?? "Character"} ID ${owned.character_id}・所持個体 ${owned.owned_instance_id}`;
       const stats = master ? `属性 ${master.attribute}・BP ${master.bp}・HP ${master.hp}・攻撃 ${master.attack}・防御 ${master.defense}・速度 ${master.speed}`
@@ -683,6 +763,10 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     partyView.discardUnconfirmed();
     settingsPanel.discardUnconfirmed();
     assetImportDialog?.discardUnconfirmed();
+    if (assistSelection && runtime.active?.scene === "assist_select") {
+      assistSelection.selected = null;
+      renderAssistCandidates(assistSelection);
+    }
   });
   pendingDispose=null;
   document.querySelector("#startup").hidden = true;

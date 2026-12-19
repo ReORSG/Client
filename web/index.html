@@ -208,6 +208,11 @@
 <button id="offline-quest-check-revision" type="button" hidden>修正版を確認</button>
 <button id="offline-quest-repair-alternative" type="button" hidden></button>
 </section>
+<section id="offline-quest-assist" aria-label="助っ人選択" hidden>
+<p role="status"></p>
+<div data-assist-candidates></div>
+<button data-assist-back type="button">戻る</button>
+</section>
 <section id="offline-quest-party" aria-labelledby="offline-quest-party-title" hidden>
 <h3 id="offline-quest-party-title">クエスト編成</h3>
 <label>陣形 <select></select></label>
@@ -299,6 +304,7 @@
 <canvas width="96" height="96" aria-hidden="true" hidden></canvas>
 <p data-unit-detail-status role="status"></p>
 <button data-unit-sale-lock type="button" aria-pressed="false">売却ロックを設定</button>
+<button data-unit-quest-helper type="button" aria-pressed="false">助っ人に設定</button>
 <button id="offline-unit-detail-back" type="button">一覧へ戻る</button>
 </section>
 <p id="offline-unit-enhancement-status" role="status" hidden>キャラクター強化は現在利用できません。</p>

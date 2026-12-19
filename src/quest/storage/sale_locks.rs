@@ -126,10 +126,10 @@ fn protected_sale_instances(
 ) -> Result<BTreeSet<u64>, String> {
     use super::super::{party_storage, progress::ProgressStatus};
     let settings = party_storage::owned_unit_settings(state)?;
-    let leader = ProgressStatus::from_economy(state)?
-        .leader
-        .ok_or("リーダーを確認できません。")?;
-    let mut protected = BTreeSet::from([leader.owned_instance_id]);
+    let progress = ProgressStatus::from_economy(state)?;
+    let leader = progress.leader.ok_or("リーダーを確認できません。")?;
+    let helper = progress.quest_helper.ok_or("助っ人を確認できません。")?;
+    let mut protected = BTreeSet::from([leader.owned_instance_id, helper.owned_instance_id]);
     for member in placement.parties.iter().flat_map(|party| &party.members) {
         if owned
             .get(&member.owned_instance_id)

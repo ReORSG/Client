@@ -69,15 +69,18 @@ export async function readCharacterRarities(sceneAssets, characterIds,
   return new Map();
 }
 
-export function readInitialOwnershipCollections(sceneAssets, baseIds, {storageLocked = false} = {}) {
+export function readInitialOwnershipCollections(sceneAssets, baseIds, {storageLocked = false, signal} = {}) {
   const read = async () => {
+    signal?.throwIfAborted();
     const paths = await activeCollectionPaths(sceneAssets);
     const collections = {};
     for (const id of baseIds) {
+      signal?.throwIfAborted();
       const relative = assetPolicy("characterRarityPath", id);
       if (!relative.ok) throw new Error(relative.error);
       collections[id] = await readCollection(sceneAssets, paths, relative.value);
     }
+    signal?.throwIfAborted();
     return collections;
   };
   return storageLocked ? read() : withCollectionReadLocks(read);

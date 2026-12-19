@@ -9,6 +9,7 @@ pub(crate) fn has_progress_fields(economy: &Value) -> bool {
         "progress_initialized",
         "ownership_mode",
         "leader",
+        "quest_helper",
         "story_unlock_all",
         "story_part_unlocks",
         "first_reward_eligibility_lost",
@@ -25,9 +26,9 @@ pub enum OwnershipMode {
     FullComplete,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Leader {
+pub struct OwnedCharacterReference {
     pub owned_instance_id: u64,
     pub character_id: u32,
 }
@@ -99,7 +100,8 @@ impl LoadingSprite {
 #[derive(Debug, PartialEq, Eq)]
 pub struct ProgressStatus {
     pub ownership_mode: Option<OwnershipMode>,
-    pub leader: Option<Leader>,
+    pub leader: Option<OwnedCharacterReference>,
+    pub quest_helper: Option<OwnedCharacterReference>,
     pub story_unlock_all: bool,
     pub story_part_unlocks: StoryPartUnlocks,
     pub loading_sprite_selection: Option<LoadingSprite>,
@@ -123,10 +125,16 @@ impl ProgressStatus {
         let ownership_mode =
             Option::<OwnershipMode>::deserialize(economy.get("ownership_mode").ok_or(INVALID)?)
                 .map_err(|_| INVALID)?;
-        let leader = Option::<Leader>::deserialize(economy.get("leader").ok_or(INVALID)?)
-            .map_err(|_| INVALID)?;
+        let leader =
+            Option::<OwnedCharacterReference>::deserialize(economy.get("leader").ok_or(INVALID)?)
+                .map_err(|_| INVALID)?;
+        let quest_helper = Option::<OwnedCharacterReference>::deserialize(
+            economy.get("quest_helper").ok_or(INVALID)?,
+        )
+        .map_err(|_| INVALID)?;
         if initialized != ownership_mode.is_some()
             || initialized != leader.is_some()
+            || initialized != quest_helper.is_some()
             || !story_part_unlocks.valid(initialized)
             || story_unlock_all && (!initialized || !first_reward_eligibility_lost)
         {
@@ -143,11 +151,8 @@ impl ProgressStatus {
                 .take(required)
                 .count();
             if owned_count < required
-                || leader.character_id == 0
-                || !inventory.iter().any(|slot| {
-                    positive_safe_u64(&slot["owned_instance_id"]) == Some(leader.owned_instance_id)
-                        && slot["character_id"].as_u64() == Some(u64::from(leader.character_id))
-                })
+                || !owns_reference(inventory, leader)
+                || !owns_reference(inventory, quest_helper.ok_or(INVALID)?)
             {
                 return Err(INVALID);
             }
@@ -155,12 +160,58 @@ impl ProgressStatus {
         Ok(Self {
             ownership_mode,
             leader,
+            quest_helper,
             story_unlock_all,
             story_part_unlocks,
             loading_sprite_selection,
             first_reward_eligibility_lost,
         })
     }
+}
+
+fn owns_reference(inventory: &[Value], unit: OwnedCharacterReference) -> bool {
+    unit.character_id != 0
+        && inventory.iter().any(|slot| {
+            positive_safe_u64(&slot["owned_instance_id"]) == Some(unit.owned_instance_id)
+                && slot["character_id"].as_u64() == Some(u64::from(unit.character_id))
+        })
+}
+
+pub(super) fn set_quest_helper(
+    economy: &mut Value,
+    target: &Value,
+    previous: &Value,
+    revision: &Value,
+) -> Result<Value, &'static str> {
+    let progress = ProgressStatus::from_economy(economy)?;
+    if progress.quest_helper.is_none()
+        || &economy["quest_helper"] != previous
+        || &economy["inventory_revision"] != revision
+    {
+        return Err("助っ人または所持状態が変更されています。");
+    }
+    if super::storage::pending(economy)?
+        || economy.get("initial_party_pending").is_some()
+        || [
+            "story_viewing_pending",
+            "quest_party_edit_pending",
+            "story_defeat_decline_pending",
+        ]
+        .iter()
+        .any(|key| !economy[*key].is_null())
+    {
+        return Err("進行中の操作を完了してください。");
+    }
+    let target = OwnedCharacterReference::deserialize(target).map_err(|_| INVALID)?;
+    let inventory = super::storage::economy_inventory(economy)?
+        .as_array()
+        .ok_or(INVALID)?;
+    if !owns_reference(inventory, target) {
+        return Err("助っ人に設定する所持個体を確認できません。");
+    }
+    let selected = serde_json::json!(target);
+    economy["quest_helper"] = selected.clone();
+    Ok(selected)
 }
 
 /// Shared by fixed Quest clear rewards, including those for story Quests.

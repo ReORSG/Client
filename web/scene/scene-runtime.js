@@ -478,6 +478,13 @@ export class SceneRuntime {
       const routes = this.gameAssets.questRoutes();
       if (!routes.ok) return routes;
       if (Object.hasOwn(routes.value, name)) {
+        if (this.openOfflineAssistSelection) {
+          const events = await this.#adapters.applyEvents(button.events ?? [], reference);
+          if (!events.ok) return events;
+          if (!this.#activationCurrent(scene, context)) return fail("Sceneの操作が失効しました");
+          return this.#activateBinding(({continueTransition}) => this.openOfflineAssistSelection(
+            name, routes.value[name], continueTransition), scene, button.transition, context);
+        }
         return {...fail("助っ人選択画面と出撃パーティ選択画面の接続が未準備です。"), code:"QUEST_SORTIE_SCENE_UNAVAILABLE"};
       }
     }

@@ -288,6 +288,48 @@ impl Catalog {
             })
             .collect()
     }
+
+    pub fn random_quest_helpers(
+        &self,
+        collections: &BTreeMap<u32, String>,
+        seed: u64,
+    ) -> Result<Value, String> {
+        use crate::quest::progress::OwnershipMode;
+        use game_logic::{model::Rarity, pseudorandom::Random};
+
+        const PLAYER_NAMES: [&str; 4] = ["アカネ", "ミナト", "ヒカリ", "ナギ"];
+        let ranks = self.ownership_ranks(OwnershipMode::UrSsrComplete, collections)?;
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Validated masters are unavailable")?;
+        let candidates = sources
+            .characters
+            .keys()
+            .copied()
+            .filter(|id| {
+                ranks
+                    .get(&character_source::base_character_id(*id))
+                    .and_then(|&rank| Rarity::try_from(u32::from(rank)).ok())
+                    .is_some_and(|rank| matches!(rank, Rarity::Ssr | Rarity::Ur))
+            })
+            .collect::<Vec<_>>();
+        let count =
+            u32::try_from(candidates.len()).map_err(|_| "Too many Quest helper candidates")?;
+        if count == 0 {
+            return Err("助っ人候補のSSR・URキャラクターを確認できません。".into());
+        }
+        let mut random = Random::new(seed);
+        Ok(json!(
+            PLAYER_NAMES
+                .iter()
+                .map(|name| {
+                    let character_id = candidates[random.next_bounded(count) as usize];
+                    json!({"player_name":name, "character_id":character_id, "skill_allowed":false})
+                })
+                .collect::<Vec<_>>()
+        ))
+    }
     pub fn item_balances(&self, state: &Value) -> Result<Value, String> {
         use crate::quest::data::MAX_OFFLINE_AMOUNT;
         use std::collections::BTreeSet;
@@ -408,8 +450,14 @@ impl Catalog {
         let points = state["episode_pt_by_character_id"][character.to_string()]
             .as_u64()
             .unwrap_or(0);
+        let helper = if crate::quest::progress::has_progress_fields(state) {
+            crate::quest::progress::ProgressStatus::from_economy(state)?.quest_helper
+        } else {
+            None
+        };
         Ok(json!({"owned":record,"master":master,"episode_pt":points,
             "sale_locked":locks.contains_key(&instance.to_string()),
+            "quest_helper":helper,
             "inventory_revision":state["inventory_revision"],
             "episode_level":crate::quest::storage::displayed_episode_level(points),
             "name":crate::assets::character_source::collection_name(character, collections)}))

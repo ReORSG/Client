@@ -79,12 +79,14 @@ button, .recovery-action-link { font: inherit; color: inherit; background: #3048
   font-size: .9rem;
 }
 #asset-settings > label { display: block; margin-block: 8px; }
-#offline-quest-selection, #offline-quest-party {
+#offline-quest-selection, #offline-quest-assist, #offline-quest-party {
   padding: 16px;
   border: 1px solid #8099bd;
   border-radius: 6px;
   background: #151b28;
 }
+#offline-quest-assist [data-assist-candidates] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+#offline-quest-assist button[aria-pressed="true"] { border-color: #fff; background: #47648d; }
 :is(#offline-quest-selection, #offline-quest-party) :is(h2, h3) { margin-top: 0; }
 :is(#offline-quest-selection, #offline-quest-party) button { margin-block: 4px; }
 #offline-quest-party fieldset { min-inline-size: 0; margin-block: 8px; }

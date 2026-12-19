@@ -83,6 +83,7 @@ pub fn prepare_progress_reset(state: &Value) -> Result<Value, &'static str> {
     reset["progress_initialized"] = json!(false);
     reset["ownership_mode"] = Value::Null;
     reset["leader"] = Value::Null;
+    reset["quest_helper"] = Value::Null;
     reset["story_unlock_all"] = json!(false);
     reset["story_part_unlocks"] = json!(super::progress::StoryPartUnlocks::initial(false));
     reset["balances"] = json!({"1":0,"2":0,"3":0,"4":0});
@@ -450,6 +451,7 @@ fn checked_party_reset<'a>(
             super::party_storage::UNIT_SETTINGS_REVISION,
             "owned_sale_locks",
             "leader",
+            "quest_helper",
         ] {
             preserved[key] = state[key].clone();
         }

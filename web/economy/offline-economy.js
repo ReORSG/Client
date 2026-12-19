@@ -67,6 +67,18 @@ export function setOwnedSaleLocks(selections, locked, revision, current) {
   });
 }
 
+export function setQuestHelper(selection, previous, revision, current) {
+  return withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    if (await hasActiveQuestCheckpoint()) throw new Error("クエストの保存を先に復旧してください。");
+    return offlineTransaction((state, control) => {
+      if (!current()) throw new Error("画面が変更されました。");
+      deletionPolicy("guard", control, null);
+      const result = economyOperation(state, "setQuestHelper", selection, previous, revision);
+      return {state:result.state, answer:result.answer};
+    }, true);
+  });
+}
+
 export function ownedSale(selections, revision, expectedQuote, current, prepare) {
   return withLocks([QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_LOCK, ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     if (await hasActiveQuestCheckpoint()) throw new Error("クエストの保存を先に復旧してください。");

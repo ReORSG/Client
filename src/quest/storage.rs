@@ -471,6 +471,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
         }
         "observeKuuAccess" => entry::observe_kuu_access(&mut state, &a[0], &a[1])?,
         "setOwnedSaleLocks" => sale_locks::set_owned_sale_locks(&mut state, &a[0], &a[1], &a[2])?,
+        "setQuestHelper" => super::progress::set_quest_helper(&mut state, &a[0], &a[1], &a[2])?,
         "autoSaleLockRank" => sale_locks::auto_sale_lock_rank(&state)?.clone(),
         "setAutoSaleLockRank" => sale_locks::set_auto_sale_lock_rank(&mut state, &a[0], &a[1])?,
         "finishQuestEntry" => {

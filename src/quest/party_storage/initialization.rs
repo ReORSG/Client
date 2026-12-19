@@ -100,6 +100,7 @@ pub fn prepare_initial_quest_economy_after_reset(
     economy["first_reward_eligibility_lost"] = reset.map_or(json!(false), |state| {
         state["first_reward_eligibility_lost"].clone()
     });
+    economy["quest_helper"] = leader.clone();
     economy["leader"] = leader;
     ProgressStatus::from_economy(&economy)?;
     Ok(InitialQuestEconomy {
@@ -192,6 +193,7 @@ pub fn prepare_ownership_reset(
     economy["owned_unit_settings"] = settings;
     economy[UNIT_SETTINGS_REVISION] = json!(settings_revision + 1);
     economy["owned_sale_locks"] = json!({});
+    economy["quest_helper"] = leader.clone();
     economy["leader"] = leader;
     let party_payload = initial_quest_parties(sources, &economy, INITIAL_PARTY_REVISION)?;
     Ok(InitialQuestEconomy {
@@ -264,10 +266,11 @@ pub(in crate::quest) fn remove_duplicate_initial_characters(
         return Ok(economy.clone());
     }
     let settings = owned_unit_settings(economy)?;
-    let leader = ProgressStatus::from_economy(economy)?
-        .leader
-        .ok_or("Missing leader")?;
+    let progress = ProgressStatus::from_economy(economy)?;
+    let leader = progress.leader.ok_or("Missing leader")?;
+    let helper = progress.quest_helper.ok_or("Missing Quest helper")?;
     if duplicates.contains(&leader.owned_instance_id)
+        || duplicates.contains(&helper.owned_instance_id)
         || settings.iter().any(|(instance, unit)| {
             !duplicates.contains(instance)
                 && unit
@@ -276,7 +279,7 @@ pub(in crate::quest) fn remove_duplicate_initial_characters(
                     .any(|id| duplicates.contains(id))
         })
     {
-        return Err("重複した初期個体がリーダーまたは従者に設定されています。");
+        return Err("重複した初期個体がリーダー・助っ人・従者に設定されています。");
     }
     storage::sale_locks::owned_sale_locks(economy, &economy["owned_characters"])?;
     let mut after = economy.clone();
@@ -479,6 +482,9 @@ fn verify_default_party_journal(
         return Err(INVALID_JOURNAL);
     }
     let leader = progress.leader.ok_or(INVALID_JOURNAL)?;
+    if kind != DefaultPartyJournal::PlacementReset && progress.quest_helper != Some(leader) {
+        return Err(INVALID_JOURNAL);
+    }
     let parties = payload["parties"]
         .as_array()
         .filter(|parties| parties.len() == SAVED_PARTY_COUNT as usize)

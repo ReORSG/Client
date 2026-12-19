@@ -103,6 +103,16 @@ impl GameAssetsCore {
     pub fn initial_economy_state(&self) -> String {
         crate::platform::response(self.0.initial_economy_state())
     }
+    pub fn random_quest_helpers(&self, collections: &str, seed: &str) -> String {
+        let result = (|| {
+            let collections = crate::serialization::json::parse(collections)?;
+            let seed: crate::quest::data::U64Decimal =
+                serde_json::from_value(serde_json::Value::String(seed.into()))
+                    .map_err(|error| error.to_string())?;
+            self.0.random_quest_helpers(&collections, seed.0)
+        })();
+        crate::platform::response(result)
+    }
     pub fn initial_ownership_rank_ids(&self, mode: &str) -> String {
         let result = crate::serialization::json::parse(mode)
             .and_then(|mode| self.0.initial_ownership_rank_ids(mode))
