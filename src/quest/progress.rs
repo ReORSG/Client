@@ -10,6 +10,7 @@ pub(crate) fn has_progress_fields(economy: &Value) -> bool {
         "ownership_mode",
         "leader",
         "story_unlock_all",
+        "story_part_unlocks",
         "first_reward_eligibility_lost",
     ]
     .iter()
@@ -31,11 +32,77 @@ pub struct Leader {
     pub character_id: u32,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoryPartUnlocks {
+    pub hortensia1: bool,
+    pub hortensia2: bool,
+    pub hortensia3: bool,
+    pub zero: bool,
+    pub reloaded: bool,
+}
+
+impl StoryPartUnlocks {
+    pub const fn initial(initialized: bool) -> Self {
+        Self {
+            hortensia1: initialized,
+            hortensia2: false,
+            hortensia3: false,
+            zero: false,
+            reloaded: false,
+        }
+    }
+
+    fn valid(self, initialized: bool) -> bool {
+        self.hortensia1 == initialized
+            && (!self.hortensia2 || self.hortensia1)
+            && (!self.hortensia3 || self.hortensia2)
+            && (!self.zero || self.hortensia3)
+            && (!self.reloaded || self.zero)
+    }
+
+    pub fn loading_sprite(self) -> Option<LoadingSprite> {
+        if self.zero || self.reloaded {
+            Some(LoadingSprite::ZeroReloaded)
+        } else if self.hortensia3 {
+            Some(LoadingSprite::Hortensia3)
+        } else if self.hortensia2 {
+            Some(LoadingSprite::Hortensia2)
+        } else if self.hortensia1 {
+            Some(LoadingSprite::Hortensia1)
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoadingSprite {
+    Hortensia1,
+    Hortensia2,
+    Hortensia3,
+    ZeroReloaded,
+}
+
+impl LoadingSprite {
+    pub fn filename(self) -> &'static str {
+        match self {
+            Self::Hortensia1 => "loading_qooMarius.png",
+            Self::Hortensia2 => "loading_marius.png",
+            Self::Hortensia3 => "loading_fatefulbell.png",
+            Self::ZeroReloaded => "loading_Bernadette.png",
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct ProgressStatus {
     pub ownership_mode: Option<OwnershipMode>,
     pub leader: Option<Leader>,
     pub story_unlock_all: bool,
+    pub story_part_unlocks: StoryPartUnlocks,
+    pub loading_sprite_selection: Option<LoadingSprite>,
     pub first_reward_eligibility_lost: bool,
 }
 
@@ -43,6 +110,12 @@ impl ProgressStatus {
     pub fn from_economy(economy: &Value) -> Result<Self, &'static str> {
         super::storage::kuu_access_times(economy)?;
         let initialized = economy["progress_initialized"].as_bool().ok_or(INVALID)?;
+        let story_part_unlocks =
+            StoryPartUnlocks::deserialize(economy.get("story_part_unlocks").ok_or(INVALID)?)
+                .map_err(|_| INVALID)?;
+        let loading_sprite_selection =
+            Option::<LoadingSprite>::deserialize(&economy["loading_sprite_selection"])
+                .map_err(|_| INVALID)?;
         let story_unlock_all = economy["story_unlock_all"].as_bool().ok_or(INVALID)?;
         let first_reward_eligibility_lost = economy["first_reward_eligibility_lost"]
             .as_bool()
@@ -54,6 +127,7 @@ impl ProgressStatus {
             .map_err(|_| INVALID)?;
         if initialized != ownership_mode.is_some()
             || initialized != leader.is_some()
+            || !story_part_unlocks.valid(initialized)
             || story_unlock_all && (!initialized || !first_reward_eligibility_lost)
         {
             return Err(INVALID);
@@ -82,6 +156,8 @@ impl ProgressStatus {
             ownership_mode,
             leader,
             story_unlock_all,
+            story_part_unlocks,
+            loading_sprite_selection,
             first_reward_eligibility_lost,
         })
     }

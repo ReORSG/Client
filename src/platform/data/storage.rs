@@ -197,6 +197,33 @@ pub fn validate_offline_progress(state: &str) -> String {
 }
 
 #[wasm_bindgen]
+pub fn offline_loading_sprite(state: &str) -> String {
+    let result = crate::serialization::json::parse_value(state).and_then(|economy| {
+        let progress = crate::quest::progress::ProgressStatus::from_economy(&economy)?;
+        let selection = if progress.story_part_unlocks.reloaded { progress.loading_sprite_selection } else { None };
+        let selected = selection.or_else(|| progress.story_part_unlocks.loading_sprite());
+        Ok(serde_json::json!({"filename":selected.map(|sprite| sprite.filename()),
+            "manual_allowed":progress.story_part_unlocks.reloaded,"selection":progress.loading_sprite_selection}))
+    });
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
+pub fn set_offline_loading_sprite(state: &str, selection: &str) -> String {
+    let result = crate::serialization::json::parse_value(state).and_then(|mut economy| {
+        let progress = crate::quest::progress::ProgressStatus::from_economy(&economy)?;
+        if !progress.story_part_unlocks.reloaded {
+            return Err("Loading sprite selection is locked".into());
+        }
+        let selected: Option<crate::quest::progress::LoadingSprite> =
+            crate::serialization::json::parse(selection)?;
+        economy["loading_sprite_selection"] = serde_json::json!(selected);
+        Ok(economy)
+    });
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
 pub fn validate_initial_party_journal(state: &str) -> String {
     let result = crate::serialization::json::parse_value(state).and_then(|economy| {
         crate::quest::party_storage::verify_initial_party_journal(

@@ -8,6 +8,7 @@ import {onlineFormationEntryMessages} from "../gameplay-entry.js";
 import {SceneAssets} from "../scene-assets.js";
 import {SceneRuntime} from "../scene-runtime.js";
 import {SceneView} from "../scene-view.js";
+import {installTransitionLoading} from "./transition-loading.js";
 
 export async function prepareSceneRuntime(wasm, distribution, {
   onAudio, onView, onMissingAsset = () => {}, createAssets = options => new SceneAssets(options), trial = false, core, signal,
@@ -70,12 +71,13 @@ export async function prepareSceneRuntime(wasm, distribution, {
   onAudio(audio);
   const audioDecoder = trial ? verifyTrialAudio : (data, assets) => audio.prepare(data, assets);
   const sceneAssets = createAssets({audioDecoder});
+  const setLoading = installTransitionLoading(sceneAssets, wasm, {trial});
   const distributionIdentity = name => ({version:distribution.version,
     generation:sceneAssets.dictionaryGenerationId ?? (name === "title" ? 0 : null)});
   const view = new SceneView(renderer, sceneAssets, {
     audio,
     titleFade:trial ? null : document.querySelector("#title-fade"),
-    setLoading: value => { document.querySelector("#loading").hidden = !value; },
+    setLoading,
     onError: showSceneError,
     distributionIdentity,
     isCurrent: ticket => {

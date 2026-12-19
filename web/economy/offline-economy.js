@@ -102,6 +102,29 @@ export function readAutoSaleLockRank() {
     false, {existingOnly:true});
 }
 
+export function readLoadingSpriteSettings() {
+  return offlineTransaction(state => {
+    if (state === undefined) return {answer:{manual_allowed:false}};
+    const result = JSON.parse(rustCore().offline_loading_sprite(JSON.stringify(state)));
+    if (!result.ok) throw new Error(result.error);
+    return {answer:result.value};
+  }, false, {existingOnly:true});
+}
+
+export function setLoadingSpriteSelection(selection, previous, current) {
+  return withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], () =>
+    offlineTransaction((state, control) => {
+      if (!current()) throw new Error("画面が変更されました。");
+      deletionPolicy("guard", control, null);
+      const settings = JSON.parse(rustCore().offline_loading_sprite(JSON.stringify(state)));
+      if (!settings.ok) throw new Error(settings.error);
+      if (settings.value.selection !== previous) throw new Error("設定が変更されています。");
+      const result = JSON.parse(rustCore().set_offline_loading_sprite(JSON.stringify(state), JSON.stringify(selection)));
+      if (!result.ok) throw new Error(result.error);
+      return {state:result.value, answer:selection};
+    }, true));
+}
+
 export function setAutoSaleLockRank(rank, previous, current) {
   return withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], () =>
     offlineTransaction((state, control) => {

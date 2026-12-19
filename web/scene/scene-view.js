@@ -535,6 +535,7 @@ export class SceneView {
   destroy() {
     if (this.#destroyed) return;
     this.#destroyed = true;
+    if (this.loading) this.setLoadingUI(false);
     this.#animationLifecycle.abort();
     this.#titleFadeAnimation?.cancel();
     this.assets.assetEvents?.removeEventListener("asset_invalidated", this.onAssetInvalidated);

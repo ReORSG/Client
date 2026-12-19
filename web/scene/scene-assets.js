@@ -338,14 +338,16 @@ export class SceneAssets {
     const path = index.get(name);
     return path ? this.image({file:"./assets/" + path}) : null;
   }
-  async imageByOriginalName(name) {
+  async imageByOriginalName(name, {signal} = {}) {
     if (!name) return null;
+    signal?.throwIfAborted();
     const extension = extensionOf(name);
     if (extension !== "png" && extension !== "jpg") return null;
     await this.paths(extension, true);
+    signal?.throwIfAborted();
     const index = this.dictionaries.get(extension)?.uniqueImageNames;
     if (!index || !Object.hasOwn(index, name.toLowerCase())) return null;
-    return this.image({file:"./assets/" + index[name.toLowerCase()]});
+    return this.image({file:"./assets/" + index[name.toLowerCase()]}, {signal});
   }
   async prependItemIcon(element, name) {
     let image;

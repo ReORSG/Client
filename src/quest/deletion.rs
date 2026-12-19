@@ -84,6 +84,7 @@ pub fn prepare_progress_reset(state: &Value) -> Result<Value, &'static str> {
     reset["ownership_mode"] = Value::Null;
     reset["leader"] = Value::Null;
     reset["story_unlock_all"] = json!(false);
+    reset["story_part_unlocks"] = json!(super::progress::StoryPartUnlocks::initial(false));
     reset["balances"] = json!({"1":0,"2":0,"3":0,"4":0});
     for key in RESET_EMPTY_OBJECTS {
         reset[key] = json!({});

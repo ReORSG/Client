@@ -3,7 +3,8 @@ import {selectedClientBuild} from "../data/client-build/client-build-storage.js"
 import {LocalDeletion} from "../data/local-deletion/local-deletion.js";
 import {LocalDeletionUI} from "../data/local-deletion/local-deletion-ui.js";
 import {boundary} from "../shared/io.js";
-import {readAutoSaleLockRank, readOfflineOwnershipSettings, setAutoSaleLockRank} from "../economy/offline-economy.js";
+import {readAutoSaleLockRank, readOfflineOwnershipSettings, setAutoSaleLockRank, readLoadingSpriteSettings,
+  setLoadingSpriteSelection} from "../economy/offline-economy.js";
 import {enableOfflineStoryUnlock} from "../data/storage/offline-store.js";
 
 const ownershipModeLabels = Object.freeze({standard:"スタンダードモード",
@@ -65,6 +66,7 @@ function installStorySettings(dialog, readState) {
 
 export function installSettingsPanel({assetSettings, openSettings, recovery, redownload, readState, loadDictionarySettings}) {
   const storySettings = installStorySettings(assetSettings, readState);
+  const loadingSettings = installLoadingSpriteSettings(assetSettings);
   let audioSettings;
   let cacheClearUI;
   const lockForm = assetSettings.querySelector("#auto-sale-lock-settings");
@@ -145,6 +147,7 @@ export function installSettingsPanel({assetSettings, openSettings, recovery, red
     assetSettings.showModal();
     void storySettings.load(title);
     void loadSaleLockRank(title);
+    void loadingSettings.load(title);
     if (canSaveAudio) {
       void loadAudio(title ? audio : null, audioForm);
     }
@@ -170,8 +173,47 @@ export function installSettingsPanel({assetSettings, openSettings, recovery, red
       const title = runtime?.active?.scene === "title";
       if (!storySettings.busy) void storySettings.load(title);
       if (!savingRank) void loadSaleLockRank(title);
+      if (!loadingSettings.busy) void loadingSettings.load(title);
       if (questStartSettings?.panel.open && !questStartSettings.busy) void questStartSettings.load();
     },
-    get busy() { return storySettings.busy || savingRank || audioSettings?.busy || readState().questStartSettings?.busy || cacheClearUI?.busy; },
+    get busy() { return storySettings.busy || loadingSettings.busy || savingRank || audioSettings?.busy || readState().questStartSettings?.busy || cacheClearUI?.busy; },
+  };
+}
+
+function installLoadingSpriteSettings(dialog) {
+  const form = dialog.querySelector("#loading-sprite-settings");
+  if (!form) return {load() {}, busy:false};
+  const select = form.querySelector("select");
+  const save = form.querySelector("button");
+  const status = form.querySelector("[role=status]");
+  let visit, previous, saving = false;
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const currentVisit = visit;
+    const current = () => visit === currentVisit && dialog.open && !form.hidden;
+    if (saving || !current()) return;
+    saving = save.disabled = true;
+    const result = await boundary(() => setLoadingSpriteSelection(select.value || null, previous, current));
+    saving = false;
+    if (!current()) return;
+    save.disabled = false;
+    if (result.ok) previous = result.value;
+    status.textContent = result.ok ? "設定を保存しました。" : result.error;
+  };
+  return {
+    get busy() { return saving; },
+    async load(visible) {
+      const currentVisit = visit = Symbol();
+      form.hidden = true;
+      save.disabled = true;
+      status.textContent = "";
+      if (!visible) return;
+      const result = await boundary(readLoadingSpriteSettings);
+      if (visit !== currentVisit || !dialog.open || !result.ok || !result.value.manual_allowed) return;
+      previous = result.value.selection;
+      select.value = previous ?? "";
+      form.hidden = false;
+      save.disabled = saving;
+    },
   };
 }

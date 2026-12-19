@@ -3982,6 +3982,8 @@ test("startup recovery stays available when storage initialization is unavailabl
   };
   const lockForm = element("#auto-sale-lock-settings");
   lockForm.querySelector = selector => element(`#auto-sale-lock-settings ${selector}`);
+  const loadingForm = element("#loading-sprite-settings");
+  loadingForm.querySelector = selector => element(`#loading-sprite-settings ${selector}`);
   const storyForm = element("#offline-story-settings");
   storyForm.querySelector = selector => element(`#offline-story-settings ${selector}`);
   storyForm.reset = () => { storyForm.querySelector("input").checked = false; };

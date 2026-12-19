@@ -93,6 +93,10 @@ pub fn prepare_initial_quest_economy_after_reset(
     economy["progress_initialized"] = json!(true);
     economy["ownership_mode"] = json!(mode);
     economy["story_unlock_all"] = json!(false);
+    economy["story_part_unlocks"] = json!(super::super::progress::StoryPartUnlocks::initial(true));
+    economy["loading_sprite_selection"] = reset.map_or(Value::Null, |state| {
+        state["loading_sprite_selection"].clone()
+    });
     economy["first_reward_eligibility_lost"] = reset.map_or(json!(false), |state| {
         state["first_reward_eligibility_lost"].clone()
     });
