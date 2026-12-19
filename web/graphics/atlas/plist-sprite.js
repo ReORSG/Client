@@ -54,17 +54,22 @@ export async function confirmPlistSpriteFiles(source, assets, signal) {
   plan("source", source);
   await inspectPlistAtlas(source, assets, signal);
 }
-export async function loadPlistAtlas(source,assets,signal) {
+export async function loadPlistAtlas(source,assets,signal,pool) {
   return decodeAssetBytes(assets, source.plist, "sprite_atlas", signal,
-    loaded => prepareAtlas(source, assets, signal, loaded), atlas => atlas.dispose());
+    loaded => prepareAtlas(source, assets, signal, loaded, pool), atlas => atlas.dispose());
 }
 
-async function prepareAtlas(source, assets, signal, loaded) {
+async function prepareAtlas(source, assets, signal, loaded, pool) {
   const {frames, structureBytes, texture, extent} = await readAtlas(source, assets, loaded, signal);
   signal?.throwIfAborted();
-  let image;
+  let image, lease;
+  const atlasKey = JSON.stringify(["plist", loaded.path ?? source.plist, loaded.hash, assets.dictionaryGenerationId]);
   try {
-    image = texture.file ? await assets.image(texture, {signal}) : await embeddedImage(texture.embedded);
+    if (pool) {
+      lease = texture.file ? await assets.acquireSceneImage(texture, {signal, pool})
+        : await pool.acquire(JSON.stringify([atlasKey, "embedded"]), async () => ({image:await embeddedImage(texture.embedded)}));
+      image = lease.image;
+    } else image = texture.file ? await assets.image(texture, {signal}) : await embeddedImage(texture.embedded);
   } catch (error) {
     if (texture.file && error instanceof Error && error.assetPath === undefined)
       error.assetPath = texture.file;
@@ -73,14 +78,31 @@ async function prepareAtlas(source, assets, signal, loaded) {
   try{
     signal?.throwIfAborted();
     plan("check_extent",extent,image.width,image.height);
-    return {frames,structureBytes,async sprite(name){const g=frames.get(name);if(!g)throw new Error("Unknown atlas sprite");return restoreSprite(image,g);},dispose(){image.close();}};
-  }catch(error){image.close();throw error;}
+    return {frames, structureBytes, async sprite(name) {
+      const geometry = frames.get(name);
+      if (!geometry) throw new Error("Unknown atlas sprite");
+      return restoreSprite(image, geometry);
+    }, async spriteLease(name) {
+      const geometry = frames.get(name);
+      if (!geometry) throw new Error("Unknown atlas sprite");
+      const key = JSON.stringify([atlasKey, lease.key, name]);
+      return pool.acquire(key, async () => {
+        const textureLease = lease.retain();
+        try {
+          return {image:await restoreSprite(image, geometry), dispose:() => textureLease.release()};
+        } catch (error) {
+          textureLease.release();
+          throw error;
+        }
+      });
+    }, dispose() { if (lease) lease.release(); else image.close(); }};
+  }catch(error){if(lease)lease.release();else image.close();throw error;}
 }
-export async function decodePlistSprite(source,assets,signal) {
+export async function decodePlistSprite(source,assets,signal,pool) {
   plan("source",source);
-  const atlas=await loadPlistAtlas(source,assets,signal);
+  const atlas=await loadPlistAtlas(source,assets,signal,pool);
   try {
     signal?.throwIfAborted();
-    return await atlas.sprite(source.sprite);
+    return await (pool ? atlas.spriteLease(source.sprite) : atlas.sprite(source.sprite));
   } finally { atlas.dispose(); }
 }

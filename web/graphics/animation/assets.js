@@ -12,7 +12,7 @@ async function loadParticleFile(file, deps, loaded, embedded = false) {
   const {signal} = deps;
   signal?.throwIfAborted();
   try {
-    const {bytes, path} = await deps.assets.bytes(file, {signal});
+    const {bytes, path, hash} = await deps.assets.bytes(file, {signal});
     signal?.throwIfAborted();
     const canonical = path === undefined ? file : "./assets/" + path;
     if (!loaded.has(canonical)) {
@@ -27,16 +27,12 @@ async function loadParticleFile(file, deps, loaded, embedded = false) {
         const {external, bytes:embeddedBytes, emitter} = prepareParticleAsset(bytes, canonical, embedded);
         if (emitter) deps.particleEmitters.add(emitter);
         const key = external ?? "particle:" + canonical;
-        if (!deps.images.has(key)) {
-          const image = external ? await deps.assets.image({file:external}, {signal})
-            : await embeddedImage(embeddedBytes);
-          if (signal?.aborted) {
-            image.close();
-            signal.throwIfAborted();
-          }
-          deps.images.set(key, image);
-        }
-        Object.assign(particle, {emitter, image:deps.images.get(key)});
+        const image = external ? await deps.loadFileImage(external)
+          : await deps.loadImage(key, () => deps.pool
+            ? deps.pool.acquire(JSON.stringify(["particle", canonical, hash, deps.assets.dictionaryGenerationId]),
+              async () => ({image:await embeddedImage(embeddedBytes)}))
+            : embeddedImage(embeddedBytes));
+        Object.assign(particle, {emitter, image});
       }
       loaded.set(canonical, particle);
     }
@@ -208,15 +204,15 @@ export async function confirmAnimationFiles(data, assets, signal) {
     signal?.throwIfAborted();
   } finally { deps.dispose(); }
 }
-export async function decodeAnimation(data,assets) {
+export async function decodeAnimation(data,assets,pool) {
   data.signal?.throwIfAborted();
   return decodeAssetBytes(assets, data.file, "scene_animation", data.signal,
-    loaded => prepareAnimation(data, assets, loaded), animation => animation.dispose());
+    loaded => prepareAnimation(data, assets, loaded, pool), animation => animation.dispose());
 }
 
-async function prepareAnimation(data, assets, loaded) {
+async function prepareAnimation(data, assets, loaded, pool) {
   const {model, selected} = readAnimation(data, loaded);
-  const deps = new AnimationDependencies(data.file,assets,false,data.signal);
+  const deps = new AnimationDependencies(data.file,assets,false,data.signal,pool);
   let evaluate;
   const dispose = () => {
     try { evaluate?.dispose?.(); }
@@ -228,7 +224,7 @@ async function prepareAnimation(data, assets, loaded) {
     await verifyStructure(data, model, loaded.bytes, deps);
     data.signal?.throwIfAborted();
     return {evaluate,hitTiming:evaluate.hitTiming,hitMovements:evaluate.hitMovements,
-      images:[...deps.images.values()],dispose};
+      images:[...deps.images.values()], sharedImages:Boolean(pool), dispose};
   }catch(error){dispose();throw error;}
 }
 

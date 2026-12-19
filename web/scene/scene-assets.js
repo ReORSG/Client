@@ -15,6 +15,12 @@ import {selectedClientBuild} from "../data/client-build/client-build-storage.js"
 
 import {rustCore} from "../shared/rust-core.js";
 function extensionOf(name) { return name.split(".").at(-1).toLowerCase(); }
+function decodeImage(file, bytes, extension) {
+  let mime;
+  try { mime = rustCore().image_mime(extension, new Uint8Array(bytes)); }
+  catch (error) { throw new Error(String(error) + ": " + file); }
+  return createImageBitmap(new Blob([bytes], {type:mime}), {premultiplyAlpha:"none", imageOrientation:"none"});
+}
 // Increment the contract for a use when its accepted inputs or decoding rules change.
 const PARSER_CONTRACT = Object.freeze({scene_image:1, scene_animation:1, sprite_atlas:1, bgm:1, se:1, voice:1, usm:1});
 const canonicalPathIndexes = new WeakMap();
@@ -426,9 +432,9 @@ export class SceneAssets {
     const runtimeKey = this.#runtimeKey(path, loaded.hash, useKind);
     const key = JSON.stringify(runtimeKey);
     const pending = {path, runtime_key:runtimeKey, state:"checking", local_change_revision:startedAt};
-    this.#validation.set(key, pending);
+    if (this.#validation.get(key)?.state !== "usable") this.#validation.set(key, pending);
     const finish = (state, error) => {
-      if (current(startedAt) && this.#validation.get(key) === pending)
+      if (current(startedAt) && (state === "usable" || this.#validation.get(key) === pending))
         this.#validation.set(key, {...pending, state, ...(error && {error})});
     };
     try {
@@ -455,16 +461,28 @@ export class SceneAssets {
       if(!this.spriteDecoder)throw new Error("unsupported_format: plist sprite decoder is not connected");
       return this.spriteDecoder(data.source,this,signal);
     }
-    return this.decodeForUse(data.file, "scene_image", signal, ({bytes, extension}) => {
-      let mime;
-      try { mime = rustCore().image_mime(extension, new Uint8Array(bytes)); }
-      catch (error) { throw new Error(String(error) + ": " + data.file); }
-      return createImageBitmap(new Blob([bytes], {type:mime}), {premultiplyAlpha:"none", imageOrientation:"none"});
-    }, image => image.close());
+    return this.decodeForUse(data.file, "scene_image", signal, ({bytes, extension}) =>
+      decodeImage(data.file, bytes, extension), image => image.close());
   }
-  async animation(data) {
+  async acquireSceneImage(data, {signal, pool}) {
+    signal?.throwIfAborted();
+    if (this.image !== SceneAssets.prototype.image) return pool.own(await this.image(data, {signal}));
+    if (data.source) {
+      if (data.file !== undefined || data.uv !== undefined) throw new Error("Mixed file and plist source");
+      if (this.spriteDecoder === decodePlistSprite) return decodePlistSprite(data.source, this, signal, pool);
+      return pool.own(await this.image(data, {signal}));
+    }
+    return this.#validateUse("scene_image", signal, async () => {
+      const loaded = await this.#resolveFile(data.file, signal);
+      return {...loaded, hash:loaded.hash ?? await assetHash(loaded.blob, signal), extension:extensionOf(data.file)};
+    }, loaded => {
+      const key = JSON.stringify(this.#runtimeKey(loaded.assetPath, loaded.hash, "scene_image"));
+      return pool.acquire(key, async () => ({image:await decodeImage(data.file, await loaded.blob.arrayBuffer(), loaded.extension)}));
+    }, lease => lease.release());
+  }
+  async animation(data, pool) {
     if(!this.animationDecoder)throw new Error("unsupported_format: ExportJson decoder is not connected");
-    return this.animationDecoder(data,this);
+    return this.animationDecoder(data,this,pool);
   }
   async attackEffect(name, {signal} = {}) {
     signal?.throwIfAborted();

@@ -1,5 +1,6 @@
 import {backgroundGeometry, buttonGeometry, imageGeometry, windowGeometry} from "../graphics/scene-geometry.js";
 import {imageStateSources} from "./scene-image-source.js";
+import {SceneImagePool} from "./assets/image-pool.js";
 
 export async function loadSceneModel(view, state, model, assets, schedule) {
   const images = [];
@@ -10,13 +11,20 @@ export async function loadSceneModel(view, state, model, assets, schedule) {
   let committed = false;
   let accepting = true;
   const reads = assets.trackAssetReads?.(state.signal, schedule, model.ref);
+  const pools = view.sceneImagePools ??= new WeakMap();
+  let pool = pools.get(assets);
+  if (!pool) {
+    pool = new SceneImagePool(view.renderer);
+    pools.set(assets, pool);
+  }
   model.assetReads = reads;
   const signal = reads?.signal ?? state.signal;
   const cancelled = () => state.disposed || signal?.aborted;
   try {
     if (cancelled()) return;
     if (model.kind === "animation") {
-      animation = await assets.animation(signal ? {...model.data, signal} : model.data);
+      animation = await assets.animation(signal ? {...model.data, signal} : model.data,
+        assets.acquireSceneImage ? pool : undefined);
       if (cancelled()) return;
       view.renderer.prepareImages(animation.images);
       state.animations.add(animation);
@@ -25,13 +33,14 @@ export async function loadSceneModel(view, state, model, assets, schedule) {
       const read = async source => {
         if (cancelled()) return {};
         try {
-          const image = await assets.image(source, {signal});
+          const lease = assets.acquireSceneImage ? await assets.acquireSceneImage(source, {signal, pool})
+            : pool.own(await assets.image(source, {signal}));
           if (!accepting || cancelled()) {
-            releaseImage(view.renderer, image);
+            lease.release();
             return {};
           }
-          decoded.add(image);
-          return {image};
+          decoded.add(lease);
+          return {image:lease.image};
         } catch (error) {
           return {failed:true, error};
         }
@@ -53,7 +62,8 @@ export async function loadSceneModel(view, state, model, assets, schedule) {
         sprites.set(key, spriteState(model, key, parts, surfaces));
       }
       view.renderer.prepareImages(images);
-      for (const image of images) state.images.add(image);
+      for (const lease of decoded) state.images.add(lease);
+      model.imageLeases = decoded;
       model.states = sprites;
     }
     state.ready.add(model.ref);
@@ -69,9 +79,9 @@ export async function loadSceneModel(view, state, model, assets, schedule) {
     accepting = false;
     if (!committed) {
       reads?.cancel();
-      for (const image of decoded) releaseImage(view.renderer, image);
+      for (const lease of decoded) lease.release();
       if (animation) {
-        for (const image of animation.images) view.renderer.release(image);
+        if (!animation.sharedImages) for (const image of animation.images) view.renderer.release(image);
         animation.dispose();
       }
     } else reads?.finish();
@@ -106,26 +116,19 @@ function spriteState(model, key, parts, surfaces) {
   return {image, geometry};
 }
 
-function releaseImage(renderer, image) {
-  try { renderer.release(image); }
-  finally { image.close?.(); }
-}
-
 export function invalidateSceneModel(state, model, renderer) {
   model.assetReads?.cancel();
   if (model.animation) {
-    for (const image of model.animation.images) renderer.release(image);
+    if (!model.animation.sharedImages) for (const image of model.animation.images) renderer.release(image);
     state.animations.delete(model.animation);
     model.animation.dispose();
     model.animation = null;
   }
-  for (const {image, surfaces} of model.states.values()) {
-    for (const surface of surfaces ?? [image]) {
-      renderer.release(surface);
-      state.images.delete(surface);
-      surface.close?.();
-    }
+  for (const lease of model.imageLeases ?? []) {
+    lease.release();
+    state.images.delete(lease);
   }
+  model.imageLeases = null;
   model.states.clear();
   state.ready.delete(model.ref);
   model.pending = null;
@@ -135,13 +138,10 @@ export function invalidateSceneModel(state, model, renderer) {
 
 export function disposeSceneVisuals(state, renderer) {
   for (const model of state.models.values()) model.assetReads?.cancel();
-  for (const image of state.images) {
-    renderer.release(image);
-    image.close?.();
-  }
+  for (const lease of state.images) lease.release();
   state.images.clear();
   for (const animation of state.animations) {
-    for (const image of animation.images) renderer.release(image);
+    if (!animation.sharedImages) for (const image of animation.images) renderer.release(image);
     animation.dispose();
   }
   state.animations.clear();

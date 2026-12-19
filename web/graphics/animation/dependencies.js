@@ -10,7 +10,8 @@ export class AnimationDependencies {
   #paths = new Set();
   #dependencyResolver;
   #spriteIndex;
-  constructor(file,assets,inspect=false,signal){this.file=file;this.assets=assets;this.inspect=inspect;this.signal=signal;this.images=new Map();this.structureAtlases=[];this.checked=new Set();}
+  #imageLeases = new Map();
+  constructor(file,assets,inspect=false,signal,pool){this.file=file;this.assets=assets;this.inspect=inspect;this.signal=signal;this.pool=pool;this.images=new Map();this.structureAtlases=[];this.checked=new Set();}
   async initialize(){
     for (const ext of ["plist","png","jpg"]) {
       this.signal?.throwIfAborted();
@@ -38,7 +39,7 @@ export class AnimationDependencies {
     if(this.#atlases.has(path))return;
     const loader = this.inspect ? inspectPlistAtlas : loadPlistAtlas;
     let atlas;
-    try { atlas = await loader({plist:path},this.assets,this.signal); }
+    try { atlas = await loader({plist:path},this.assets,this.signal,this.pool); }
     catch (error) { throw Object.assign(error, {assetPath:error.assetPath ?? path}); }
     if (this.registerAtlas(path, atlas)) {
       this.structureAtlases.push(new Uint8Array(atlas.structureBytes));
@@ -65,17 +66,37 @@ export class AnimationDependencies {
       if (this.inspect) return;
       const {path, frame} = selected.atlas;
       const key = path + "#" + frame;
-      if (!this.images.has(key)) this.images.set(key, await this.#atlases.get(path).sprite(frame));
-      return this.images.get(key);
+      const atlas = this.#atlases.get(path);
+      return this.loadImage(key, () => this.pool ? atlas.spriteLease(frame) : atlas.sprite(frame));
     }
     for (const candidate of selected.candidates) {
       const file = this.resolve(candidate);
       if (!file) continue;
       if (this.inspect) return this.confirmFile(file);
-      if (!this.images.has(file)) this.images.set(file, await this.assets.image({file}, {signal:this.signal}));
-      return this.images.get(file);
+      return this.loadFileImage(file);
     }
     throw new Error("Unresolved animation image");
+  }
+  async loadImage(key, create) {
+    if (this.images.has(key)) return this.images.get(key);
+    const resource = await create();
+    const image = this.pool ? resource.image : resource;
+    if (this.signal?.aborted) {
+      if (this.pool) resource.release(); else image.close();
+      this.signal.throwIfAborted();
+    }
+    if (this.images.has(key)) {
+      if (this.pool) resource.release(); else image.close();
+      return this.images.get(key);
+    }
+    if (this.pool) this.#imageLeases.set(key, resource);
+    this.images.set(key, image);
+    return image;
+  }
+  loadFileImage(file) {
+    return this.loadImage(file, () => this.pool
+      ? this.assets.acquireSceneImage({file}, {signal:this.signal, pool:this.pool})
+      : this.assets.image({file}, {signal:this.signal}));
   }
   async confirmFile(file) {
     this.signal?.throwIfAborted();
@@ -91,7 +112,9 @@ export class AnimationDependencies {
     this.#spriteIndex = undefined;
     for(const atlas of this.#atlases.values())atlas.dispose?.();
     for(const emitter of this.particleEmitters)emitter.free();
-    for(const image of this.images.values())image.close();
+    if (this.pool) for (const lease of this.#imageLeases.values()) lease.release();
+    else for (const image of this.images.values()) image.close();
+    this.#imageLeases.clear();
     this.particleEmitters.clear();
     this.structureParticles.length = 0;
     this.#atlases.clear();
