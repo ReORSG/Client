@@ -3658,6 +3658,15 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal((await resolveCharacterDisplay(resumed,1001,"right")).value,null);
     env.records.set("state", {...funded.value, auto_sale_lock_min_rank:null,
       balances:{...funded.value.balances,3:100}});
+    nameDictionaryGeneration++;
+    for (const [id, rank] of [[1002,"SUPER RARE"],[1003,"SUPER SUPER RARE"],[1004,"ULTRA RARE"],[1005,"RARE"]]) {
+      const path = `assets/memorial/json/collection/${id}.json`;
+      const content = JSON.stringify({rank});
+      nameDictionary[`${id}.json`] = {path:path.slice(7),paths:{}};
+      env.files.set(path,content);
+      await recordAssetVerification({import_id:id,original_filename:`${id}.json`,dictionary_generation_id:nameDictionaryGeneration,approved_at:1},
+        [{destination_path:"./"+path,new_size_bytes:content.length,new_sha256:createHash("sha256").update(content).digest("hex")}]);
+    }
     assert.equal((await prepareOfflineEconomy(null)).inventory.ok,true);
     assert.equal((await resumed.quoteDraw("normal", 0, 10)).ok, false);
     assert.equal(env.records.get("state").next_gacha_operation_id, 1);
@@ -3708,7 +3717,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     online = false;
     const beforeSwitch = env.files.get(markerPath);
     let newBuild = new GameAssets(core, newerSource, "updated-client-build", () => null,
-      {manifest:new TextEncoder().encode(replacingManifest)});
+      {manifest:new TextEncoder().encode(replacingManifest)}, null, characterAssets);
     env.files.set(".cache/quest.json","synthetic pending checkpoint");
     assert.equal((await newBuild.prepare()).kind,"deferred");
     assert.deepEqual(env.files.get(markerPath),beforeSwitch);
@@ -3944,7 +3953,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     nextRun.value.wave.free();
     await nextRun.value.storage.release();
     newBuild = new GameAssets(core, newerSource, "updated-client-build", () => null,
-      {manifest:new TextEncoder().encode(replacingManifest)});
+      {manifest:new TextEncoder().encode(replacingManifest)}, null, characterAssets);
     assert.equal((await newBuild.prepare()).ok,true);
     const continuation = await readQuestRecovery();
     assert.equal(continuation.value.kind,"resume_confirmation");
