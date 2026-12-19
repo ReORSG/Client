@@ -160,6 +160,9 @@ impl SavedPlacementCollection {
         }
         let owned = owned_party_characters(economy)?;
         for (party, old) in self.parties.iter().zip(&previous.parties) {
+            if party.members.len() > super::party::MAX_OWNED_QUEST_MEMBERS {
+                return Err(super::party::OWNED_MEMBER_LIMIT_ERROR.into());
+            }
             if party == old {
                 continue;
             }
@@ -236,6 +239,9 @@ impl SavedPlacementCollection {
         sources: &Sources,
         ranks: &BTreeMap<u32, u8>,
     ) -> Result<ProjectedQuestParty, String> {
+        if party.members.len() > super::party::MAX_OWNED_QUEST_MEMBERS {
+            return Err(super::party::OWNED_MEMBER_LIMIT_ERROR.into());
+        }
         let mut bodies = Vec::with_capacity(party.members.len());
         let mut followers = Vec::with_capacity(party.members.len());
         for member in &party.members {
@@ -338,7 +344,7 @@ impl SavedPlacementCollection {
                     .chars()
                     .nth(MAX_PARTY_NAME_SCALARS)
                     .is_some()
-                || party.members.len() > game_logic::formation::MAX_PARTY_SIZE
+                || party.members.len() > super::party::MAX_OWNED_QUEST_MEMBERS
                 || party.members.iter().any(|member| {
                     !(1..=MAX_SAFE_INTEGER).contains(&member.owned_instance_id)
                         || !instances.insert(member.owned_instance_id)

@@ -98,6 +98,9 @@ struct DraftMember {
 }
 
 fn validate_draft(members: &[DraftMember]) -> Result<(), String> {
+    if members.len() > party::MAX_OWNED_QUEST_MEMBERS {
+        return Err(party::OWNED_MEMBER_LIMIT_ERROR.into());
+    }
     let members = members
         .iter()
         .map(|member| party::Member {
@@ -148,6 +151,12 @@ pub fn candidate(current: &Value, edited: &Value, expected: &Value) -> Result<Va
         }
     } else if current["revision"].as_u64() != Some(expected) {
         return Err(REVISION_CONFLICT);
+    }
+    if edited["members"]
+        .as_array()
+        .is_some_and(|members| members.len() > party::MAX_OWNED_QUEST_MEMBERS)
+    {
+        return Err(party::OWNED_MEMBER_LIMIT_ERROR);
     }
     let mut result = edited
         .as_object()

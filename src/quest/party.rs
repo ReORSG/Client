@@ -9,6 +9,8 @@ const MAX_SAVED_PARTIES: usize = 8;
 pub const MAX_REVISION: u64 = MAX_SAFE_INTEGER;
 pub(crate) const UNSUPPORTED_SCHEMA: &str = "unsupported Quest party schema";
 pub(super) const SLOT_COUNT: usize = 2;
+pub(super) const MAX_OWNED_QUEST_MEMBERS: usize = 4;
+pub(super) const OWNED_MEMBER_LIMIT_ERROR: &str = "自分のキャラクターは最大4体まで配置できます。";
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -57,6 +59,7 @@ impl SavedParties {
             let mut instances = BTreeSet::new();
             if !(1..=MAX_SAFE_INTEGER).contains(&party.party_id)
                 || !party_ids.insert(party.party_id)
+                || party.members.len() > MAX_OWNED_QUEST_MEMBERS
                 || party.members.iter().any(|member| {
                     !(1..=MAX_SAFE_INTEGER).contains(&member.owned_instance_id)
                         || !instances.insert(member.owned_instance_id)
