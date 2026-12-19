@@ -87,7 +87,7 @@ export function installOfflineQuestEntry(runtime, {
         return ok({...entrance.value, settings});
       }, {current:canEnter, beforeAllocation, setStage:admission?.setStage,
         verifyParty:resources ? undefined : verifyParty, verifyResources:resources?.verifyLocked,
-        selectionStorage:selection?.storage});
+        selectionStorage:selection?.storage, returnSelection:selection?.returnSelection});
     },
     visit, scene, continueTransition, true, selected);
     const sameScreen = runtime.active === scene && getHomeVisit() === visit;
@@ -170,6 +170,7 @@ async function prepareSortie(runtime, {routeKey, openSelection, assist = false, 
   if (!recoveringStory && (origin.scene !== "quest/quest_select" || typeof routeKey !== "string" ||
       !Object.hasOwn(routes.value, routeKey))) return invalidSortie();
   let questId = routes.value[routeKey];
+  const returnSelection = recoveringStory ? null : runtime.captureQuestSelection?.(routeKey);
   let recoveredStory = null;
   let recoveryLaunch = null;
   const checkRoute = () => {
@@ -234,7 +235,7 @@ async function prepareSortie(runtime, {routeKey, openSelection, assist = false, 
     if (assist && (!Array.isArray(candidates) || !candidates.length)) return invalidSortie();
     const session = sortieSession({runtime, valid, checkRoute, selectionScene, ids, selectedPartyId, storage, startQuest,
       questId, catalog, generation:saveGeneration, revisions, current, returnSortieHome, openQuestStartupRecovery, onClosed,
-      candidates, parties:saved.value?.sortie_parties ?? [], questName,
+      candidates, parties:saved.value?.sortie_parties ?? [], questName, returnSelection:recoveredStory?.selection ?? returnSelection,
       interruptedStory:recoverStoryCompleted ? null : recoveredStory, completedStory:recoverStoryCompleted ? recoveredStory : null});
     retained = true;
     return ok(session);
@@ -247,7 +248,7 @@ const SORTIE_RETURN_INVALID = new Set(["SCENE_RETURN_FRAME_MISSING", "SCENE_RETU
   "QUEST_PARTY_NOT_CONFIGURED", "QUEST_PARTY_INVALID", "QUEST_ROUTE_DICTIONARY_UNAVAILABLE", "QUEST_SORTIE_CHANGED"]);
 
 function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selectedPartyId, storage, startQuest, questId, catalog, generation, revisions,
-  current, returnSortieHome, openQuestStartupRecovery, onClosed, interruptedStory, completedStory, candidates, parties, questName}) {
+  current, returnSortieHome, openQuestStartupRecovery, onClosed, interruptedStory, completedStory, candidates, parties, questName, returnSelection}) {
   let starting = null;
   let cancelling = null;
   let releasing = null;
@@ -316,7 +317,7 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
       const currentRoute = checkRoute();
       if (!currentRoute.ok) return currentRoute;
       return interruptedStory ? storage.restartStoryViewing(interruptedStory, storyCurrent)
-        : storage.beginStoryViewing(questId, partyId, selection, storyCurrent);
+        : storage.beginStoryViewing(questId, partyId, returnSelection ? {...selection, ...returnSelection} : selection, storyCurrent);
     }).then(result => result.ok ? result.value : result);
     try {
       const result = await viewingWrite;
@@ -432,7 +433,7 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
         const checkedRoute = checkRoute();
         if (!checkedRoute.ok) return checkedRoute;
         return startQuest(questId, catalog, continueTransition,
-          {partyId, generation, revisions, storage, checkRoute, helper, questName, current:() => !closed && valid()});
+          {partyId, generation, revisions, storage, checkRoute, helper, questName, returnSelection, current:() => !closed && valid()});
       }).then(result => result.ok ? result.value : result);
       try {
         const result = await starting;

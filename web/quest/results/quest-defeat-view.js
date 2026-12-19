@@ -8,11 +8,12 @@ export class QuestDefeatView {
   #paidContinuePending = false;
   #continueBlocked = false;
 
-  constructor(panel, leave, confirmRetreat = () => true, returnHome) {
+  constructor(panel, leave, confirmRetreat = () => true, returnHome, onReturned) {
     this.panel = panel;
     this.leave = leave;
     this.confirmRetreat = confirmRetreat;
     this.returnHome = returnHome;
+    this.onReturned = onReturned;
     this.status = panel.querySelector("[role=status]");
     this.retry = panel.querySelector("#offline-quest-defeat-retry");
     this.decline = panel.querySelector("#offline-quest-defeat-decline");
@@ -63,7 +64,9 @@ export class QuestDefeatView {
         if (!abandoned.ok) return abandoned;
       }
       if (home) return this.returnHome();
-      return transition ? transition(["quest/quest_select"]) : this.leave();
+      const returned = await (transition ? transition(["quest/quest_select"]) : this.leave());
+      if (returned.ok && returned.value !== null) this.onReturned?.(choices.result);
+      return returned;
     });
     const result = attempt.ok ? attempt.value : attempt;
     if (this.#choice !== choices) return result;

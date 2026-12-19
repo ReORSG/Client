@@ -34,6 +34,7 @@ export class QuestBattleController {
   #finalReward = null;
   #finalRetirements = [];
   #defeatSaved = false;
+  #defeatResult = null;
   #defeatShown = false;
   #savedWaveIndex;
   #lifecycle = new AbortController();
@@ -90,6 +91,7 @@ export class QuestBattleController {
         this.#outcome = null;
         this.#endingPreparation = false;
         this.#defeatSaved = false;
+        this.#defeatResult = null;
         this.#defeatShown = false;
         this.#finished = false;
         return ok(null);
@@ -349,9 +351,11 @@ export class QuestBattleController {
           const saved = await this.#assets.finalizeQuestDefeat(this.#wave, this.#storage);
           if (!saved.ok) return saved;
           this.#defeatSaved = true;
+          this.#defeatResult = saved.value;
         }
         await this.#waitForPresentation();
         const choices = {
+          result:this.#defeatResult,
           retry: continueTransition => this.retry(continueTransition),
           decline: () => this.declineRetry(),
         };

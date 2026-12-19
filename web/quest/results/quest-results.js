@@ -17,9 +17,13 @@ export function mountQuestResultViews(runtime, {
         if (restored && current()) await refreshGameData();
       }
       return returnToQuestSelect();
-    }, () => runtime.gameAssets.characterChoices(), returnHome, clearReturnedStory, itemIcon);
+    }, () => runtime.gameAssets.characterChoices(), returnHome, async reward => {
+      runtime.restoreQuestSelection?.(reward);
+      await clearReturnedStory(reward);
+    }, itemIcon);
   const defeatView = new QuestDefeatView(document.querySelector("#offline-quest-defeat"), returnToQuestSelect,
-    () => window.confirm("撤退すると、このクエストの未受取報酬と再開データを失います。撤退しますか？"), returnHome);
+    () => window.confirm("撤退すると、このクエストの未受取報酬と再開データを失います。撤退しますか？"), returnHome,
+    result => runtime.restoreQuestSelection?.(result));
   const isEnteringDefeatRetry = installQuestResults(runtime, {
     enterQuestScene, questSceneTransition, defeatView, rewardView, runAdmission,
   });

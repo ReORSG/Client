@@ -433,6 +433,25 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     return admitted.ok && isAssistCurrent(selection) ? ok(null)
       : admitted.ok ? fail("出撃を選び直してください。") : admitted;
   };
+  runtime.captureQuestSelection = route => ({
+    route, catalog_revision:gameAssets.questCatalogRevision,
+    dictionary_generation:sceneAssets.dictionaryGenerationId,
+    scroll:Array.from(view.current?.groups ?? [], ([name, group]) => ({name, x:group.x, y:group.y})),
+  });
+  runtime.restoreQuestSelection = result => {
+    const context = result?.return_context;
+    const selection = context?.selection;
+    if (runtime.active?.scene !== "quest/quest_select" || !selection || context.run_id !== result.quest_run_id ||
+        context.quest_id !== result.quest_id || selection.catalog_revision !== gameAssets.questCatalogRevision ||
+        selection.dictionary_generation !== sceneAssets.dictionaryGenerationId ||
+        typeof selection.route !== "string" || !Array.isArray(selection.scroll)) return;
+    const routes = gameAssets.questRoutes();
+    if (!routes.ok || routes.value[selection.route] !== result.quest_id) return;
+    for (const position of selection.scroll) {
+      if (!view.current?.groups.has(position?.name) || !Number.isFinite(position.x) || !Number.isFinite(position.y)) continue;
+      view.scroll(position.name, position.x, position.y);
+    }
+  };
   runtime.openOfflineAssistSelection = async (route, questId, continueTransition, questName) => {
     const origin = runtime.active;
     if (origin?.scene !== "quest/quest_select" || assistSelection) return fail("クエストを選び直してください。");
