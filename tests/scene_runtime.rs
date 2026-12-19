@@ -56,7 +56,7 @@ fn scene_animation_clock_retains_each_assets_activation_time() {
 fn scene_validates_labels_on_embedded_assets_and_rejects_background_labels() {
     let label = json!({
         "text":"開始", "offset_x":0, "offset_y":5,
-        "font":"./assets/fonts/ui.ttf", "font_size":24, "color":"#FFFFFFFF"
+        "font":"ui.ttf", "font_size":24, "color":"#FFFFFFFF"
     });
     let mut scene = json!({"version":2,"scene":"user/home","assets":{
         "bgm":{},"se":{},"background":{},"animation":{},

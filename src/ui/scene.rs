@@ -5,7 +5,7 @@ use scene_logic::{
         TransitionBindingError, attached_text, button_transitions, resolve_attached_effect,
     },
     edit::{AssetRef, Kind},
-    layout::SceneLayout,
+    layout::{Node, SceneLayout},
     transition::SceneName,
 };
 use serde::{Deserialize, Serialize};
@@ -184,9 +184,56 @@ impl Scene {
     }
 
     fn validate_attached_text(layout: &SceneLayout<'_, Value>) -> Result<(), String> {
-        attached_text(layout)
-            .map(|_| ())
-            .map_err(|error| format!("Invalid Scene attached text: {error:?}"))
+        // Scene v2 identifies fonts by imported filename. Only the shared label
+        // validator needs an AssetPath. Keep its path out of the Scene and load plan.
+        let mut labels = BTreeMap::new();
+        for (reference, node) in &layout.nodes {
+            let Some(texts) = node.data.get("texts") else {
+                continue;
+            };
+            let mut texts = texts.clone();
+            if let Some(entries) = texts.as_array_mut() {
+                for entry in entries {
+                    let Some(name) = entry["font"].as_str() else {
+                        continue;
+                    };
+                    let extension = name.rsplit_once('.').filter(|(stem, _)| {
+                        !stem.is_empty()
+                            && !name.contains(['/', '\\'])
+                            && !name.chars().any(char::is_control)
+                    });
+                    if let Some((_, ext)) = extension {
+                        entry["font"] = Value::String(format!("./assets/font.{ext}"));
+                    } else {
+                        return Err(format!(
+                            "Invalid Scene attached text: {} FontPath",
+                            reference.as_str()
+                        ));
+                    }
+                }
+            }
+            labels.insert(reference, serde_json::json!({"texts":texts}));
+        }
+        let nodes = labels
+            .iter()
+            .map(|(&reference, data)| {
+                let original = &layout.nodes[reference];
+                (
+                    reference.clone(),
+                    Node {
+                        data,
+                        owner: original.owner.clone(),
+                        loading: original.loading,
+                    },
+                )
+            })
+            .collect();
+        attached_text(&SceneLayout {
+            nodes,
+            layers: Vec::new(),
+        })
+        .map(|_| ())
+        .map_err(|error| format!("Invalid Scene attached text: {error:?}"))
     }
     pub fn entries(&self) -> BTreeMap<String, &Value> {
         let mut entries = BTreeMap::new();

@@ -607,7 +607,7 @@ test("Scene labels reuse a measured fallback raster and release it with the scen
   const prepared = [], released = [];
   const renderer = {prepareImages:images => prepared.push(...images), release:image => released.push(image)};
   const view = {renderer, onError:(_message,_code,detail) => { throw detail.exception; }};
-  const label = {text:"A",font:"./assets/fonts/test.ttf",font_size:24,color:"#FFFFFFFF",offset_x:1,offset_y:2};
+  const label = {text:"A",font:"test.ttf",font_size:24,color:"#FFFFFFFF",offset_x:1,offset_y:2};
   const first = {data:{texts:[label]},ref:"ui.image.first"};
   const second = {data:{texts:[{...label,offset_x:8}]},ref:"ui.image.second"};
   const state = {scene:{scene:"test"}};

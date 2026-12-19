@@ -30,7 +30,7 @@ fn exclusive_toggles_and_scroll_events_are_atomic() {
     let mut definition = scene();
     let reference = "ui.toggle button.a";
     definition["assets"]["ui"]["toggle button"]["a"]["flip_x"] = json!(true);
-    definition["assets"]["ui"]["toggle button"]["a"]["texts"] = json!([{"text":"Label","offset_x":3,"offset_y":2,"font":"./assets/fonts/ui.ttf","font_size":24,"color":"#FFFFFFFF"}]);
+    definition["assets"]["ui"]["toggle button"]["a"]["texts"] = json!([{"text":"Label","offset_x":3,"offset_y":2,"font":"ui.ttf","font_size":24,"color":"#FFFFFFFF"}]);
     definition["scroll_groups"]["list"]["members"] = json!([reference]);
     definition["assets"]["ui"]["button"]["close"] = json!({
         "px":0,"py":0,"sx":1,"sy":1,"rotate":0,
