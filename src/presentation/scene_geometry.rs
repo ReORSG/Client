@@ -62,10 +62,12 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
     }
 }
 
+type ImageStateSources<'a> = Vec<(&'static str, Vec<Cow<'a, Value>>)>;
+
 pub(crate) fn image_state_sources<'a>(
     kind: &str,
     data: &'a Value,
-) -> Result<Vec<(&'static str, Vec<Cow<'a, Value>>)>, &'static str> {
+) -> Result<ImageStateSources<'a>, &'static str> {
     let (states, sources) = match kind {
         "window" => {
             let sources =
