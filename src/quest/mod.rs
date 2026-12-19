@@ -367,6 +367,7 @@ impl Controller {
 
 pub mod categories;
 pub mod character_display;
+pub mod character_growth;
 pub mod checkpoint;
 pub mod data;
 pub mod deletion;

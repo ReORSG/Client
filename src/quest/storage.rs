@@ -1,3 +1,4 @@
+use super::character_growth::{MAX_AWAKENINGS, maximum_level};
 use crate::serialization::{
     json::canonical_u32,
     value::{positive_safe_u64 as count, safe_u64 as integer},
@@ -88,8 +89,8 @@ pub fn initial_state_for(
         owned[index] = owned_slot((index + 1) as u64, *id);
         if !matches!(mode, InitialOwnership::Standard) {
             owned[index]["level"] =
-                json!(growth_limit(u64::from(*id)).ok_or("Invalid Character type")?);
-            owned[index]["limit_break"] = json!(3);
+                json!(maximum_level(u64::from(*id)).ok_or("Invalid Character type")?);
+            owned[index]["limit_break"] = json!(MAX_AWAKENINGS);
             episode_points.insert(id.to_string(), json!(MAX_EPISODE_PT));
         }
     }
@@ -123,22 +124,10 @@ pub(super) fn owned_slot(instance: u64, character: u32) -> Value {
     json!({"owned_instance_id":instance,"character_id":character,"level":1,"limit_break":0})
 }
 
-fn growth_limit(character: u64) -> Option<u64> {
-    // The character type flag is the fifth decimal digit from the right.
-    if character == 0 || character >= u64::from(u32::MAX) {
-        return None;
-    }
-    match character / 10_000 % 10 {
-        0 => Some(99),
-        1 | 2 => Some(120),
-        _ => None,
-    }
-}
-
 fn valid_growth(entry: &Value) -> bool {
     entry["character_id"]
         .as_u64()
-        .and_then(growth_limit)
+        .and_then(maximum_level)
         .is_some_and(|maximum| {
             entry["level"]
                 .as_u64()
@@ -146,7 +135,7 @@ fn valid_growth(entry: &Value) -> bool {
         })
         && entry["limit_break"]
             .as_u64()
-            .is_some_and(|limit| limit <= 3)
+            .is_some_and(|limit| limit <= MAX_AWAKENINGS)
 }
 
 pub fn economy_inventory(state: &Value) -> Result<&Value, &'static str> {

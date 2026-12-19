@@ -41,12 +41,116 @@ fn gacha_button_names_match_only_the_three_draw_routes() {
 
 #[test]
 fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
+    use game_logic::model::{CharacterAttribute, Rarity, SpeedRank};
     use reorsg_client::assets::{character_source, game_assets::Sources};
+    use reorsg_client::quest::character_growth::{self, EnhancementKuuGrade};
     use reorsg_client::quest::{
         data::OfflineItem,
         storage::{InitialOwnership, displayed_episode_level, initial_state, initial_state_for},
     };
     let header = "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n";
+    assert_eq!(character_growth::maximum_level(1002), Some(99));
+    assert_eq!(character_growth::maximum_level(11002), Some(120));
+    assert_eq!(character_growth::maximum_level(21002), Some(120));
+    assert_eq!(
+        character_growth::experience_for_next_level(1002, 1),
+        Some(1_020)
+    );
+    assert_eq!(character_growth::experience_for_next_level(1002, 99), None);
+    assert_eq!(
+        character_growth::experience_for_next_level(11002, 119),
+        Some(2_200)
+    );
+    for (rarity, base) in [
+        (Rarity::N, 100),
+        (Rarity::R, 500),
+        (Rarity::Sr, 1_000),
+        (Rarity::Ssr, 5_000),
+        (Rarity::Ur, 10_000),
+    ] {
+        assert_eq!(
+            character_growth::character_material_experience(
+                1002,
+                rarity,
+                2,
+                CharacterAttribute::Slash,
+                CharacterAttribute::Pierce
+            ),
+            Some(base * 2)
+        );
+        assert_eq!(
+            character_growth::character_material_experience(
+                1002,
+                rarity,
+                2,
+                CharacterAttribute::Slash,
+                CharacterAttribute::Slash
+            ),
+            Some(base * 3)
+        );
+    }
+    for (grade, expected) in [
+        (EnhancementKuuGrade::Normal, 7_500),
+        (EnhancementKuuGrade::Plus, 11_250),
+        (EnhancementKuuGrade::DoublePlus, 15_000),
+    ] {
+        assert_eq!(
+            character_growth::kuu_material_experience(
+                grade,
+                CharacterAttribute::Slash,
+                CharacterAttribute::Slash
+            ),
+            expected
+        );
+    }
+    for (level, awakening, expected) in [(1, 0, 100), (50, 1, 165), (99, 0, 200), (99, 3, 260)] {
+        assert_eq!(
+            character_growth::growth_stat(1002, level, awakening, 100, 260),
+            Some(expected)
+        );
+    }
+    assert_eq!(
+        character_growth::growth_stat(1002, 99, 3, 100, 261),
+        Some(261)
+    );
+    assert_eq!(
+        character_growth::growth_stat(1002, 99, 2, 100, 261),
+        Some(240)
+    );
+    assert_eq!(
+        character_growth::growth_stat(1002, 50, 1, 101, 261),
+        Some(165)
+    );
+    assert_eq!(
+        character_growth::enhancement_gold_cost(1002, 5, 3),
+        Some(150)
+    );
+    assert_eq!(
+        character_growth::advance_experience(1002, 1, 1_000, 1_055),
+        Some(character_growth::ExperienceProgress {
+            level: 3,
+            experience: 5
+        })
+    );
+    assert_eq!(
+        character_growth::advance_experience(1002, 98, 0, u64::MAX),
+        Some(character_growth::ExperienceProgress {
+            level: 99,
+            experience: 0
+        })
+    );
+    assert_eq!(character_growth::awakening_stat_percent(u64::MAX), None);
+    for (count, rank) in [
+        (0, SpeedRank::A),
+        (1, SpeedRank::APlus),
+        (2, SpeedRank::SMinus),
+        (3, SpeedRank::SsMinus),
+    ] {
+        assert_eq!(
+            character_growth::awakening_speed(SpeedRank::A, SpeedRank::SsMinus, count),
+            Some(rank)
+        );
+    }
     let duplicate = format!("{header}1009,0,0,100,1,1,1,1,1,0,0,0,0,0\n");
     assert!(
         character_source::parse(&duplicate)
