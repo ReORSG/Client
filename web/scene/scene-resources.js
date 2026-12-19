@@ -1,6 +1,7 @@
 import {backgroundGeometry, buttonGeometry, imageGeometry, windowGeometry, windowLayers} from "../graphics/scene-geometry.js";
 import {imageStateSources} from "./scene-image-source.js";
 import {SceneImagePool} from "./assets/image-pool.js";
+import {disposeSceneLabels, prepareSceneLabels} from "./scene-text.js";
 
 export async function loadSceneModel(view, state, model, assets, schedule) {
   const images = [];
@@ -66,6 +67,7 @@ export async function loadSceneModel(view, state, model, assets, schedule) {
       model.imageLeases = decoded;
       model.states = sprites;
     }
+    prepareSceneLabels(view, state, model);
     state.ready.add(model.ref);
     committed = true;
   } catch (error) {
@@ -125,6 +127,7 @@ export function invalidateSceneModel(state, model, renderer) {
   }
   model.imageLeases = null;
   model.states.clear();
+  model.labels = null;
   state.ready.delete(model.ref);
   model.pending = null;
   model.error = null;
@@ -137,6 +140,7 @@ export function disposeSceneVisuals(state, renderer) {
   state.images.clear();
   for (const animation of state.animations) disposeAnimation(animation, renderer);
   state.animations.clear();
+  disposeSceneLabels(state, renderer);
 }
 
 function disposeAnimation(animation, renderer, animations) {

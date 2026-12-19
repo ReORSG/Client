@@ -18,6 +18,7 @@ import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
 import {invalidateSceneAudio, playSceneAudio, prepareSceneAudio, switchSceneBgm} from "../web/scene/scene-audio.js";
 import {loadSceneModel} from "../web/scene/scene-resources.js";
 import {buildSceneNodes} from "../web/scene/scene-drawing.js";
+import {disposeSceneLabels, prepareSceneLabels} from "../web/scene/scene-text.js";
 import {SceneInput} from "../web/scene/scene-input.js";
 import {installUnitCardHold} from "../web/economy/unit-card-hold.js";
 import {installQuestForeground} from "../web/quest/battle/quest-foreground.js";
@@ -590,6 +591,34 @@ test("one Scene draw samples every ready animation at the same instant", () => {
   } finally {
     clock.free();
   }
+});
+
+test("Scene labels reuse a measured fallback raster and release it with the scene", t => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
+  t.after(() => saved ? Object.defineProperty(globalThis, "document", saved) : delete globalThis.document);
+  let allocated = 0;
+  const drawn = [];
+  Object.defineProperty(globalThis, "document", {configurable:true, value:{createElement() {
+    allocated++;
+    const context = {measureText:() => ({actualBoundingBoxLeft:5,actualBoundingBoxRight:5,actualBoundingBoxAscent:8,actualBoundingBoxDescent:2}),
+      fillText:(...args) => drawn.push(args)};
+    return {getContext:() => context};
+  }}});
+  const prepared = [], released = [];
+  const renderer = {prepareImages:images => prepared.push(...images), release:image => released.push(image)};
+  const view = {renderer, onError:(_message,_code,detail) => { throw detail.exception; }};
+  const label = {text:"A",font:"./assets/fonts/test.ttf",font_size:24,color:"#FFFFFFFF",offset_x:1,offset_y:2};
+  const first = {data:{texts:[label]},ref:"ui.image.first"};
+  const second = {data:{texts:[{...label,offset_x:8}]},ref:"ui.image.second"};
+  const state = {scene:{scene:"test"}};
+  prepareSceneLabels(view,state,first);
+  prepareSceneLabels(view,state,second);
+  assert.equal(allocated,1);
+  assert.equal(first.labels[0],second.labels[0]);
+  assert.equal(prepared.length,1);
+  assert.deepEqual(drawn,[["A",5,8]]);
+  disposeSceneLabels(state,renderer);
+  assert.deepEqual(released,prepared);
 });
 
 test("lazy Scene redraw reports the failed asset without rejecting its load task", async () => {

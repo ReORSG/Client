@@ -18,6 +18,11 @@ fn background_fills_the_scene_basis_across_texture_sizes() {
     let cropped = geometry(1024, 768);
     assert_eq!(cropped["patches"][0]["v0"], 0.125);
     assert_eq!(cropped["patches"][0]["v1"], 0.875);
+    let raster = dispatch("textRaster", &json!([[-10.2, -5.2, 10.3, 5.1], 0])).unwrap();
+    assert_eq!(raster["size"], json!([22, 12]));
+    assert_eq!(raster["drawOrigin"], json!([11.0, 6.0]));
+    assert_eq!(raster["pixels"], 264);
+    assert!(dispatch("textRaster", &json!([[0, 0, 9000, 2], 0])).is_err());
 }
 
 #[test]

@@ -29,6 +29,8 @@ fn scene_view_rejects_invalid_envelopes_at_each_entry_point() {
 fn exclusive_toggles_and_scroll_events_are_atomic() {
     let mut definition = scene();
     let reference = "ui.toggle button.a";
+    definition["assets"]["ui"]["toggle button"]["a"]["flip_x"] = json!(true);
+    definition["assets"]["ui"]["toggle button"]["a"]["texts"] = json!([{"text":"Label","offset_x":3,"offset_y":2,"font":"./assets/fonts/ui.ttf","font_size":24,"color":"#FFFFFFFF"}]);
     definition["scroll_groups"]["list"]["members"] = json!([reference]);
     definition["assets"]["ui"]["button"]["close"] = json!({
         "px":0,"py":0,"sx":1,"sy":1,"rotate":0,
@@ -62,12 +64,17 @@ fn exclusive_toggles_and_scroll_events_are_atomic() {
             &json!([{
         "ui.button.close":{"matrix":[1,0,0,1,0,0],"states":["on push"],"ready":true},
         "ui.toggle button.b":{"matrix":[1,0,0,1,0,0],"states":["on"],"ready":false},
-        "ui.toggle button.a":{"matrix":[1,0,0,1,0,0],"states":["off"],"ready":true}
+        "ui.toggle button.a":{"matrix":[-1,0,0,1,0,0],"states":["off"],"ready":true,"labelSizes":[[20,10]]}
     },"ui.button.close"]),
         )
         .unwrap();
     assert_eq!(frame[0]["reference"], "ui.toggle button.a");
     assert_eq!(frame[0]["node"]["matrix"][4], -7.0);
+    assert_eq!(
+        frame[0]["labels"][0]["matrix"],
+        json!([1.0, 0.0, 0.0, 1.0, -10.0, 2.0])
+    );
+    assert_eq!(frame[0]["labels"][0]["clip"], frame[0]["node"]["clip"]);
     assert_eq!(frame[1]["reference"], "ui.toggle button.b");
     assert_eq!(frame[1]["interactive"], false);
     assert_eq!(frame[2]["reference"], "ui.button.close");

@@ -48,6 +48,22 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
             Ok(json!(rect.contains([num(&args[1])?, num(&args[2])?])))
         }
         "imageGeometry" => image(a, &args[1]),
+        "textRaster" => {
+            use scene_logic::text::{Raster, RasterBudget};
+            let bounds: [f64; 4] =
+                serde_json::from_value(a.clone()).map_err(|_| "Invalid Scene text bounds")?;
+            let raster =
+                Raster::from_measured_bounds(bounds).map_err(|_| "Invalid Scene text raster")?;
+            let pixels = args[1].as_u64().ok_or("Invalid Scene text raster budget")?;
+            let mut budget = RasterBudget::from_reserved_pixels(pixels)
+                .map_err(|_| "Invalid Scene text raster budget")?;
+            budget
+                .reserve(raster)
+                .map_err(|_| "Scene text raster budget exceeded")?;
+            Ok(
+                json!({"size":raster.size,"drawOrigin":raster.draw_origin,"pixels":budget.reserved_pixels()}),
+            )
+        }
         "buttonGeometry" => super::button_geometry::compose(a, &args[1], &args[2]),
         "sceneButtonGeometry" => super::button_geometry::compose_authored(a, &args[1], &args[2]),
         "imageStateSources" => Ok(json!(image_state_sources(

@@ -122,8 +122,14 @@ impl View {
                 continue;
             };
             if let Some(parts) = resource.get("parts") {
-                nodes.push(json!({"reference":reference,
-                    "parts":self.scroll_nodes(reference, &resource["matrix"], parts)?}));
+                let mut entry = json!({"reference":reference,
+                    "parts":self.scroll_nodes(reference, &resource["matrix"], parts)?});
+                if let Some(sizes) = resource.get("labelSizes") {
+                    let owner =
+                        self.scroll_node(reference, &json!({"matrix":resource["matrix"]}))?;
+                    entry["labels"] = self.label_nodes(reference, &owner, sizes)?;
+                }
+                nodes.push(entry);
                 continue;
             }
             let display = self.sprite_node(reference, pressed, &resource["matrix"])?;
@@ -135,14 +141,51 @@ impl View {
                 continue;
             }
             let kind = self.models[reference]["kind"].as_str();
-            nodes.push(
-                json!({"reference":reference,"key":key,"node":display["node"],
+            let mut entry = json!({"reference":reference,"key":key,"node":display["node"],
                 "button":display["sprite"]["button"],
                 "interactive":display["sprite"]["interactive"] == true && resource["ready"] == true,
-                "hitKey":(kind == Some("button")).then_some(IDLE)}),
-            );
+                "hitKey":(kind == Some("button")).then_some(IDLE)});
+            if let Some(sizes) = resource.get("labelSizes") {
+                entry["labels"] = self.label_nodes(reference, &display["node"], sizes)?;
+            }
+            nodes.push(entry);
         }
         Ok(json!(nodes))
+    }
+
+    fn label_nodes(&self, reference: &str, owner: &Value, sizes: &Value) -> Outcome {
+        let data = &self.models[reference]["data"];
+        let labels = data["texts"].as_array().ok_or("Invalid Scene labels")?;
+        let sizes = sizes
+            .as_array()
+            .filter(|sizes| sizes.len() == labels.len())
+            .ok_or("Invalid Scene label rasters")?;
+        let matrix = Affine(read_matrix(
+            owner.get("drawMatrix").unwrap_or(&owner["matrix"]),
+        )?);
+        let flip = [data["flip_x"] == true, data["flip_y"] == true];
+        sizes
+            .iter()
+            .zip(labels)
+            .map(|(size, label)| {
+                if size.is_null() {
+                    return Ok(Value::Null);
+                }
+                let size: [u32; 2] = serde_json::from_value(size.clone())
+                    .map_err(|_| "Invalid Scene label raster size")?;
+                let offset = [
+                    number(&label["offset_x"]).ok_or("Invalid Scene label offset")?,
+                    number(&label["offset_y"]).ok_or("Invalid Scene label offset")?,
+                ];
+                let placement = scene_logic::text::TextPlacement::new(matrix, flip, offset, size);
+                let mut node = json!({"matrix":placement.matrix.0});
+                if let Some(clip) = owner.get("clip") {
+                    node["clip"] = clip.clone();
+                }
+                Ok(node)
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(Value::Array)
     }
 
     pub(super) fn scroll_nodes(&self, reference: &str, parent: &Value, nodes: &Value) -> Outcome {

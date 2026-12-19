@@ -36,6 +36,7 @@ export const viewport = (width, height, inset = {}) => geometry("viewport", [wid
 export const contains = (rect, x, y) => geometry("contains", [rect, x, y]);
 // Browser image handles expose dimensions as prototype properties, not JSON fields.
 export const imageGeometry = (image, data) => geometry("imageGeometry", [{width:image.width,height:image.height}, data]);
+export const textRaster = (bounds, pixels) => geometry("textRaster", [bounds, pixels]);
 export const backgroundGeometry = image => geometry("backgroundGeometry", [{width:image.width,height:image.height}]);
 export const windowGeometry = (image, data) => geometry("windowGeometry", [{width:image.width,height:image.height}, data]);
 export const windowLayers = (images, data) => geometry("windowLayers", [images.map(({width,height}) => ({width,height})), data]);

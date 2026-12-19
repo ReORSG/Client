@@ -17,31 +17,36 @@ export function buildSceneNodes(view, state, visible, pressedReference, pendingE
       }
       const evaluated = model.animation.evaluate(time.seconds);
       running ||= !evaluated.finished;
-      if (evaluated.nodes.length) {
+      if (evaluated.nodes.length || model.labels?.length) {
         animations.set(model.ref, evaluated.nodes);
         resources.set(model.ref, {matrix:model.matrix,
-          parts:evaluated.nodes.map(({matrix, clip}) => ({matrix, clip}))});
+          parts:evaluated.nodes.map(({matrix, clip}) => ({matrix, clip})),
+          ...(model.labels?.length ? {labelSizes:model.labels.map(label => label ? [label.image.width,label.image.height] : null)} : {})});
       }
       continue;
     }
     if (model.states.size) resources.set(model.ref, {matrix:model.matrix,
-      states:[...model.states.keys()], ready:state.ready.has(model.ref)});
+      states:[...model.states.keys()], ready:state.ready.has(model.ref),
+      ...(model.labels?.length ? {labelSizes:model.labels.map(label => label ? [label.image.width,label.image.height] : null)} : {})});
   }
   if (!resources.size) return {nodes, running};
   const frame = view.logic(state, "frameNodes", Object.fromEntries(resources), pressedReference);
   for (const entry of frame) {
     const {reference:ref} = entry;
+    const model = state.models.get(ref);
     if (entry.parts) {
       const parts = animations.get(ref);
       for (const [index, geometry] of entry.parts.entries()) {
         nodes.push({...parts[index], ref, ...geometry});
       }
-      continue;
+    } else {
+      nodes.push({...model.states.get(entry.key), ...entry.node, ref,
+        hitGeometry:model.states.get(entry.hitKey)?.geometry,
+        button:entry.button, interactive:entry.interactive});
     }
-    const model = state.models.get(ref);
-    nodes.push({...model.states.get(entry.key), ...entry.node, ref,
-      hitGeometry:model.states.get(entry.hitKey)?.geometry,
-      button:entry.button, interactive:entry.interactive});
+    for (const [index, geometry] of (entry.labels ?? []).entries()) {
+      if (geometry && model.labels[index]) nodes.push({...model.labels[index], ...geometry, ref, button:false, interactive:false});
+    }
   }
   return {nodes, running};
 }
