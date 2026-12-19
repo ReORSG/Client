@@ -6,6 +6,7 @@ const CANDIDATE_COLUMNS: usize = 3;
 fn sortie_party(
     party: &crate::quest::party_storage::SavedPlacementParty,
     economy: &Value,
+    sources: &crate::assets::game_assets::Sources,
     available: bool,
     eligible: bool,
 ) -> Value {
@@ -16,10 +17,19 @@ fn sortie_party(
         } else {
             &Value::Null
         };
-        json!({"character_id":member.character_id,"position_no":member.position_no,"ability_ids":equipment})
+        let names: Vec<_> = equipment.as_array().into_iter().flatten()
+            .filter_map(|id| u32::try_from(id.as_u64()?).ok())
+            .filter_map(|id| sources.abilities.get(&id).map(|ability| &ability.name))
+            .collect();
+        json!({"character_id":member.character_id,"position_no":member.position_no,
+            "ability_ids":equipment,"ability_names":names})
     }).collect();
+    let formation = sources
+        .formations
+        .get(&party.formation_id)
+        .map(|formation| &formation.name);
     json!({"party_id":party.party_id,"party_name":party.party_name,
-        "formation_id":party.formation_id,"members":members,"eligible":eligible})
+        "formation_id":party.formation_id,"formation_name":formation,"members":members,"eligible":eligible})
 }
 
 impl Catalog {
@@ -128,6 +138,7 @@ impl Catalog {
                     .map(|party| sortie_party(
                         party,
                         economy,
+                        sources,
                         available.contains(&party.party_id),
                         eligible.contains(&party.party_id)
                     ))

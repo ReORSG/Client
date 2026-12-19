@@ -6,6 +6,51 @@ import {portraitRect} from "../../graphics/scene-geometry.js";
 const NO_DRAFT_ABILITIES = [0, 0];
 const CARD_THUMBNAIL_SIZE = 40;
 
+function prependCard(target, image) {
+  const canvas = target.ownerDocument.createElement("canvas");
+  const frame = target.ownerDocument.createElement("span");
+  frame.className = "owned-unit-thumbnail-frame";
+  canvas.width = canvas.height = CARD_THUMBNAIL_SIZE;
+  canvas.className = "owned-unit-thumbnail";
+  canvas.setAttribute("aria-hidden", "true");
+  const context = canvas.getContext("2d");
+  const rectangle = portraitRect(image, CARD_THUMBNAIL_SIZE);
+  if (!context || !rectangle.ok) return;
+  context.drawImage(image, ...rectangle.value);
+  frame.append(canvas);
+  target.prepend(frame);
+}
+
+export function renderSortieMembers(button, party, readCard, cards, current, onError) {
+  if (party.formation_name) button.append("・" + party.formation_name);
+  for (const member of party.members) {
+    const slot = button.ownerDocument.createElement("span");
+    slot.className = "sortie-member";
+    slot.textContent = member.ability_names.join("・");
+    button.append(slot);
+    if (!member.character_id) continue;
+    let targets = cards.get(member.character_id);
+    if (!targets) {
+      targets = [];
+      cards.set(member.character_id, targets);
+      void boundary(async () => {
+        const image = await readCard(member.character_id);
+        if (!image) throw new Error("出撃パーティのキャラクター画像が見つかりません。");
+        try {
+          if (current()) {
+            for (const target of targets) if (target.isConnected) prependCard(target, image);
+          }
+        } finally {
+          image.close?.();
+        }
+      }).then(result => {
+        if (!result.ok && current() && button.isConnected) onError(result.error);
+      });
+    }
+    targets.push(slot);
+  }
+}
+
 function abilitiesFor(edit, member) {
   return edit.placementOnly ? edit.equipmentEdits.get(member.owned_instance_id) ??
     edit.equipment?.[member.owned_instance_id] ?? NO_DRAFT_ABILITIES : member.ability_ids;
@@ -232,18 +277,7 @@ export class QuestPartyView {
           try {
             if (this.#cardObserver !== observer || this.#edit !== edit || !this.picker.open ||
                 !target.isConnected || edit.revision !== this.catalogRevision()) return;
-            const canvas = target.ownerDocument.createElement("canvas");
-            const frame = target.ownerDocument.createElement("span");
-            frame.className = "owned-unit-thumbnail-frame";
-            canvas.width = canvas.height = CARD_THUMBNAIL_SIZE;
-            canvas.className = "owned-unit-thumbnail";
-            canvas.setAttribute("aria-hidden", "true");
-            const context = canvas.getContext("2d");
-            const rectangle = portraitRect(image, CARD_THUMBNAIL_SIZE);
-            if (!context || !rectangle.ok) return;
-            context.drawImage(image, ...rectangle.value);
-            frame.append(canvas);
-            target.prepend(frame);
+            prependCard(target, image);
           } finally {
             image.close?.();
           }

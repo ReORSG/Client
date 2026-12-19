@@ -31,6 +31,7 @@ import {installOfflineEconomyUI} from "./economy/offline-economy-ui.js";
 import {setLeader, setOwnedSaleLocks, setQuestHelper} from "./economy/offline-economy.js";
 import {QuestPartyStorage} from "./quest/party/quest-party-storage.js";
 import {installQuestPartySceneView} from "./quest/party/quest-party-scene-view.js";
+import {renderSortieMembers} from "./quest/party/quest-party-view.js";
 import {createQuestRecovery} from "./quest/results/quest-recovery.js";
 import {mountQuestRecoveryUI} from "./quest/results/quest-recovery-ui.js";
 import {mountQuestResultViews} from "./quest/results/quest-results.js";
@@ -539,10 +540,14 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     sortieHome.hidden = !selection.homeOffered;
     const session = selection.session;
     sortieStatus.textContent = `助っ人 ${session.helper.player_name}・保存済みパーティを選択してください。`;
+    const cards = new Map();
     for (const party of session.parties) {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = party.party_name || `パーティ${party.party_id}`;
+      renderSortieMembers(button, party, id => sceneAssets.ownedCharacterCard(id), cards,
+        () => isAssistCurrent(selection) && runtime.active?.scene === "select_party",
+        error => { sortieStatus.textContent = error; });
       button.disabled = !party.eligible;
       button.setAttribute("aria-pressed", String(session.selectedPartyId === party.party_id));
       button.onclick = async () => {
@@ -552,7 +557,11 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
           const admitted = await admitSortieInput(selection);
           if (!admitted.ok) { sortieStatus.textContent = admitted.error; return; }
           const result = session.selectParty(party.party_id);
-          if (result.ok) renderSortieParties(selection);
+          if (result.ok) {
+            for (const choice of sortieChoices.children)
+              choice.setAttribute("aria-pressed", String(choice === button));
+            sortieStart.disabled = !session.selectedPartyId;
+          }
           else sortieStatus.textContent = result.error;
         } finally { selection.busy = false; }
       };
