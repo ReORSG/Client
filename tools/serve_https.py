@@ -163,9 +163,11 @@ def verify_client_compatibility(root):
     environment = os.environ.copy()
     environment["REORSG_TEST_PUBLICATION_ROOT"] = str(root)
     subprocess.run([
-        "cargo", "test", "--offline", "--locked", "--test",
-        "scene_dictionary_compatibility", "--", "--nocapture",
+        "cargo", "test", "--offline", "--locked", "--all-targets", "--all-features",
     ], cwd=CLIENT_ROOT, env=environment, check=True)
+    subprocess.run([
+        "cargo", "test", "--offline", "--locked", "--manifest-path", "GameLogic/Cargo.toml",
+    ], cwd=CLIENT_ROOT, check=True)
 
 
 def resolve_binding(mode, host=None, lan_network=None):
@@ -418,12 +420,12 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
                   "別のビルド済み配布物を使う場合は、その配信ルートを --directory で指定してください。",
                   file=sys.stderr)
         return 1
-    print("Verifying Client Build and asset dictionary compatibility...", file=sys.stderr)
+    print("Running Client and GameLogic tests, including published Scene dictionary validation...", file=sys.stderr)
     try:
         verify_client_compatibility(root)
     except (OSError, subprocess.CalledProcessError) as error:
         report_startup_error("HTTPS_CLIENT_VALIDATION_FAILED",
-                             "Client Build と素材辞書の検証に失敗したため、HTTPS配信を開始できません。", error)
+                             "Client・GameLogicのテストまたは公開素材の検証に失敗したため、HTTPS配信を開始できません。", error)
         if isinstance(error, subprocess.CalledProcessError):
             print(f"Rustテスト終了コード：{error.returncode}", file=sys.stderr)
         return 1
