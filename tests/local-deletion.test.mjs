@@ -941,6 +941,7 @@ test("audio settings can be saved before any Scene or AudioContext is started", 
   Object.assign(fields.voice,{valueAsNumber:0});
   await listeners.get("submit")({preventDefault(){}});
   assert.deepEqual(await readAudioSettings(),{bgm:10,se:25,voice:0});
+  assert.equal(env.files.get("settings/audio_volumes.yaml"),"bgm: 10\nse: 25\nvoice: 0\n");
   assert.match(status.textContent,/保存しました/);
   const playing = {};
   currentAudio = {setVolumePercent:(kind, value) => { playing[kind] = value; }};
@@ -959,6 +960,7 @@ test("audio settings can be saved before any Scene or AudioContext is started", 
     assert.equal(fields.bgm.value,10);
   } finally { setRustCore(core); }
   await settings.loadSaved(null);
+  env.files.delete("settings/audio_volumes.yaml");
   env.files.set("settings/audio_volumes.json", '{"bgm":10.0,"se":1e2,"voice":0}');
   assert.deepEqual(await readAudioSettings(),{bgm:10,se:100,voice:0});
   env.files.set("settings/audio_volumes.json", '{"bgm":1.00000000000000009,"se":100,"voice":0}');
@@ -968,6 +970,12 @@ test("audio settings can be saved before any Scene or AudioContext is started", 
   env.files.set("settings/audio_volumes.json", '{"bgm":10,"se":100.5,"voice":0}');
   assert.equal(await readAudioSettings(),null);
   env.files.set("settings/audio_volumes.json", '{"bgm":10,"se":25,"voice":0}');
+  env.files.set("settings/audio_volumes.yaml", "bgm: 42\nse: 25 # volume\nvoice: 0\n");
+  assert.deepEqual(await readAudioSettings(),{bgm:42,se:25,voice:0});
+  env.files.set("settings/audio_volumes.yaml", "bgm: 42\nbgm: 30\nse: 25\nvoice: 0\n");
+  assert.equal(await readAudioSettings(),null);
+  env.files.set("settings/audio_volumes.yaml", "bgm: 42\nse: 25\nvoice: 0\n");
+  await settings.loadSaved(null);
   const deletion = new LocalDeletion();
   const plan = await deletion.preview({categories:["settings"],assetPaths:[]});
   assert.equal((await deletion.execute(plan)).complete,true);

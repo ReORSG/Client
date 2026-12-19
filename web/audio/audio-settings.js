@@ -5,16 +5,17 @@ import {boundary} from "../shared/io.js";
 import {storageError} from "../shared/user-error.js";
 import {isRustCoreReady, rustCore} from "../shared/rust-core.js";
 
-const filename = "audio_volumes.json";
+const filename = "audio_volumes.yaml";
+const legacyFilename = "audio_volumes.json";
 const kinds = ["bgm", "se", "voice"];
 const DEFAULT_VOLUME_PERCENT = 100;
 
 function parseVolumes(text) {
   // Recovery settings can read saved values before the WASM core is available.
   if (!isRustCoreReady()) {
-    const volumes = JSON.parse(text);
+    const volumes = text.trimStart().startsWith("{") ? JSON.parse(text) : parseBootstrapYaml(text);
     if (!volumes || Object.keys(volumes).length !== kinds.length ||
-        kinds.some(kind => !Number.isInteger(volumes[kind]) || volumes[kind] < 0 || volumes[kind] > 100))
+        kinds.some(kind => !Number.isInteger(volumes[kind]) || volumes[kind] < 0 || volumes[kind] > DEFAULT_VOLUME_PERCENT))
       throw new Error("音量設定の形式が不正です。");
     return volumes;
   }
@@ -24,9 +25,31 @@ function parseVolumes(text) {
   return result.value;
 }
 
+function parseBootstrapYaml(text) {
+  const volumes = Object.create(null);
+  let indent;
+  for (const raw of text.replace(/^\uFEFF/,'').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const spaces = /^ */.exec(raw)[0].length;
+    indent ??= spaces;
+    if (raw[spaces] === "\t" || indent !== spaces) throw new Error("音量設定の形式が不正です。");
+    const match = /^(bgm|se|voice):[ \t]+(\+?\d+)(?:[ \t]+#.*)?$/.exec(line);
+    if (!match || Object.hasOwn(volumes, match[1])) throw new Error("音量設定の形式が不正です。");
+    volumes[match[1]] = Number(match[2]);
+  }
+  return {...volumes};
+}
+
+async function readVolumeSource() {
+  const text = await readSettingText(filename);
+  if (text !== null) return {name:filename, text};
+  return {name:legacyFilename, text:await readSettingText(legacyFilename)};
+}
+
 export async function readAudioSettings() {
   try {
-    const text = await readSettingText(filename);
+    const {text} = await readVolumeSource();
     if (text === null) return null;
     return parseVolumes(text);
   } catch (exception) {
@@ -43,6 +66,7 @@ export function installAudioSettings(form, dialog, getAudio) {
   let audio;
   let saved;
   let savedText;
+  let savedName;
   let epoch;
   function applyVolumes(volumes) {
     for (const kind of kinds) {
@@ -71,16 +95,17 @@ export function installAudioSettings(form, dialog, getAudio) {
     fieldset.disabled = true;
     try {
       const pending = Object.fromEntries(kinds.map(kind => [kind, form.elements.namedItem(kind).valueAsNumber]));
-      const pendingText = JSON.stringify(pending);
+      const pendingText = kinds.map(kind => `${kind}: ${pending[kind]}\n`).join("");
       const result = await guardedWrite(epoch, async () => {
-        const latest = await readSettingText(filename);
-        if (latest !== savedText) {
-          const volumes = latest === null ? null : parseVolumes(latest);
+        const latest = await readVolumeSource();
+        if (latest.text !== savedText || latest.name !== savedName) {
+          const volumes = latest.text === null ? null : parseVolumes(latest.text);
           saved = volumes;
-          savedText = latest;
+          savedText = latest.text;
+          savedName = latest.name;
           return {conflict:true};
         }
-        await writeValidatedSetting(filename, "audio_volumes.pending.json", pendingText, parseVolumes,
+        await writeValidatedSetting(filename, "audio_volumes.pending.yaml", pendingText, parseVolumes,
           () => audio === getAudio());
         return {conflict:false};
       });
@@ -95,6 +120,7 @@ export function installAudioSettings(form, dialog, getAudio) {
       }
       saved = pending;
       savedText = pendingText;
+      savedName = filename;
       status.textContent = "音量を保存しました。";
     } catch (exception) {
       reportError("AUDIO_SETTINGS_WRITE_FAILED", {component:"audio", exception});
@@ -115,12 +141,13 @@ export function installAudioSettings(form, dialog, getAudio) {
       try {
         const opened = await boundary(generation);
         const read = await boundary(async () => {
-          const text = await readSettingText(filename);
-          return {text, volumes:text === null ? null : parseVolumes(text)};
+          const {name, text} = await readVolumeSource();
+          return {name, text, volumes:text === null ? null : parseVolumes(text)};
         });
         audio = nextAudio;
         saved = read.ok ? read.value.volumes : null;
         savedText = read.ok ? read.value.text : undefined;
+        savedName = read.ok ? read.value.name : undefined;
         if (opened.ok && read.ok) epoch = opened.value;
         status.textContent = opened.ok && read.ok ? "" : storageError(opened.ok ? read : opened,"AUDIO_SETTINGS_READ_FAILED",
           "安全な保存を確認できないため、音量を変更できません。");
