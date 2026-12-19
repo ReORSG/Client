@@ -108,6 +108,34 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
     )
     .unwrap();
     assert!(refs["unresolved_se"].is_null());
+    let mut independent = scene.clone();
+    independent["assets"]["ui"]["window"]["panel"] = json!({
+        "px":0,"py":0,"sx":1,"sy":1,"rotate":0,"alpha":"source","fill":"repeat",
+        "slice_mode":"vertical","slice_source_mode":"separate",
+        "slice_sources":{"top":{"file":"./assets/ui/top.png"},"center":{"file":"./assets/ui/center.jpg"},"bottom":{"file":"./assets/ui/bottom.png"}},
+        "size":{"width":30,"height":100}
+    });
+    independent["asset_order"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("ui.window.panel"));
+    let independent_refs = dispatch(
+        "initialSceneResourceReferences",
+        &json!([independent.to_string(), "title"]),
+    )
+    .unwrap();
+    for path in [
+        "./assets/ui/top.png",
+        "./assets/ui/center.jpg",
+        "./assets/ui/bottom.png",
+    ] {
+        assert!(
+            independent_refs["files"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(path))
+        );
+    }
     let mut overlay_root = scene.clone();
     overlay_root["overlays"] = json!(["hud"]);
     let mut overlay = scene.clone();

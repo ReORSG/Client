@@ -232,6 +232,23 @@ fn scene_load_plan_keeps_prefetch_separate_from_first_display_requirements() {
     let typed =
         reorsg_client::ui::scene::Scene::parse(&definition.to_string(), "user/home").unwrap();
     assert_eq!(View::scene_critical_bindings(&typed).unwrap(), bindings);
+    let mut independent = definition.clone();
+    let sources = json!({"left":{"file":"./assets/left.png"},"center":{"file":"./assets/center.png"},"right":{"file":"./assets/right.png"}});
+    independent["assets"]["ui"]["window"]["panel"] = json!({
+        "px":0,"py":0,"sx":1,"sy":1,"rotate":0,"alpha":"source","fill":"repeat",
+        "slice_mode":"horizontal","slice_source_mode":"separate","slice_sources":sources,
+        "size":{"width":100,"height":20}
+    });
+    independent["asset_order"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("ui.window.panel"));
+    independent["critical"] = json!(["ui.window.panel"]);
+    let window_bindings = View::critical_bindings(&independent).unwrap();
+    assert_eq!(
+        window_bindings[0]["sources"],
+        json!([sources["left"], sources["center"], sources["right"]])
+    );
     let input = json!({"critical":[a, a], "prefetch":[b, se]});
 
     let normal = state

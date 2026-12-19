@@ -236,20 +236,31 @@ fn scaled_window_reflows_patches_and_uses_the_same_extent_for_hit_testing() {
         let sources = dispatch("imageStateSources", &json!(["window", override_data])).unwrap();
         assert_eq!(sources[0][1][2], json!({"file":"./assets/ui/edge.png"}));
         let replacement = json!({"width":6,"height":13});
+        let oversized = json!({"width":400,"height":400});
+        assert!(
+            dispatch(
+                "windowLayers",
+                &json!([[oversized, image, replacement], override_data])
+            )
+            .is_err()
+        );
         let result = dispatch(
             "windowLayers",
             &json!([[replacement, image, replacement], override_data]),
         )
         .unwrap();
         assert_eq!(result["layers"][0][0], 0);
+        assert_eq!(result["layers"][0][1]["tiled"], false);
         let separate_ratio = if mode == "horizontal" {
             388.0 / 50.0
         } else {
             54.0 / 40.0
         };
         assert_eq!(result["layers"][1][1][tile_axis], separate_ratio);
+        assert_eq!(result["layers"][1][1]["tiled"], true);
         let edge = &result["layers"][2];
         assert_eq!(edge[0], 2);
+        assert_eq!(edge[1]["tiled"], false);
         assert_eq!(edge[1]["u0"], 0.0);
         assert_eq!(edge[1]["v0"], 0.0);
         assert_eq!(edge[1]["u1"], 1.0);
@@ -264,6 +275,7 @@ fn scaled_window_reflows_patches_and_uses_the_same_extent_for_hit_testing() {
         assert_eq!(result["layers"][1][0], 1);
         assert_eq!(result["layers"][2][0], 2);
         assert_eq!(result["layers"][1][1][tile_axis], 1.0);
+        assert_eq!(result["layers"][1][1]["tiled"], false);
     }
     sliced["slice_mode"] = json!("horizontal");
     assert!(dispatch("windowGeometry", &json!([image, sliced])).is_err());

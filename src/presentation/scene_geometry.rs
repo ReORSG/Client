@@ -11,6 +11,7 @@ use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
 use scene_logic::uv::{TextureSize, UvRect};
 use scene_logic::window::{Fill, OutputLimits, SCALE_RANGE, SliceMode, Window};
 use serde_json::{Value, json};
+use std::borrow::Cow;
 
 fn num(value: &Value) -> Result<f64, &'static str> {
     number(value).ok_or("scene_definition_error: invalid geometry")
@@ -49,10 +50,6 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
         "imageGeometry" => image(a, &args[1]),
         "buttonGeometry" => super::button_geometry::compose(a, &args[1], &args[2]),
         "sceneButtonGeometry" => super::button_geometry::compose_authored(a, &args[1], &args[2]),
-        "imageStateSources" if a == "window" => Ok(json!([(
-            "normal",
-            scene_logic::document::window_render_sources(&args[1]).map_err(|_| INVALID_SLICE)?
-        )])),
         "imageStateSources" => Ok(json!(image_state_sources(
             a.as_str().ok_or("Invalid Scene image kind")?,
             &args[1],
@@ -68,8 +65,16 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
 pub(crate) fn image_state_sources<'a>(
     kind: &str,
     data: &'a Value,
-) -> Result<Vec<(&'static str, Vec<&'a Value>)>, &'static str> {
+) -> Result<Vec<(&'static str, Vec<Cow<'a, Value>>)>, &'static str> {
     let (states, sources) = match kind {
+        "window" => {
+            let sources =
+                scene_logic::document::window_render_sources(data).map_err(|_| INVALID_SLICE)?;
+            return Ok(vec![(
+                "normal",
+                sources.into_iter().map(Cow::Owned).collect(),
+            )]);
+        }
         "button" => {
             button_appearance(data, PathUse::Runtime).map_err(|error| match error {
                 VisualError::Field("state") => "expected idle and on push states",
@@ -91,12 +96,17 @@ pub(crate) fn image_state_sources<'a>(
                 ["off", "on"].map(|state| [data["state"].get(state), None, None]),
             )
         }
-        _ => return Ok(vec![("normal", vec![data])]),
+        _ => return Ok(vec![("normal", vec![Cow::Borrowed(data)])]),
     };
     Ok(states
         .into_iter()
         .zip(sources)
-        .map(|(state, parts)| (state, parts.into_iter().flatten().collect()))
+        .map(|(state, parts)| {
+            (
+                state,
+                parts.into_iter().flatten().map(Cow::Borrowed).collect(),
+            )
+        })
         .collect())
 }
 
@@ -265,31 +275,20 @@ fn window(image: &Value, data: &Value) -> Outcome {
         pixel_dimension(&image["height"])?,
     )
     .ok_or(INVALID_SLICE)?;
-    let (geometry, fill) = if data.get("file").is_some() {
+    let authored_sources = ["file", "slice_source_mode", "slice_sources", "edge_files"]
+        .into_iter()
+        .any(|field| data.get(field).is_some());
+    let geometry = if authored_sources {
         let binding = window_binding(data)?;
-        (
-            binding.geometry(texture, WINDOW_LIMITS),
-            binding.window.fill,
-        )
+        binding.geometry(texture, WINDOW_LIMITS)
     } else {
         // Geometry-only requests can supply already-resolved texture dimensions.
         let (window, uv) = read_window(data)?;
-        (window.geometry(texture, uv, WINDOW_LIMITS), window.fill)
+        window.geometry(texture, uv, WINDOW_LIMITS)
     };
     let geometry = geometry.map_err(|_| INVALID_SLICE)?;
     let [width, height] = geometry.size.map(f64::from);
-    let patches: Vec<_> = geometry
-        .patches
-        .into_iter()
-        .map(|patch| {
-            let [x, y] = patch.origin.map(f64::from);
-            let [width, height] = patch.size.map(f64::from);
-            let [u0, v0, u1, v1] = patch.uv.edges();
-            let [repeat_x, repeat_y] = patch.repetitions;
-            json!({"x":x,"y":y,"width":width,"height":height,"u0":u0,"v0":v0,"u1":u1,"v1":v1,
-            "repeatX":repeat_x,"repeatY":repeat_y,"tiled":fill == Fill::Repeat})
-        })
-        .collect();
+    let patches: Vec<_> = geometry.patches.into_iter().map(window_patch).collect();
     Ok(json!({"width":width,"height":height,"patches":patches}))
 }
 
@@ -311,12 +310,20 @@ fn window_layers(images: &Value, data: &Value) -> Outcome {
         .window
         .output_size(WINDOW_LIMITS)
         .map_err(|_| INVALID_SLICE)?;
-    let layers = binding.layers(&textures, WINDOW_LIMITS).map_err(|_| INVALID_SLICE)?.into_iter().map(|(index, patch)| {
-        let [x,y] = patch.origin;
-        let [width,height] = patch.size;
-        let [u0,v0,u1,v1] = patch.uv.edges();
-        let [repeat_x,repeat_y] = patch.repetitions;
-        json!([index,{"x":x,"y":y,"width":width,"height":height,"u0":u0,"v0":v0,"u1":u1,"v1":v1,"repeatX":repeat_x,"repeatY":repeat_y,"tiled":binding.window.fill == Fill::Repeat}])
-    }).collect::<Vec<_>>();
+    let layers = binding
+        .layers(&textures, WINDOW_LIMITS)
+        .map_err(|_| INVALID_SLICE)?
+        .into_iter()
+        .map(|(index, patch)| json!([index, window_patch(patch)]))
+        .collect::<Vec<_>>();
     Ok(json!({"width":width,"height":height,"layers":layers}))
+}
+
+fn window_patch(patch: scene_logic::window::Patch) -> Value {
+    let [x, y] = patch.origin.map(f64::from);
+    let [width, height] = patch.size.map(f64::from);
+    let [u0, v0, u1, v1] = patch.uv.edges();
+    let [repeat_x, repeat_y] = patch.repetitions;
+    json!({"x":x,"y":y,"width":width,"height":height,"u0":u0,"v0":v0,"u1":u1,"v1":v1,
+        "repeatX":repeat_x,"repeatY":repeat_y,"tiled":patch.repetitions != [1.0; 2]})
 }

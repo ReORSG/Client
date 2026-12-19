@@ -577,11 +577,7 @@ impl View {
                     .nodes
                     .get(&key)
                     .ok_or("Invalid Scene critical reference")?;
-                let sources = if kind == Kind::Window {
-                    json!(scene_logic::document::window_render_sources(node.data).map_err(|_| "Invalid Scene window appearance")?)
-                } else {
-                    json!(critical_sources(kind, node.data)?)
-                };
+                let sources = critical_sources(kind, node.data)?;
                 Ok(json!({"ref": reference, "animation": kind == Kind::Animation, "sources": sources}))
             })
             .collect::<Result<_, _>>()?;
@@ -619,19 +615,21 @@ pub(super) fn scheduled_files(
         .collect())
 }
 
-fn critical_sources(kind: Kind, data: &Value) -> Result<Vec<&Value>, &'static str> {
+fn critical_sources(
+    kind: Kind,
+    data: &Value,
+) -> Result<Vec<std::borrow::Cow<'_, Value>>, &'static str> {
     let kind = match kind {
         Kind::Button => "button",
         Kind::Toggle => "toggle button",
-        _ => return Ok(vec![data]),
+        Kind::Window => "window",
+        _ => return Ok(vec![std::borrow::Cow::Borrowed(data)]),
     };
     Ok(scene_geometry::image_state_sources(kind, data)
-        .map_err(|error| {
-            if kind == "button" {
-                "Invalid Scene button appearance"
-            } else {
-                error
-            }
+        .map_err(|error| match kind {
+            "button" => "Invalid Scene button appearance",
+            "window" => "Invalid Scene window appearance",
+            _ => error,
         })?
         .into_iter()
         .flat_map(|(_, parts)| parts)
