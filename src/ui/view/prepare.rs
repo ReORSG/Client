@@ -571,12 +571,11 @@ impl View {
             .filter(|reference| seen.insert(reference.as_str()));
         let bindings = references
             .map(|reference| {
-                let key = AssetRef::parse(reference).ok_or("Invalid Scene critical reference")?;
-                let kind = key.parts().0;
-                let node = layout
+                let (key, node) = layout
                     .nodes
-                    .get(&key)
+                    .get_key_value(reference.as_str())
                     .ok_or("Invalid Scene critical reference")?;
+                let kind = key.parts().0;
                 let sources = critical_sources(kind, node.data)?;
                 Ok(json!({"ref": reference, "animation": kind == Kind::Animation, "sources": sources}))
             })
