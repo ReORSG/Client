@@ -478,7 +478,7 @@ export class SceneRuntime {
       const routes = this.gameAssets.questRoutes();
       if (!routes.ok) return routes;
       if (Object.hasOwn(routes.value, name)) {
-        return {...fail("出撃パーティ選択画面の接続が未準備です。"), code:"QUEST_SORTIE_SCENE_UNAVAILABLE"};
+        return {...fail("助っ人選択画面と出撃パーティ選択画面の接続が未準備です。"), code:"QUEST_SORTIE_SCENE_UNAVAILABLE"};
       }
     }
     const directDraw = scene.scene === "gacha" && this.#gachaButtons.has(name) &&

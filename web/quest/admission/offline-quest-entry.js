@@ -226,7 +226,7 @@ async function prepareSortie(runtime, {routeKey, openSelection, recoverStoryComp
         ...(recoverStoryCompleted ? {storyCompleted:true} : {storyLaunch:recoveryLaunch})} : {})});
     if (!opened.ok) return opened;
     const selectionScene = runtime.active;
-    if (!valid() || !selectionScene || selectionScene === origin) return invalidSortie();
+    if (!valid() || selectionScene?.scene !== "select_party" || selectionScene === origin) return invalidSortie();
     const session = sortieSession({runtime, valid, checkRoute, selectionScene, ids, selectedPartyId, storage, startQuest,
       questId, catalog, generation:saveGeneration, revisions, current, returnSortieHome, openQuestStartupRecovery, onClosed,
       interruptedStory:recoverStoryCompleted ? null : recoveredStory, completedStory:recoverStoryCompleted ? recoveredStory : null});

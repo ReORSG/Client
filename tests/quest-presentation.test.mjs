@@ -1757,7 +1757,7 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   });
   const open = async context => {
     assert.deepEqual(context,{questId:9,selectedPartyId:4,parties:sortieParties});
-    runtime.active = {scene:"fixture_sortie"};
+    runtime.active = {scene:"select_party"};
     events.push("selection opened");
     return {ok:true};
   };
