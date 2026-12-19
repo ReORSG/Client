@@ -146,14 +146,12 @@ impl Scene {
     pub(crate) fn from_json_value(value: Value, expected_name: &str) -> Result<Self, String> {
         let mut scene = Self::decode_value(value, Some(expected_name))?;
         let layout = scene.validated_layout()?;
+        Self::validate_attached_text(&layout)?;
         if scene.scene == "title" {
             scene.remove_title_gameplay_buttons(layout.layers);
-            let layout = scene
+            scene
                 .layout()
                 .map_err(|error| format!("Invalid Scene layout: {error:?}"))?;
-            Self::validate_attached_text(&layout)?;
-        } else {
-            Self::validate_attached_text(&layout)?;
         }
         Ok(scene)
     }
@@ -186,9 +184,25 @@ impl Scene {
     }
 
     fn validate_attached_text(layout: &SceneLayout<'_, Value>) -> Result<(), String> {
-        attached_text(layout)
-            .map(|_| ())
-            .map_err(|error| format!("Invalid Scene attached text: {error:?}"))
+        let labels = attached_text(layout)
+            .map_err(|error| format!("Invalid Scene attached text: {error:?}"))?;
+        for (owner, labels) in labels {
+            for (index, label) in labels.iter().enumerate() {
+                // The pinned shared validator checks ASCII controls; the formal wire
+                // contract prohibits all Unicode control characters except LF.
+                if label
+                    .text()
+                    .chars()
+                    .any(|character| character.is_control() && character != '\n')
+                {
+                    return Err(format!(
+                        "Invalid Scene attached text: {}[{index}]: Text",
+                        owner.as_str()
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
     pub fn entries(&self) -> BTreeMap<String, &Value> {
         let mut entries = BTreeMap::new();
