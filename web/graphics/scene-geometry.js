@@ -37,6 +37,7 @@ export const contains = (rect, x, y) => geometry("contains", [rect, x, y]);
 export const imageGeometry = (image, data) => geometry("imageGeometry", [{width:image.width,height:image.height}, data]);
 export const backgroundGeometry = image => geometry("backgroundGeometry", [{width:image.width,height:image.height}]);
 export const windowGeometry = (image, data) => geometry("windowGeometry", [{width:image.width,height:image.height}, data]);
+export const windowLayers = (images, data) => geometry("windowLayers", [images.map(({width,height}) => ({width,height})), data]);
 export const buttonGeometry = (parts, button, key) => geometry("sceneButtonGeometry", [parts, button, key]);
 export function portraitRect(image, side) {
   return JSON.parse(rustCore().scene_geometry("portraitRect", JSON.stringify([image.width, image.height, side])));

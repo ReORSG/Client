@@ -1,4 +1,4 @@
-import {backgroundGeometry, buttonGeometry, imageGeometry, windowGeometry} from "../graphics/scene-geometry.js";
+import {backgroundGeometry, buttonGeometry, imageGeometry, windowGeometry, windowLayers} from "../graphics/scene-geometry.js";
 import {imageStateSources} from "./scene-image-source.js";
 import {SceneImagePool} from "./assets/image-pool.js";
 
@@ -97,7 +97,7 @@ function spriteState(model, key, parts, surfaces) {
   const [source] = parts;
   const [image] = surfaces;
   if (parts.length > 1) {
-    const {width,height,layers} = buttonGeometry(surfaces.map(surface => ({
+    const {width,height,layers} = model.kind === "window" ? windowLayers(surfaces, model.data) : buttonGeometry(surfaces.map(surface => ({
       width:surface.width, height:surface.height,
     })), model.data, key);
     return {geometry:{width,height}, surfaces, layers:layers.map(([index, patch]) => ({

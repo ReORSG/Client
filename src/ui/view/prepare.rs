@@ -577,7 +577,11 @@ impl View {
                     .nodes
                     .get(&key)
                     .ok_or("Invalid Scene critical reference")?;
-                let sources = critical_sources(kind, node.data)?;
+                let sources = if kind == Kind::Window {
+                    json!(scene_logic::document::window_render_sources(node.data).map_err(|_| "Invalid Scene window appearance")?)
+                } else {
+                    json!(critical_sources(kind, node.data)?)
+                };
                 Ok(json!({"ref": reference, "animation": kind == Kind::Animation, "sources": sources}))
             })
             .collect::<Result<_, _>>()?;

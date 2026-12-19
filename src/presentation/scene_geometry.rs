@@ -49,12 +49,17 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
         "imageGeometry" => image(a, &args[1]),
         "buttonGeometry" => super::button_geometry::compose(a, &args[1], &args[2]),
         "sceneButtonGeometry" => super::button_geometry::compose_authored(a, &args[1], &args[2]),
+        "imageStateSources" if a == "window" => Ok(json!([(
+            "normal",
+            scene_logic::document::window_render_sources(&args[1]).map_err(|_| INVALID_SLICE)?
+        )])),
         "imageStateSources" => Ok(json!(image_state_sources(
             a.as_str().ok_or("Invalid Scene image kind")?,
             &args[1],
         )?)),
         "backgroundGeometry" => background(a),
         "windowGeometry" => window(a, &args[1]),
+        "windowLayers" => window_layers(a, &args[1]),
         "portraitRect" => super::geometry::portrait_rect(a, &args[1], &args[2]),
         _ => Err("unknown scene geometry operation"),
     }
@@ -286,4 +291,32 @@ fn window(image: &Value, data: &Value) -> Outcome {
         })
         .collect();
     Ok(json!({"width":width,"height":height,"patches":patches}))
+}
+
+fn window_layers(images: &Value, data: &Value) -> Outcome {
+    let binding = window_binding(data)?;
+    let textures = images
+        .as_array()
+        .ok_or(INVALID_SLICE)?
+        .iter()
+        .map(|image| {
+            TextureSize::new(
+                pixel_dimension(&image["width"])?,
+                pixel_dimension(&image["height"])?,
+            )
+            .ok_or(INVALID_SLICE)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let [width, height] = binding
+        .window
+        .output_size(WINDOW_LIMITS)
+        .map_err(|_| INVALID_SLICE)?;
+    let layers = binding.layers(&textures, WINDOW_LIMITS).map_err(|_| INVALID_SLICE)?.into_iter().map(|(index, patch)| {
+        let [x,y] = patch.origin;
+        let [width,height] = patch.size;
+        let [u0,v0,u1,v1] = patch.uv.edges();
+        let [repeat_x,repeat_y] = patch.repetitions;
+        json!([index,{"x":x,"y":y,"width":width,"height":height,"u0":u0,"v0":v0,"u1":u1,"v1":v1,"repeatX":repeat_x,"repeatY":repeat_y,"tiled":binding.window.fill == Fill::Repeat}])
+    }).collect::<Vec<_>>();
+    Ok(json!({"width":width,"height":height,"layers":layers}))
 }
