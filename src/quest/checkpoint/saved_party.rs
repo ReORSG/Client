@@ -9,6 +9,8 @@ struct SavedParty {
     quest_id: u32,
     party_snapshot: Snapshot,
     party_revision: u64,
+    #[serde(default, deserialize_with = "super::present_helper")]
+    quest_helper: Option<super::QuestHelper>,
     ally_states: Vec<Ally>,
 }
 
@@ -40,14 +42,20 @@ pub fn validate_saved_party(snapshot: &Value, sources: &Sources) -> Result<(), S
     if !(1..=MAX_REVISION).contains(&saved.party_revision) {
         return Err("Invalid saved Quest party revision".into());
     }
-    saved.party_snapshot.validate(sources)?;
+    if let Some(helper) = &saved.quest_helper {
+        helper.validate_members(&saved.party_snapshot)?;
+    }
+    saved.party_snapshot.validate_with_helper(
+        sources,
+        saved.quest_helper.as_ref().map(|helper| helper.position_no),
+    )?;
     saved
         .party_snapshot
         .validate_quest_attribute(saved.quest_id, sources)?;
     let allies: BTreeMap<_, _> = saved
         .ally_states
         .iter()
-        .map(|ally| (ally.character_id, ally))
+        .map(|ally| ((ally.character_id, ally.formation_slot_id), ally))
         .collect();
     if allies.len() != saved.ally_states.len() || allies.len() != saved.party_snapshot.members.len()
     {
@@ -55,8 +63,7 @@ pub fn validate_saved_party(snapshot: &Value, sources: &Sources) -> Result<(), S
     }
     for member in &saved.party_snapshot.members {
         let ally = allies
-            .get(&member.character_id)
-            .filter(|ally| ally.formation_slot_id == member.position_no)
+            .get(&(member.character_id, member.position_no))
             .ok_or("Saved Quest party position does not match ally state")?;
         let expected = member.ability_ids.into_iter();
         let actual = ally

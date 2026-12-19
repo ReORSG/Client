@@ -213,6 +213,62 @@ pub(crate) fn restore_wave_from_snapshot(
 }
 
 pub(super) const SCHEMA_VERSION: u32 = 5;
+pub(super) const HELPER_FIXED_STATS_UNAVAILABLE: &str =
+    "助っ人の固定能力値を復元できないため、保存済みデータを保持しました。";
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum QuestHelperSource {
+    Friend,
+    Guest,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuestHelper {
+    pub source: QuestHelperSource,
+    pub source_id: String,
+    pub character_id: u32,
+    pub position_no: u8,
+}
+
+impl QuestHelper {
+    fn matches(&self, character_id: u32, position_no: u8) -> bool {
+        self.character_id == character_id && self.position_no == position_no
+    }
+
+    fn validate_members(&self, party: &crate::quest::party::Snapshot) -> Result<(), &'static str> {
+        if self.source_id.is_empty()
+            || self.character_id == 0
+            || !(2..=game_logic::formation::MAX_PARTY_SIZE).contains(&party.members.len())
+            || !(1..=crate::quest::runtime::placement::BOARD_SIZE).contains(&self.position_no)
+            || party
+                .members
+                .iter()
+                .filter(|member| self.matches(member.character_id, member.position_no))
+                .count()
+                != 1
+        {
+            return Err("Invalid fixed Quest helper record");
+        }
+        if matches!(self.source, QuestHelperSource::Guest)
+            && party.members.iter().any(|member| {
+                self.matches(member.character_id, member.position_no)
+                    && (member.ability_ids.iter().any(|&id| id != 0)
+                        || member.follower_character_ids.iter().any(|&id| id != 0))
+            })
+        {
+            return Err("Guest Quest helper must have empty equipment and follower slots");
+        }
+        Ok(())
+    }
+}
+
+fn present_helper<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<QuestHelper>, D::Error> {
+    QuestHelper::deserialize(deserializer).map(Some)
+}
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -231,6 +287,12 @@ pub struct Checkpoint<State, WavePlan> {
     pub last_ally_attacker_character_id: u32,
     pub current_turn: u64,
     pub party_snapshot: crate::quest::party::Snapshot,
+    #[serde(
+        default,
+        deserialize_with = "present_helper",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub quest_helper: Option<QuestHelper>,
     pub party_revision: u64,
     pub ally_states: Vec<Combatant<State>>,
     pub enemy_states: Vec<Combatant<State>>,
@@ -393,7 +455,12 @@ pub struct EvaluatedEnemy {
 
 impl<State, WavePlan> Checkpoint<State, WavePlan> {
     pub fn validate_envelope(&self) -> Result<(), String> {
-        self.party_snapshot.validate_structure()?;
+        self.party_snapshot.validate_structure_with_helper(
+            self.quest_helper.as_ref().map(|helper| helper.position_no),
+        )?;
+        if let Some(helper) = &self.quest_helper {
+            helper.validate_members(&self.party_snapshot)?;
+        }
         if !(1..=crate::quest::party::MAX_REVISION).contains(&self.party_revision)
             || self.party_snapshot.members.len() != self.ally_states.len()
             || self.party_snapshot.members.iter().any(|member| {
@@ -447,12 +514,13 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
         }
         let id = self.last_ally_attacker_character_id;
         if id != 0 && {
-            self.party_snapshot
+            let count = self
+                .party_snapshot
                 .members
                 .iter()
                 .filter(|member| member.character_id == id)
-                .count()
-                != 1
+                .count();
+            count != 1
         } {
             return Err("invalid last ally attacker".into());
         }
@@ -491,14 +559,20 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
         ability_ids: impl Fn(&State) -> Vec<u32>,
     ) -> Result<(), String> {
         self.validate_envelope()?;
-        self.party_snapshot.validate(sources)?;
+        self.party_snapshot.validate_with_helper(
+            sources,
+            self.quest_helper.as_ref().map(|helper| helper.position_no),
+        )?;
         self.party_snapshot
             .validate_quest_attribute(self.quest_id, sources)?;
         for member in &self.party_snapshot.members {
             let actor = self
                 .ally_states
                 .iter()
-                .find(|actor| actor.character_id == member.character_id)
+                .find(|actor| {
+                    actor.character_id == member.character_id
+                        && actor.formation_slot_id == member.position_no
+                })
                 .ok_or("missing party combatant")?;
             let expected = member.ability_ids.iter().copied().filter(|id| *id != 0);
             if !ability_ids(&actor.state).into_iter().eq(expected) {

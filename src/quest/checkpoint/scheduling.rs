@@ -41,7 +41,8 @@ fn validate_wave_start(snapshot: &serde_json::Value) -> Result<WaveControls, &'s
         "drop_evaluated_enemies",
     ];
     if snapshot.as_object().is_none_or(|root| {
-        root.len() != KEYS.len() || KEYS.iter().any(|key| !root.contains_key(*key))
+        root.len() != KEYS.len() + usize::from(root.contains_key("quest_helper"))
+            || KEYS.iter().any(|key| !root.contains_key(*key))
     }) || snapshot["schema_version"].as_u64() != Some(u64::from(SCHEMA_VERSION))
     {
         return Err(invalid);
@@ -60,10 +61,33 @@ fn validate_wave_start(snapshot: &serde_json::Value) -> Result<WaveControls, &'s
     {
         return Err(invalid);
     }
-    crate::quest::party::Snapshot::deserialize(&snapshot["party_snapshot"])
-        .map_err(|_| invalid)?
-        .validate_structure()
+    let party = crate::quest::party::Snapshot::deserialize(&snapshot["party_snapshot"])
         .map_err(|_| invalid)?;
+    if let Some(record) = snapshot.get("quest_helper") {
+        let helper = super::QuestHelper::deserialize(record).map_err(|_| invalid)?;
+        helper.validate_members(&party).map_err(|_| invalid)?;
+        party
+            .validate_structure_with_helper(Some(helper.position_no))
+            .map_err(|_| invalid)?;
+        let allies = snapshot["ally_states"].as_array().ok_or(invalid)?;
+        if allies.len() != party.members.len()
+            || party.members.iter().any(|member| {
+                allies
+                    .iter()
+                    .filter(|actor| {
+                        actor["character_id"].as_u64() == Some(u64::from(member.character_id))
+                            && actor["formation_slot_id"].as_u64()
+                                == Some(u64::from(member.position_no))
+                    })
+                    .count()
+                    != 1
+            })
+        {
+            return Err(invalid);
+        }
+    } else {
+        party.validate_structure().map_err(|_| invalid)?;
+    }
     U64Decimal::deserialize(&snapshot["quest_initial_seed"]).map_err(|_| invalid)?;
     for key in [
         "formation_fingerprint_sha256",
@@ -155,14 +179,13 @@ pub(super) fn validated_wave_schedule(
             &snapshot["party_snapshot"]["members"],
             &snapshot["ally_states"],
         ] {
-            if roster
+            let count = roster
                 .as_array()
                 .ok_or(error)?
                 .iter()
                 .filter(|actor| actor["character_id"].as_u64() == Some(id))
-                .count()
-                != 1
-            {
+                .count();
+            if count != 1 {
                 return Err(error);
             }
         }

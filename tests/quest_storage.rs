@@ -809,6 +809,52 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         "wave_plans":[], "drop_results":[], "drop_slot_count":0, "drop_evaluated_enemies":[]});
     let current = json!([snapshot.to_string()]);
     assert!(apply(state.clone(), "canSave", &current).is_ok());
+    let mut helper_snapshot = snapshot.clone();
+    helper_snapshot["party_snapshot"]["members"].as_array_mut().unwrap().push(
+        json!({"character_id":1002,"position_no":2,"ability_ids":[0,0],"follower_character_ids":[0,0]}));
+    helper_snapshot["ally_states"][0]["formation_slot_id"] = json!(1);
+    let mut helper_actor = helper_snapshot["ally_states"][0].clone();
+    helper_actor["character_id"] = json!(1002);
+    helper_actor["formation_slot_id"] = json!(2);
+    helper_snapshot["ally_states"]
+        .as_array_mut()
+        .unwrap()
+        .push(helper_actor);
+    helper_snapshot["quest_helper"] =
+        json!({"source":"guest","source_id":"candidate-1","character_id":1002,"position_no":2});
+    assert!(reorsg_client::quest::checkpoint::validate_scheduling(&helper_snapshot).is_ok());
+    assert!(
+        apply(
+            state.clone(),
+            "canSave",
+            &json!([helper_snapshot.to_string()])
+        )
+        .is_err()
+    );
+    for (field, invalid) in [
+        ("source", json!("unknown")),
+        ("source_id", json!("")),
+        ("position_no", json!(3)),
+        ("character_id", json!(0)),
+    ] {
+        let mut invalid_snapshot = helper_snapshot.clone();
+        invalid_snapshot["quest_helper"][field] = invalid;
+        assert!(reorsg_client::quest::checkpoint::validate_scheduling(&invalid_snapshot).is_err());
+    }
+    helper_snapshot["party_snapshot"]["members"][1]["character_id"] = json!(1001);
+    helper_snapshot["ally_states"][1]["character_id"] = json!(1001);
+    helper_snapshot["quest_helper"]["character_id"] = json!(1001);
+    assert!(reorsg_client::quest::checkpoint::validate_scheduling(&helper_snapshot).is_err());
+    helper_snapshot["last_ally_attacker_character_id"] = json!(0);
+    assert!(reorsg_client::quest::checkpoint::validate_scheduling(&helper_snapshot).is_ok());
+    let mut guest_equipped = helper_snapshot.clone();
+    guest_equipped["party_snapshot"]["members"][1]["ability_ids"][0] = json!(1);
+    assert!(reorsg_client::quest::checkpoint::validate_scheduling(&guest_equipped).is_err());
+    let mut no_helper = helper_snapshot.clone();
+    no_helper.as_object_mut().unwrap().remove("quest_helper");
+    assert!(reorsg_client::quest::checkpoint::validate_scheduling(&no_helper).is_err());
+    helper_snapshot["quest_helper"] = Value::Null;
+    assert!(reorsg_client::quest::checkpoint::validate_scheduling(&helper_snapshot).is_err());
     let mut previous_wave = snapshot.clone();
     previous_wave["resume_wave_index"] = json!(2);
     let mut next_wave = previous_wave.clone();

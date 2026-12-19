@@ -17,7 +17,11 @@ pub(super) fn validate_current_checkpoint(
     if version != Some(u64::from(checkpoint::SCHEMA_VERSION)) {
         return Err(UNSUPPORTED_CHECKPOINT_SCHEMA);
     }
-    checkpoint::validate_scheduling(snapshot)
+    checkpoint::validate_scheduling(snapshot)?;
+    if snapshot.get("quest_helper").is_some() {
+        return Err(checkpoint::HELPER_FIXED_STATS_UNAVAILABLE);
+    }
+    Ok(())
 }
 
 fn validate_playable_checkpoint(
@@ -116,6 +120,9 @@ fn check_checkpoint_successor(
         if previous.get(key).is_none() || previous[key] != next[key] {
             return Err("Quest開始時に固定した情報が保存済みデータと一致しません");
         }
+    }
+    if previous.get("quest_helper") != next.get("quest_helper") {
+        return Err("Quest開始時に固定した助っ人が一致しません");
     }
     checkpoint::validate_drop_carryover(&previous, next)
 }

@@ -416,10 +416,21 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     const prepared = await runtime.prepareOfflineAssistSortie(route, async () => {
       const opened = await (continueTransition ? continueTransition("quest/assist_select")
         : runtime.transition("quest/assist_select", distribution.value.version, selection.generation));
-      return opened.ok ? ok({candidates:selection.candidates}) : opened;
+      if (!opened.ok) return opened;
+      if (!isAssistCurrent(selection) || runtime.active?.scene !== "quest/assist_select")
+        return fail("助っ人選択画面が変更されました。");
+      const candidates = await gameAssets.randomQuestHelpers(signal);
+      if (!isAssistCurrent(selection) || runtime.active?.scene !== "quest/assist_select")
+        return fail("助っ人候補の準備中にゲームデータが変更されました。");
+      if (!candidates.ok) return candidates;
+      selection.candidates = candidates.value;
+      return ok({candidates:selection.candidates});
     }, questName);
     if (!prepared.ok) {
-      if (assistSelection === selection) assistSelection = null;
+      if (assistSelection === selection) {
+        assistSelection = null;
+        if (runtime.active?.scene === "quest/assist_select") assistStatus.textContent = prepared.error;
+      }
       return prepared;
     }
     selection.session = prepared.value;
@@ -498,7 +509,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   function renderAssistCandidates(selection) {
     assistCandidates.replaceChildren();
     assistHome.hidden = !selection.homeOffered;
-    assistStatus.textContent = "助っ人を1体選択してください。";
+    assistStatus.textContent = selection.candidates.length ? "助っ人を1体選択してください。" : "助っ人候補を確認しています。";
     for (const [index, candidate] of selection.candidates.entries()) {
       const button = assistPanel.ownerDocument.createElement("button");
       button.type = "button";
@@ -548,11 +559,6 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
       const routes = gameAssets.questRoutes();
       if (!routes.ok) return routes;
       if (routes.value[selection.route] !== selection.questId) return fail("クエストを選び直してください。");
-      const candidates = await gameAssets.randomQuestHelpers(signal);
-      signal?.throwIfAborted();
-      if (!isAssistCurrent(selection)) return fail("助っ人候補の準備中にゲームデータが変更されました。");
-      if (!candidates.ok) return candidates;
-      selection.candidates = candidates.value;
       return ready;
     }
     if (name === "unit_detail") {

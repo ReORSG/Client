@@ -21,7 +21,15 @@ pub fn equipped_rewards(
     party: &Snapshot,
     sources: &Sources,
 ) -> Result<(Vec<u8>, Vec<RewardMember>), String> {
-    party.validate(sources)?;
+    equipped_rewards_with_helper(party, sources, None)
+}
+
+pub(super) fn equipped_rewards_with_helper(
+    party: &Snapshot,
+    sources: &Sources,
+    helper_position: Option<u8>,
+) -> Result<(Vec<u8>, Vec<RewardMember>), String> {
+    party.validate_with_helper(sources, helper_position)?;
     let mut gold = Vec::new();
     let mut members = Vec::new();
     for member in &party.members {
@@ -37,10 +45,12 @@ pub fn equipped_rewards(
                 _ => {}
             }
         }
-        members.push(RewardMember {
-            character_id: member.character_id,
-            episode_effect_level,
-        });
+        if Some(member.position_no) != helper_position {
+            members.push(RewardMember {
+                character_id: member.character_id,
+                episode_effect_level,
+            });
+        }
     }
     Ok((gold, members))
 }

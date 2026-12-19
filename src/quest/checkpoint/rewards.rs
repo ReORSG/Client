@@ -61,7 +61,16 @@ impl RestoredWave {
             item_id: line.item_id,
             count: line.count,
         });
-        let (gold_levels, members) = reward_capacity::equipped_rewards(&party, sources)?;
+        let helper_position = if let Some(record) = self.checkpoint_basis.get("quest_helper") {
+            let helper =
+                super::QuestHelper::deserialize(record).map_err(|error| error.to_string())?;
+            helper.validate_members(&party)?;
+            Some(helper.position_no)
+        } else {
+            None
+        };
+        let (gold_levels, members) =
+            reward_capacity::equipped_rewards_with_helper(&party, sources, helper_position)?;
         let rewards =
             reward_totals::finalize_lines(enemy_gold, fixed, drops, &gold_levels, &members)?;
         Ok(json!({"quest_id":self.quest_id, "quest_run_id":run_id, "rewards":rewards}))

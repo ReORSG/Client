@@ -344,11 +344,14 @@ impl Catalog {
         }
         let mut random = Random::new(seed);
         let helpers = (0..QUEST_HELPER_CANDIDATE_COUNT)
-            .map(|_| {
+            .map(|index| {
                 let character_id = candidates[random.next_bounded(count) as usize];
                 let name = character_source::collection_name(character_id, names)
                     .ok_or("助っ人候補のキャラクター名を確認できません。")?;
-                Ok(json!({"player_name":name,"character_id":character_id,"skill_allowed":false}))
+                Ok(
+                    json!({"player_name":name,"character_id":character_id,"skill_allowed":false,
+                    "source_id":format!("{seed}:{index}")}),
+                )
             })
             .collect::<Result<Vec<_>, &str>>()?;
         Ok(json!(helpers))

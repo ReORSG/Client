@@ -318,8 +318,23 @@ impl Snapshot {
         validate_member_structure(&self.members)
     }
 
+    pub(super) fn validate_structure_with_helper(
+        &self,
+        helper_position: Option<u8>,
+    ) -> Result<(), String> {
+        validate_member_structure_with_helper(&self.members, helper_position)
+    }
+
     pub fn validate(&self, sources: &crate::assets::game_assets::Sources) -> Result<(), String> {
         validate_members(self.formation_id, &self.members, sources)
+    }
+
+    pub(super) fn validate_with_helper(
+        &self,
+        sources: &crate::assets::game_assets::Sources,
+        helper_position: Option<u8>,
+    ) -> Result<(), String> {
+        validate_members_with_helper(self.formation_id, &self.members, sources, helper_position)
     }
 }
 
@@ -355,6 +370,13 @@ pub(crate) fn validate_quest_character_attributes(
 }
 
 pub(super) fn validate_member_structure(members: &[Member]) -> Result<(), String> {
+    validate_member_structure_with_helper(members, None)
+}
+
+fn validate_member_structure_with_helper(
+    members: &[Member],
+    helper_position: Option<u8>,
+) -> Result<(), String> {
     if !(1..=game_logic::formation::MAX_PARTY_SIZE).contains(&members.len()) {
         return Err("invalid Quest party member count".into());
     }
@@ -368,9 +390,11 @@ pub(super) fn validate_member_structure(members: &[Member]) -> Result<(), String
         {
             return Err("invalid Quest party member or equipment".into());
         }
-        if !characters.insert(crate::assets::character_source::base_character_id(
-            member.character_id,
-        )) {
+        if Some(member.position_no) != helper_position
+            && !characters.insert(crate::assets::character_source::base_character_id(
+                member.character_id,
+            ))
+        {
             return Err("同じキャラクターは、別バージョンを含めて1体だけ配置できます。".into());
         }
         let base = crate::assets::character_source::base_character_id;
@@ -393,7 +417,16 @@ fn validate_members(
     members: &[Member],
     sources: &crate::assets::game_assets::Sources,
 ) -> Result<(), String> {
-    validate_member_structure(members)?;
+    validate_members_with_helper(formation_id, members, sources, None)
+}
+
+fn validate_members_with_helper(
+    formation_id: u32,
+    members: &[Member],
+    sources: &crate::assets::game_assets::Sources,
+    helper_position: Option<u8>,
+) -> Result<(), String> {
+    validate_member_structure_with_helper(members, helper_position)?;
     let formation = sources
         .formations
         .get(&formation_id)

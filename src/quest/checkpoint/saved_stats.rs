@@ -31,6 +31,9 @@ pub(super) fn validated_saved_stats(
     snapshot: &Value,
     sources: &Sources,
 ) -> Result<SavedStats, String> {
+    if snapshot.get("quest_helper").is_some() {
+        return Err(super::HELPER_FIXED_STATS_UNAVAILABLE.into());
+    }
     let mut stats = SavedStats::deserialize(snapshot).map_err(|error| error.to_string())?;
     let party = crate::quest::party::Snapshot::deserialize(&snapshot["party_snapshot"])
         .map_err(|error| error.to_string())?;
