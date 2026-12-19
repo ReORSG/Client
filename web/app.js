@@ -168,6 +168,8 @@ async function initialize(networkOnly = false, titleRetry = false) {
 
 const operationSession = installLocalOperationSession(document.querySelector("#local-operation-session"), () => {
   startupDownload?.abort();
+  settingsPanel.discardAudioDraft();
+  if (assetSettings.open) assetSettings.close();
   stopActiveRuntime();
 });
 

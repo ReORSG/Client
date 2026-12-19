@@ -5,7 +5,7 @@ import {LocalDeletionUI} from "../data/local-deletion/local-deletion-ui.js";
 import {boundary} from "../shared/io.js";
 import {readAutoSaleLockRank, readOfflineOwnershipSettings, setAutoSaleLockRank, readLoadingSpriteSettings,
   setLoadingSpriteSelection} from "../economy/offline-economy.js";
-import {enableOfflineStoryUnlock} from "../data/storage/offline-store.js";
+import {enableOfflineStoryUnlock, hasBoundOperationSession, verifyLocalOperationSession} from "../data/storage/offline-store.js";
 
 const ownershipModeLabels = Object.freeze({standard:"スタンダードモード",
   ur_ssr_complete:"UR・SSRコンプリートモード", full_complete:"フルコンプリートモード"});
@@ -154,7 +154,15 @@ export function installSettingsPanel({assetSettings, openSettings, recovery, red
     void loadDictionarySettings();
   }
 
-  openSettings.addEventListener("click", showSettings);
+  openSettings.addEventListener("click", async () => {
+    const {runtime, starting} = readState();
+    if (starting || assetSettings.open || runtime?.loading || runtime?.active?.scene !== "title") return;
+    if (hasBoundOperationSession()) {
+      const admitted = await boundary(() => verifyLocalOperationSession(true));
+      if (!admitted.ok || readState().runtime !== runtime) return;
+    }
+    showSettings();
+  });
   document.querySelector("#recovery-open-settings").addEventListener("click", showSettings);
   document.querySelector("#settings-credits").addEventListener("click", () => {
     if (audioSettings?.busy) return;
