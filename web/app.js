@@ -391,6 +391,8 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   let unitDetail = null;
   const checkGameplay = view.checkEntry;
   let assistSelection = null;
+  let storyEpisodes = null;
+  const storyList = document.querySelector("#offline-story-list");
   const assistPanel = document.querySelector("#offline-quest-assist");
   const assistCandidates = assistPanel.querySelector("[data-assist-candidates]");
   const assistStatus = assistPanel.querySelector("[role=status]");
@@ -435,6 +437,13 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   view.checkEntry = async (name, signal) => {
     const ready = await checkGameplay(name, signal);
     if (!ready.ok) return ready;
+    if (name === "memorial/top") {
+      const episodes = await gameAssets.unlockedStoryEpisodes();
+      signal?.throwIfAborted();
+      if (!episodes.ok) return episodes;
+      storyEpisodes = episodes.value;
+      return ready;
+    }
     if (name === "quest/assist_select") {
       const selection = assistSelection;
       if (!selection || !isAssistCurrent(selection) || runtime.active?.scene !== "quest/quest_select")
@@ -696,6 +705,16 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     document.querySelector("#open-initial-ownership").hidden = !initialModePending || name !== "title";
     economyUI.setScene(name);
     homeView.setScene(name);
+    storyList.hidden = name !== "memorial/top" || storyEpisodes === null;
+    const episodes = storyList.querySelector("ol");
+    episodes.replaceChildren();
+    if (!storyList.hidden) {
+      for (const episode of storyEpisodes) {
+        const item = document.createElement("li");
+        item.textContent = `Quest ID ${episode.quest_id}・${episode.read ? "既読" : "未読"}`;
+        episodes.append(item);
+      }
+    } else storyEpisodes = null;
     assistPanel.hidden = name !== "quest/assist_select" || assistSelection === null;
     if (!assistPanel.hidden) renderAssistCandidates(assistSelection);
     else { assistSelection = null; assistCandidates.replaceChildren(); }

@@ -84,6 +84,17 @@ export class GameAssets {
   questRoutes() { return JSON.parse(this.#core.quest_routes()); }
   checkStoryQuestProgress(state, questId) { return checkStoryQuestProgress(this.#core, state, questId); }
   checkStoryViewingProgress(state, questId) { return checkStoryViewingProgress(this.#core, state, questId); }
+  async unlockedStoryEpisodes() {
+    const core = this.#core;
+    const marker = this.#published;
+    if (!marker) return fail("検証済みのQuestデータがありません。");
+    const read = await boundary(() => offlineTransaction((state, control) => {
+      deletionPolicy("guard", control, null);
+      return {answer:JSON.parse(core.unlocked_story_episodes(JSON.stringify(state ?? null)))};
+    }, false, {existingOnly:true}));
+    if (core !== this.#core || marker !== this.#published) return fail("Questデータが変更されました。");
+    return read.ok ? read.value : read;
+  }
   async questRouteProgress() {
     const core = this.#core;
     const marker = this.#published;

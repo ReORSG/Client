@@ -259,6 +259,29 @@ impl Catalog {
         Ok(unlocked)
     }
 
+    pub fn unlocked_story_episodes(&self, economy: &Value) -> Result<Value, String> {
+        let progress = crate::quest::progress::ProgressStatus::from_economy(economy)?;
+        let sources = self.verified_quest_sources()?;
+        let flags = crate::quest::storage::quest_clear_flags(economy)?;
+        let read = crate::quest::storage::story_read_flags(economy)?;
+        let failures = self.quest_file_failures();
+        let episodes: Vec<_> = sources
+            .quest_paths
+            .keys()
+            .copied()
+            .filter(|&id| crate::quest::categories::StoryPart::has_quest_id_format(id))
+            .filter(|&id| {
+                progress.ownership_mode.is_some()
+                    && ((progress.story_unlock_all && self.quest_ready(&json!(id))["ok"] == true)
+                        || story_quest_unlock(flags, id, |id| {
+                            quest_definition_verified(sources, &failures, id)
+                        }) == Some(true))
+            })
+            .map(|id| json!({"quest_id":id,"read":read.contains_key(&id.to_string())}))
+            .collect();
+        Ok(json!(episodes))
+    }
+
     pub fn revision_quest_status(&self) -> Value {
         self.revision_quests(false)
     }

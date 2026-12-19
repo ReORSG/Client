@@ -369,6 +369,7 @@ fn title_gameplay_button(button: &Value) -> bool {
                     | "unit_enhance"
                     | "quest/quest_edit_formation"
                     | "quest/assist_select"
+                    | "memorial/top"
                     | "select_party"
                     | "edit_quest_formation"
                     | "edit_arena_formation"

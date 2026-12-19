@@ -312,6 +312,12 @@ impl GameAssetsCore {
             .map(|unlocked| serde_json::json!(unlocked));
         crate::platform::response(result)
     }
+    pub fn unlocked_story_episodes(&self, economy: &str) -> String {
+        crate::platform::response(
+            crate::serialization::json::parse_value(economy)
+                .and_then(|state| self.0.unlocked_story_episodes(&state)),
+        )
+    }
     pub fn initial_quest_inputs(&self, quest_id: u32, manifest: &str) -> String {
         crate::platform::response(self.0.initial_quest_inputs(quest_id, manifest))
     }

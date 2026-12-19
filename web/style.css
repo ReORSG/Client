@@ -79,7 +79,7 @@ button, .recovery-action-link { font: inherit; color: inherit; background: #3048
   font-size: .9rem;
 }
 #asset-settings > label { display: block; margin-block: 8px; }
-#offline-quest-selection, #offline-quest-assist, #offline-quest-party {
+#offline-quest-selection, #offline-quest-assist, #offline-quest-party, #offline-story-list {
   padding: 16px;
   border: 1px solid #8099bd;
   border-radius: 6px;
