@@ -171,26 +171,26 @@ export class SceneRuntime {
     const inQuestLoading = questAuthorized && previous?.scene === "loading";
     if (this.#questAuthorization !== null) {
       const permitted = name === "loading" ? questAuthorized && stage?.signal && stage.beforeDrawDeadline
-        : name === "quest_battle" ? inQuestLoading && stage?.signal
-        : name === "quest_result" ? questAuthorized && ["quest_battle", "home"].includes(previous?.scene) && stage
+        : name === "quest/quest_battle" ? inQuestLoading && stage?.signal
+        : name === "quest/quest_result" ? questAuthorized && ["quest/quest_battle", "user/home"].includes(previous?.scene) && stage
         : true;
       if (!permitted) return {...fail("この画面を開くためのクエスト状態を確認できません。"),
         code:"QUEST_SCENE_ENTRY_REQUIRED"};
     }
     if (previous?.scene === "loading" && this.#questLoadingOrigin &&
-        !(inQuestLoading && [this.#questLoadingOrigin, "quest_battle"].includes(name)))
+        !(inQuestLoading && [this.#questLoadingOrigin, "quest/quest_battle"].includes(name)))
       return fail("クエストの準備中は画面を切り替えられません。");
     const permitted = this.#adapters.canTransition?.(name, authorization);
     if (permitted?.ok === false) return permitted;
     const returningToOrigin = questAuthorized && name === this.#questLoadingOrigin &&
-      (inQuestLoading || previous?.scene === "quest_battle");
-    const enteringBattle = inQuestLoading && name === "quest_battle";
+      (inQuestLoading || previous?.scene === "quest/quest_battle");
+    const enteringBattle = inQuestLoading && name === "quest/quest_battle";
     const questContinuation = returningToOrigin ? "return" : enteringBattle;
     const started = this.#call("beginTransition", name, version, generation, questContinuation);
     if (!started.ok) return started;
     const ticket = started.value;
     this.#adapters.setLoading(true, previous?.scene !== "loading");
-    const result = (name !== "quest_result" && (questAuthorized || stage)) || this.#trial
+    const result = (name !== "quest/quest_result" && (questAuthorized || stage)) || this.#trial
       ? await this.#prepareResult(ticket, stage, stage?.signal)
       : await this.#prepareWithDeadline(ticket, acceptedAt, stage);
     const finished = this.#call("finishTransition", ticket, result.ok);
@@ -281,7 +281,7 @@ export class SceneRuntime {
     const path = this.#scenePaths.get(name);
     if (!result.ok) return {...result, code:"SCENE_DATA_INVALID", path};
     const scene = result.value;
-    if (!layerOnly && name === "quest_select" && this.gameAssets) {
+    if (!layerOnly && name === "quest/quest_select" && this.gameAssets) {
       const questRoutes = this.gameAssets.questRoutes();
       if (!questRoutes.ok) return questRoutes;
       const checked = this.#call("questRouteIssue", scene, questRoutes.value);
@@ -445,7 +445,7 @@ export class SceneRuntime {
     const scene = this.#active;
     if (!this.#activationCurrent(scene, context)) return fail("Scene入力を受け付けられません");
     if (reference === "start_game")
-      return scene.scene === "title" ? this.transition("home", context.version, context.generation) : fail("タイトル画面ではありません。");
+      return scene.scene === "title" ? this.transition("user/home", context.version, context.generation) : fail("タイトル画面ではありません。");
     if (scene.scene === "loading") return fail("クエストの準備中です。");
     const control = this.#call("activationControl", reference);
     if (!control.ok) return control;
@@ -474,7 +474,7 @@ export class SceneRuntime {
       ? this.#adapters.buttonData(reference)
       : scene.assets.ui.button[name];
     if (!button) return fail("unknown Scene button");
-    if (scene.scene === "quest_select" && this.prepareOfflineQuestSortie) {
+    if (scene.scene === "quest/quest_select" && this.prepareOfflineQuestSortie) {
       const routes = this.gameAssets.questRoutes();
       if (!routes.ok) return routes;
       if (Object.hasOwn(routes.value, name)) {

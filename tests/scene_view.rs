@@ -3,11 +3,11 @@ use serde_json::{Value, json};
 
 fn scene() -> Value {
     let toggle = |default| json!({"px":0,"py":0,"sx":1,"sy":1,"rotate":0,"default":default,"group":"choice"});
-    json!({"version":2,"scene":"home","assets":{"ui":{"image":{},"button":{},"window":{},"toggle button":{"a":toggle("on"),"b":toggle("off")}},"animation":{},"background":{},"bgm":{},"se":{}},"asset_order":["ui.toggle button.a","ui.toggle button.b"],"critical":[],"prefetch":[],"scroll_groups":{"list":{"px":0,"py":0,"width":100,"height":80,"scroll_x":true,"scroll_y":false,"members":[]}}})
+    json!({"version":2,"scene":"user/home","assets":{"ui":{"image":{},"button":{},"window":{},"toggle button":{"a":toggle("on"),"b":toggle("off")}},"animation":{},"background":{},"bgm":{},"se":{}},"asset_order":["ui.toggle button.a","ui.toggle button.b"],"critical":[],"prefetch":[],"scroll_groups":{"list":{"px":0,"py":0,"width":100,"height":80,"scroll_x":true,"scroll_y":false,"members":[]}}})
 }
 #[test]
 fn scene_view_rejects_invalid_envelopes_at_each_entry_point() {
-    for (field, invalid) in [("version", json!(1)), ("scene", json!("invalid/name"))] {
+    for (field, invalid) in [("version", json!(1)), ("scene", json!("../invalid"))] {
         let mut definition = scene();
         definition[field] = invalid;
         assert_eq!(
@@ -229,7 +229,8 @@ fn scene_load_plan_keeps_prefetch_separate_from_first_display_requirements() {
     );
     assert_eq!(bindings[1]["ref"], a);
     assert_eq!(bindings[1]["sources"], json!([art, art]));
-    let typed = reorsg_client::ui::scene::Scene::parse(&definition.to_string(), "home").unwrap();
+    let typed =
+        reorsg_client::ui::scene::Scene::parse(&definition.to_string(), "user/home").unwrap();
     assert_eq!(View::scene_critical_bindings(&typed).unwrap(), bindings);
     let input = json!({"critical":[a, a], "prefetch":[b, se]});
 
@@ -328,7 +329,7 @@ fn attached_effects_inherit_scene_and_toggle_binding_priorities() {
         definition["assets"]["se"][name] = json!({"file":format!("./assets/{name}.hca")});
     }
     let mut background = definition.clone();
-    background["assets"]["background"]["main"] = json!({"file":"./assets/background.png", "button":{"se":"tap","transition":{"mode":"normal","scene":"home"}}});
+    background["assets"]["background"]["main"] = json!({"file":"./assets/background.png", "button":{"se":"tap","transition":{"mode":"normal","scene":"user/home"}}});
     background["critical"] = json!(["background.main"]);
     let mut background_view = View::default();
     background_view

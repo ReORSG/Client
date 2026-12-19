@@ -3438,7 +3438,7 @@ fn unresolved_skill_blocks_only_its_quest() {
     );
     assert_eq!(sorted[0]["display_value"], "未装備 / 未装備");
     let candidates = grid(json!({"sort":"acquisition"}));
-    assert_eq!(candidates["scene"], "quest_edit_formation");
+    assert_eq!(candidates["scene"], "quest/quest_edit_formation");
     assert_eq!(candidates["frame"], "ui.window.unit_single");
     let remove = json!({"reference":"ui.button.select_remove_unit_single","row":0,"column":0});
     assert_eq!(candidates["remove"], remove);

@@ -44,10 +44,10 @@ test("Scene validation checks button and toggle images before loading", () => {
   const idle = {file:"./assets/idle.png", uv:{u0:0,v0:0,u1:1,v1:1}};
   const pressed = {...idle, file:"./assets/pressed.png"};
   const button = {px:0, py:0, sx:1, sy:1, rotate:0, state:{idle, "on push":pressed}};
-  const document = {version:2, scene:"home", asset_order:["ui.button.start"], critical:[], prefetch:[],
+  const document = {version:2, scene:"user/home", asset_order:["ui.button.start"], critical:[], prefetch:[],
     assets:{bgm:{}, se:{}, background:{}, animation:{},
       ui:{image:{}, window:{}, "toggle button":{}, button:{start:button}}}};
-  const validate = () => JSON.parse(core.validate_scene(JSON.stringify(document), "home"));
+  const validate = () => JSON.parse(core.validate_scene(JSON.stringify(document), "user/home"));
   assert.equal(validate().ok,true);
   button.state.extra = idle;
   assert.match(validate().error,/ui\.button\.start: expected idle and on push states/);
@@ -67,7 +67,7 @@ test("Scene validation checks button and toggle images before loading", () => {
 test("Scene preparation rejects malformed and unknown attached effects", () => {
   const view = new core.SceneViewCore();
   const image = {px:0,py:0,sx:1,sy:1,rotate:0,file:"./assets/panel.png"};
-  const scene = {version:2,scene:"home",asset_order:["ui.image.panel"],critical:[],prefetch:[],
+  const scene = {version:2,scene:"user/home",asset_order:["ui.image.panel"],critical:[],prefetch:[],
     assets:{bgm:{},se:{tap:{file:"./assets/tap.hca"}},background:{},animation:{},
       ui:{image:{panel:image},button:{},"toggle button":{},window:{}}}};
   try {
@@ -104,7 +104,7 @@ test("critical attached effects block Scene entry and toggle commit until prepar
   const art = {file:"./assets/button.png",uv:{u0:0,v0:0,u1:1,v1:1}};
   const placement = {px:0,py:0,sx:1,sy:1,rotate:0};
   const button = se => ({...placement,se,state:{idle:art,"on push":art}});
-  const scene = {version:2,scene:"home",assets:{bgm:{},background:{},animation:{},
+  const scene = {version:2,scene:"user/home",assets:{bgm:{},background:{},animation:{},
     se:{tap:{file:"./assets/tap.hca"},hidden:{file:"./assets/hidden.hca"}},ui:{image:{},window:{},
       button:{start:button("tap")},"toggle button":{show:{...placement,default:"off",state:{off:art,on:art},
         events:[{type:"show",asset:{group:"button",name:"child",layer:2,critical:true,prefetch:false,
@@ -389,7 +389,7 @@ test("Home progress ignores reads from an obsolete catalog or visit", async t =>
   try {
     view.setScene("title");
     assert.equal(panel.hidden,true);
-    view.setScene("home");
+    view.setScene("user/home");
     assert.equal(panel.hidden,false);
     const details = controls.get("details");
     details.open = true;
@@ -594,7 +594,7 @@ test("one Scene draw samples every ready animation at the same instant", () => {
 });
 
 test("lazy Scene redraw reports the failed asset without rejecting its load task", async () => {
-  const state = {scene:{scene:"home"}, ready:new Set(), images:new Set()};
+  const state = {scene:{scene:"user/home"}, ready:new Set(), images:new Set()};
   const model = {kind:"image", ref:"ui.image.lazy", data:{file:"./assets/ui/lazy.png"}};
   const exception = new Error("Redraw failed");
   const errors = [];
@@ -605,7 +605,7 @@ test("lazy Scene redraw reports the failed asset without rejecting its load task
   }, state, model, {image:async () => ({width:10,height:10})});
   assert.equal(state.ready.has(model.ref), true);
   assert.deepEqual(errors, [["Redraw failed", "GRAPHICS_DRAW_FAILED",
-    {exception, path:model.data.file, reference:model.ref, scene:"home"}]]);
+    {exception, path:model.data.file, reference:model.ref, scene:"user/home"}]]);
 });
 
 test("cancelled battle Scene preparation releases decoded button images without publishing them", async () => {
@@ -666,17 +666,17 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   const sha256 = value => createHash("sha256").update(value).digest("hex");
   const bodies = {
     "runtime_config.json": '{"entry_scene":"title"}',
-    "assets/scene/scene_index.json": JSON.stringify({scenes:["home", "title"].map(scene_name => ({
+    "assets/scene/scene_index.json": JSON.stringify({scenes:["user/home", "title"].map(scene_name => ({
       scene_name, path:"./assets/scene/" + scene_name + ".json", scene_id: Number.parseInt(sha256(scene_name).slice(0, 12), 16),
     }))}),
     "assets/scene/title.json": JSON.stringify({version:2, scene:"title",
       assets:{bgm:{},se:{},background:{},animation:{},
         ui:{image:{},button:{}, "toggle button":{},window:{}}},
       asset_order:[],critical:[],prefetch:[]}),
-    "assets/scene/home.json": "{}",
+    "assets/scene/user/home.json": "{}",
     "assets/fallback_assets/character.png": "release-verified-by-startup",
   };
-  bodies["assets/scene/home.json"] = bodies["assets/scene/title.json"].replace('"scene":"title"', '"scene":"home"');
+  bodies["assets/scene/user/home.json"] = bodies["assets/scene/title.json"].replace('"scene":"title"', '"scene":"user/home"');
   const files = Object.keys(bodies).sort().map(path => ({
     path:"./" + path, size_bytes: Buffer.byteLength(bodies[path]),
     sha256: sha256(bodies[path]), required_for:path.endsWith("/home.json") ? "scene" : "client",
@@ -742,7 +742,7 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
     }},
     fetch: async (path, options) => {
       assert.notEqual(homeDownload, undefined, "offline startup must not fetch");
-      assert.equal(path, "./assets/scene/home.json");
+      assert.equal(path, "./assets/scene/user/home.json");
       assert.equal(options.headers["X-ReORSG-Redownload"], "1");
       return new Response(homeDownload);
     },
@@ -797,29 +797,29 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   assert.equal(ready.ok, true);
   assert.ok(recoveryLocks.includes("reorsg-static-activation"));
   assert.equal((await ready.value.readScene("title")).ok, true);
-  assert.equal((await ready.value.readScene("home")).diagnostic, "missing_cached_file");
+  assert.equal((await ready.value.readScene("user/home")).diagnostic, "missing_cached_file");
   assert.deepEqual(records, [["/static-update-journal", {...record, stage:"committed"}]]);
   const validate = (bytes, name) => JSON.parse(core.validate_scene(new TextDecoder().decode(bytes), name));
-  const repair = () => ready.value.repairScene("home", validate);
+  const repair = () => ready.value.repairScene("user/home", validate);
   activeVersion = "a".repeat(64);
   assert.equal((await repair()).ok, false);
   assert.equal(homeFile, undefined);
   activeVersion = version;
-  homeDownload = bodies["assets/scene/home.json"].replace('"home"', '"swap"');
+  homeDownload = bodies["assets/scene/user/home.json"].replace('"user/home"', '"user/swap"');
   assert.equal((await repair()).diagnostic, "hash_mismatch");
   assert.equal(homeFile, undefined);
-  homeDownload = bodies["assets/scene/home.json"];
+  homeDownload = bodies["assets/scene/user/home.json"];
   assert.equal((await repair()).ok, true);
   assert.equal(storageRecords.get("asset_writer_state:owner").tickets[0].state,"drained");
-  assert.equal((await ready.value.readScene("home")).ok, true);
+  assert.equal((await ready.value.readScene("user/home")).ok, true);
   homeCache = undefined;
   const restarted = await start();
-  homeDownload = bodies["assets/scene/home.json"];
-  const invalid = await restarted.value.repairScene("home", () => ({ok: false, error: "invalid_scene"}));
+  homeDownload = bodies["assets/scene/user/home.json"];
+  const invalid = await restarted.value.repairScene("user/home", () => ({ok: false, error: "invalid_scene"}));
   assert.equal(invalid.kind, "invalid_published_data");
-  assert.equal((await restarted.value.readScene("home")).diagnostic, "invalid_scene");
+  assert.equal((await restarted.value.readScene("user/home")).diagnostic, "invalid_scene");
   homeDownload = undefined;
-  assert.equal(await restarted.value.repairScene("home", validate), invalid);
+  assert.equal(await restarted.value.repairScene("user/home", validate), invalid);
   assert.equal((await restarted.value.readScene("title")).ok, true);
 });
 
@@ -1155,7 +1155,7 @@ test("a missing Gacha table in an active fixed Build does not fail static startu
 });
 
 test("initial distribution requests the index and progress Scene before other Scenes", async () => {
-  const paths = ["assets/scene/title.json", "assets/scene/home.json",
+  const paths = ["assets/scene/title.json", "assets/scene/user/home.json",
     "assets/scene/scene_downloading.json", "assets/scene/scene_index.json"];
   const requested = [];
   const source = {
@@ -2615,10 +2615,10 @@ test("title background taps exclude buttons and wait for home entry validation",
     commit(state) { view.current = state; return {ok:true}; },
   }, async scene => ({ok:true,value:new TextEncoder().encode(JSON.stringify({
     version:2,scene,assets:{bgm:{},se:{},background:authoredBackground && scene === "title" ?
-      {main:{file:"./assets/background.png",button:{transition:{mode:"normal",scene:"home"}}}} : {},animation:{},
+      {main:{file:"./assets/background.png",button:{transition:{mode:"normal",scene:"user/home"}}}} : {},animation:{},
       ui:{image:{},button:{},"toggle button":{},window:{}}},asset_order:[],critical:[],prefetch:[],
   }))}));
-  const index = ["home","title"].map(scene_name => ({scene_name, path:"./assets/scene/" + scene_name + ".json",
+  const index = ["user/home","title"].map(scene_name => ({scene_name, path:"./assets/scene/" + scene_name + ".json",
     scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16)}));
   assert.equal(runtime.setIndex({scenes:index}).ok,true);
   assert.equal((await runtime.transition("title","version",1)).ok,true);
@@ -2645,15 +2645,15 @@ test("title background taps exclude buttons and wait for home entry validation",
     input.press(pointer(10));
     input.release(pointer(10));
     assert.equal((await action).ok,true);
-    assert.equal(runtime.active.scene,"home");
-    assert.deepEqual(checked,["title","home","home"]);
+    assert.equal(runtime.active.scene,"user/home");
+    assert.deepEqual(checked,["title","user/home","user/home"]);
     assert.equal((await runtime.pushScene("title", {version:"version", generation:1, display:{page:2}})).ok,true);
     ready = false;
     assert.equal((await runtime.popScene("version",1)).ok,false);
     assert.equal(runtime.active.scene,"title");
     ready = true;
     const restored = await runtime.popScene("version",1);
-    assert.equal(restored.value.scene.scene,"home");
+    assert.equal(restored.value.scene.scene,"user/home");
     assert.deepEqual(restored.value.display,{page:2});
     assert.equal((await runtime.popScene("version",1)).ok,false);
     authoredBackground = true;
@@ -2667,7 +2667,7 @@ test("title background taps exclude buttons and wait for home entry validation",
     input.press(pointer(10));
     input.release(pointer(10));
     assert.equal((await action).ok,true);
-    assert.equal(runtime.active.scene,"home");
+    assert.equal(runtime.active.scene,"user/home");
   } finally { input.destroy(); }
 });
 
@@ -2692,12 +2692,12 @@ test("Scene repair leaves business actions to a fresh input and ignores obsolete
     prepareDictionaries:() => new Promise((_resolve, reject) => { rejectDictionaries = reject; })};
   const runRepairableAction = installSceneRetry(view,{
     runtime:{
-      async activate() { activations++; return {ok:false,retryScene:"quest_battle"}; },
+      async activate() { activations++; return {ok:false,retryScene:"quest/quest_battle"}; },
       transition() { assert.fail("Repair must not enter the battle without its Controller"); },
     },
     distribution:{
       files:[{required_for:"scene",path:"assets/scene/quest/battle/quest_battle.json"}],
-      sceneIndex:{scenes:[{scene_name:"quest_battle", path:"./assets/scene/quest/battle/quest_battle.json"}]},
+      sceneIndex:{scenes:[{scene_name:"quest/quest_battle", path:"./assets/scene/quest/battle/quest_battle.json"}]},
       repairScene:() => new Promise(resolve => { repair = resolve; }),
     },
     sceneAssets,
@@ -2709,7 +2709,7 @@ test("Scene repair leaves business actions to a fresh input and ignores obsolete
   const obsolete = view.activate("ui.button.begin",1);
   await Promise.resolve();
   view.current = {};
-  view.onCommit("home");
+  view.onCommit("user/home");
   rejectDictionaries(new Error("obsolete dictionary failure"));
   assert.equal((await obsolete).ok,true);
   assert.equal(activations,0);
@@ -2725,7 +2725,7 @@ test("Scene repair leaves business actions to a fresh input and ignores obsolete
   assert.equal(activations,1);
   const pending = retry.onclick();
   view.current = {};
-  view.onCommit("home");
+  view.onCommit("user/home");
   repair({ok:true});
   await pending;
   assert.equal(status.hidden,true);
@@ -2733,7 +2733,7 @@ test("Scene repair leaves business actions to a fresh input and ignores obsolete
   let actionCalls = 0;
   await runRepairableAction(async () => {
     actionCalls++;
-    return {ok:false,retryScene:"quest_battle"};
+    return {ok:false,retryScene:"quest/quest_battle"};
   });
   assert.equal(retry.hidden,false);
   const failed = retry.onclick();
@@ -2795,13 +2795,13 @@ test("Scene preparation can bind only the current transition ticket for its scen
   const scene = {version:2, scene:"title", assets:{bgm:{}, se:{}, background:{}, animation:{},
     ui:{image:{}, button:{}, "toggle button":{}, window:{}}}, asset_order:[], critical:["background.main"], prefetch:[]};
   scene.assets.background.main = {file:"./assets/title.png"};
-  const scenes = ["title", "home"].map(scene_name => ({scene_name, path:"./assets/scene/" + scene_name + ".json",
+  const scenes = ["title", "user/home"].map(scene_name => ({scene_name, path:"./assets/scene/" + scene_name + ".json",
     scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16)}));
   try {
     assert.equal(runtimeCall("setIndex", {scenes}).ok, true);
     const first = runtimeCall("beginTransition", "title", "build", 3).value;
     assert.equal(runtimeCall("finishTransition", first, false).ok, true);
-    const second = runtimeCall("beginTransition", "home", "build", 3).value;
+    const second = runtimeCall("beginTransition", "user/home", "build", 3).value;
     assert.equal(viewCall("initialize", scene).ok, true);
     assert.throws(() => runtime.bind_preparation(view, JSON.stringify(first)));
     assert.throws(() => runtime.bind_preparation(view, JSON.stringify(second)));
@@ -2821,7 +2821,7 @@ test("Scene preparation can bind only the current transition ticket for its scen
     assert.equal(viewCall("loadPlan", scene, null, false, false, ready).value.ready, true);
     const verify = (name, resources, identity = current) =>
       runtimeCall("verifyPrepared", current, name, identity, scene.critical, resources);
-    assert.equal(verify("home", scene.critical).value, false);
+    assert.equal(verify("user/home", scene.critical).value, false);
     assert.equal(verify("title", scene.critical, {...current,generation:4}).error, "stale Scene completion");
     assert.equal(verify("title", scene.critical).value, true);
     assert.equal(verify("title", []).value, false);
@@ -2927,10 +2927,10 @@ test("Rust Scene state releases failed transitions and validates binding identit
     const legacyScenes = new Map([["title",{...scene,version:1}]]);
     assert.equal(resolveBindings(registry,legacyScenes,index,new Map([["start",sceneHandler]])).ok,false);
     assert.equal(resolveBindings(registry,scenes,index,
-      new Map([["start",{...sceneHandler,scene:["home","title"]}]])).ok,true);
+      new Map([["start",{...sceneHandler,scene:["user/home","title"]}]])).ok,true);
     assert.equal(resolveBindings(registry,scenes,index,
-      new Map([["start",{...sceneHandler,scene:"home"}]])).ok,false);
-    scene.assets.ui.button.start.transition = {type:"normal",scene:"home"};
+      new Map([["start",{...sceneHandler,scene:"user/home"}]])).ok,false);
+    scene.assets.ui.button.start.transition = {type:"normal",scene:"user/home"};
     assert.equal(resolveBindings(registry,scenes,index,new Map([["start",sceneHandler]])).ok,false);
     delete scene.assets.ui.button.start.transition;
     scene.assets.ui["toggle button"].start = {};
@@ -2977,7 +2977,7 @@ function navButton(transition) {
 }
 
 test("late Button events cannot invoke a business Action after the originating Scene leaves", async () => {
-  const index = ["quest_select","home"].map(scene_name => ({
+  const index = ["quest/quest_select","user/home"].map(scene_name => ({
     scene_name, path:"./assets/scene/" + scene_name + ".json", scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16),
   }));
   let finishEvents;
@@ -2987,23 +2987,23 @@ test("late Button events cannot invoke a business Action after the originating S
   const runtime = new SceneRuntime(core, {
     checkEntry:() => ({ok:true}), setLoading() {},
     isDistributionCurrent:ticket => ticket.generation === generation,
-    isCurrent:ticket => ticket.generation === generation && (ticket.name === "home" || entryAllowed),
+    isCurrent:ticket => ticket.generation === generation && (ticket.name === "user/home" || entryAllowed),
     prepare:() => ({ok:true,value:{ready:new Set()}}), dispose() {}, commit:() => ({ok:true}),
     buttonData:() => button,
     applyEvents:() => new Promise(resolve => { finishEvents = resolve; }),
   }, async scene => ({ok:true,value:new TextEncoder().encode(JSON.stringify({
     version:2,scene,assets:{bgm:{},se:{},background:{},animation:{},
-      ui:{image:{},button:scene === "quest_select" ? {start:button} : {},"toggle button":{},window:{}}},
-    asset_order:scene === "quest_select" ? ["ui.button.start"] : [],critical:[],prefetch:[],
+      ui:{image:{},button:scene === "quest/quest_select" ? {start:button} : {},"toggle button":{},window:{}}},
+    asset_order:scene === "quest/quest_select" ? ["ui.button.start"] : [],critical:[],prefetch:[],
   }))}));
   assert.equal(runtime.setIndex({scenes:index}).ok,true);
   runtime.gameAssets = {questRoutes:() => ({ok:true,value:{Start:1}})};
-  const invalidRoute = await runtime.transition("quest_select","version",1);
+  const invalidRoute = await runtime.transition("quest/quest_select","version",1);
   assert.equal(invalidRoute.ok,false);
   assert.equal(invalidRoute.diagnostic,"quest_route_binding_invalid");
   assert.equal(runtime.active,null);
   runtime.gameAssets = {questRoutes:() => ({ok:true,value:{start:1}})};
-  assert.equal((await runtime.transition("quest_select","version",1)).ok,true);
+  assert.equal((await runtime.transition("quest/quest_select","version",1)).ok,true);
   let actions = 0;
   assert.equal(runtime.registerBinding(runtime.active,"ui.button.start", () => {
     actions++;
@@ -3038,10 +3038,10 @@ test("late Button events cannot invoke a business Action after the originating S
   finishEvents = null;
   const pending = activate(4, 2);
   assert.equal(typeof finishEvents,"function");
-  assert.equal((await runtime.transition("home","version",2)).ok,true);
+  assert.equal((await runtime.transition("user/home","version",2)).ok,true);
   finishEvents({ok:true});
   assert.equal((await pending).ok,false);
-  assert.equal(runtime.active.scene, "home");
+  assert.equal(runtime.active.scene, "user/home");
   assert.equal((await activate(4, 2)).ok,false);
   assert.equal(actions,1);
   assert.deepEqual(effects,[1,2,3,4]);
@@ -3049,10 +3049,10 @@ test("late Button events cannot invoke a business Action after the originating S
 
 test("a guarded Scene transition prepares the field before committing once", async () => {
   const events = [];
-  const index = ["quest_select","quest_battle"].map(scene_name => ({
+  const index = ["quest/quest_select","quest/quest_battle"].map(scene_name => ({
     scene_name, path:"./assets/scene/" + scene_name + ".json", scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16),
   }));
-  const select = navButton({mode:"conditional",routes:[{condition:"ready",scene:"quest_battle"}]});
+  const select = navButton({mode:"conditional",routes:[{condition:"ready",scene:"quest/quest_battle"}]});
   const runtime = new SceneRuntime(core,{
     checkEntry:() => ({ok:true}),
     setLoading() {},
@@ -3067,13 +3067,13 @@ test("a guarded Scene transition prepares the field before committing once", asy
     applyEvents:actions => { events.push(actions[0]?.group ?? "events"); return {ok:true}; },
   }, async scene => ({ok:true,value:new TextEncoder().encode(JSON.stringify({
     version:2,scene,assets:{bgm:{},se:{},background:{},animation:{},
-      ui:{image:{},button:scene === "quest_select" ? {begin:select} : {},"toggle button":{},window:{}}},
-    asset_order:scene === "quest_select" ? ["ui.button.begin"] : [],critical:[],prefetch:[],
+      ui:{image:{},button:scene === "quest/quest_select" ? {begin:select} : {},"toggle button":{},window:{}}},
+    asset_order:scene === "quest/quest_select" ? ["ui.button.begin"] : [],critical:[],prefetch:[],
   }))}));
   assert.equal(runtime.setIndex({scenes:index}).ok,true);
   let ready = false;
   assert.equal(runtime.registerCondition("ready", () => { events.push("condition"); return ready; }).ok,true);
-  assert.equal((await runtime.transition("quest_select","version",1)).ok,true);
+  assert.equal((await runtime.transition("quest/quest_select","version",1)).ok,true);
   events.length = 0;
   assert.equal((await runtime.activate("ui.button.revealed",{
     activationId:1,version:"version",generation:1,
@@ -3086,10 +3086,10 @@ test("a guarded Scene transition prepares the field before committing once", asy
   assert.equal(runtime.registerBinding(runtime.active,"ui.button.begin",async ({continueTransition}) => {
     events.push("saved");
     captured = continueTransition;
-    assert.equal((await runtime.transition("quest_battle","version",1)).ok,false);
-    const entered = await continueTransition("quest_battle", undefined, async (_scene, current) => {
+    assert.equal((await runtime.transition("quest/quest_battle","version",1)).ok,false);
+    const entered = await continueTransition("quest/quest_battle", undefined, async (_scene, current) => {
       assert.equal(current(),true);
-      assert.equal(runtime.active.scene,"quest_select");
+      assert.equal(runtime.active.scene,"quest/quest_select");
       events.push("stage");
       if (failField) return {ok:false,error:"field unavailable"};
       if (skipCommit) return {ok:true,commitWithin:async()=>({ok:true})};
@@ -3097,40 +3097,40 @@ test("a guarded Scene transition prepares the field before committing once", asy
         assert.fail("The committed field was disposed");
       }}};
     });
-    assert.equal((await continueTransition("quest_battle")).ok,false);
+    assert.equal((await continueTransition("quest/quest_battle")).ok,false);
     return entered;
   }).ok,true);
   const deferred = await runtime.activate("ui.button.begin",{activationId:2,version:"version",generation:1});
   assert.deepEqual(deferred,{ok:true,value:null});
-  assert.equal(runtime.active.scene,"quest_select");
+  assert.equal(runtime.active.scene,"quest/quest_select");
   assert.deepEqual(events,["events","saved","condition"]);
   events.length = 0;
   ready = true;
   failField = true;
   const failed = await runtime.activate("ui.button.begin",{activationId:3,version:"version",generation:1});
   assert.equal(failed.error,"field unavailable");
-  assert.equal(runtime.active.scene,"quest_select");
+  assert.equal(runtime.active.scene,"quest/quest_select");
   assert.deepEqual(events,["events","saved","condition","stage","dispose"]);
   events.length = 0;
   failField = false;
   skipCommit = true;
   const skipped = await runtime.activate("ui.button.begin",{activationId:4,version:"version",generation:1});
   assert.equal(skipped.error,"Scene commit was not performed");
-  assert.equal(runtime.active.scene,"quest_select");
+  assert.equal(runtime.active.scene,"quest/quest_select");
   assert.equal(runtime.loading,false);
   assert.deepEqual(events,["events","saved","condition","stage","dispose"]);
   events.length = 0;
   skipCommit = false;
   const started = await runtime.activate("ui.button.begin",{activationId:5,version:"version",generation:1});
   assert.equal(started.ok,true);
-  assert.equal(runtime.active.scene,"quest_battle");
+  assert.equal(runtime.active.scene,"quest/quest_battle");
   assert.deepEqual(events,["events","saved","condition","stage","commit","publish"]);
-  assert.equal((await captured("quest_battle")).ok,false);
+  assert.equal((await captured("quest/quest_battle")).ok,false);
 });
 
 test("normal Scene navigation uses the authored destination without a business binding", async () => {
   const button = navButton({mode:"conditional", routes:[{condition:"ready", scene:"edit_quest_formation"}]});
-  const scenes = ["edit_quest_formation", "home", "hud", "picker"].map(scene_name => ({
+  const scenes = ["edit_quest_formation", "user/home", "hud", "picker"].map(scene_name => ({
     scene_name, path:"./assets/scene/" + scene_name + ".json", scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0, 12), 16),
   }));
   let permitted = true;
@@ -3151,34 +3151,34 @@ test("normal Scene navigation uses the authored destination without a business b
       reference === "3/ui.button.navigate" ? button : undefined,
     applyEvents:() => ({ok:true}),
   }, async scene => ({ok:true, value:new TextEncoder().encode(JSON.stringify({
-    version:2, scene, overlays:scene === "home" ? ["hud", "picker"] : scene === "hud" ? [overlayCycle ? "home" : "picker"] : [],
-    assets:{bgm:{}, se:{}, background:scene === "home" ? {main:{file:"./assets/background.png",button:{transition:button.transition}}} : {}, animation:{}, ui:{
-      image:{}, button:["home","picker"].includes(scene) ? {navigate:button} : {}, "toggle button":{}, window:{},
-    }}, asset_order:["home","picker"].includes(scene) ? ["ui.button.navigate"] : [], critical:[], prefetch:[],
+    version:2, scene, overlays:scene === "user/home" ? ["hud", "picker"] : scene === "hud" ? [overlayCycle ? "user/home" : "picker"] : [],
+    assets:{bgm:{}, se:{}, background:scene === "user/home" ? {main:{file:"./assets/background.png",button:{transition:button.transition}}} : {}, animation:{}, ui:{
+      image:{}, button:["user/home","picker"].includes(scene) ? {navigate:button} : {}, "toggle button":{}, window:{},
+    }}, asset_order:["user/home","picker"].includes(scene) ? ["ui.button.navigate"] : [], critical:[], prefetch:[],
   }))}));
   assert.equal(runtime.setIndex({scenes}).ok, true);
   assert.equal(runtime.registerCondition("ready", () => true).ok, true);
-  assert.equal((await runtime.transition("home", "version", 1)).ok, true);
+  assert.equal((await runtime.transition("user/home", "version", 1)).ok, true);
   assert.deepEqual(preparedOverlays, ["hud", "picker", "picker"]);
   permitted = false;
   const activate = activationId => runtime.activate("ui.button.navigate", {activationId, version:"version", generation:1});
   assert.equal((await activate(1)).error, "Unsaved changes");
-  assert.equal(runtime.active.scene, "home");
+  assert.equal(runtime.active.scene, "user/home");
   permitted = true;
   assert.equal((await runtime.activate("background.main", {activationId:2, version:"version", generation:1})).ok, true);
   assert.equal(runtime.active.scene, "edit_quest_formation");
-  assert.deepEqual(requests, ["home", "edit_quest_formation", "edit_quest_formation"]);
-  assert.equal((await runtime.transition("home", "version", 1)).ok, true);
+  assert.deepEqual(requests, ["user/home", "edit_quest_formation", "edit_quest_formation"]);
+  assert.equal((await runtime.transition("user/home", "version", 1)).ok, true);
   assert.equal((await runtime.activate("3/ui.button.navigate", {activationId:3, version:"version", generation:1})).ok,true);
   assert.equal(runtime.active.scene,"edit_quest_formation");
   overlayCycle = true;
-  const failed = await runtime.transition("home", "version", 1);
+  const failed = await runtime.transition("user/home", "version", 1);
   assert.equal(failed.ok, false);
-  assert.deepEqual(failed.overlayPath, ["home", "hud", "home"]);
+  assert.deepEqual(failed.overlayPath, ["user/home", "hud", "user/home"]);
   assert.equal(runtime.active.scene, "edit_quest_formation");
   overlayCycle = false;
   assert.equal(runtime.setIndex({scenes:scenes.filter(entry => entry.scene_name !== "picker")}).ok,true);
-  assert.equal((await runtime.transition("home", "version", 1)).code,"SCENE_DATA_MISSING");
+  assert.equal((await runtime.transition("user/home", "version", 1)).code,"SCENE_DATA_MISSING");
   assert.equal(runtime.active.scene,"edit_quest_formation");
 });
 
@@ -3206,7 +3206,7 @@ test("Scene Action prevents unauthorized or duplicate authored transitions", () 
 
 test("an authored Quest entry returns to its origin when the deadline expires after the battle Scene commit", async () => {
   const authorization = Symbol();
-  const names = ["loading", "quest_battle", "quest_select", "quest_result"];
+  const names = ["loading", "quest/quest_battle", "quest/quest_select", "quest/quest_result"];
   const scenes = names.map(scene_name => ({
     scene_name, path:"./assets/scene/" + scene_name + ".json", scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0, 12), 16),
   }));
@@ -3220,7 +3220,7 @@ test("an authored Quest entry returns to its origin when the deadline expires af
     dispose() {},
     commit({scene}, _previous, drawCurrent) {
       events.push(scene.scene);
-      if (expireDuringBattleDraw && scene.scene === "quest_battle") {
+      if (expireDuringBattleDraw && scene.scene === "quest/quest_battle") {
         now = 60_000;
         return drawCurrent() ? {ok:true} : {ok:false,error:"Expired during draw"};
       }
@@ -3229,23 +3229,23 @@ test("an authored Quest entry returns to its origin when the deadline expires af
     buttonData:() => button, applyEvents:() => ({ok:true}),
   }, async scene => ({ok:true, value:new TextEncoder().encode(JSON.stringify({
     version:2, scene, assets:{bgm:{}, se:{}, background:{}, animation:{}, ui:{
-      image:{}, button:scene === "quest_select" ? {begin:button} : {}, "toggle button":{}, window:{},
-    }}, asset_order:scene === "quest_select" ? ["ui.button.begin"] : [], critical:[], prefetch:[],
+      image:{}, button:scene === "quest/quest_select" ? {begin:button} : {}, "toggle button":{}, window:{},
+    }}, asset_order:scene === "quest/quest_select" ? ["ui.button.begin"] : [], critical:[], prefetch:[],
   }))}), authorization);
   assert.equal(runtime.setIndex({scenes}).ok, true);
   assert.equal(runtime.registerCondition("ready", () => true).ok, true);
   const enterScene = (name, stage) => runtime.transition(name, "version", 1, authorization, stage);
-  assert.equal((await enterScene("quest_select")).ok, true);
-  assert.equal((await enterScene("quest_result", () => ({ok:true}))).code, "QUEST_SCENE_ENTRY_REQUIRED");
+  assert.equal((await enterScene("quest/quest_select")).ok, true);
+  assert.equal((await enterScene("quest/quest_result", () => ({ok:true}))).code, "QUEST_SCENE_ENTRY_REQUIRED");
   assert.equal((await enterScene("loading")).code, "QUEST_SCENE_ENTRY_REQUIRED");
   const loadingStage = Object.assign(() => ({ok:true}), {
     signal:new AbortController().signal, beforeDrawDeadline:() => true,
   });
   assert.equal((await enterScene("loading", loadingStage)).ok, true);
-  assert.equal((await enterScene("quest_battle")).code, "QUEST_SCENE_ENTRY_REQUIRED");
-  assert.equal((await runtime.transition("quest_select", "version", 1)).ok, false);
+  assert.equal((await enterScene("quest/quest_battle")).code, "QUEST_SCENE_ENTRY_REQUIRED");
+  assert.equal((await runtime.transition("quest/quest_select", "version", 1)).ok, false);
   assert.equal((await enterScene("loading")).ok, false);
-  assert.equal((await enterScene("quest_select")).ok, true);
+  assert.equal((await enterScene("quest/quest_select")).ok, true);
   events.splice(0, events.length - 1);
   const runAdmission = questAdmissionLoading({
     runtime, enterScene, authorization, now:() => now, setStatus() {}, cancel() {},
@@ -3257,7 +3257,7 @@ test("an authored Quest entry returns to its origin when the deadline expires af
     const origin = runtime.active;
     assert.equal(runtime.registerBinding(origin, "ui.button.begin", ({continueTransition}) =>
       runAdmission({origin, continueTransition, current:() => true, async prepare(admission) {
-        const entered = await enterScene("quest_battle", waitForQuestAdmissionStage(undefined, admission));
+        const entered = await enterScene("quest/quest_battle", waitForQuestAdmissionStage(undefined, admission));
         if (expireDuringBattleDraw) {
           assert.equal(entered.ok, false);
           assert.equal(runtime.active.scene, "loading");
@@ -3272,15 +3272,15 @@ test("an authored Quest entry returns to its origin when the deadline expires af
     const result = await runtime.activate("ui.button.begin", {activationId, version:"version", generation:1});
     assert.equal(result.code, "QUEST_LOADING_TIMEOUT");
     assert.equal(result.sceneRestored, true);
-    assert.equal(runtime.active.scene, "quest_select");
-    assert.deepEqual(events, ["quest_select", "loading", "quest_battle", "QUEST_LOADING_TIMEOUT", "quest_select"]);
+    assert.equal(runtime.active.scene, "quest/quest_select");
+    assert.deepEqual(events, ["quest/quest_select", "loading", "quest/quest_battle", "QUEST_LOADING_TIMEOUT", "quest/quest_select"]);
     events.splice(0, events.length - 1);
     now = 0;
   }
 });
 
 test("Quest loading preparation expires at the boundary before the first draw", async () => {
-  const origin = {scene:"quest_select"};
+  const origin = {scene:"quest/quest_select"};
   let now = 10;
   const reported = [];
   const runAdmission = questAdmissionLoading({
@@ -3300,12 +3300,12 @@ test("Quest loading preparation expires at the boundary before the first draw", 
   }});
   assert.equal(result.code, "QUEST_LOADING_TIMEOUT");
   assert.deepEqual(reported, [{stage:"loading_scene_preparation", elapsed_ms:60_000,
-    timeout_ms:60_000, origin_scene:"quest_select"}]);
+    timeout_ms:60_000, origin_scene:"quest/quest_select"}]);
 });
 test("Gacha activates only exact buttons within the active Gacha Scene", async () => {
   let actions;
   const runtime = {
-    active:{scene:"home"},
+    active:{scene:"user/home"},
     loadBindings(_registry, handlers) { actions = handlers; },
   };
   installOfflineSceneActions(runtime, {
@@ -3314,17 +3314,17 @@ test("Gacha activates only exact buttons within the active Gacha Scene", async (
   });
   runtime.registerOfflineSceneActions({});
   const saveParty = actions.get("save_quest_party");
-  assert.equal(saveParty.scene,"quest_edit_formation");
+  assert.equal(saveParty.scene,"quest/quest_edit_formation");
   assert.equal(actions.has("open_quest_party"),false);
   assert.equal(actions.has("open_quest_select"),false);
   assert.equal(actions.has("return_home"),false);
-  runtime.active = {scene:"quest_select"};
+  runtime.active = {scene:"quest/quest_select"};
   assert.equal((await saveParty.execute({})).ok,false);
-  runtime.active = {scene:"quest_edit_formation"};
+  runtime.active = {scene:"quest/quest_edit_formation"};
   assert.equal((await saveParty.execute({})).ok,true);
   assert.equal(actions.has("normal_gacha"),false);
   const draws = [];
-  const index = ["gacha","home"].map(scene_name => ({scene_name, path:"./assets/scene/" + scene_name + ".json",
+  const index = ["gacha","user/home"].map(scene_name => ({scene_name, path:"./assets/scene/" + scene_name + ".json",
     scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16)}));
   const sceneRuntime = new SceneRuntime(core, {
     checkEntry:() => ({ok:true}), setLoading() {}, isCurrent:() => true,
@@ -3344,7 +3344,7 @@ test("Gacha activates only exact buttons within the active Gacha Scene", async (
     });
   } finally { assets.free(); }
   const activate = (reference, activationId) => sceneRuntime.activate(reference,{activationId,version:"version",generation:1});
-  assert.equal((await sceneRuntime.transition("home","version",1)).ok,true);
+  assert.equal((await sceneRuntime.transition("user/home","version",1)).ok,true);
   assert.equal((await activate("ui.button.normal_gacha",1)).ok,true);
   assert.equal((await sceneRuntime.transition("gacha","version",1)).ok,true);
   assert.equal(sceneRuntime.registerBinding(sceneRuntime.active,"ui.button.normal_gacha",() => assert.fail()).ok,false);
@@ -3610,7 +3610,7 @@ test("Scene invalidation reloads only visuals that read the affected asset", asy
   const button = (idle, pressed = idle) => ({px:0,py:0,sx:1,sy:1,rotate:0,state:Object.fromEntries(
     [["idle",idle],["on push",pressed]].map(([key,file]) => [key,{file,uv:{u0:0,v0:0,u1:1,v1:1}}]))});
   const refs = ["ui.button.changed","ui.button.retained"];
-  const scene = {version:2,scene:"home",assets:{ui:{image:{},window:{},"toggle button":{},
+  const scene = {version:2,scene:"user/home",assets:{ui:{image:{},window:{},"toggle button":{},
     button:{changed:button(path,pressedPath),retained:button(otherPath)}},
     animation:{},background:{},bgm:{},se:{}},asset_order:refs,critical:refs,prefetch:[]};
   try {
@@ -3713,7 +3713,7 @@ test("Scene drawing keeps animated parts between their neighboring sprite layers
   });
   const placement = {px:10, py:20, sx:2, sy:1, rotate:0};
   const references = ["ui.image.below", "animation.center", "ui.image.above"];
-  const scene = {version:2,scene:"home",assets:{ui:{button:{},window:{},"toggle button":{},
+  const scene = {version:2,scene:"user/home",assets:{ui:{button:{},window:{},"toggle button":{},
     image:{below:{...placement, file:"./assets/ui/below.png"}, above:{...placement, file:"./assets/ui/above.png"}}},
     animation:{center:placement}, background:{}, bgm:{}, se:{}}, asset_order:references, critical:references,prefetch:[],
     scroll_groups:{list:{px:0, py:0, width:100, height:80, scroll_x:true, scroll_y:false,
@@ -3833,7 +3833,7 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
       "on push":{...sprite,file:"./assets/ui/hidden-pressed.png"},
     }},
   }}]};
-  const scene={version:2,scene:"home",assets:{ui:{image:{},button:{},window:{},"toggle button":{a,b}},animation:{},
+  const scene={version:2,scene:"user/home",assets:{ui:{image:{},button:{},window:{},"toggle button":{a,b}},animation:{},
     background:{main:{file:"./assets/ui/background.png"}},bgm:{},se:{}},
     asset_order:refs,critical:["background.main",...refs],prefetch:[]};
   const prepared=await view.prepare(scene,{});
@@ -3945,8 +3945,8 @@ test("a title commit fades from black and redraws keep the same animation", () =
   assert.equal(view.commit(state("title")).ok, true);
   view.refresh();
   assert.deepEqual(events, [[[{opacity:1}, {opacity:0}], {duration:500, easing:"linear"}], "title"]);
-  assert.equal(view.commit(state("home")).ok, true);
-  assert.deepEqual(events.slice(2), ["cancel", "home"]);
+  assert.equal(view.commit(state("user/home")).ok, true);
+  assert.deepEqual(events.slice(2), ["cancel", "user/home"]);
   view.destroy();
 });
 

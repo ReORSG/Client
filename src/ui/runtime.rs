@@ -120,7 +120,8 @@ impl Runtime {
                 // Quest admission can still fail before the battle clock starts.
                 if self.activating
                     && a[1] == true
-                    && !(a[0]["name"] == "quest_battle" && self.activation_quest_battle_attempted)
+                    && !(a[0]["name"] == "quest/quest_battle"
+                        && self.activation_quest_battle_attempted)
                 {
                     self.activation_quest_loading_committed = a[0]["name"] == "loading";
                 }
@@ -316,7 +317,7 @@ impl Runtime {
             return Err("この入力の遷移先はScene JSONで指定されています");
         }
         let quest_continuation = self.activation_quest_loading_committed
-            && ((a[0] == "quest_battle"
+            && ((a[0] == "quest/quest_battle"
                 && a[3] == true
                 && !self.activation_quest_battle_attempted)
                 || a[3] == "return");

@@ -5,7 +5,7 @@ import {readQuestRecovery} from "../storage/quest-storage.js";
 export function installInitialOwnershipGate(view, runtime) {
   const checkEntry = view.checkEntry;
   view.checkEntry = async (name, signal) => {
-    if (name === "home" && runtime.active?.scene === "title") {
+    if (name === "user/home" && runtime.active?.scene === "title") {
       signal?.throwIfAborted();
       const saved = await boundary(readOfflineOwnershipSettings);
       signal?.throwIfAborted();
@@ -20,7 +20,7 @@ export function installHomeRewardGate(view, runtime) {
   const checkEntry = view.checkEntry;
   view.checkEntry = async (name, signal) => {
     signal?.throwIfAborted();
-    if (runtime.active?.scene === "home" && !["home", "title", "quest_result"].includes(name)) {
+    if (runtime.active?.scene === "user/home" && !["user/home", "title", "quest/quest_result"].includes(name)) {
       const recovery = await readQuestRecovery();
       signal?.throwIfAborted();
       if (!recovery.ok) return recovery;
@@ -43,9 +43,9 @@ export function createOfflineSceneVisit() {
         commitLocalScene(name);
         partyView.close();
         questSelection.close();
-        homeVisit = name === "home" ? Symbol() : null;
-        if (name === "quest_select") showQuestSelection();
-        if (name === "quest_edit_formation") void partyView.open();
+        homeVisit = name === "user/home" ? Symbol() : null;
+        if (name === "quest/quest_select") showQuestSelection();
+        if (name === "quest/quest_edit_formation") void partyView.open();
         clearCandidate();
         showQuestRecovery(null);
         rewardView.show(null);
@@ -78,14 +78,14 @@ export function installOfflineSceneActions(runtime, {
       return ready.ok ? continueTransition(name) : ready;
     };
     const handlers = [
-      ["start_game", "title", navigate("home")],
-      ["save_quest_party", "quest_edit_formation", () => partyView.saveParty(), true],
-      ["start_quest", "quest_select", ({continueTransition}) =>
+      ["start_game", "title", navigate("user/home")],
+      ["save_quest_party", "quest/quest_edit_formation", () => partyView.saveParty(), true],
+      ["start_quest", "quest/quest_select", ({continueTransition}) =>
         questSelection.startSelected((questId, revision) => runtime.startOfflineQuest(questId, revision,
           continueTransition && ((scene, authorization, stage) =>
             continueTransition(scene, authorization ?? questSceneTransition, stage))))],
-      ["close_quest_result", ["quest_result", "quest_battle"], ({continueTransition}) => closeResult(continueTransition)],
-      ["retry_quest", "quest_battle", ({continueTransition}) => retryQuest(continueTransition)],
+      ["close_quest_result", ["quest/quest_result", "quest/quest_battle"], ({continueTransition}) => closeResult(continueTransition)],
+      ["retry_quest", "quest/quest_battle", ({continueTransition}) => retryQuest(continueTransition)],
     ];
     for (const [action, scene, execute, staysOnScene] of handlers) {
       if (actions.has(action)) return Promise.resolve(fail("Actionが重複しています: " + action));

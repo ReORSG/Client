@@ -361,22 +361,22 @@ fn title_gameplay_button(button: &Value) -> bool {
         matches!(
             scene.as_str(),
             Some(
-                "home"
+                "user/home"
                     | "gacha"
                     | "unit_hub"
                     | "unit_list"
                     | "unit_detail"
                     | "unit_enhance"
-                    | "quest_edit_formation"
-                    | "assist_select"
+                    | "quest/quest_edit_formation"
+                    | "quest/assist_select"
                     | "select_party"
                     | "edit_quest_formation"
                     | "edit_arena_formation"
                     | "edit_guild_formation"
-                    | "quest_select"
+                    | "quest/quest_select"
                     | "loading"
-                    | "quest_battle"
-                    | "quest_result"
+                    | "quest/quest_battle"
+                    | "quest/quest_result"
             )
         )
     };

@@ -4,7 +4,7 @@ import {presentQuestSkill} from "./quest-skill-motion.js";
 
 export function installQuestBattleScene(runtime, {sceneIndex, enterScene, currentScene}) {
   runtime.registerQuestBattleScene = ({scene, layout, fallbackNode, allyOrientation, display, normal, skill}) => {
-    if (scene !== "quest_battle")
+    if (scene !== "quest/quest_battle")
       return {...fail("Quest戦闘の正式Sceneは quest_battle です。"), code:"QUEST_BATTLE_SCENE_MISMATCH"};
     if (!sceneIndex.scenes.some(entry => entry.scene_name === scene))
       return {...fail("クエストの戦闘 Scene が配布目録にありません。"), code:"QUEST_BATTLE_SCENE_UNLISTED"};

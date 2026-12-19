@@ -58,7 +58,7 @@ fn scene_validates_labels_on_embedded_assets_and_rejects_background_labels() {
         "text":"開始", "offset_x":0, "offset_y":5,
         "font":"./assets/fonts/ui.ttf", "font_size":24, "color":"#FFFFFFFF"
     });
-    let mut scene = json!({"version":2,"scene":"home","assets":{
+    let mut scene = json!({"version":2,"scene":"user/home","assets":{
         "bgm":{},"se":{},"background":{},"animation":{},
         "ui":{"image":{},"window":{},"button":{},"toggle button":{"menu":{
             "state":visual_states(["off", "on"]),"events":[
@@ -66,14 +66,16 @@ fn scene_validates_labels_on_embedded_assets_and_rejects_background_labels() {
                 "critical":false,"prefetch":false,"data":{"texts":[label.clone()]}}}
         ]}}}
     },"asset_order":["ui.toggle button.menu"],"critical":[],"prefetch":[]});
-    assert!(Scene::parse(&scene.to_string(), "home").is_ok());
+    assert!(Scene::parse(&scene.to_string(), "user/home").is_ok());
     let mut bad_font = scene.clone();
     bad_font["assets"]["ui"]["toggle button"]["menu"]["events"][0]["asset"]["data"]["texts"][0]["font"] =
         json!("./assets/fonts/ui.png");
-    let error = Scene::parse(&bad_font.to_string(), "home").err().unwrap();
+    let error = Scene::parse(&bad_font.to_string(), "user/home")
+        .err()
+        .unwrap();
     assert!(error.contains("ui.image.label") && error.contains("FontPath"));
     scene["assets"]["background"]["main"] = json!({"texts":[label]});
-    let error = Scene::parse(&scene.to_string(), "home").err().unwrap();
+    let error = Scene::parse(&scene.to_string(), "user/home").err().unwrap();
     assert!(error.contains("background.main") && error.contains("InvalidOwner"));
 }
 
@@ -88,7 +90,7 @@ fn exclusive_toggle_plan_does_not_commit_the_visibility_change() {
     }}]);
     first["events"] = json!([{"type":"show_existing","target":"ui.image.first"}]);
     let scene = json!({
-        "version":2, "scene":"home",
+        "version":2, "scene":"user/home",
         "assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{
             "toggle button":{"a":first,"b":second}, "image":{"first":image}, "button":{}, "window":{}
         }},
@@ -138,7 +140,7 @@ fn exclusive_toggle_plan_does_not_commit_the_visibility_change() {
 #[test]
 fn scroll_commands_are_atomic_and_disabled_axes_do_not_move_content() {
     let scene = json!({
-        "version":2, "scene":"home",
+        "version":2, "scene":"user/home",
         "assets": {"bgm": {}, "se": {}, "animation": {}, "background": {}, "ui": {
             "button": {}, "toggle button": {}, "window": {},
             "image": {"item": {"px":0,"py":0,"sx":1,"sy":1,"rotate":0}}
@@ -216,8 +218,8 @@ fn title_removes_gameplay_buttons_and_their_scene_references() {
         parsed.scroll_groups["menu"]["members"],
         json!(["ui.button.sign_in"])
     );
-    scene["scene"] = json!("home");
-    let parsed = Scene::parse(&scene.to_string(), "home").unwrap();
+    scene["scene"] = json!("user/home");
+    let parsed = Scene::parse(&scene.to_string(), "user/home").unwrap();
     assert!(parsed.assets.ui.button.contains_key("draw"));
     assert_eq!(
         parsed.assets.ui.button["manage"]["transition"]["scene"],
@@ -265,8 +267,8 @@ fn title_removes_event_created_gameplay_buttons_before_route_validation() {
     invalid["assets"]["ui"]["toggle button"]["menu"]["events"][2]["asset"]["data"]["events"][0]["asset"]
         ["layer"] = json!(4);
     assert!(Scene::parse(&invalid.to_string(), "title").is_err());
-    scene["scene"] = json!("home");
-    let parsed = Scene::parse(&scene.to_string(), "home").unwrap();
+    scene["scene"] = json!("user/home");
+    let parsed = Scene::parse(&scene.to_string(), "user/home").unwrap();
     assert_eq!(
         parsed.assets.ui.toggle["menu"]["events"][2]["asset"]["data"]["events"]
             .as_array()
@@ -309,13 +311,13 @@ fn scene_accepts_multiple_bgm_registrations_and_chooses_the_first_true_route() {
     assert!(Scene::parse(&scene.to_string(), "title").is_err());
 
     let transition: Transition = serde_json::from_value(json!({"mode":"conditional","routes":[
-        {"condition":"first","scene":"home"},{"condition":"second","scene":"options"}
+        {"condition":"first","scene":"user/home"},{"condition":"second","scene":"options"}
     ]}))
     .unwrap();
     let first_only = BTreeMap::from([("first".into(), true)]);
     assert_eq!(
         transition.resolve(&first_only).unwrap().as_deref(),
-        Some("home")
+        Some("user/home")
     );
     let all_false = BTreeMap::from([("first".into(), false), ("second".into(), false)]);
     assert_eq!(transition.resolve(&all_false).unwrap(), None);
@@ -471,7 +473,7 @@ fn transition_tickets_and_activation_gates_reject_repetition() {
 #[test]
 fn quest_admission_can_continue_once_after_the_loading_scene_commits() {
     let mut state = Runtime::default();
-    let scenes = ["loading", "quest_battle", "quest_select"].map(|name| {
+    let scenes = ["loading", "quest/quest_battle", "quest/quest_select"].map(|name| {
         let digest = Sha256::digest(name);
         let mut bytes = [0; 8];
         bytes[2..].copy_from_slice(&digest[..6]);
@@ -498,10 +500,13 @@ fn quest_admission_can_continue_once_after_the_loading_scene_commits() {
         state
             .call("finishTransition", &json!([loading, committed]))
             .unwrap();
-        let battle = json!(["quest_battle", "version", 1, true]);
+        let battle = json!(["quest/quest_battle", "version", 1, true]);
         assert!(
             state
-                .call("beginTransition", &json!(["quest_battle", "version", 1]))
+                .call(
+                    "beginTransition",
+                    &json!(["quest/quest_battle", "version", 1])
+                )
                 .is_err()
         );
         let result = state.call("beginTransition", &battle);
@@ -512,7 +517,7 @@ fn quest_admission_can_continue_once_after_the_loading_scene_commits() {
                 .call("finishTransition", &json!([ticket, true]))
                 .unwrap();
             assert!(state.call("beginTransition", &battle).is_err());
-            let origin = json!(["quest_select", "version", 1, "return"]);
+            let origin = json!(["quest/quest_select", "version", 1, "return"]);
             let ticket = state.call("beginTransition", &origin).unwrap();
             verify(&mut state, &ticket);
             state

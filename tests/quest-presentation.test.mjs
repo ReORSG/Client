@@ -235,7 +235,7 @@ test("Quest admission verifies selected models for future Waves and shares inspe
 
 test("Quest admission waits for the loading Scene and invalidates late prepared resources", async () => {
   for (const late of [false, true]) {
-    const source = {scene:"quest_select"};
+    const source = {scene:"quest/quest_select"};
     const runtime = {active:source};
     const events = [];
     let now = 0;
@@ -251,7 +251,7 @@ test("Quest admission waits for the loading Scene and invalidates late prepared 
         const event = createErrorEvent(code, {component:"quest", operation:"admission", detail:timeoutDetail});
         assert.deepEqual(event.context, {
           stage:"battle_scene_validation", elapsed_ms:60_000, timeout_ms:60_000,
-          origin_scene:"quest_select", support_code:"QUEST_LOADING_TIMEOUT",
+          origin_scene:"quest/quest_select", support_code:"QUEST_LOADING_TIMEOUT",
         });
         events.push("timeout");
       },
@@ -273,24 +273,24 @@ test("Quest admission waits for the loading Scene and invalidates late prepared 
       if (!ready.ok) return {...ready, savedWaveIndex:1};
       assert.equal(now, 1000);
       assert.equal(ready.canCommit(), true);
-      runtime.active = {scene:"quest_battle"};
+      runtime.active = {scene:"quest/quest_battle"};
       return {ok:true, value:runtime.active};
     }});
     if (late) {
       assert.equal(result.code, "QUEST_LOADING_TIMEOUT");
       assert.equal(result.savedWaveIndex, 1);
       assert.equal(result.sceneRestored, true);
-      assert.deepEqual(events, ["loading", "prepare", "abort", "timeout", "dispose", "quest_select"]);
+      assert.deepEqual(events, ["loading", "prepare", "abort", "timeout", "dispose", "quest/quest_select"]);
     } else {
       assert.equal(result.ok, true);
       assert.deepEqual(events, ["loading", "prepare"]);
-      assert.equal(runtime.active.scene, "quest_battle");
+      assert.equal(runtime.active.scene, "quest/quest_battle");
     }
   }
 });
 
 test("Quest admission preserves checkpoint recovery when the attempt expires", async () => {
-  const origin = {scene:"quest_select"};
+  const origin = {scene:"quest/quest_select"};
   const runtime = {active:origin};
   let now = 0;
   const reports = [];
@@ -316,7 +316,7 @@ test("Quest admission preserves checkpoint recovery when the attempt expires", a
 });
 
 test("Quest admission measures its deadline from the first drawn loading frame", async () => {
-  const origin = {scene:"quest_select"};
+  const origin = {scene:"quest/quest_select"};
   const runtime = {active:origin};
   let now = 0;
   const delays = [];
@@ -342,7 +342,7 @@ test("Quest admission measures its deadline from the first drawn loading frame",
 });
 
 test("Quest admission abandons a prepared battle if its distribution identity changes", async () => {
-  const origin = {scene:"quest_select"};
+  const origin = {scene:"quest/quest_select"};
   const runtime = {active:origin};
   let revision = 1;
   let now = 0;
@@ -358,7 +358,7 @@ test("Quest admission abandons a prepared battle if its distribution identity ch
   const result = await run({origin, current:() => true, prepare(admission) {
     now = 1000;
     assert.equal(admission.valid(), true);
-    runtime.active = {scene:"quest_battle"};
+    runtime.active = {scene:"quest/quest_battle"};
     admission.trackBattle(runtime.active);
     revision++;
     assert.equal(admission.stillCurrent(), false);
@@ -368,7 +368,7 @@ test("Quest admission abandons a prepared battle if its distribution identity ch
   assert.equal(runtime.active.scene, origin.scene);
 });
 test("Quest admission restores the origin if the selection expires as loading is shown", async () => {
-  const origin = {scene:"quest_select"};
+  const origin = {scene:"quest/quest_select"};
   const runtime = {active:origin};
   let now = 0;
   let selected = true;
@@ -389,7 +389,7 @@ test("Quest admission restores the origin if the selection expires as loading is
 });
 
 test("Quest preparation expires on foreground return before a delayed timer runs", async () => {
-  const origin = {scene:"quest_select"};
+  const origin = {scene:"quest/quest_select"};
   const runtime = {active:origin};
   const visibility = new EventTarget();
   const page = new EventTarget();
@@ -413,7 +413,7 @@ test("Quest preparation expires on foreground return before a delayed timer runs
 });
 
 test("slow Quest recovery preserves a preparation failure that happened before the deadline", async () => {
-  const origin = {scene:"quest_select"};
+  const origin = {scene:"quest/quest_select"};
   const runtime = {active:origin};
   let now = 0;
   let deadline;
@@ -447,7 +447,7 @@ test("authored Quest retry carries the admission deadline into the battle Scene 
   let disposed = false;
   installQuestResults(runtime, {questSceneTransition:authorization});
   const failed = await runtime.questResults.retryScene(async (name, token, stage) => {
-    assert.equal(name, "quest_battle");
+    assert.equal(name, "quest/quest_battle");
     assert.equal(token, authorization);
     assert.equal(stage.signal, controller.signal);
     return stage({}, () => true);
@@ -1177,11 +1177,11 @@ test("Quest defeat and retry keep their durable saves through Scene failures", a
     },
     retryScene: async (continuation, stage) => {
       assert.equal(typeof stage,"function");
-      if (continuation) return continuation("quest_battle");
+      if (continuation) return continuation("quest/quest_battle");
       if (++retryEntries === 1) return {ok:false,error:"battle Scene unavailable"};
       if (retryEntries !== 2) return ok(null);
       assert.equal((await stage()).ok, true);
-      return {...ok({scene:"quest_battle"}),fieldPrepared:true};
+      return {...ok({scene:"quest/quest_battle"}),fieldPrepared:true};
     },
     wave: () => assert.fail("A staged retry must keep its prepared field"),
   });
@@ -1196,7 +1196,7 @@ test("Quest defeat and retry keep their durable saves through Scene failures", a
   assert.equal(defeatDisplays,2);
   assert.equal(controller.canRetryWaveEnd,false);
   const deferred = await choices.retry(async scene => {
-    assert.equal(scene,"quest_battle");
+    assert.equal(scene,"quest/quest_battle");
     return ok(null);
   });
   assert.equal(deferred.noRoute,true);
@@ -1212,7 +1212,7 @@ test("Quest defeat and retry keep their durable saves through Scene failures", a
 
 test("Quest retry keeps the restored Wave when its admission expires during display setup", async () => {
   const ok = value => ({ok:true,value});
-  const origin = {scene:"quest_result"};
+  const origin = {scene:"quest/quest_result"};
   const runtime = {active:origin};
   let now = 0;
   let saves = 0;
@@ -1262,7 +1262,7 @@ test("Quest retry keeps the restored Wave when its admission expires during disp
       if (sceneUnavailable) return {ok:false, error:"Battle Scene unavailable"};
       assert.equal((await stage()).ok, true);
       now += 1000;
-      runtime.active = {scene:"quest_battle"};
+      runtime.active = {scene:"quest/quest_battle"};
       admission.trackBattle(runtime.active);
       return {...ok(runtime.active), fieldPrepared:true};
     },
@@ -1270,18 +1270,18 @@ test("Quest retry keeps the restored Wave when its admission expires during disp
   assert.equal((await controller.update()).value, "defeat");
   assert.equal((await choices.retry()).error, "Battle Scene unavailable");
   assert.deepEqual(events, []);
-  assert.deepEqual([runtime.active.scene, saves, clocks], ["quest_result", 0, 0]);
+  assert.deepEqual([runtime.active.scene, saves, clocks], ["quest/quest_result", 0, 0]);
   sceneUnavailable = false;
   assert.equal((await choices.retry()).code, "QUEST_LOADING_TIMEOUT");
-  assert.deepEqual([runtime.active.scene, saves, clocks], ["quest_result", 1, 0]);
+  assert.deepEqual([runtime.active.scene, saves, clocks], ["quest/quest_result", 1, 0]);
   assert.equal((await choices.retry()).ok, true);
-  assert.deepEqual([runtime.active.scene, saves, clocks], ["quest_battle", 1, 1]);
+  assert.deepEqual([runtime.active.scene, saves, clocks], ["quest/quest_battle", 1, 1]);
   assert.deepEqual(events, ["prepare resources", "allocate and save"]);
 });
 
 test("a finalized Quest clear retries only the result Scene and preserves the diagnostic", async () => {
   const runtime = {};
-  const resultFailure = {ok:false,error:"result Scene unavailable",code:"SCENE_DATA_MISSING",retryScene:"quest_result"};
+  const resultFailure = {ok:false,error:"result Scene unavailable",code:"SCENE_DATA_MISSING",retryScene:"quest/quest_result"};
   const reward = {quest_id:10, quest_run_id:1, reward_applied:false};
   const receipt = {...reward, reward_applied:true};
   let receives = 0;
@@ -1292,7 +1292,7 @@ test("a finalized Quest clear retries only the result Scene and preserves the di
   const displayed = [];
   installQuestResults(runtime, {
     async enterQuestScene(name, stage) {
-      assert.equal(name,"quest_result");
+      assert.equal(name,"quest/quest_result");
       assert.equal(stage().canCommit(),true);
       return ++transitions === 1 ? resultFailure : {ok:true};
     },
@@ -1347,7 +1347,7 @@ test("Quest defeat retries home navigation without deleting the checkpoint again
   const retry = controls.get("#offline-quest-defeat-retry");
   const decline = controls.get("#offline-quest-defeat-decline");
   const alone = await display.close(async allowed => {
-    assert.deepEqual(allowed,["quest_select"]);
+    assert.deepEqual(allowed,["quest/quest_select"]);
     assert.equal(deletes,1);
     return {ok:true,value:null};
   });
@@ -1392,7 +1392,7 @@ test("Quest reward receipt retries navigation without acknowledging twice", asyn
   assert.deepEqual(rewardLines(),["Fixture / ID 13 の Episode Pt 125 ／ EpLv 0","Character ID 14 の Episode Pt 100 ／ EpLv 0"]);
   const button = controls.get("#offline-quest-reward-action");
   const deferred = await view.close(async allowed => {
-    assert.deepEqual(allowed,["quest_select"]);
+    assert.deepEqual(allowed,["quest/quest_select"]);
     assert.equal(acknowledged,1);
     return {ok:true,value:null};
   });
@@ -1409,7 +1409,7 @@ test("Quest reward receipt retries navigation without acknowledging twice", asyn
 
 test("Quest battle entry mounts the confirmed Quest on entry and each Wave restart", async () => {
   const calls = [];
-  let active = {scene:"home"};
+  let active = {scene:"user/home"};
   let replaceSceneDuringMount = false;
   const ok = value => ({ok:true,value});
   const prepare = questBattleEntry({
@@ -1431,7 +1431,7 @@ test("Quest battle entry mounts the confirmed Quest on entry and each Wave resta
   assert.equal(entered.ok,true);
   assert.equal(entered.value.readiness().effects_idle,false);
   assert.equal((await entered.value.restart(next)).ok,true);
-  active = {scene:"home"};
+  active = {scene:"user/home"};
   assert.equal((await entered.value.restart(next)).ok,false);
   assert.deepEqual(calls,["fixture_battle",[9,1],[9,2],2]);
   replaceSceneDuringMount = true;
@@ -1440,19 +1440,19 @@ test("Quest battle entry mounts the confirmed Quest on entry and each Wave resta
 
 test("Quest entry checks the battle Scene and leaves result Scene failures to result recovery", async () => {
   const visited = [];
-  const runtime = {active:{scene:"home"}};
+  const runtime = {active:{scene:"user/home"}};
   let battleReady = true;
   const enter = installOfflineQuestEntry(runtime, {
     current:() => true, getHomeVisit:() => 1, getGeneration:() => 7,
     getBattleEntry:() => () => assert.fail("Battle preparation must wait for acquisition"),
     checkReady:async (name, generation) => {
       visited.push([name, generation]);
-      return battleReady && name === "quest_battle" ? {ok:true} : {ok:false,error:"Scene unavailable"};
+      return battleReady && name === "quest/quest_battle" ? {ok:true} : {ok:false,error:"Scene unavailable"};
     },
   });
   const acquisitionFailure = {ok:false,error:"No resumable Quest"};
   assert.equal(await enter(async () => acquisitionFailure, 1), acquisitionFailure);
-  assert.deepEqual(visited, [["quest_battle", 7]]);
+  assert.deepEqual(visited, [["quest/quest_battle", 7]]);
   battleReady = false;
   const blocked = await enter(() => assert.fail("An unavailable battle Scene must not acquire a run"), 1);
   assert.equal(blocked.error, "quest_battle — Scene unavailable");
@@ -1530,7 +1530,7 @@ test("Quest returns from the committed battle Scene when admission fails before 
 
 async function checkCommittedQuestEntry(failure) {
   const ok = value => ({ok:true,value});
-  const origin = {scene:"quest_select"};
+  const origin = {scene:"quest/quest_select"};
   let active = origin;
   let now = 0;
   const calls = [];
@@ -1543,8 +1543,8 @@ async function checkCommittedQuestEntry(failure) {
     }
     active = target;
     calls.push(scene);
-    if (scene === "quest_select" || (failure === "expired" && scene === "quest_battle")) now = 60_000;
-    if (failure === "publish" && scene === "quest_battle")
+    if (scene === "quest/quest_select" || (failure === "expired" && scene === "quest/quest_battle")) now = 60_000;
+    if (failure === "publish" && scene === "quest/quest_battle")
       return {ok:false,error:"Field publication failed"};
     return ok(target);
   };
@@ -1559,7 +1559,7 @@ async function checkCommittedQuestEntry(failure) {
   });
   const result = await run({origin, current:() => true, prepare:admission => enterQuestSession({
     acquire:() => ok(session), current:() => true, canEnter:() => true, deferAcquisition:true,
-    prepare:questBattleEntry({scene:"quest_battle", enterScene, currentScene:() => active,
+    prepare:questBattleEntry({scene:"quest/quest_battle", enterScene, currentScene:() => active,
       stageField:() => ok(null)}),
     admission,
     activateClock:() => {
@@ -1574,7 +1574,7 @@ async function checkCommittedQuestEntry(failure) {
   assert.equal(result.savedWaveIndex, 1);
   assert.equal(result.sceneRestored, true);
   assert.equal(active.scene, origin.scene);
-  assert.deepEqual(calls, ["loading", "quest_battle", "free", "release", "quest_select"]);
+  assert.deepEqual(calls, ["loading", "quest/quest_battle", "free", "release", "quest/quest_select"]);
 }
 
 test("new Quest acquires its Run only after battle Scene preparation and keeps a saved Wave on display failure", async () => {
@@ -1582,11 +1582,11 @@ test("new Quest acquires its Run only after battle Scene preparation and keeps a
   const success = value => ({ok:true,value});
   let rejectScene = true;
   let rejectField = true;
-  let active = {scene:"quest_select"};
+  let active = {scene:"quest/quest_select"};
   const plan = {questId:1};
   const resources = {dispose:() => calls.push("dispose resources")};
   const prepare = questBattleEntry({
-    scene:"quest_battle", currentScene:() => active, display:{},
+    scene:"quest/quest_battle", currentScene:() => active, display:{},
     async enterScene(name, _authorization, stage) {
       calls.push("prepare scene");
       if (rejectScene) return {ok:false,error:"BGM preparation failed"};
@@ -1610,7 +1610,7 @@ test("new Quest acquires its Run only after battle Scene preparation and keeps a
     },
   });
   const attempt = () => enterQuestSession({
-    deferAcquisition:true, prepare, canEnter:() => active.scene === "quest_select", current:() => true,
+    deferAcquisition:true, prepare, canEnter:() => active.scene === "quest/quest_select", current:() => true,
     admission:{origin:active, valid:() => true, setStage() {}, waitMinimum:async () => {}},
     acquire:async (current, _admission, beforeAllocation) => {
       const prepared = await beforeAllocation(plan, current);
@@ -1635,7 +1635,7 @@ test("new Quest acquires its Run only after battle Scene preparation and keeps a
 });
 
 test("staged Quest admission leaves critical asset validation to the committing Scene", async () => {
-  const origin = {scene:"quest_select"};
+  const origin = {scene:"quest/quest_select"};
   const runtime = {active:origin};
   const failed = {ok:false, error:"Battle Scene BGM unavailable"};
   const prepare = Object.assign(acquire => {
@@ -1653,7 +1653,7 @@ test("staged Quest admission leaves critical asset validation to the committing 
 
 test("Quest admission rejects a selection if the catalog changes during Scene readiness", async () => {
   const gameAssets = {questCatalogRevision:"chosen"};
-  const runtime = {gameAssets, active:{scene:"quest_select"}};
+  const runtime = {gameAssets, active:{scene:"quest/quest_select"}};
   let party = {ok:true, value:{}};
   runtime.questParty = {snapshot:() => party};
   const reports = [];
@@ -1689,7 +1689,7 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   assert.equal(questWeekday(tokyoMidnight, () => "UTC"), 0);
   const validParty = {party_id:4,party_name:"Fixture",formation_id:3,members:[]};
   const sortieParties = [{...validParty,eligible:true}, {party_id:9,eligible:false}];
-  const select = {scene:"quest_select"};
+  const select = {scene:"quest/quest_select"};
   runtime.active = select;
   const events = [];
   let weekdayAvailable = true;
@@ -1749,7 +1749,7 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
     runAdmission:({origin,prepare}) => prepare({origin,valid:() => true}),
     returnSortieHome:async () => {
       if (!homeReady) return {ok:false,error:"Home unavailable"};
-      runtime.active = {scene:"home"};
+      runtime.active = {scene:"user/home"};
       return {ok:true,value:runtime.active};
     },
     openQuestStartupRecovery:() => { events.push("startup recovery"); return {ok:true,value:null}; },
@@ -1842,7 +1842,7 @@ test("Quest recovery returns through the title only after the saved state can be
   let readable = false;
   let homeReady = false;
   let savedState = {kind:"resume_confirmation",wave_index:3};
-  const runtime = {active:{scene:"quest_battle"}, async returnForQuestRecovery(name) {
+  const runtime = {active:{scene:"quest/quest_battle"}, async returnForQuestRecovery(name) {
     events.push(name);
     return {ok:homeReady};
   }};
@@ -1895,7 +1895,7 @@ test("Quest recovery returns through the title only after the saved state can be
   savedState = {kind:"reward"};
   runtime.offerQuestEntryRecovery({savedWaveIndex:3});
   await recover.onclick();
-  assert.deepEqual(events.slice(-2), ["read","home"]);
+  assert.deepEqual(events.slice(-2), ["read","user/home"]);
   savedState = {kind:"resume_confirmation",wave_index:3};
   runtime.attachQuestBattle({wave:{wave_index:() => 2, free() {}},
     storage:{async release() { events.push("release failed"); throw new Error("lease unconfirmed"); }}}, {});
@@ -1973,7 +1973,7 @@ test("Home Quest recovery retries a busy lease without offering deletion", async
 });
 
 test("Home Quest recovery repairs a missing result Scene before reopening a saved reward", async () => {
-  const pending = {kind:"reward_scene_pending", retryScene:"quest_result"};
+  const pending = {kind:"reward_scene_pending", retryScene:"quest/quest_result"};
   const runtime = {questRecovery:pending};
   const retry = {};
   const calls = [];
@@ -1990,7 +1990,7 @@ test("Home Quest recovery repairs a missing result Scene before reopening a save
   await retry.onclick();
   assert.deepEqual(calls, ["repair", "restore"]);
   repaired = {ok:false, kind:"invalid_published_data", error:"Invalid result Scene",
-    path:"assets/scene/quest_result.json", diagnostic:"scene version or name mismatch"};
+    path:"assets/scene/quest/quest_result.json", diagnostic:"scene version or name mismatch"};
   await retry.onclick();
   await retry.onclick();
   assert.deepEqual(calls, ["repair", "restore", "repair"]);
@@ -2009,7 +2009,7 @@ test("Home Quest resume keeps the admission timeout reason after returning to Ho
   const runtime = {questRecovery:{kind:"resume_verified", checkpointDigest:"checkpoint"}};
   const resume = {};
   const errors = [];
-  const timeoutDetail = {stage:"character_resources", elapsed_ms:60_000, timeout_ms:60_000, origin_scene:"home"};
+  const timeoutDetail = {stage:"character_resources", elapsed_ms:60_000, timeout_ms:60_000, origin_scene:"user/home"};
   const userMessage = "クエストの準備が時間内に終わりませんでした。";
   installQuestRecoveryActions(runtime, {
     current:() => true, getHomeVisit:() => 1, getBattleEntry:() => ({}),

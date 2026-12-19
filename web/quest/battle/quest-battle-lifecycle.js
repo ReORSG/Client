@@ -69,7 +69,7 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
         failedBattle = battle;
         const sceneFailure = ["reward_scene_pending", "defeat_scene_pending"].includes(updated.kind);
         const receiptFailure = updated.kind === "reward_receive_pending";
-        needsResultDownload = Boolean(sceneFailure && updated.retryScene === "quest_result" && repairResultScene);
+        needsResultDownload = Boolean(sceneFailure && updated.retryScene === "quest/quest_result" && repairResultScene);
         waveRetry.hidden = !(sceneFailure || receiptFailure) || !battle.canRetryWaveEnd;
         waveRetry.textContent = receiptFailure ? "報酬の受取を再試行"
           : needsResultDownload ? "結果画面を再取得して表示" : "確定済みの結果を再表示";
@@ -91,7 +91,7 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
           waveStatus.textContent = "保存済みデータを確認して、続きから再開できます。";
           showError(updated.error, "次の Wave の準備が時間切れになりました。", updated.code);
         } else if (sceneFailure) {
-          showError({error:updated.error, scene:updated.retryScene ?? "quest_result"},
+          showError({error:updated.error, scene:updated.retryScene ?? "quest/quest_result"},
             "確定済みのクエスト結果を表示できませんでした。", updated.code ?? "QUEST_RESULT_SCENE_FAILED");
         } else {
           showError(updated.error, "クエストの進行を続けられませんでした。", "QUEST_UPDATE_FAILED", updated);
@@ -152,7 +152,7 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
           waveStatus.textContent = `Wave ${recovery.wave_index} の再開データを確認しました。未保存の進行は失われる場合があります。`;
         else waveStatus.textContent = "再開待ちのクエストはありません。";
         if (battle) runtime.questBattle = null;
-        return runtime.returnForQuestRecovery(recovery.kind === "reward" ? "home" : "title");
+        return runtime.returnForQuestRecovery(recovery.kind === "reward" ? "user/home" : "title");
       });
       const result = recovered.ok ? recovered.value : recovered;
       if (battle ? failedBattle !== battle : failedEntry !== entry) return;

@@ -61,7 +61,7 @@ export function installQuestResults(runtime, {enterQuestScene, questSceneTransit
       const scene = runtime.active;
       const battle = runtime.questBattle;
       const current = () => runtime.active === scene && runtime.questBattle === battle &&
-        scene?.scene === "quest_battle" && battle?.hasSavedResult("defeat");
+        scene?.scene === "quest/quest_battle" && battle?.hasSavedResult("defeat");
       if (!current())
         return fail("確定済みの敗北結果を確認できません。");
       const attempt = await boundary(() => readQuestContinueQuote(null, questId));
@@ -84,7 +84,7 @@ export function installQuestResults(runtime, {enterQuestScene, questSceneTransit
         reward = reward.saveGeneration === undefined ? received.value : {...received.value, saveGeneration:reward.saveGeneration};
       }
       if (!current()) return fail("確定済みのクエスト結果を確認できません。");
-      const entered = await enterQuestScene("quest_result", () => ({...ok(null), canCommit:current}));
+      const entered = await enterQuestScene("quest/quest_result", () => ({...ok(null), canCommit:current}));
       if (entered.ok) rewardView.show(reward);
       return entered;
     },
@@ -93,12 +93,12 @@ export function installQuestResults(runtime, {enterQuestScene, questSceneTransit
       enteringDefeatRetry = true;
       try {
         const previousScene = runtime.active;
-        if (previousScene?.scene === "quest_battle") return ok(previousScene);
+        if (previousScene?.scene === "quest/quest_battle") return ok(previousScene);
         const staged = admission ? waitForQuestAdmissionStage(stage, admission) : stage;
         const entered = continueTransition
-          ? await continueTransition("quest_battle", questSceneTransition, staged)
-          : await enterQuestScene("quest_battle", staged);
-        if (runtime.active !== previousScene && runtime.active?.scene === "quest_battle")
+          ? await continueTransition("quest/quest_battle", questSceneTransition, staged)
+          : await enterQuestScene("quest/quest_battle", staged);
+        if (runtime.active !== previousScene && runtime.active?.scene === "quest/quest_battle")
           admission?.trackBattle(runtime.active);
         return entered.ok && entered.value && stage ? {...entered,fieldPrepared:true} : entered;
       }

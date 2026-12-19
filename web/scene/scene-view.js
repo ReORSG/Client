@@ -228,7 +228,7 @@ export class SceneView {
         return selected;
       }
       this.sync(state, this.logic(state, "initialize", scene));
-      if (!overlay && scene.scene === "quest_select" && this.readQuestRouteProgress && !criticalOnly) {
+      if (!overlay && scene.scene === "quest/quest_select" && this.readQuestRouteProgress && !criticalOnly) {
         const progress = await this.readQuestRouteProgress();
         signal?.throwIfAborted();
         if (!progress.ok) {

@@ -239,7 +239,7 @@ function requestInitialOwnership(gameAssets, current, onCommitted) {
 
 const setActiveClientBuild = installClientBuildUpdate(
   () => !starting && !drainingStartup && !dictionaryMaintenance.applying && !settingsBusy() && (!activeRuntime ||
-    (!activeRuntime.loading && ["title", "home"].includes(activeRuntime.active?.scene) &&
+    (!activeRuntime.loading && ["title", "user/home"].includes(activeRuntime.active?.scene) &&
       activeRuntime.server?.session.state.kind === "guest")),
   stopActiveRuntime,
   release => dictionaryMaintenance.offerRelease(release));
@@ -398,20 +398,20 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     gameAssets.questCatalogRevision === selection.revision && sceneAssets.dictionaryGenerationId === selection.generation;
   runtime.openOfflineAssistSelection = async (route, questId, continueTransition) => {
     const origin = runtime.active;
-    if (origin?.scene !== "quest_select") return fail("クエストを選び直してください。");
+    if (origin?.scene !== "quest/quest_select") return fail("クエストを選び直してください。");
     const ready = gameAssets.questReady(questId);
     if (!ready.ok) return ready;
     const selection = {route, questId, revision:gameAssets.questCatalogRevision,
       generation:sceneAssets.dictionaryGenerationId, candidates:[], selected:null};
     assistSelection = selection;
-    const opened = await (continueTransition ? continueTransition("assist_select")
-      : runtime.transition("assist_select", distribution.value.version, selection.generation));
+    const opened = await (continueTransition ? continueTransition("quest/assist_select")
+      : runtime.transition("quest/assist_select", distribution.value.version, selection.generation));
     if (!opened.ok && assistSelection === selection) assistSelection = null;
     return opened;
   };
   assistPanel.querySelector("[data-assist-back]").onclick = async () => {
-    if (runtime.active?.scene !== "assist_select") return;
-    const returned = await runtime.transition("quest_select", distribution.value.version, sceneAssets.dictionaryGenerationId);
+    if (runtime.active?.scene !== "quest/assist_select") return;
+    const returned = await runtime.transition("quest/quest_select", distribution.value.version, sceneAssets.dictionaryGenerationId);
     if (!returned.ok) showError(returned.error, "クエスト選択へ戻れませんでした。");
   };
   function renderAssistCandidates(selection) {
@@ -423,7 +423,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
       button.textContent = `${candidate.player_name}・${selection.names.get(candidate.character_id) ?? `Character ID ${candidate.character_id}`}・Skill使用不可`;
       button.setAttribute("aria-pressed", "false");
       button.onclick = () => {
-        if (!isAssistCurrent(selection) || runtime.active?.scene !== "assist_select") return;
+        if (!isAssistCurrent(selection) || runtime.active?.scene !== "quest/assist_select") return;
         selection.selected = candidate;
         for (const item of assistCandidates.children) item.setAttribute("aria-pressed", String(item === button));
         assistStatus.textContent = "助っ人を選択しました。戦闘参加に必要な設定を確認できるまで出撃できません。";
@@ -435,9 +435,9 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   view.checkEntry = async (name, signal) => {
     const ready = await checkGameplay(name, signal);
     if (!ready.ok) return ready;
-    if (name === "assist_select") {
+    if (name === "quest/assist_select") {
       const selection = assistSelection;
-      if (!selection || !isAssistCurrent(selection) || runtime.active?.scene !== "quest_select")
+      if (!selection || !isAssistCurrent(selection) || runtime.active?.scene !== "quest/quest_select")
         return fail("助っ人選択に対応するクエストを確認できません。");
       const routes = gameAssets.questRoutes();
       if (!routes.ok) return routes;
@@ -463,7 +463,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
       if (detail.ok) unitDetail = {...detail.value, rarity};
       return detail;
     }
-    if (name !== "quest_select") return ready;
+    if (name !== "quest/quest_select") return ready;
     const routes = runtime.gameAssets.questRoutes();
     if (!routes.ok) return {...routes, code:"QUEST_ROUTE_DICTIONARY_UNAVAILABLE"};
     const progress = await runtime.gameAssets.questRouteProgress();
@@ -475,7 +475,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     return saved.value?.available_ids.length ? ready :
       {...fail("使用できる保存パーティがありません。編成を確認してください。"), code:"QUEST_PARTY_NOT_CONFIGURED"};
   };
-  const repairResultScene = () => distribution.value.repairScene("quest_result", (bytes, name) =>
+  const repairResultScene = () => distribution.value.repairScene("quest/quest_result", (bytes, name) =>
     decodeScene(wasm, bytes, name, {fatal:true}));
   const localControllers = installLocalControllers(runtime, view, audio, showError, {
     openSettings, assetSettings, repairResultScene,
@@ -604,7 +604,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   };
   const {enterQuestScene, runAdmission} = prepareQuestAdmissionScene(runtime, view, sceneAssets,
     {sceneVersion, questSceneTransition, showError});
-  const returnToQuestSelect = () => runtime.transition("quest_select", sceneVersion, sceneAssets.dictionaryGenerationId);
+  const returnToQuestSelect = () => runtime.transition("quest/quest_select", sceneVersion, sceneAssets.dictionaryGenerationId);
   const openQuestStartupRecovery = () => {
     if (!isCurrentRuntime()) return fail("画面が変更されました。");
     const target = bootstrapRecoveryUrl(location.href, "quest");
@@ -644,7 +644,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     getGeneration: () => sceneAssets.dictionaryGenerationId,
     checkReady: (name, generation, signal) => runtime.checkReady(name, sceneVersion, generation, signal),
     getBattleEntry: () => prepareQuestBattle,
-    returnSortieHome: () => runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId),
+    returnSortieHome: () => runtime.transition("user/home", sceneVersion, sceneAssets.dictionaryGenerationId),
     openQuestStartupRecovery,
     questPartyMessages, sceneErrors, showError, runAdmission,
   });
@@ -670,7 +670,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   });
   const {rewardView, defeatView, isEnteringDefeatRetry} = mountQuestResultViews(runtime, {
     current:isCurrentRuntime, getHomeVisit, returnToQuestSelect, restoreQuest,
-    returnHome:() => runtime.returnForQuestRecovery("home"),
+    returnHome:() => runtime.returnForQuestRecovery("user/home"),
     refreshGameData:() => prepareGameData(false), enterQuestScene, questSceneTransition, runAdmission,
     itemIcon,
   });
@@ -697,7 +697,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     document.querySelector("#open-initial-ownership").hidden = !initialModePending || name !== "title";
     economyUI.setScene(name);
     homeView.setScene(name);
-    assistPanel.hidden = name !== "assist_select" || assistSelection === null;
+    assistPanel.hidden = name !== "quest/assist_select" || assistSelection === null;
     if (!assistPanel.hidden) renderAssistCandidates(assistSelection);
     else { assistSelection = null; assistCandidates.replaceChildren(); }
     detailPanel.hidden = name !== "unit_detail" || unitDetail === null;
@@ -763,7 +763,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     partyView.discardUnconfirmed();
     settingsPanel.discardUnconfirmed();
     assetImportDialog?.discardUnconfirmed();
-    if (assistSelection && runtime.active?.scene === "assist_select") {
+    if (assistSelection && runtime.active?.scene === "quest/assist_select") {
       assistSelection.selected = null;
       renderAssistCandidates(assistSelection);
     }

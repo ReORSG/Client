@@ -14,7 +14,7 @@ export function installSceneAssetImport({readState, canOpen, beforeSettings, ret
   const status = dialog.querySelector("#boot-asset-status");
   let missing, startupMissing, startupVerification, context, opening = false;
 
-  const available = runtime => runtime && !runtime.loading && runtime.active?.scene !== "quest_battle" &&
+  const available = runtime => runtime && !runtime.loading && runtime.active?.scene !== "quest/quest_battle" &&
     (!runtime.questBattle || runtime.questBattle.completed);
   const current = () => {
     const {runtime, view, recoveryAssets, recoveryOpen} = readState();

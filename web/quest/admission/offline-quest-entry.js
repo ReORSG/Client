@@ -25,7 +25,7 @@ export function installOfflineQuestEntry(runtime, {
       admission,
       // Staged admission validates the actual Scene and its critical resources before acquisition.
       preflight: admission ? undefined : async () => {
-        const ready = await checkReady("quest_battle", generation);
+        const ready = await checkReady("quest/quest_battle", generation);
         return ready.ok ? ready : {...ready, error:"quest_battle — " + ready.error};
       },
       prepare: getBattleEntry(),
@@ -42,7 +42,7 @@ export function installOfflineQuestEntry(runtime, {
     const result = runAdmission
       ? await runAdmission({origin:from, continueTransition, current, requestCurrent:valid, prepare})
       : await prepare();
-    const recoveryScene = runtime.active === from || ["quest_battle", "loading"].includes(runtime.active?.scene) ||
+    const recoveryScene = runtime.active === from || ["quest/quest_battle", "loading"].includes(runtime.active?.scene) ||
       (result.sceneRestored && runtime.active?.scene === from?.scene);
     if (!result.ok && current() && recoveryScene && (result.savedWaveIndex !== undefined ||
         result.questCleanupError || result.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED"))
@@ -164,7 +164,7 @@ async function prepareSortie(runtime, {routeKey, openSelection, recoverStoryComp
   const recoveringStory = typeof recoverStoryCompleted === "boolean";
   if (!routes.ok) return routes;
   if (!current() || !origin || typeof openSelection !== "function") return invalidSortie();
-  if (!recoveringStory && (origin.scene !== "quest_select" || typeof routeKey !== "string" ||
+  if (!recoveringStory && (origin.scene !== "quest/quest_select" || typeof routeKey !== "string" ||
       !Object.hasOwn(routes.value, routeKey))) return invalidSortie();
   let questId = routes.value[routeKey];
   let recoveredStory = null;
@@ -436,7 +436,7 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
           return {...returned, canReturnHome:true};
         }
         if (returned.ok && returned.value != null) {
-          if (runtime.active?.scene !== "quest_select") return invalidSortie();
+          if (runtime.active?.scene !== "quest/quest_select") return invalidSortie();
           return finishCancellation(returned, permitted.value);
         }
         return returned;
@@ -460,7 +460,7 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
           startupRecoveryOffered = typeof openQuestStartupRecovery === "function";
           return {...returned, canReturnHome:true, canUseStartupRecovery:startupRecoveryOffered};
         }
-        if (runtime.active?.scene !== "home") return invalidSortie();
+        if (runtime.active?.scene !== "user/home") return invalidSortie();
         runtime.clearSceneStack();
         return finishCancellation(returned, permitted.value);
       });

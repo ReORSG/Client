@@ -58,9 +58,12 @@ function contextOf(detail) {
   if (path) context.path = path;
   const candidatePath = safePath(detail?.candidate_path);
   if (candidatePath) context.candidate_path = candidatePath;
-  for (const key of ["diagnostic", "candidate_diagnostic", "stage", "data_type", "source", "ready", "api", "master_kind", "sw_state",
-    "origin_scene", "scene"]) {
+  for (const key of ["diagnostic", "candidate_diagnostic", "stage", "data_type", "source", "ready", "api", "master_kind", "sw_state"]) {
     if (typeof detail?.[key] === "string" && diagnosticToken.test(detail[key])) context[key] = detail[key];
+  }
+  for (const key of ["origin_scene", "scene"]) {
+    const name = detail?.[key];
+    if (typeof name === "string" && name.length <= 120 && /^(?:[a-z0-9_]+\/)*[a-z][a-z0-9_]*$/.test(name) && name.split("/").at(-1) !== "scene_index") context[key] = name;
   }
   if (typeof detail?.reference === "string" &&
       /^(?:background|animation|bgm|se|ui\.(?:image|button|toggle button|window))\.[a-zA-Z0-9_() -]{1,64}$/.test(detail.reference))

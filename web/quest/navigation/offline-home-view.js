@@ -84,7 +84,7 @@ export function installOfflineHomeView(runtime, {current, itemIcon}) {
     refresh,
     setScene(name) {
       request++;
-      home = name === "home";
+      home = name === "user/home";
       panel.hidden = !home;
       details.open = false;
       content.replaceChildren();

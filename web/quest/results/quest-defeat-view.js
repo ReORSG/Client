@@ -63,7 +63,7 @@ export class QuestDefeatView {
         if (!abandoned.ok) return abandoned;
       }
       if (home) return this.returnHome();
-      return transition ? transition(["quest_select"]) : this.leave();
+      return transition ? transition(["quest/quest_select"]) : this.leave();
     });
     const result = attempt.ok ? attempt.value : attempt;
     if (this.#choice !== choices) return result;

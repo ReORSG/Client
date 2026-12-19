@@ -113,7 +113,7 @@ export class QuestRewardView {
   async #leaveAcknowledged(current, transition) {
     const result = this.#result;
     const left = await boundary(() => transition
-      ? transition(["quest_select"]) : this.onAcknowledged());
+      ? transition(["quest/quest_select"]) : this.onAcknowledged());
     const outcome = left.ok ? left.value : left;
     await this.#finishReturn(outcome, result);
     if (!current()) return outcome;

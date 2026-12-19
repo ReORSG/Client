@@ -866,18 +866,18 @@ test("gameplay entry accepts a verified empty dictionary and checks the fallback
     "ONLINE_FORMATION_CONNECTION_REQUIRED");
   assert.deepEqual(events, []);
   env.held.add("asset-storage-io");
-  assert.equal((await checkGameplayEntry("home", assets, gameAssets)).code, "STORAGE_BUSY");
+  assert.equal((await checkGameplayEntry("user/home", assets, gameAssets)).code, "STORAGE_BUSY");
   env.held.delete("asset-storage-io");
   const locks = navigator.locks;
   navigator.locks = undefined;
   try {
     assert.equal((await checkGameplayEntry("title", assets, gameAssets)).ok, true);
-    assert.equal((await checkGameplayEntry("home", assets, gameAssets)).code, "STORAGE_LOCK_UNAVAILABLE");
+    assert.equal((await checkGameplayEntry("user/home", assets, gameAssets)).code, "STORAGE_LOCK_UNAVAILABLE");
   } finally {
     navigator.locks = locks;
   }
   assert.deepEqual(events, []);
-  assert.equal((await checkGameplayEntry("home", assets, gameAssets)).ok, true);
+  assert.equal((await checkGameplayEntry("user/home", assets, gameAssets)).ok, true);
   assert.deepEqual(events, ["dictionary","fallback","closed"]);
   Object.defineProperty(navigator, "onLine", {value:true, configurable:true});
   assert.equal((await checkGameplayEntry("edit_guild_formation", assets, gameAssets, {connected:true})).ok, true);
@@ -3973,7 +3973,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       assert.equal((await newBuild.resumeQuestWave(recoveredDefeat.checkpointDigest)).ok,false);
       const nextRetryId = env.records.get("state").next_run_id;
       const prepareRetry = questBattleEntry({
-        scene:"quest_battle", currentScene:() => ({scene:"home"}),
+        scene:"quest/quest_battle", currentScene:() => ({scene:"user/home"}),
         enterScene:async () => ({ok:false,error:"BGM preparation failed"}),
         stageField:() => assert.fail("Unprepared Scene must not stage the field"),
       });
