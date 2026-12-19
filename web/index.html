@@ -13,6 +13,11 @@
 <main>
 <canvas id="scene" aria-label="ゲーム画面"></canvas>
 <div id="title-fade" aria-hidden="true"></div>
+<dialog id="local-operation-session" aria-label="端末内の操作権">
+<p role="status"></p>
+<button type="button" data-operation-session-accept>操作権を引き継ぐ</button>
+<button type="button" data-operation-session-cancel>取り消す</button>
+</dialog>
 <section id="startup" role="status">
 <div id="startup-content">
 <h1>ReORSG</h1>

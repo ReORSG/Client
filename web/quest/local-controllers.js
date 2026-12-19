@@ -6,6 +6,7 @@ import {installQuestBattleLifecycle} from "./battle/quest-battle-lifecycle.js";
 import {QuestVoiceController} from "./battle/quest-voice.js";
 import {installQuestForeground} from "./battle/quest-foreground.js";
 import {installLocalDataUI} from "../data/local-deletion/local-data-ui.js";
+import {hasBoundOperationSession, verifyLocalOperationSession} from "../data/storage/offline-store.js";
 
 export function installLocalControllers(runtime, view, audio, showError, {openSettings, assetSettings, repairResultScene, beforeSettingsManagement, verifyForeground}) {
   runtime.questPresentation = new QuestPresentation();
@@ -32,18 +33,24 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
     presentationSpeed = speed;
   };
   const fieldController = installQuestFieldController(runtime, view);
-  const questHud = new QuestBattleHud(document.querySelector("#quest-battle-hud"), option => {
+  const questHud = new QuestBattleHud(document.querySelector("#quest-battle-hud"), async option => {
     if (!battleLifecycle.questInputAvailable()) return;
+    const battle = runtime.questBattle;
     try {
+      if (hasBoundOperationSession()) await verifyLocalOperationSession(true);
+      if (runtime.questBattle !== battle || !battleLifecycle.questInputAvailable()) return;
       const now = performance.now();
       runtime.gameAssets.changeActiveQuestOption(option, now);
       renderQuestHud(now);
     } catch (error) {
       showError(error, "クエストの戦闘設定を変更できませんでした。", "QUEST_OPTION_FAILED");
     }
-  }, (kind, instance_id) => {
+  }, async (kind, instance_id) => {
     if (!battleLifecycle.questInputAvailable()) return;
+    const battle = runtime.questBattle;
     try {
+      if (hasBoundOperationSession()) await verifyLocalOperationSession(true);
+      if (runtime.questBattle !== battle || !battleLifecycle.questInputAvailable()) return;
       const acquired = runtime.gameAssets.selectActiveQuestAction({kind, instance_id});
       if (!acquired.ok) throw new Error(acquired.error);
       renderQuestHud(performance.now());

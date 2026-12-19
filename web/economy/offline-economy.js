@@ -1,6 +1,6 @@
 import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
-import {QUEST_RUN_LOCK, QUEST_PARTY_LOCK, ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, requireBuildWritesAllowed, withLocks} from "../data/storage/offline-store.js";
+import {QUEST_RUN_LOCK, QUEST_PARTY_LOCK, ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, requireBuildWritesAllowed, verifyLocalOperationSession, withLocks} from "../data/storage/offline-store.js";
 import {hasSavedQuestParties, readSavedQuestPlacementText, requireSettledQuestPartyEdit, synchronizeInitialQuestParties,
   verifySavedPlacementNames, classifySavedPlacementFailure} from "../quest/party/quest-party-storage.js";
 import {hasActiveQuestCheckpoint, hasQuestCheckpointEvidence} from "../quest/storage/checkpoint-files.js";
@@ -239,7 +239,7 @@ export async function normalizeInitialInventory(prepare) {
       deletionPolicy("guard", control, null);
       const after = state === undefined ? null : prepare(state, placement.ok ? placement.value : null);
       return write && after ? {state:after, answer:checkedInventory(after)} : {answer:after !== null};
-    }, write);
+    }, write, {operationActivity:false});
   };
   if (!await calculate(false)) return;
   await withLocks([QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_LOCK, ...ASSET_STORAGE_WRITE_LOCKS], async () => {
@@ -399,7 +399,7 @@ export async function clearAcknowledgedStoryRecovery({storageLocked = false} = {
     const clear = async () => {
       // The checkpoint or its write journal can still be needed for Quest recovery.
       if (!await needed() || await hasActiveQuestCheckpoint()) return;
-      await offlineTransaction(cleanup, true);
+      await offlineTransaction(cleanup, true, {operationActivity:false});
     };
     if (storageLocked) await clear();
     else if (await needed()) await withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], clear);
@@ -448,7 +448,7 @@ export function observeSavedKuuAccess() {
         const {wall, monotonic} = readKuuClocks();
         const {state:observed} = economyOperation(state, "observeKuuAccess", wall, monotonic);
         return observed.kuu_access.last_observed_ms === state.kuu_access.last_observed_ms ? {} : {state:observed};
-      }, true);
+      }, true, {operationActivity:false});
     });
   });
 }
@@ -478,6 +478,7 @@ export async function persistInitialOwnership(mode, expectedGeneration, isPrepar
   };
   const outcome = await boundary(() => withLocks([QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_LOCK,
     ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    const operation = mode === null ? null : await verifyLocalOperationSession(true);
     const copy = await inventoryCopy();
     let prepared;
     let resetState = null;
@@ -528,7 +529,7 @@ export async function persistInitialOwnership(mode, expectedGeneration, isPrepar
       const stateToCommit = {...prepared.economy, initial_party_pending:prepared.party_payload};
       return {state:stateToCommit, economyInitialized:true,
         answer:validatedJournal(stateToCommit)};
-    }, true, recovery);
+    }, true, {...recovery, operationSessionGeneration:operation?.session_generation ?? null});
     if (journal === null) return ok(false);
     await synchronizeInventory(journal.inventory, copy);
     await synchronizeInitialQuestParties(journal.parties);

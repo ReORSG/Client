@@ -164,6 +164,11 @@ export class SceneRuntime {
   }
   async transition(name, version, generation, authorization, stage) {
     if (!this.#core) return fail("Scene準備要求が失効しました");
+    if (this.operationCheck) {
+      const checked = await boundary(() => this.operationCheck());
+      if (!checked.ok) return checked;
+      if (!this.#core) return fail("Scene準備要求が失効しました");
+    }
     const acceptedAt = performance.now();
     if (this.#drainingTransition) return this.#drainFailure();
     const previous = this.#active;
@@ -429,7 +434,9 @@ export class SceneRuntime {
   }
   async #runActivation(reference, context, playEffect) {
     try {
-      const result = await boundary(() => {
+      const result = await boundary(async () => {
+        if (this.operationAdmission) await this.operationAdmission();
+        if (!this.#activationCurrent(this.#active, context)) return fail("Sceneの操作が失効しました。");
         playEffect?.();
         return this.#activate(reference, context);
       });

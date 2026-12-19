@@ -18,7 +18,7 @@ import {prepareStartupLocalAssets} from "../web/data/startup/startup-local-asset
 import {prepareStartupDictionaries} from "../web/data/dictionary/startup-dictionaries.js";
 import {installAudioSettings, readAudioSettings} from "../web/audio/audio-settings.js";
 import {QuestStartSettings, readQuestStartSettings} from "../web/quest/admission/quest-start-settings.js";
-import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/storage/offline-store.js";
+import {allocateLocalId,assetImportTransaction,bindLocalOperationSession,deletionPolicy,generation,guardedWrite,localOperationSession,offlineTransaction,OFFLINE_SAVE_CHANNEL,verifyLocalOperationSession} from "../web/data/storage/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/party/quest-party-storage.js";
 import {acquireQuestLease, acquireQuestSelectionLease, discardUnavailableCheckpoint, questBlocksDataSwitch,
   readQuestRecovery, resumeQuestCheckpoint} from "../web/quest/storage/quest-storage.js";
@@ -4458,4 +4458,21 @@ test("changed confirmation and competing Quest lease do not delete anything",asy
     env.held.add("reorsg-quest-run");await assert.rejects(deletion.preview({categories:["settings"],assetPaths:[]}));
     assert.deepEqual(env.removed,[]);
   }finally{env.restore();}
+});
+
+test("bound operation ownership prevents stale economy and asset writes", async () => {
+  const env = browser();
+  try {
+    const acquired = await localOperationSession("acquireIdle");
+    await bindLocalOperationSession(acquired.session_generation);
+    assert.equal((await verifyLocalOperationSession()).session_generation,1);
+    await offlineTransaction(() => ({state:{revision:1}}),true);
+    const record = env.records.get("local_operation_session");
+    env.records.set("local_operation_session", {...record,phase:"draining",handoff_target_id:"b".repeat(32)});
+    await assert.rejects(offlineTransaction(() => ({state:{revision:2}}),true),{supportCode:"LOCAL_OPERATION_SESSION_INVALID"});
+    await assert.rejects(assetImportTransaction(() => assert.fail("stale writer started"),true),{supportCode:"LOCAL_OPERATION_SESSION_INVALID"});
+    await assert.rejects(allocateLocalId("operation_id"),{supportCode:"LOCAL_OPERATION_SESSION_INVALID"});
+    assert.equal((await guardedWrite(0, () => assert.fail("stale OPFS writer started"))).ok,false);
+    assert.equal(env.records.get("state").revision,1);
+  } finally { env.restore(); }
 });

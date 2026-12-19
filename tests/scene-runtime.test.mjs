@@ -4020,8 +4020,9 @@ test("startup recovery stays available when storage initialization is unavailabl
   storyForm.querySelector("input").parentElement = element("#offline-story-settings label");
   element("#asset-settings").querySelector = selector => element(selector);
   element("#scene-asset-import").querySelector = selector => element(selector);
+  element("#local-operation-session").querySelector = selector => element(`#local-operation-session ${selector}`);
   try {
-    for(const [name,value] of Object.entries({window:{isSecureContext:false},navigator:{},
+    for(const [name,value] of Object.entries({window:{isSecureContext:false,addEventListener(){}},navigator:{},
       document:{querySelector:element,addEventListener(){},removeEventListener(){}},location:{reload(){reloads++;}}}))
       Object.defineProperty(globalThis,name,{value,configurable:true});
     await import("../web/app.js");await new Promise(resolve=>setImmediate(resolve));

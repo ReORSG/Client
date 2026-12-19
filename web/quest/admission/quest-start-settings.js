@@ -1,7 +1,7 @@
 import {boundary} from "../../shared/io.js";
 import {storageError} from "../../shared/user-error.js";
 import {rustCore} from "../../shared/rust-core.js";
-import {generation, guardedWrite} from "../../data/storage/offline-store.js";
+import {generation, guardedWrite, verifyLocalOperationSession} from "../../data/storage/offline-store.js";
 import {readSettingText, writeValidatedSetting} from "../../data/storage/settings-file.js";
 
 const FILE = "quest_start.json";
@@ -60,6 +60,7 @@ export class QuestStartSettings {
       speed_multiplier:Number(this.form.elements.speed_multiplier.value)};
     const result = await guardedWrite(this.epoch, async () => {
       const text = JSON.stringify(settings(JSON.stringify(candidate), true));
+      await verifyLocalOperationSession(true);
       await writeValidatedSetting(FILE, TEMPORARY, text, saved => settings(saved, true));
     });
     this.status.textContent = result?.ok === false

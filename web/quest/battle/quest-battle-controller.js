@@ -1,4 +1,5 @@
 import {boundary, fail, ok} from "../../shared/io.js";
+import {hasBoundOperationSession, verifyLocalOperationSession} from "../../data/storage/offline-store.js";
 
 export const QUEST_WAVE_TRANSITION_TIMEOUT_MS = 30_000;
 
@@ -214,16 +215,22 @@ export class QuestBattleController {
       JSON.stringify(this.#display.readiness()), performance.now())));
     if (decision === "wait") return null;
     if (decision === "begin_preparation" || decision === "resume_battle") {
+      if (hasBoundOperationSession()) await verifyLocalOperationSession(true);
+      this.signal.throwIfAborted();
       this.#endingPreparation = decision === "begin_preparation";
       if (this.#endingPreparation) this.#results?.stopWaveInput?.();
       checkDisplay(await this.#display.waveState?.(decision));
       return null;
     }
     if (decision?.broke_poor_boxes) {
+      if (hasBoundOperationSession()) await verifyLocalOperationSession(true);
+      this.signal.throwIfAborted();
       checkDisplay(await this.#display.poorBoxes(decision.broke_poor_boxes));
       return null;
     }
     if (decision !== "continue") {
+      if (hasBoundOperationSession()) await verifyLocalOperationSession(true);
+      this.signal.throwIfAborted();
       this.#outcome = decision;
       this.#assets.detachQuestClock?.(this.#wave);
       if (this.waveTransitionPending) {
@@ -234,6 +241,8 @@ export class QuestBattleController {
     if (select) value(this.#assets.selectQuestAction(this.#wave));
     const step = value(this.#assets.beginQuestStep(this.#wave));
     if (!step) return null;
+    if (hasBoundOperationSession()) await verifyLocalOperationSession(true);
+    this.signal.throwIfAborted();
     if (step.kind === "normal") await this.#normal(step);
     else if (step.kind === "ally_skill") {
       await this.#skill(step.skill);

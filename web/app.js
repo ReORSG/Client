@@ -25,7 +25,8 @@ import {describeStartupDictionaryFailure, prepareStartupDictionaries, requireSta
 import {installDictionaryMaintenance} from "./data/dictionary/dictionary-maintenance-ui.js";
 import {installDictionarySettingsUI} from "./data/dictionary/dictionary-settings-ui.js";
 import {prepareStartupLocalAssets} from "./data/startup/startup-local-assets.js";
-import {deletionPolicy, generation, offlineTransaction} from "./data/storage/offline-store.js";
+import {installLocalOperationSession} from "./data/startup/local-operation-session.js";
+import {deletionPolicy, generation, offlineTransaction, verifyLocalOperationSession} from "./data/storage/offline-store.js";
 import {installOfflineEconomyUI} from "./economy/offline-economy-ui.js";
 import {setLeader, setOwnedSaleLocks, setQuestHelper} from "./economy/offline-economy.js";
 import {QuestPartyStorage} from "./quest/party/quest-party-storage.js";
@@ -165,6 +166,11 @@ async function initialize(networkOnly = false, titleRetry = false) {
   if (outcome.ok) dictionaryMaintenance.applyPending();
 }
 
+const operationSession = installLocalOperationSession(document.querySelector("#local-operation-session"), () => {
+  startupDownload?.abort();
+  stopActiveRuntime();
+});
+
 function stopActiveRuntime() {
   assetImportDialog?.invalidate();
   disposeInitialOwnership?.();
@@ -255,6 +261,19 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   signal.throwIfAborted();
   if (!preparedBuild.ok) return preparedBuild;
   const {wasm, pageId, versioned, interrupted, validateDistributionSources} = preparedBuild.value;
+  const acquiredOperation = await operationSession.acquire(signal, async () => {
+    const local = await prepareStartupLocalAssets();
+    if (!local.ok) return local;
+    const interruptedQuest = await offlineTransaction(state => ({answer:state?.quest_entry_pending != null || state?.story_defeat_decline_pending != null}), false);
+    if (interruptedQuest) {
+      const {readQuestRecovery} = await import("./quest/storage/quest-storage.js");
+      const result = await readQuestRecovery();
+      if (!result.ok) return result;
+    }
+    return local;
+  });
+  signal.throwIfAborted();
+  if (!acquiredOperation.ok) return acquiredOperation;
   const readStartupSave = () => boundary(() => offlineTransaction((state, control) => ({
     answer:{control, firstConnection:state?.progress_initialized !== true},
   }), false, {initialOwnershipRecovery:true}));
@@ -271,7 +290,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     if (wasInitialized) void request.ready.then(({at}) => { if (!signal.aborted) title.start(at); });
   } else if (normal && wasInitialized) title.start();
   setActiveClientBuild(versioned, request);
-  const localRecovery = await prepareStartupLocalAssets();
+  const localRecovery = acquiredOperation.value ? ok(acquiredOperation.value) : await prepareStartupLocalAssets();
   signal.throwIfAborted();
   if (!localRecovery.ok) return localRecovery;
   recoveryAssets = localRecovery.value;
@@ -367,6 +386,8 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   signal.throwIfAborted();
   if (!sceneSetup.ok) return sceneSetup;
   const {runtime, view, audio, sceneAssets, questSceneTransition, sceneErrors, showError, showSceneError} = sceneSetup.value;
+  runtime.operationAdmission = () => verifyLocalOperationSession(true);
+  runtime.operationCheck = () => verifyLocalOperationSession();
   initializedSceneRuntime = runtime;
   await settingsPanel.loadAudio(audio);
   signal.throwIfAborted();
@@ -405,6 +426,11 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const assistHome = assistPanel.querySelector("[data-assist-home]");
   const isAssistCurrent = selection => isCurrentRuntime() && assistSelection === selection &&
     gameAssets.questCatalogRevision === selection.revision && sceneAssets.dictionaryGenerationId === selection.generation;
+  const admitSortieInput = async selection => {
+    const admitted = await boundary(() => verifyLocalOperationSession(true));
+    return admitted.ok && isAssistCurrent(selection) ? ok(null)
+      : admitted.ok ? fail("出撃を選び直してください。") : admitted;
+  };
   runtime.openOfflineAssistSelection = async (route, questId, continueTransition, questName) => {
     const origin = runtime.active;
     if (origin?.scene !== "quest/quest_select" || assistSelection) return fail("クエストを選び直してください。");
@@ -479,6 +505,8 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     if (!selection?.session || selection.busy || runtime.active?.scene !== "select_party") return fail("出撃を選び直してください。");
     selection.busy = true;
     try {
+      const admitted = await admitSortieInput(selection);
+      if (!admitted.ok) return admitted;
       const result = await selection.session.startSelected(continueTransition);
       if (!result.ok && isAssistCurrent(selection)) sortieStatus.textContent = result.error;
       return result;
@@ -496,11 +524,16 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
       button.textContent = party.party_name || `パーティ${party.party_id}`;
       button.disabled = !party.eligible;
       button.setAttribute("aria-pressed", String(session.selectedPartyId === party.party_id));
-      button.onclick = () => {
+      button.onclick = async () => {
         if (selection.busy || !isAssistCurrent(selection)) return;
-        const result = session.selectParty(party.party_id);
-        if (result.ok) renderSortieParties(selection);
-        else sortieStatus.textContent = result.error;
+        selection.busy = true;
+        try {
+          const admitted = await admitSortieInput(selection);
+          if (!admitted.ok) { sortieStatus.textContent = admitted.error; return; }
+          const result = session.selectParty(party.party_id);
+          if (result.ok) renderSortieParties(selection);
+          else sortieStatus.textContent = result.error;
+        } finally { selection.busy = false; }
       };
       sortieChoices.append(button);
     }
@@ -520,6 +553,8 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
         if (!selection.session || selection.busy || !isAssistCurrent(selection) || runtime.active?.scene !== "quest/assist_select") return;
         selection.busy = true;
         try {
+          const admitted = await admitSortieInput(selection);
+          if (!admitted.ok) { assistStatus.textContent = admitted.error; return; }
           const opened = await selection.session.chooseHelper(index, () =>
             runtime.transition("select_party", distribution.value.version, selection.generation));
           if (!opened.ok) {
@@ -591,6 +626,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const localControllers = installLocalControllers(runtime, view, audio, showError, {
     openSettings, assetSettings, repairResultScene,
     verifyForeground:async () => {
+      await verifyLocalOperationSession();
       const control = await offlineTransaction((_state, control) => ({answer:control}), false, {initialOwnershipRecovery:true});
       if (activeRuntime !== runtime) return false;
       if (control.generation !== savedDeletion.value.control.generation || control.pending !== null) {

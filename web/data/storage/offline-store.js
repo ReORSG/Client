@@ -8,6 +8,8 @@ export const QUEST_RUN_LOCK = "reorsg-quest-run";
 export const QUEST_PARTY_LOCK = "reorsg-quest-party";
 export const QUEST_IDLE_ASSET_WRITE_LOCKS = Object.freeze([QUEST_RUN_LOCK, ...ASSET_STORAGE_WRITE_LOCKS]);
 export const OFFLINE_SAVE_CHANNEL = "reorsg-offline-save";
+export const LOCAL_OPERATION_SESSION_CHANNEL = "reorsg-operation-session";
+export const localOperationSessionEvents = new EventTarget();
 
 function notifyOfflineSave() {
   if (typeof BroadcastChannel !== "function") return;
@@ -38,6 +40,9 @@ const OFFLINE_DATABASE_VERSION = 9;
 const LOCAL_OPERATION_SESSION_KEY = "local_operation_session";
 const LOCAL_SESSION_ID_BYTES = 16;
 let localOperationOwner;
+let activeOperationGeneration = null;
+let operationSessionRequired = false;
+let operationRecoveryDepth = 0;
 
 function operationOwner() {
   localOperationOwner ??= Array.from(crypto.getRandomValues(new Uint8Array(LOCAL_SESSION_ID_BYTES)),
@@ -47,8 +52,57 @@ function operationOwner() {
 
 function operationSessionPolicy(method, ...args) {
   const result = JSON.parse(rustCore().local_operation_session(method, JSON.stringify(args)));
-  if (!result.ok) throw Object.assign(new Error(result.error), {supportCode:"LOCAL_OPERATION_SESSION_INVALID"});
+  if (!result.ok) {
+    if (activeOperationGeneration !== null && (method === "check" || method === "activity"))
+      queueMicrotask(() => localOperationSessionEvents.dispatchEvent(new Event("lost")));
+    throw Object.assign(new Error(result.error), {supportCode:"LOCAL_OPERATION_SESSION_INVALID"});
+  }
   return result.value;
+}
+
+export function hasBoundOperationSession() { return activeOperationGeneration !== null; }
+export function requireOperationSessionForClient() { operationSessionRequired = true; }
+
+export async function withOperationSessionRecovery(work) {
+  operationRecoveryDepth++;
+  try { return await work(); }
+  finally { operationRecoveryDepth--; }
+}
+
+function checkedOperationGeneration(terminal = false) {
+  if (terminal && (activeOperationGeneration !== null || operationRecoveryDepth !== 0)) return null;
+  if (activeOperationGeneration !== null) return activeOperationGeneration;
+  if (operationSessionRequired && operationRecoveryDepth === 0)
+    throw Object.assign(new Error("端末内の操作権を取得してください。"), {supportCode:"LOCAL_OPERATION_SESSION_INVALID"});
+  return null;
+}
+
+export async function bindLocalOperationSession(generation) {
+  const confirmed = await localOperationSession("check", generation);
+  if (activeOperationGeneration !== null && activeOperationGeneration !== generation)
+    throw new Error("操作権を再取得するにはページの再読み込みが必要です。");
+  activeOperationGeneration = generation;
+  localOperationSessionEvents.dispatchEvent(Object.assign(new Event("observed"), {detail:confirmed.expires_at_ms}));
+  return confirmed;
+}
+
+export async function verifyLocalOperationSession(activity = false) {
+  const generation = checkedOperationGeneration();
+  if (generation === null) return null;
+  const confirmed = await localOperationSession(activity ? "activity" : "check", generation);
+  localOperationSessionEvents.dispatchEvent(Object.assign(new Event("observed"), {detail:confirmed.expires_at_ms}));
+  return confirmed;
+}
+
+function notifyOperationSessionChange() {
+  if (typeof BroadcastChannel !== "function") return;
+  let channel;
+  try {
+    channel = new BroadcastChannel(LOCAL_OPERATION_SESSION_CHANNEL);
+    channel.postMessage(null);
+  } catch (exception) {
+    reportError("LOCAL_OPERATION_SESSION_NOTIFICATION_FAILED", {component:"storage",operation:"notify_operation_session",exception});
+  } finally { channel?.close(); }
 }
 
 export async function requireBuildWritesAllowed() {
@@ -142,7 +196,11 @@ async function operationSessionTransaction(method, expected) {
     };
     request.onsuccess = ready;
     if (completing) stateRequest.onsuccess = controlRequest.onsuccess = ready;
-    tx.oncomplete = () => { db.close(); resolve(answer); };
+    tx.oncomplete = () => {
+      db.close();
+      if (write && method !== "activity") notifyOperationSessionChange();
+      resolve(answer);
+    };
     tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("操作セッションの保存が中断されました。")); };
   });
 }
@@ -165,9 +223,10 @@ export function completeLocalOperationHandoff(expected, verifyRecovery) {
 // IDB callbacks must schedule all reads and writes without awaiting OPFS.
 export async function assetImportTransaction(work, write = false, verificationOnly = false) {
   if (write) await requireBuildWritesAllowed();
+  const sessionGeneration = write ? checkedOperationGeneration() : null;
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const stores = verificationOnly ? [ASSET_VERIFICATION]
+    const stores = verificationOnly ? (sessionGeneration === null ? [ASSET_VERIFICATION] : [ASSET_VERIFICATION, "quest"])
       : [IMPORT_JOBS, IMPORT_ITEMS, IMPORT_BATCHES, ASSET_REPAIR_OPERATIONS, "quest", ASSET_VERIFICATION];
     const tx = db.transaction(stores, write ? "readwrite" : "readonly");
     let answer, failure;
@@ -183,7 +242,7 @@ export async function assetImportTransaction(work, write = false, verificationOn
     tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("素材取込記録の保存が中断されました。")); };
     const verification = tx.objectStore(ASSET_VERIFICATION);
     const complete = value => { answer = value; };
-    handle(() => work(verificationOnly ? {verification, handle, complete} : {
+    const run = handle(() => work(verificationOnly ? {verification, handle, complete} : {
       jobs: tx.objectStore(IMPORT_JOBS),
       items: tx.objectStore(IMPORT_ITEMS),
       batches: tx.objectStore(IMPORT_BATCHES),
@@ -192,11 +251,20 @@ export async function assetImportTransaction(work, write = false, verificationOn
       verification,
       handle,
       complete,
-    }))();
+    }));
+    if (sessionGeneration === null) run();
+    else {
+      const session = tx.objectStore("quest").get(LOCAL_OPERATION_SESSION_KEY);
+      session.onsuccess = handle(() => {
+        operationSessionPolicy("check", session.result, operationOwner(), Date.now(), sessionGeneration);
+        run();
+      });
+    }
   });
 }
-export async function assetWriterTransaction(change, write = false) {
+export async function assetWriterTransaction(change, write = false, {terminal = false} = {}) {
   if (write) requireNormalClientStorage();
+  const sessionGeneration = write ? checkedOperationGeneration(terminal) : null;
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const tx = db.transaction([ASSET_WRITER_STORE, "quest"], write ? "readwrite" : "readonly");
@@ -204,11 +272,13 @@ export async function assetWriterTransaction(change, write = false) {
     const quest = tx.objectStore("quest");
     const owner = store.get("owner");
     const initialized = quest.get(WRITER_UNINITIALIZED);
-    let pending = 2;
+    const session = sessionGeneration === null ? null : quest.get(LOCAL_OPERATION_SESSION_KEY);
+    let pending = session ? 3 : 2;
     let answer, failure;
     const ready = () => {
       if (--pending) return;
       try {
+        if (session) operationSessionPolicy("check", session.result, operationOwner(), Date.now(), sessionGeneration);
         const result = change(owner.result, initialized.result === true);
         answer = result.answer;
         if (write && Object.hasOwn(result, "owner")) {
@@ -221,6 +291,7 @@ export async function assetWriterTransaction(change, write = false) {
       }
     };
     owner.onsuccess = initialized.onsuccess = ready;
+    if (session) session.onsuccess = ready;
     tx.oncomplete = () => { db.close(); resolve(answer); };
     tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("素材書込み記録の保存が中断されました。")); };
   });
@@ -232,6 +303,7 @@ export function canReserveLocalIds(previous, count) {
 
 export async function allocateLocalId(kind) {
   requireNormalClientStorage();
+  const sessionGeneration = checkedOperationGeneration();
   if (!["import_id", "operation_id", "generation_id"].includes(kind))
     throw new Error("Invalid local ID kind");
   const db = await openDatabase();
@@ -240,9 +312,15 @@ export async function allocateLocalId(kind) {
     const store = tx.objectStore("quest");
     const key = "local-id:" + kind;
     const read = store.get(key);
+    const session = sessionGeneration === null ? null : store.get(LOCAL_OPERATION_SESSION_KEY);
+    let pending = session ? 2 : 1;
     let id;
     let failure;
-    read.onsuccess = () => {
+    const ready = () => {
+      if (--pending) return;
+      try {
+        if (session) operationSessionPolicy("check", session.result, operationOwner(), Date.now(), sessionGeneration);
+      } catch (error) { failure = error; tx.abort(); return; }
       const previous = read.result === undefined ? 0 : read.result;
       if (!canReserveLocalIds(previous, 1)) {
         failure = new Error("Invalid or exhausted local ID counter");
@@ -253,6 +331,8 @@ export async function allocateLocalId(kind) {
       id = previous + 1;
       store.put(id, key);
     };
+    read.onsuccess = ready;
+    if (session) session.onsuccess = ready;
     tx.oncomplete = () => { db.close(); resolve(id); };
     tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Local ID allocation aborted")); };
   });
@@ -262,8 +342,11 @@ export async function offlineTransaction(change,write=false,{
   existingOnly = false, questEntryRecovery = false, initialOwnershipRecovery = false,
   storyDefeatDeclineRecovery = false,
   questPartyEditRecovery = false,
-  operationSessionGeneration = null, operationActivity = false,
+  operationSessionGeneration = null, operationActivity = null,
 } = {}) {
+  const terminalRecovery = questEntryRecovery || initialOwnershipRecovery || storyDefeatDeclineRecovery || questPartyEditRecovery;
+  if (write && operationSessionGeneration === null) operationSessionGeneration = checkedOperationGeneration(
+    terminalRecovery);
   if (write && existingOnly) throw new Error("Read-only verification cannot write saved data");
   if (operationActivity && (!write || operationSessionGeneration === null))
     throw new Error("操作セッションの更新条件が不正です。");
@@ -274,7 +357,7 @@ export async function offlineTransaction(change,write=false,{
     const stateRequest=store.get("state"),controlRequest=store.get("deletion-control"),
       economyRequest=store.get("economy-initialized");
     const sessionRequest = operationSessionGeneration === null ? null : store.get(LOCAL_OPERATION_SESSION_KEY);
-    let count=0,answer,error,changed=false;
+    let count=0,answer,error,changed=false,observedSession;
     const ready=()=>{
       if(++count !== (sessionRequest ? 4 : 3))return;
       try{
@@ -300,9 +383,9 @@ export async function offlineTransaction(change,write=false,{
           if(changedState)store.put(result.state,"state");
           if(changedControl)store.put(result.control,"deletion-control");
           if(result.economyInitialized===true)store.put(true,"economy-initialized");
-          if (operationActivity) {
-            const observed = operationSessionPolicy("activity", sessionRequest.result, operationOwner(), Date.now(), operationSessionGeneration);
-            store.put(observed, LOCAL_OPERATION_SESSION_KEY);
+          if (sessionRequest && (operationActivity === true || (operationActivity === null && !terminalRecovery && result.operationActivity !== false && (changedState || changedControl)))) {
+            observedSession = operationSessionPolicy("activity", sessionRequest.result, operationOwner(), Date.now(), operationSessionGeneration);
+            store.put(observedSession, LOCAL_OPERATION_SESSION_KEY);
           }
           changed=changedState||changedControl;
         }
@@ -313,6 +396,7 @@ export async function offlineTransaction(change,write=false,{
     tx.oncomplete=()=>{
       db.close();
       resolve(answer);
+      if (observedSession) localOperationSessionEvents.dispatchEvent(Object.assign(new Event("observed"), {detail:observedSession.expires_at_ms}));
       if(changed)notifyOfflineSave();
     };
     tx.onabort=()=>{db.close();reject(error??tx.error??new Error("保存が中断されました。"));};
@@ -354,6 +438,7 @@ export async function withLocks(names,work,{wait=false}={}) {
 export async function guardedWrite(expected,work,names=ASSET_STORAGE_WRITE_LOCKS) {
   const result=await boundary(()=>withLocks(names,async()=>{
     await requireBuildWritesAllowed();
+    await verifyLocalOperationSession();
     await offlineTransaction((_state,control)=>({answer:deletionPolicy("guard",control,expected)}));
     return work();
   }));

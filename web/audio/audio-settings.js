@@ -1,4 +1,4 @@
-import {generation, guardedWrite} from "../data/storage/offline-store.js";
+import {generation, guardedWrite, verifyLocalOperationSession} from "../data/storage/offline-store.js";
 import {readSettingText, writeValidatedSetting} from "../data/storage/settings-file.js";
 import {reportError} from "../shared/error-log.js";
 import {boundary} from "../shared/io.js";
@@ -105,6 +105,7 @@ export function installAudioSettings(form, dialog, getAudio) {
           savedName = latest.name;
           return {conflict:true};
         }
+        await verifyLocalOperationSession(true);
         await writeValidatedSetting(filename, "audio_volumes.pending.yaml", pendingText, parseVolumes,
           () => audio === getAudio());
         return {conflict:false};

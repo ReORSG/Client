@@ -64,7 +64,7 @@ function drainDestinationWrite(identity) {
     const result = assetPolicy("finishAssetWriterTicket", owner, identity);
     if (!result.ok) throw unconfirmed(result.error);
     return {owner: result.value};
-  }, true);
+  }, true, {terminal:true});
 }
 
 export async function trackDestinationWrites(operationId, destinations, write, job = null) {

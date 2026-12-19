@@ -111,10 +111,10 @@ async function transaction(change, mode = "readwrite", options) {
       "QUEST_CHALLENGE_STAGE_LOCKED", "QUEST_GRAND_KEY_UNAVAILABLE", "QUEST_KUU_KEY_UNAVAILABLE", "QUEST_KUU_ACCESS_EXPIRED",
       "QUEST_STORY_VIEWING_REQUIRED", "QUEST_STORY_VIEWING_RECOVERY_REQUIRED",
       "QUEST_STORY_PREDECESSOR_UNCLEARED", "QUEST_STORY_UNLOCK_UNVERIFIED"].includes(answer.code))
-      return mode !== "readonly" && clockChanged ? {state,answer} : {answer};
+      return mode !== "readonly" && clockChanged ? {state,answer,operationActivity:false} : {answer};
     if(!answer.ok)throw new Error(answer.error);
     return mode === "observe" && !clockChanged ? {answer} : {state,answer};
-  },mode!=="readonly",options));
+  },mode!=="readonly",mode === "observe" ? {...options, operationActivity:false} : options));
   return result.ok?result.value:result;
 }
 

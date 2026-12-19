@@ -1,6 +1,6 @@
 import {assetPolicy, boundary, fail, fetchBytes, ok} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
-import {ASSET_STORAGE_WRITE_LOCKS, guardedWrite, withLocks} from "../storage/offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, guardedWrite, verifyLocalOperationSession, withLocks} from "../storage/offline-store.js";
 import {readSettingText, writeValidatedSetting} from "../storage/settings-file.js";
 
 const overrideName = "config_cfg_override.yaml";
@@ -85,6 +85,7 @@ function saveUpdatePreference(key, value, epoch) {
     if (value === undefined) delete override[key];
     else override[key] = value;
     const text = Object.entries(override).map(([name, flag]) => `${name}: ${flag}\n`).join("");
+    await verifyLocalOperationSession(true);
     await writeValidatedSetting(overrideName, "config_cfg_override.pending.yaml",
       text, saved => validated("dictionaryUpdateSettings", saved));
     return ok(null);
