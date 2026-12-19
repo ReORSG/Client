@@ -207,7 +207,7 @@ fn build_allies(party: &Snapshot, sources: &Sources) -> Result<Vec<PlacedCombata
         .enumerate()
         .map(|(index, member)| {
             let source = &sources.characters[&member.character_id];
-            let stats = source.battle_stats().map_err(|error| error.to_string())?;
+            let stats = member.battle_stats(sources)?;
             let mapping = source.loadout.quest_mapping()?;
             let (skill_state, uf_skill_state) = mapping.initial_battle_slots();
             Ok(PlacedCombatant {

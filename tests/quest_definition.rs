@@ -13,11 +13,13 @@ fn quest_party_rejects_variants_of_the_same_base_character() {
                 character_id: 1234,
                 position_no: 1,
                 ability_ids: [0; 2],
+                follower_character_ids: [0; 2],
             },
             Member {
                 character_id: 1_311_234,
                 position_no: 2,
                 ability_ids: [0; 2],
+                follower_character_ids: [0; 2],
             },
         ],
     };
@@ -191,8 +193,27 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let projected = placement
         .project(1, &fitted, &initial_sources, &ranks)
         .unwrap();
-    assert_eq!(projected.members[1].body.character_id, 1003);
+    assert_eq!(projected.members[1].character_id, 1003);
     assert_eq!(projected.members[1].follower_character_ids, [0, 1001]);
+    let fixed = json!({"formation_id":projected.formation_id,"members":projected.members});
+    let snapshot: reorsg_client::quest::party::Snapshot =
+        serde_json::from_value(fixed.clone()).unwrap();
+    assert_eq!(snapshot.follower_rank_ids(), [1001, 1003].into());
+    assert!(snapshot.validate_follower_ranks(&ranks).is_ok());
+    assert!(
+        snapshot
+            .validate_follower_ranks(&Default::default())
+            .is_err()
+    );
+    let mut missing_follower_slots = fixed;
+    missing_follower_slots["members"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("follower_character_ids");
+    assert!(
+        serde_json::from_value::<reorsg_client::quest::party::Snapshot>(missing_follower_slots)
+            .is_err()
+    );
     let mut partly_stale = prepared.party_payload.clone();
     partly_stale["parties"][0]["members"][0]["owned_instance_id"] = json!(123);
     let partly_stale = SavedPlacementCollection::parse(&partly_stale.to_string()).unwrap();
@@ -611,7 +632,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let snapshot = json!({
         "quest_id":23,"resume_wave_index":1,
         "party_revision":7,
-        "party_snapshot":{"formation_id":7,"members":[{"character_id":1009,"position_no":3,"ability_ids":[15,12]}]},
+        "party_snapshot":{"formation_id":7,"members":[{"character_id":1009,"position_no":3,"ability_ids":[15,12],"follower_character_ids":[0,0]}]},
         "ally_states":[{"character_instance_id":1,"character_id":1009,"formation_slot_id":3,"state":state("42c80000",1,100,json!([usage(15),usage(12)]))}],
         "enemy_states":[{"character_instance_id":2,"enemy_id":9,"formation_slot_id":4,"occupied_slots":[4,5],"state":state("3f000000",0,0,json!([]))}]
     });
@@ -648,6 +669,20 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(roster.enemies[0].instance_id, 2);
     assert_eq!(roster.enemies[0].occupied_slots, [4, 5]);
     assert_eq!(roster.enemies[0].battle.actor.hp.current_hp, 0.5);
+    let mut follower_source = sources.characters[&1009].clone();
+    follower_source.id = 1008;
+    sources.characters.insert(1008, follower_source);
+    let mut follower_snapshot = snapshot.clone();
+    follower_snapshot["party_snapshot"]["members"][0]["follower_character_ids"] = json!([1008, 0]);
+    follower_snapshot["ally_states"][0]["state"]["hp"] =
+        json!(format!("{:08x}", 110.0_f32.to_bits()));
+    let follower_roster =
+        reorsg_client::quest::checkpoint::restore_roster(&follower_snapshot, &sources, 11, 22)
+            .unwrap();
+    assert_eq!(follower_roster.allies[0].battle.actor.hp.max_hp, 110.0);
+    assert_eq!(follower_roster.allies[0].battle.actor.hp.current_hp, 110.0);
+    assert_eq!(follower_roster.allies[0].battle.actor.attack, 1.1);
+    sources.characters.remove(&1008);
     let mut zero_skill_snapshot = snapshot.clone();
     let zero_skill_state = &mut zero_skill_snapshot["ally_states"][0]["state"];
     zero_skill_state["skill_state"] = json!({"skill_id":0, "activation_count":0});
@@ -708,7 +743,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let mut resumable = snapshot.clone();
     let hash = "a".repeat(64);
     let wave_fields = json!({
-        "schema_version":4, "quest_run_id":1, "quest_initial_seed":"1", "prng_state":"42",
+        "schema_version":5, "quest_run_id":1, "quest_initial_seed":"1", "prng_state":"42",
         "formation_fingerprint_sha256":hash, "wave_definition_fingerprint_sha256":hash,
         "quest_definition_fingerprint_sha256":hash,
         "calculation_master_fingerprints":{"character":hash,"skill":hash,"ability":hash,
@@ -3247,7 +3282,7 @@ fn unresolved_skill_blocks_only_its_quest() {
     let resources = complete_catalog
         .quest_admission_resources(
             2,
-            &json!({"formation_id": 1, "members":[{"character_id":1009,"position_no":1,"ability_ids":[0,0]}]}).to_string(),
+            &json!({"formation_id": 1, "members":[{"character_id":1009,"position_no":1,"ability_ids":[0,0],"follower_character_ids":[0,0]}]}).to_string(),
         )
         .unwrap();
     assert_eq!(resources["characters"], json!([1009]));

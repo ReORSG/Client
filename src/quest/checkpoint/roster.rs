@@ -136,6 +136,8 @@ pub fn restore_roster(
     enemy_owner_id: u64,
 ) -> Result<RestoredRoster, String> {
     super::validate_saved_party(snapshot, sources)?;
+    let party = crate::quest::party::Snapshot::deserialize(&snapshot["party_snapshot"])
+        .map_err(|error| error.to_string())?;
     let saved = validated_saved_stats(snapshot, sources)?;
     let wave =
         u32::deserialize(&snapshot["resume_wave_index"]).map_err(|error| error.to_string())?;
@@ -154,7 +156,12 @@ pub fn restore_roster(
                 .characters
                 .get(&id)
                 .ok_or("Unknown saved Quest Character")?;
-            let stats = source.battle_stats().map_err(|error| error.to_string())?;
+            let member = party
+                .members
+                .iter()
+                .find(|member| member.character_id == id)
+                .ok_or("Missing saved Quest member")?;
+            let stats = member.battle_stats(sources)?;
             SavedActor {
                 placement: SavedPlacement::deserialize(record)
                     .map_err(|error| error.to_string())?,

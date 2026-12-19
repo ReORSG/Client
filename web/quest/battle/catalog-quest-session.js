@@ -12,17 +12,19 @@ export class CatalogQuestSession {
   #readMarker;
   #questReady;
   #questRewardCapacity;
+  #verifyFollowers;
   #questWaves = new WeakMap();
   #questClock = new QuestClock();
   #advancingQuestWaves = new WeakSet();
   #pendingQuestRetirements = new WeakMap();
 
-  constructor(wasm, {readCore, readMarker, questReady, questRewardCapacity}) {
+  constructor(wasm, {readCore, readMarker, questReady, questRewardCapacity, verifyFollowers}) {
     this.#wasm = wasm;
     this.#readCore = readCore;
     this.#readMarker = readMarker;
     this.#questReady = questReady;
     this.#questRewardCapacity = questRewardCapacity;
+    this.#verifyFollowers = verifyFollowers;
   }
 
   get activeWave() { return this.#questClock.wave; }
@@ -31,7 +33,7 @@ export class CatalogQuestSession {
 
   verifyQuestCheckpoint(checkpoint, options) {
     return verifyCatalogQuestCheckpoint(this.#wasm, () => this.#readCatalog(),
-      (wave, input) => this.#questWaves.set(wave, input), checkpoint, options);
+      (wave, input) => this.#questWaves.set(wave, input), checkpoint, {...options, verifyFollowers:this.#verifyFollowers});
   }
   #currentWaveInput(wave) {
     const input = this.#questWaves.get(wave);

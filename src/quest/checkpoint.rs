@@ -212,7 +212,7 @@ pub(crate) fn restore_wave_from_snapshot(
     })
 }
 
-pub(super) const SCHEMA_VERSION: u32 = 4;
+pub(super) const SCHEMA_VERSION: u32 = 5;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

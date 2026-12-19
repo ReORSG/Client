@@ -32,6 +32,8 @@ pub(super) fn validated_saved_stats(
     sources: &Sources,
 ) -> Result<SavedStats, String> {
     let mut stats = SavedStats::deserialize(snapshot).map_err(|error| error.to_string())?;
+    let party = crate::quest::party::Snapshot::deserialize(&snapshot["party_snapshot"])
+        .map_err(|error| error.to_string())?;
     let ally_records = snapshot["ally_states"]
         .as_array()
         .ok_or("Missing saved allies")?;
@@ -58,6 +60,11 @@ pub(super) fn validated_saved_stats(
                 .and_then(|correction| correction.skill_effect_value(1.0))
                 .map_err(|error| error.to_string())?
         };
+        let member = party
+            .members
+            .iter()
+            .find(|member| member.character_id == ally.character_id)
+            .ok_or("Missing saved Quest member")?;
         validate_combatant(
             &mut ally.state,
             &mapping,
@@ -65,7 +72,7 @@ pub(super) fn validated_saved_stats(
             format_args!("Character {}", ally.character_id),
             "master",
             power,
-            || source.battle_stats().map_err(|error| error.to_string()),
+            || member.battle_stats(sources),
         )?;
     }
     let enemies = sources

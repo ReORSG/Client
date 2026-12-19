@@ -2489,7 +2489,7 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   const actor = {state:{hp:"3f800000", remaining_wait_seconds:"00000000",
     remaining_wait_max_seconds:"00000000", speed_base:3, speed_current:3,
     order_score:"00000000", act_time_enabled:true, individual_turn_count:0}};
-  const text = JSON.stringify({schema_version:4, quest_run_id:1, quest_id:1, resume_wave_index:1,
+  const text = JSON.stringify({schema_version:5, quest_run_id:1, quest_id:1, resume_wave_index:1,
     quest_initial_seed:"1", prng_state:"2", formation_fingerprint_sha256:hash,
     wave_definition_fingerprint_sha256:hash, quest_definition_fingerprint_sha256:hash,
     calculation_master_fingerprints:{character:hash, skill:hash, ability:hash,
@@ -2500,7 +2500,7 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
     enemy_registration_remaining_seconds:"3fc00000", play_time_enabled:true,
     panel_slots:Array.from({length:5}, (_, index) => ({index,effect:""})),
     current_turn:0, last_ally_attacker_character_id:0, ally_states:[actor], enemy_states:[actor],
-    party_snapshot:{formation_id:1,members:[]}, party_revision:1,
+    party_snapshot:{formation_id:1,members:[{character_id:1001,position_no:1,ability_ids:[0,0],follower_character_ids:[0,0]}]}, party_revision:1,
     wave_plans:[{wave_index:1},{wave_index:2}], drop_slot_count:1,
     drop_results:[{wave_index:1,enemy_position:1,item_id:2,count:1}],
     drop_evaluated_enemies:[{wave_index:1,enemy_position:1}]});
@@ -2740,7 +2740,7 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
     next_run_id:3,results:{1:result}};
   try {
     assert.deepEqual((await readQuestRecovery()).value,{kind:"home"});
-    env.files.set(path,'{"quest_run_id":1,"quest_id":9,"schema_version":4}');
+    env.files.set(path,'{"quest_run_id":1,"quest_id":9,"schema_version":5}');
     assert.equal((await readQuestRecovery()).ok,false);
     assert.equal(env.files.has(path),true);
     assert.equal(env.held.size,0);
@@ -2774,10 +2774,10 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
     assert.equal(env.files.has(path),true);
     assert.equal((await updateQuestReward(1,false,blocked.plan)).value.reward_applied,true);
     assert.equal(env.files.has(path),false);
-    env.files.set(path,'{"quest_run_id":1,"schema_version":4}');
+    env.files.set(path,'{"quest_run_id":1,"schema_version":5}');
     assert.ok((await readQuestRecovery()).value.result.checkpointCleanupError);
     assert.equal(env.files.has(path),true);
-    env.files.set(path,'{"quest_run_id":1,"quest_id":9,"schema_version":4}');
+    env.files.set(path,'{"quest_run_id":1,"quest_id":9,"schema_version":5}');
     const appliedState = env.records.get("state");
     env.records.set("state", {...appliedState, applied_runs:[]});
     const inconsistent = await readQuestRecovery();
@@ -2797,7 +2797,7 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
     env.records.set("state", {...acknowledged, applied_runs:[]});
     assert.equal((await updateQuestReward(1,false)).ok,false);
     env.records.set("state", acknowledged);
-    const invalidUtf8 = Buffer.from('{"quest_run_id":1,"quest_id":9,"schema_version":4,"note":"\u00ff"}', "latin1");
+    const invalidUtf8 = Buffer.from('{"quest_run_id":1,"quest_id":9,"schema_version":5,"note":"\u00ff"}', "latin1");
     env.files.set(path,invalidUtf8);
     const invalidEncoding = await readQuestRecovery();
     assert.equal(invalidEncoding.kind,"corrupt");
@@ -2805,7 +2805,7 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
     assert.equal(invalidEncoding.checkpointDigest,createHash("sha256").update(invalidUtf8).digest("hex"));
     assert.equal(env.files.get(path),invalidUtf8);
     assert.equal((await discardUnavailableCheckpoint(invalidEncoding.checkpointDigest)).ok,true);
-    env.files.set(path,'{"quest_run_id":2,"schema_version":4}');
+    env.files.set(path,'{"quest_run_id":2,"schema_version":5}');
     const corrupt = await readQuestRecovery();
     assert.equal(corrupt.kind,"corrupt");
     assert.equal(env.files.has(path),true);
@@ -2819,7 +2819,7 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
     delete env.records.get("state").results["2"];
     assert.equal((await discardUnavailableCheckpoint(replacement.checkpointDigest)).ok,true);
     assert.equal(env.files.has(path),false);
-    env.files.set(path,'{"quest_run_id":1,"quest_id":9,"schema_version":4}');
+    env.files.set(path,'{"quest_run_id":1,"quest_id":9,"schema_version":5}');
     env.failures.add(path);
     const cleanup = await readQuestRecovery();
     assert.equal(cleanup.kind,"checkpoint_cleanup_pending");
@@ -3704,7 +3704,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(await new Blob([env.files.get(skillPath.slice(2))]).text(),revisedSkill);
     assert.equal(JSON.parse(env.files.get(markerPath)).revision,nextMarker.revision);
     const startQuest = options => newBuild.startQuestWave(1, async () => ({ok:true,value:{
-      party_snapshot:{formation_id:1,members:[{character_id:1001,position_no:1,ability_ids:[0,0]}]},
+      party_snapshot:{formation_id:1,members:[{character_id:1001,position_no:1,ability_ids:[0,0],follower_character_ids:[0,0]}]},
       party_revision:1,settings:{auto_mode:"manual",speed_multiplier:1},
     }}), options);
     const nextRunId = env.records.get("state").next_run_id;

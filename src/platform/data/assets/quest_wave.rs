@@ -439,6 +439,21 @@ impl GameAssetsCore {
     pub fn quest_checkpoint_inputs(&self, checkpoint: &str, manifest: &str) -> String {
         crate::platform::response(self.0.quest_checkpoint_inputs(checkpoint, manifest))
     }
+    pub fn quest_snapshot_follower_rank_ids(&self, party: &str) -> String {
+        crate::platform::response(
+            crate::serialization::json::parse::<crate::quest::party::Snapshot>(party)
+                .map(|snapshot| serde_json::json!(snapshot.follower_rank_ids())),
+        )
+    }
+    pub fn validate_quest_snapshot_follower_ranks(&self, party: &str, ranks: &str) -> String {
+        let result = (|| {
+            let snapshot: crate::quest::party::Snapshot = crate::serialization::json::parse(party)?;
+            let ranks = crate::serialization::json::parse(ranks)?;
+            snapshot.validate_follower_ranks(&ranks)?;
+            Ok::<_, String>(serde_json::Value::Null)
+        })();
+        crate::platform::response(result)
+    }
     pub fn verify_quest_resume(&self, checkpoint: &str, quest: &str) -> String {
         match self.0.verify_quest_resume(checkpoint, quest) {
             Ok(status) => status.to_string(),

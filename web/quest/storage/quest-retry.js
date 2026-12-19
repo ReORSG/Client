@@ -45,7 +45,7 @@ async function saveQuestRetry(context, storage, identity, marker, current = () =
       if (marker !== context.readMarker()) return fail(QUEST_DATA_CHANGED);
       if (!current()) return fail("クエストの再挑戦操作が更新されました。");
       if (prepared?.text === checkpoint) return beforeAllocation?.verifyLocked?.() ?? ok(null);
-      const restored = await context.verifyQuestCheckpoint(checkpoint, {restore:true, current:active});
+      const restored = await context.verifyQuestCheckpoint(checkpoint, {restore:true, current:active, assetStorageLocked:true});
       if (!restored.ok) return restored;
       const previous = prepared;
       prepared = {text: checkpoint, wave: restored.value};

@@ -149,7 +149,7 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         assert_eq!(serde_json::to_value(&saved).unwrap(), collection);
         assert_eq!(
             projected["members"][0],
-            json!({"character_id":1003,"position_no":1,"ability_ids":[0,0]})
+            json!({"character_id":1003,"position_no":1,"ability_ids":[0,0],"follower_character_ids":[0,0]})
         );
         assert!(saved.project(2, &initial, &sources).is_err());
         assert!(
@@ -680,7 +680,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         "remaining_wait_max_seconds":"3f800000","speed_base":3,"speed_current":3,
         "order_score":"00000000","act_time_enabled":true,"individual_turn_count":0}});
     let hash = "a".repeat(64);
-    let snapshot = json!({"quest_run_id":1,"schema_version":4,"quest_id":23,"resume_wave_index":1,
+    let snapshot = json!({"quest_run_id":1,"schema_version":5,"quest_id":23,"resume_wave_index":1,
         "quest_initial_seed":"0","prng_state":"18446744073709551615",
         "formation_fingerprint_sha256":hash,"wave_definition_fingerprint_sha256":hash,
         "quest_definition_fingerprint_sha256":hash,
@@ -693,7 +693,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
             {"index":3,"effect":"normal_attack_damage_2_0"},{"index":4,"effect":""}
         ],
         "current_turn":0,"last_ally_attacker_character_id":1001,
-        "party_snapshot":{"members":[{"character_id":1001}]},
+        "party_snapshot":{"formation_id":1,"members":[{"character_id":1001,"position_no":1,"ability_ids":[0,0],"follower_character_ids":[0,0]}]},
         "calculation_master_fingerprints":{
             "character": hash, "skill": hash, "ability": hash,
             "offline_item": hash
@@ -841,7 +841,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     assert_eq!(reversed["state"]["kuu_access"]["last_observed_ms"], 901000);
     assert!(apply(state.clone(), "retryCheckpoint",
         &json!([snapshot.to_string(), {"quest_run_id":1,"quest_id":23,"wave_index":2}, capacity[0]])).is_err());
-    let duplicate = format!(r#"{{"schema_version":4,{}"#, &snapshot.to_string()[1..]);
+    let duplicate = format!(r#"{{"schema_version":5,{}"#, &snapshot.to_string()[1..]);
     let duplicate = json!([duplicate]);
     assert!(apply(state.clone(), "canSave", &duplicate).is_err());
     assert!(apply(state.clone(), "recovery", &duplicate).is_err());

@@ -56,6 +56,13 @@ export class GameAssets {
       readMarker:() => this.#published,
       questReady:id => this.questReady(id),
       questRewardCapacity:(id, party, cleared) => this.questRewardCapacity(id, party, cleared),
+      verifyFollowers:async (core, party, storageLocked) => {
+        const snapshot = JSON.stringify({formation_id:party.formation_id, members:party.members});
+        const ids = JSON.parse(core.quest_snapshot_follower_rank_ids(snapshot));
+        if (!ids.ok || !ids.value.length) return ids;
+        const ranks = await readCharacterRarities(this.#characterAssets, ids.value, {storageLocked, propagateDictionaryReadFailure:true});
+        return JSON.parse(core.validate_quest_snapshot_follower_ranks(snapshot, JSON.stringify(Object.fromEntries(ranks))));
+      },
     });
     this.#displayModels = new DisplayModelSessions(wasm);
     this.#characterFallback = new CharacterFallback(wasm, source, signal => this.#distributionManifest(signal), clientBuild?.id);

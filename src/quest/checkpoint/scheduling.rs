@@ -60,6 +60,10 @@ fn validate_wave_start(snapshot: &serde_json::Value) -> Result<WaveControls, &'s
     {
         return Err(invalid);
     }
+    crate::quest::party::Snapshot::deserialize(&snapshot["party_snapshot"])
+        .map_err(|_| invalid)?
+        .validate_structure()
+        .map_err(|_| invalid)?;
     U64Decimal::deserialize(&snapshot["quest_initial_seed"]).map_err(|_| invalid)?;
     for key in [
         "formation_fingerprint_sha256",

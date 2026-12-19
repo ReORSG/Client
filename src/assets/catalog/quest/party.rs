@@ -89,7 +89,7 @@ impl Catalog {
             if let Some(quest) = quest_id {
                 validate_quest_character_attributes(
                     quest,
-                    party.members.iter().map(|member| member.body.character_id),
+                    party.members.iter().map(|member| member.character_id),
                     sources,
                 )?;
             }

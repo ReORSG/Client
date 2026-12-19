@@ -107,6 +107,7 @@ fn validate_draft(members: &[DraftMember]) -> Result<(), String> {
             character_id: member.character_id,
             position_no: member.position_no,
             ability_ids: member.ability_ids,
+            follower_character_ids: Default::default(),
         })
         .collect::<Vec<_>>();
     party::validate_member_structure(&members)

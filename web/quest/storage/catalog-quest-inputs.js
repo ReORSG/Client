@@ -6,7 +6,7 @@ export const QUEST_DATA_CHANGED = "Questの検証済みデータが更新され�
 const verificationUnavailable = failure => ({...failure, exception:failure.exception, kind:"checkpoint_verification_failed"});
 
 export async function verifyCatalogQuestCheckpoint(wasm, readCatalog, rememberWave, checkpoint,
-  {restore = false, current = () => true, beforeRestore} = {}) {
+  {restore = false, current = () => true, beforeRestore, verifyFollowers, assetStorageLocked = false} = {}) {
   const {marker, core} = readCatalog();
   if (!marker) return {...fail("再開に必要な検証済みゲームデータがありません。"), kind: "missing"};
   const catalogCurrent = () => readCatalog().marker === marker;
@@ -20,6 +20,12 @@ export async function verifyCatalogQuestCheckpoint(wasm, readCatalog, rememberWa
     const plan = JSON.parse(core.quest_checkpoint_inputs(checkpoint, DECODER.decode(manifest.value)));
     if (!plan.ok) return plan;
     if (plan.value.blocked) return {...plan.value.blocked, dataType:"game_assets"};
+    if (verifyFollowers) {
+      const followers = await verifyFollowers(core, plan.value.party, assetStorageLocked);
+      if (!catalogCurrent()) return verificationUnavailable(fail(QUEST_DATA_CHANGED));
+      if (!current()) return expired();
+      if (!followers.ok) return verificationUnavailable(followers);
+    }
     const input = await readCatalogQuestInputs(wasm, marker, plan.value, {resume:true, current:() => current() && catalogCurrent()});
     if (!catalogCurrent()) return verificationUnavailable(fail(QUEST_DATA_CHANGED));
     if (!current()) return expired();
@@ -82,7 +88,7 @@ export async function saveCatalogQuestWave(wasm, context, wave, storage, input, 
       const verifiedParty = await input.verify();
       if (!verifiedParty.ok) return verifiedParty;
     }
-    const verified = await context.verifyQuestCheckpoint(checkpoint, {restore: true, current: stillCurrent});
+    const verified = await context.verifyQuestCheckpoint(checkpoint, {restore:true, current:stillCurrent, assetStorageLocked:true});
     if (!verified.ok) return verified;
     context.forgetWave(verified.value);
     verified.value.free();
