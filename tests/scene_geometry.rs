@@ -224,38 +224,44 @@ fn scaled_window_reflows_patches_and_uses_the_same_extent_for_hit_testing() {
         assert_eq!(patches[1][tile_axis], ratio);
         assert_eq!(patches[1][stretch_axis], 1.0);
         let mut override_data = sliced.clone();
-        override_data["file"] = json!("./assets/window/panel.png");
+        let center_uv = override_data.as_object_mut().unwrap().remove("uv").unwrap();
+        override_data.as_object_mut().unwrap().remove("slice");
+        override_data["slice_source_mode"] = json!("separate");
         let keys = if mode == "horizontal" {
             ["left", "right"]
         } else {
             ["top", "bottom"]
         };
-        override_data["edge_files"] = json!({(keys[1]):"./assets/ui/edge.png"});
+        override_data["slice_sources"] = json!({(keys[0]):{"file":"./assets/ui/other.png"},"center":{"file":"./assets/window/panel.png","uv":center_uv},(keys[1]):{"file":"./assets/ui/edge.png"}});
         let sources = dispatch("imageStateSources", &json!(["window", override_data])).unwrap();
-        assert_eq!(sources[0][1][1], json!({"file":"./assets/ui/edge.png"}));
+        assert_eq!(sources[0][1][2], json!({"file":"./assets/ui/edge.png"}));
         let replacement = json!({"width":6,"height":13});
         let result = dispatch(
             "windowLayers",
-            &json!([[image, replacement], override_data]),
+            &json!([[replacement, image, replacement], override_data]),
         )
         .unwrap();
         assert_eq!(result["layers"][0][0], 0);
-        assert_eq!(result["layers"][1][1][tile_axis], ratio);
+        let separate_ratio = if mode == "horizontal" {
+            388.0 / 50.0
+        } else {
+            54.0 / 40.0
+        };
+        assert_eq!(result["layers"][1][1][tile_axis], separate_ratio);
         let edge = &result["layers"][2];
-        assert_eq!(edge[0], 1);
+        assert_eq!(edge[0], 2);
         assert_eq!(edge[1]["u0"], 0.0);
         assert_eq!(edge[1]["v0"], 0.0);
         assert_eq!(edge[1]["u1"], 1.0);
         assert_eq!(edge[1]["v1"], 1.0);
-        override_data["edge_files"][keys[0]] = json!("./assets/ui/other.png");
         override_data["fill"] = json!("stretch");
         let result = dispatch(
             "windowLayers",
-            &json!([[image, replacement, replacement], override_data]),
+            &json!([[replacement, image, replacement], override_data]),
         )
         .unwrap();
-        assert_eq!(result["layers"][0][0], 1);
-        assert_eq!(result["layers"][1][0], 0);
+        assert_eq!(result["layers"][0][0], 0);
+        assert_eq!(result["layers"][1][0], 1);
         assert_eq!(result["layers"][2][0], 2);
         assert_eq!(result["layers"][1][1][tile_axis], 1.0);
     }
