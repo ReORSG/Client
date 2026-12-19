@@ -285,6 +285,8 @@ async function acquire(repairing, allowPartial = false, startupCheck = false, re
       status.textContent = "修正版の配布目録を確認しています…";
       prepared = await requestBootstrap(controller, repairing ? "bootstrap-replacement-prepare" : "bootstrap-refresh-prepare",
         BOOTSTRAP_RECOVERY_TIMEOUT_MS, signal);
+      if (repairing && prepared?.reason === "fixed_build_unavailable")
+        prepared = {...prepared, reason:"replacement_build_unchanged"};
     } else if (!repairing && initialPrepared?.controller === controller) prepared = initialPrepared.prepared;
     else if (repairing) prepared = await requestBootstrap(controller, "bootstrap-repair-prepare", undefined, signal);
     else {

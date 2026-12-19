@@ -676,8 +676,7 @@ async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare", 
     catch (error) { return error.bootstrapFailure ?? {ok:false, reason:"replacement_build_unavailable"}; }
     if (release.manifest.client_build_id === state.active.id)
       return {ok:false, reason:release.hash === state.active.manifestHash
-        ? (request === "bootstrap-replacement-prepare" ? "replacement_build_unchanged" : "fixed_build_unavailable")
-        : "fixed_build_manifest_conflict"};
+        ? "fixed_build_unavailable" : "fixed_build_manifest_conflict"};
   }
   if (!release.raw) return release;
   signal?.throwIfAborted();
