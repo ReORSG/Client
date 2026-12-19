@@ -650,8 +650,13 @@ fn applied_reward_display(mut result: Value) -> Value {
         fields.remove("episode_participant_order");
     }
     let summary = result["episode_summary"].as_object().unwrap();
-    let ordered = participant_order(&result["episode_participant_order"], summary)
-        .unwrap_or_else(|| summary.keys().filter_map(|id| id.parse::<u32>().ok()).collect());
+    let ordered =
+        participant_order(&result["episode_participant_order"], summary).unwrap_or_else(|| {
+            summary
+                .keys()
+                .filter_map(|id| id.parse::<u32>().ok())
+                .collect()
+        });
     let level_ups: Vec<_> = ordered
         .into_iter()
         .filter_map(|id| {

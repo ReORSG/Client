@@ -1,7 +1,9 @@
 use reorsg_client::assets::tactics_source::parse;
 
 fn csv(row: &str) -> String {
-    format!("ID,Name,Description,TP,Target,LimitType,Limit,Effect,EffectLevel,Talent,IconID\n{row},42\n")
+    format!(
+        "ID,Name,Description,TP,Target,LimitType,Limit,Effect,EffectLevel,Talent,IconID\n{row},42\n"
+    )
 }
 #[test]
 fn compounds_keep_explicit_levels_and_count_max_is_finite() {
