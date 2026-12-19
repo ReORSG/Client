@@ -3,7 +3,7 @@ import {reportError} from "../../shared/error-log.js";
 
 import {rustCore} from "../../shared/rust-core.js";
 import {assetHash} from "../../data/storage/asset-blob.js";
-import {cancelStoryViewing, clearAcknowledgedStoryRecovery, renewStoryViewing, saveStoryViewing} from "../../economy/offline-economy.js";
+import {cancelStoryViewing, clearAcknowledgedStoryRecovery, readKuuClocks, renewStoryViewing, saveStoryViewing} from "../../economy/offline-economy.js";
 
 import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, offlineTransaction, deletionPolicy, generation,
   guardedWrite} from "../../data/storage/offline-store.js";
@@ -61,7 +61,11 @@ export function questWeekday(now = new Date(), getTimeZone = () => Intl.DateTime
 }
 
 function checkNewAdmission(state, questId, weekday = questWeekday(), ...sortieSelection) {
-  const restriction = reduce(state, "questAdmissionRestriction", questId, weekday, ...sortieSelection);
+  return checkAdmissionAt(state, questId, weekday, readKuuClocks(), ...sortieSelection);
+}
+
+function checkAdmissionAt(state, questId, weekday, clocks, ...sortieSelection) {
+  const restriction = reduce(state, "questAdmissionRestriction", questId, weekday, ...sortieSelection, clocks);
   if (!restriction.ok || restriction.value === null) return restriction;
   const code = restriction.value;
   const messages = {
@@ -72,6 +76,7 @@ function checkNewAdmission(state, questId, weekday = questWeekday(), ...sortieSe
     QUEST_CHALLENGE_STAGE_LOCKED:"同じ属性の直前段階の報酬を受け取ると解放されます。",
     QUEST_GRAND_KEY_UNAVAILABLE:"グラン・キーによる出撃は準備中です。",
     QUEST_KUU_KEY_UNAVAILABLE:"クー館の鍵による出撃は準備中です。",
+    QUEST_KUU_ACCESS_EXPIRED:"クー館の有効期間が終了しました。",
   };
   return {...fail(messages[code]), code};
 }
@@ -98,16 +103,18 @@ async function transaction(change, mode = "readwrite", options) {
   const result=await boundary(()=>offlineTransaction((state,control)=>{
     deletionPolicy("guard",control,null);
     if(state==null||state.initialized!==true)throw new Error("Offline economy is uninitialized or invalid");
+    const observed = state.kuu_access?.last_observed_ms;
     const answer=change(state);
+    const clockChanged = observed !== state.kuu_access?.last_observed_ms;
     if (["QUEST_START_REWARD_CAPACITY", "QUEST_REWARD_PLAN_CHANGED", "QUEST_REWARD_READ_ONLY_RECOVERY",
       "QUEST_REWARD_ACTION_EXPIRED", "QUEST_DAILY_UNAVAILABLE", "QUEST_GRAND_FLOOR_LOCKED",
-      "QUEST_CHALLENGE_STAGE_LOCKED", "QUEST_GRAND_KEY_UNAVAILABLE", "QUEST_KUU_KEY_UNAVAILABLE",
+      "QUEST_CHALLENGE_STAGE_LOCKED", "QUEST_GRAND_KEY_UNAVAILABLE", "QUEST_KUU_KEY_UNAVAILABLE", "QUEST_KUU_ACCESS_EXPIRED",
       "QUEST_STORY_VIEWING_REQUIRED", "QUEST_STORY_VIEWING_RECOVERY_REQUIRED",
       "QUEST_STORY_PREDECESSOR_UNCLEARED", "QUEST_STORY_UNLOCK_UNVERIFIED"].includes(answer.code))
-      return {answer};
+      return mode !== "readonly" && clockChanged ? {state,answer} : {answer};
     if(!answer.ok)throw new Error(answer.error);
-    return {state,answer};
-  },mode==="readwrite",options));
+    return mode === "observe" && !clockChanged ? {answer} : {state,answer};
+  },mode!=="readonly",options));
   return result.ok?result.value:result;
 }
 
@@ -393,7 +400,7 @@ class QuestStorage {
       const admitted = partyId === undefined ? checkNewAdmission(state, questId)
         : checkNewAdmission(state, questId, undefined, partyId, this.#generation, this.#completedStoryRequest);
       return admitted.ok ? ok(state.last_quest_party_id ?? 0) : admitted;
-    }, "readonly"));
+    }, "observe"));
   }
   checkRewardCapacity(capacity, questId) {
     return this.#exclusive(() => transaction(state => withClearStatus(state, questId, capacity,
@@ -728,21 +735,43 @@ class QuestStorage {
         if (newQuestId !== undefined) {
           const progress = checkProgress?.(state.value);
           if (progress && !progress.ok) return progress;
+          if (state.value.kuu_access != null) {
+            const admission = await transaction(economy => {
+              const checked = checkNewAdmission(economy, newQuestId, undefined, partyId ?? null,
+                this.#generation, this.#completedStoryRequest);
+              return checked.ok ? ok(economy.kuu_access) : checked;
+            }, "observe");
+            if (!admission.ok) return admission;
+            state.value.kuu_access = admission.value;
+          }
         }
         let admissionWeekday;
         let admissionFailure;
+        let admissionClocks;
         const stillCurrent = newQuestId === undefined ? current : () => {
           if (current && !current()) return false;
           const weekday = questWeekday();
-          if (weekday !== admissionWeekday) {
+          if (state.value.kuu_access != null || weekday !== admissionWeekday) {
             admissionWeekday = weekday;
-            const admission = checkNewAdmission(state.value, newQuestId, weekday, partyId ?? null, this.#generation,
+            admissionClocks = readKuuClocks();
+            const admission = checkAdmissionAt(state.value, newQuestId, weekday, admissionClocks, partyId ?? null, this.#generation,
               this.#completedStoryRequest);
             admissionFailure = admission.ok ? null : admission;
           }
           return !admissionFailure;
         };
         const written = await writeCheckpoint(directory, text, validate, previousBytes, confirm, stillCurrent, partyId);
+        if (!written.ok && admissionFailure?.code === "QUEST_KUU_ACCESS_EXPIRED" && admissionClocks) {
+          const observed = await transaction(economy => reduce(economy, "observeKuuAccess", admissionClocks.wall,
+            admissionClocks.monotonic), "observe");
+          if (!observed.ok) {
+            if (!written.code) return observed;
+            reportError("QUEST_KUU_OBSERVATION_FAILED", {
+              component:"quest", operation:"observe_kuu_access", exception:observed.exception,
+              detail:{diagnostic:observed.error, quest_id:newQuestId},
+            });
+          }
+        }
         // Keep the recovery result if the checkpoint writer could not safely roll back.
         return admissionFailure && !written.ok && !written.code ? admissionFailure : written;
       });

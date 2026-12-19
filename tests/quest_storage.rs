@@ -1115,6 +1115,33 @@ fn empty_first_clear_sets_the_flag_only_at_receipt_and_rejects_damaged_flags() {
         assert_eq!(result["answer"], restriction);
         assert_eq!(result["state"], state);
     }
+    let mut kuu = state.clone();
+    kuu["kuu_access"] =
+        json!({"started_at_ms":1000,"expires_at_ms":901000,"last_observed_ms":1000});
+    let admitted = apply(
+        kuu.clone(),
+        "questAdmissionRestriction",
+        &json!([1_100_001,0,{"wall":900999,"monotonic":900999}]),
+    )
+    .unwrap();
+    assert_eq!(admitted["answer"], Value::Null);
+    assert_eq!(admitted["state"]["kuu_access"]["last_observed_ms"], 900999);
+    assert_eq!(admitted["state"]["balances"], kuu["balances"]);
+    let expired = apply(
+        admitted["state"].clone(),
+        "questAdmissionRestriction",
+        &json!([1_100_001,0,{"wall":901000,"monotonic":901000}]),
+    )
+    .unwrap();
+    assert_eq!(expired["answer"], "QUEST_KUU_ACCESS_EXPIRED");
+    let rollback = apply(
+        admitted["state"].clone(),
+        "questAdmissionRestriction",
+        &json!([1_100_001,0,{"wall":900998,"monotonic":900999}]),
+    )
+    .unwrap();
+    assert_eq!(rollback["answer"], "QUEST_KUU_ACCESS_EXPIRED");
+    assert_eq!(rollback["state"]["kuu_access"]["last_observed_ms"], 901000);
     let grand = apply(state.clone(), "finalize", &json!([1, 1_300_001, [], []])).unwrap();
     let restriction = |state, id| {
         apply(state, "questAdmissionRestriction", &json!([id, 0])).unwrap()["answer"].clone()

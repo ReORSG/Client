@@ -231,9 +231,10 @@ fn quest_cleared(state: &Value, id: &Value) -> Result<bool, &'static str> {
 }
 
 fn quest_admission_restriction(
-    state: &Value,
+    state: &mut Value,
     id: &Value,
     weekday: &Value,
+    clocks: &Value,
 ) -> Result<Option<&'static str>, &'static str> {
     use super::categories::{MIN_NORMAL_QUEST_ID, NormalQuestKind, NormalQuestNumber};
     let id = id
@@ -266,7 +267,14 @@ fn quest_admission_restriction(
             }
             Ok(is_grand.then_some("QUEST_GRAND_KEY_UNAVAILABLE"))
         }
-        NormalQuestKind::CouManor => Ok(Some("QUEST_KUU_KEY_UNAVAILABLE")),
+        NormalQuestKind::CouManor => {
+            if state["kuu_access"].is_null() || clocks.is_null() {
+                return Ok(Some("QUEST_KUU_KEY_UNAVAILABLE"));
+            }
+            let remaining =
+                entry::observe_kuu_access(state, &clocks["wall"], &clocks["monotonic"])?;
+            Ok((remaining.as_u64() == Some(0)).then_some("QUEST_KUU_ACCESS_EXPIRED"))
+        }
     }
 }
 
@@ -507,7 +515,16 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             Value::Null
         }
         "questCleared" => json!(quest_cleared(&state, &a[0])?),
-        "questAdmissionRestriction" => json!(quest_admission_restriction(&state, &a[0], &a[1])?),
+        "questAdmissionRestriction" => {
+            let clocks = a
+                .as_array()
+                .and_then(|args| args.last())
+                .filter(|value| value.is_object())
+                .unwrap_or(&Value::Null);
+            json!(quest_admission_restriction(
+                &mut state, &a[0], &a[1], clocks
+            )?)
+        }
         "recordStoryRead" => {
             let sid = a[0].as_str().ok_or("Invalid story sid")?;
             canonical_u32(sid)?;

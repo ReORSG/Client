@@ -372,7 +372,7 @@ export async function clearAcknowledgedStoryRecovery({storageLocked = false} = {
 let kuuObservationStart;
 const SECONDS_PER_MINUTE = 60;
 
-function readKuuClocks() {
+export function readKuuClocks() {
   const wall = Date.now();
   const elapsed = performance.now();
   kuuObservationStart ??= {wall, elapsed};

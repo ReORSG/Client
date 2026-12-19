@@ -106,7 +106,7 @@ export function installOfflineQuestEntry(runtime, {
             "QUEST_PUBLISHED_DATA_INVALID", "QUEST_BATTLE_SCENE_NOT_CONFIGURED", "QUEST_SKILL_BLOCKED_SPEC",
             "QUEST_SORTIE_CHANGED", "QUEST_ROUTE_DICTIONARY_UNAVAILABLE",
             "QUEST_DAILY_UNAVAILABLE", "QUEST_GRAND_FLOOR_LOCKED", "QUEST_GRAND_KEY_UNAVAILABLE",
-            "QUEST_CHALLENGE_STAGE_LOCKED", "QUEST_KUU_KEY_UNAVAILABLE",
+            "QUEST_CHALLENGE_STAGE_LOCKED", "QUEST_KUU_KEY_UNAVAILABLE", "QUEST_KUU_ACCESS_EXPIRED",
             "QUEST_STORY_VIEWING_REQUIRED", "QUEST_STORY_VIEWING_RECOVERY_REQUIRED",
             "QUEST_STORY_PREDECESSOR_UNCLEARED", "QUEST_STORY_UNLOCK_UNVERIFIED",
             "QUEST_PARTY_EDIT_RECOVERY_REQUIRED"].includes(started.code)
@@ -441,7 +441,7 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
           if (!result.ok && result.sceneRestored && !result.questCleanupError && !result.sceneRecoveryError &&
               result.code !== "QUEST_CHECKPOINT_RECOVERY_REQUIRED" && valid() && runtime.active?.scene === selectionScene.scene)
             selectionScene = runtime.active;
-          if (result.code === "QUEST_DAILY_UNAVAILABLE")
+          if (["QUEST_DAILY_UNAVAILABLE", "QUEST_KUU_ACCESS_EXPIRED"].includes(result.code))
             expiredAdmission = {...result, userMessage:`${result.error} 戻る操作でクエストを選び直してください。`};
         }
         if (expiredAdmission) return expiredAdmission;

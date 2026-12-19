@@ -306,7 +306,15 @@ pub fn quest_storage(state: &str, operation: &str, args: &str) -> String {
             let mut story_restriction = None;
             if operation == "questAdmissionRestriction" {
                 crate::quest::progress::check_story_quest_admission(&state, &args[0])?;
-                if let Some(party_id) = args.get(2) {
+                let clock_only = args.as_array().is_some_and(|args| {
+                    args.len() == 3
+                        && args[2].as_object().is_some_and(|fields| {
+                            fields.len() == 2
+                                && fields.contains_key("wall")
+                                && fields.contains_key("monotonic")
+                        })
+                });
+                if let Some(party_id) = args.get(2).filter(|_| !clock_only) {
                     story_restriction = crate::quest::progress::check_story_sortie_selection(
                         &state, &args[0], party_id, &args[3], &args[4],
                     )?;
