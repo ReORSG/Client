@@ -229,9 +229,9 @@ async function startupSceneEntries(cache, manifest) {
   const ids = new Set();
   for (const scene of index.scenes) {
     if (!scene || Object.keys(scene).length !== 3 || typeof scene.scene_name !== "string" || typeof scene.path !== "string" ||
-        !/^[a-z][a-z0-9_]*$/.test(scene.scene_name) || scene.scene_name.length > 120 || scene.scene_name === "scene_index" ||
+        !/^(?:[a-z0-9_]+\/)*[a-z][a-z0-9_]*$/.test(scene.scene_name) || scene.scene_name.length > 120 || scene.scene_name.split("/").at(-1) === "scene_index" ||
         !/^\.\/assets\/scene\/(?:[a-z0-9_]+\/)*[a-z][a-z0-9_]*\.json$/.test(scene.path) ||
-        scene.path.split("/").at(-1) !== scene.scene_name + ".json" || names.has(scene.scene_name) || !listed.delete(scene.path)) return null;
+        scene.path !== "./assets/scene/" + scene.scene_name + ".json" || names.has(scene.scene_name) || !listed.delete(scene.path)) return null;
     const digest = await sha256(new TextEncoder().encode(scene.scene_name));
     const id = Number.parseInt(digest.slice(0, 12), 16);
     if (!id || scene.scene_id !== id || ids.has(id)) return null;

@@ -646,7 +646,7 @@ test("initial distribution verifies preview dependencies and reuses staged OPFS 
   const retriedFile = "assets/fallback_assets/retried.png";
   const unlistedFile = "assets/loading/legacy.png";
   env.files.set(unlistedFile, "legacy OPFS asset");
-  const progressScenePath = "assets/scene/start/progress/scene_downloading.json";
+  const progressScenePath = "assets/scene/scene_downloading.json";
   const filenames = ["index.html", "assets/scene/scene_index.json", progressScenePath,
     previewFile, retriedFile];
   const source = new Map(filenames.slice(1).map(path => [path, new TextEncoder().encode(path)]));

@@ -36,8 +36,8 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
     use sha2::{Digest, Sha256};
     let index = SceneIndexDocument::from_paths(
         [
-            "./assets/scene/start/title.json",
-            "./assets/scene/offline/loading/offline_loading.json",
+            "./assets/scene/title.json",
+            "./assets/scene/offline_loading.json",
             "./assets/scene/online_only.json",
         ],
         |bytes| Sha256::digest(bytes).into(),
@@ -45,8 +45,8 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
     .unwrap();
     let mut index = serde_json::to_value(index).unwrap();
     let mut manifest_paths = vec![
-        "assets/scene/start/title.json",
-        "assets/scene/offline/loading/offline_loading.json",
+        "assets/scene/title.json",
+        "assets/scene/offline_loading.json",
         "assets/scene/online_only.json",
         "assets/scene/scene_index.json",
         "runtime_config.json",

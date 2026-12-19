@@ -49,7 +49,7 @@ def read_json(path):
 def scenes(source, *, destination=DIST):
     paths = [path for path in sorted(source.rglob("*.json")) if path != source / "scene_index.json"]
     for path in paths:
-        if read_json(path).get("scene") != path.stem:
+        if read_json(path).get("scene") != path.relative_to(source).with_suffix("").as_posix():
             raise ValueError(f"Scene name does not match filename: {path.relative_to(source)}")
     index = subprocess.run(
         ["cargo", "run", "--offline", "--locked", "--bin", "check-published-masters", "--", "--scene-index"],

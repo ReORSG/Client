@@ -447,11 +447,11 @@ class AssetRouting(unittest.TestCase):
             root = pathlib.Path(temporary)
             source = root / "scenes"
             source.mkdir()
-            raw = b'{"scene":"home"}\r\n'
+            raw = b'{"scene":"menu/hub/home"}\r\n'
             (source / "menu" / "hub").mkdir(parents=True)
             (source / "menu/hub/home.json").write_bytes(raw)
             self.assertEqual(build.scenes(source, destination=root / "output"),
-                             [{"scene_name":"home", "scene_id":0x4ea140588150,
+                             [{"scene_name":"menu/hub/home", "scene_id":int.from_bytes(hashlib.sha256(b"menu/hub/home").digest()[:6], "big"),
                                "path":"./assets/scene/menu/hub/home.json"}])
             self.assertEqual((root / "output/assets/scene/menu/hub/home.json").read_bytes(), raw)
 

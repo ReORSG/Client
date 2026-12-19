@@ -328,14 +328,14 @@ fn transition_tickets_and_activation_gates_reject_repetition() {
         state
             .call(
                 "setIndex",
-                &json!([{"scenes":[{"scene_name":"title","scene_id":1,"path":"./assets/scene/start/title.json"}]},{"title":"000000000001"}])
+                &json!([{"scenes":[{"scene_name":"title","scene_id":1,"path":"./assets/scene/title.json"}]},{"title":"000000000001"}])
             )
             .is_err()
     );
     state
         .call(
             "setIndex",
-            &json!([{"scenes":[{"scene_name":"title","scene_id":187_957_198_079_504u64,"path":"./assets/scene/start/title.json"}]}]),
+            &json!([{"scenes":[{"scene_name":"title","scene_id":187_957_198_079_504u64,"path":"./assets/scene/title.json"}]}]),
         )
         .unwrap();
     assert_eq!(
@@ -343,12 +343,12 @@ fn transition_tickets_and_activation_gates_reject_repetition() {
             .call(
                 "setIndex",
                 &json!([{"scenes":[
-                    {"scene_name":"title","scene_id":187_957_198_079_504u64,"path":"./assets/scene/start/title.json"},
+                    {"scene_name":"title","scene_id":187_957_198_079_504u64,"path":"./assets/scene/title.json"},
                     {"scene_name":"title","scene_id":187_957_198_079_504u64,"path":"./assets/scene/other/title.json"}
                 ]}])
             )
             .unwrap_err(),
-        "invalid Scene name"
+        "invalid Scene path"
     );
     assert_eq!(
         state.call("index", &json!([])).unwrap(),

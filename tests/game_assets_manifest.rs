@@ -253,7 +253,7 @@ fn client_display_inputs_use_their_own_manifest_kinds() {
     assert!(manifest(&entry("scene_json", "./assets/scene/Nested/title.json")).is_err());
     let scene_path = "./assets/scene/nested/title.json";
     let nested = manifest(&entry("scene_json", scene_path)).unwrap();
-    let scene = json!({"version":2,"scene":"title","assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{},"button":{},"toggle button":{},"window":{}}},"asset_order":[],"critical":[],"prefetch":[]});
+    let scene = json!({"version":2,"scene":"nested/title","assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{},"button":{},"toggle button":{},"window":{}}},"asset_order":[],"critical":[],"prefetch":[]});
     assert!(
         sources(
             &nested,
@@ -265,10 +265,7 @@ fn client_display_inputs_use_their_own_manifest_kinds() {
         {"kind":"scene_json","path":scene_path,"size_bytes":1,"sha256":"a".repeat(64)},
         {"kind":"scene_json","path":"./assets/scene/title.json","size_bytes":1,"sha256":"a".repeat(64)}
     ]});
-    assert_eq!(
-        manifest(&repeated.to_string()).err().as_deref(),
-        Some("duplicate_scene_name")
-    );
+    assert!(manifest(&repeated.to_string()).is_ok());
     assert!(
         manifest(&entry(
             "fallback_asset",

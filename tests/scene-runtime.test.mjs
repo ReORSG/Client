@@ -899,24 +899,24 @@ test("fixed Build Scene repair requires the durable Active reference and request
   selectClientBuild(build);
   const distribution = createDistributionScenes({cache:{}, baseUrl, activeBuild:build,
     manifest:{version:build.manifestHash, files:files.map(entry => ({...entry, path:entry.path.slice(2)}))}});
-  distribution.setIndex(new Map([["home", path], ["scene_downloading", "assets/scene/scene_downloading.json"], ["title", "assets/scene/title.json"]]));
+  distribution.setIndex(new Map([["menu/home", path], ["scene_downloading", "assets/scene/scene_downloading.json"], ["title", "assets/scene/title.json"]]));
   assert.deepEqual([...distribution.scenePaths], [path]);
   assert.equal((await distribution.repairScene("scene_downloading", () => assert.fail("Use Build recovery"))).ok, false);
   assert.equal(fetched, undefined);
-  const repaired = await distribution.repairScene("home", () => assert.fail("Missing Scene bytes cannot be validated"));
+  const repaired = await distribution.repairScene("menu/home", () => assert.fail("Missing Scene bytes cannot be validated"));
   assert.equal(repaired.kind, "missing");
   assert.deepEqual(fetched, {url:new URL(`builds/${id}/${path}`, baseUrl).href, revision:build.manifestHash});
   sceneResponse = () => new Response("x".repeat(257));
-  const oversized = await distribution.repairScene("home", () => assert.fail("Oversized Scene must not be decoded"));
+  const oversized = await distribution.repairScene("menu/home", () => assert.fail("Oversized Scene must not be decoded"));
   assert.equal(oversized.kind, "corrupt");
   assert.equal(oversized.path, path);
   assert.equal(oversized.diagnostic, "size_mismatch");
   assert.deepEqual(oversized.logContext, {stage:"fetch_scene", expected_size:256, actual_size:257, http_status:200});
   fetched = undefined;
   persisted = {active:{...build, id:8}};
-  assert.equal((await distribution.repairScene("home", () => assert.fail("Stale Build"))).ok, false);
+  assert.equal((await distribution.repairScene("menu/home", () => assert.fail("Stale Build"))).ok, false);
   persisted = {active:build, pending:{}};
-  assert.equal((await distribution.repairScene("home", () => assert.fail("Pending update"))).ok, false);
+  assert.equal((await distribution.repairScene("menu/home", () => assert.fail("Pending update"))).ok, false);
   assert.equal(fetched, undefined);
 });
 
@@ -1032,12 +1032,12 @@ test("initial distribution resumes only digest-matching staged files", async t =
 test("fixed first install adopts verified startup files with unavailable Scene and Gacha data", async () => {
   const source = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
   const scope = "https://client.test/game/";
-  const titlePath = "./assets/scene/start/title.json";
+  const titlePath = "./assets/scene/title.json";
   const homePath = "./assets/scene/menu/home.json";
-  const progressPath = "./assets/scene/start/progress/scene_downloading.json";
+  const progressPath = "./assets/scene/scene_downloading.json";
   const indexPath = "./assets/scene/scene_index.json";
   const title = '{"scene":"title"}';
-  const indexBody = JSON.stringify({scenes:[["home", homePath], ["scene_downloading", progressPath], ["title", titlePath]].map(([scene_name, path]) => ({scene_name, path, scene_id:createHash("sha256").update(scene_name).digest().readUIntBE(0, 6)}))});
+  const indexBody = JSON.stringify({scenes:[["menu/home", homePath], ["scene_downloading", progressPath], ["title", titlePath]].map(([scene_name, path]) => ({scene_name, path, scene_id:createHash("sha256").update(scene_name).digest().readUIntBE(0, 6)}))});
   const shell = [["./index.html","html"], ["./build-state.js","javascript"],
     ["./data/bootstrap-quest-recovery.js","javascript"],
     ["./pkg/reorsg_client.js","javascript"], ["./pkg/reorsg_client_bg.wasm","wasm"]];
@@ -1155,8 +1155,8 @@ test("a missing Gacha table in an active fixed Build does not fail static startu
 });
 
 test("initial distribution requests the index and progress Scene before other Scenes", async () => {
-  const paths = ["assets/scene/start/title.json", "assets/scene/home.json",
-    "assets/scene/start/progress/scene_downloading.json", "assets/scene/scene_index.json"];
+  const paths = ["assets/scene/title.json", "assets/scene/home.json",
+    "assets/scene/scene_downloading.json", "assets/scene/scene_index.json"];
   const requested = [];
   const source = {
     files:paths.map(path => ({path, kind:"scene_json", required_for:"optional", size_bytes:0})),
@@ -1356,9 +1356,9 @@ test("Bootstrap restores a fixed Build shell from verified OPFS without network 
     ["data/bootstrap-quest-recovery.js", "javascript", script],
     ["build-state.js", "javascript", script], ["pkg/reorsg_client.js", "javascript", script],
     ["pkg/reorsg_client_bg.wasm", "wasm", "test wasm"],
-    ["assets/scene/start/title.json", "scene_json", "{}"],
-    ["assets/scene/start/progress/scene_downloading.json", "scene_json", "{}"],
-    ["assets/scene/scene_index.json", "scene_index", JSON.stringify({scenes:["scene_downloading", "title"].map(scene_name => ({scene_name, scene_id:createHash("sha256").update(scene_name).digest().readUIntBE(0, 6), path:scene_name === "title" ? "./assets/scene/start/title.json" : "./assets/scene/start/progress/scene_downloading.json"}))})],
+    ["assets/scene/title.json", "scene_json", "{}"],
+    ["assets/scene/scene_downloading.json", "scene_json", "{}"],
+    ["assets/scene/scene_index.json", "scene_index", JSON.stringify({scenes:["scene_downloading", "title"].map(scene_name => ({scene_name, scene_id:createHash("sha256").update(scene_name).digest().readUIntBE(0, 6), path:scene_name === "title" ? "./assets/scene/title.json" : "./assets/scene/scene_downloading.json"}))})],
     ["assets/fallback_assets/character.png", "fallback_asset",
       await readFile(new URL("./test_assets/client/assets/fallback_assets/character.png", import.meta.url))]];
   const files = shell.map(([path, kind, body]) =>

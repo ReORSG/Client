@@ -237,7 +237,8 @@ def allowed_path(kind, path):
     if kind == "offline_item_csv":
         return path.startswith("data/") and path.endswith(".csv")
     if kind == "scene_json":
-        return re.fullmatch(r"scene/(?:[a-z0-9_]+/)*(?!scene_index\.json$)[a-z][a-z0-9_]*\.json", path)
+        return (len(path.removeprefix("scene/").removesuffix(".json")) <= 120
+                and re.fullmatch(r"scene/(?:[a-z0-9_]+/)*(?!scene_index\.json$)[a-z][a-z0-9_]*\.json", path))
     if kind == "fallback_asset":
         return path.startswith("fallback_assets/") and path.endswith((".png", ".jpg"))
     if kind == "quest_json":
