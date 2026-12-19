@@ -371,6 +371,97 @@ pub struct OwnedUnitSettings {
     pub follower_owned_instance_ids: [u64; EQUIPMENT_SLOT_COUNT],
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FollowerSelection {
+    pub body: super::progress::OwnedCharacterReference,
+    pub followers: [Option<super::progress::OwnedCharacterReference>;
+        game_logic::follower::FOLLOWER_SLOT_COUNT],
+    pub inventory_revision: u64,
+    pub owned_unit_settings_revision: u64,
+}
+
+pub fn prepare_owned_followers(
+    economy: &Value,
+    selection: &FollowerSelection,
+    sources: &Sources,
+    ranks: &BTreeMap<u32, u8>,
+) -> Result<Value, String> {
+    use serde_json::json;
+    if super::progress::ProgressStatus::from_economy(economy)?
+        .ownership_mode
+        .is_none()
+        || super::storage::pending(economy)?
+        || [
+            "quest_entry_pending",
+            "story_viewing_pending",
+            "quest_party_edit_pending",
+            "story_defeat_decline_pending",
+            "initial_party_pending",
+        ]
+        .iter()
+        .any(|key| !economy[*key].is_null())
+    {
+        return Err("進行中の操作を完了してください。".into());
+    }
+    if economy["inventory_revision"].as_u64() != Some(selection.inventory_revision)
+        || owned_unit_settings_revision(economy)? != selection.owned_unit_settings_revision
+    {
+        return Err(REVISION_CONFLICT.into());
+    }
+    super::storage::economy_inventory(economy)?;
+    let owned = owned_party_characters(economy)?;
+    let mut settings = owned_unit_settings(economy)?;
+    let resolve = |reference: super::progress::OwnedCharacterReference| {
+        if owned.get(&reference.owned_instance_id) != Some(&reference.character_id)
+            || !sources.characters.contains_key(&reference.character_id)
+        {
+            return Err("従者設定の所持個体を確認できません。");
+        }
+        Ok(reference.owned_instance_id)
+    };
+    let body = resolve(selection.body)?;
+    let mut slots = [0; game_logic::follower::FOLLOWER_SLOT_COUNT];
+    for (slot, reference) in slots.iter_mut().zip(selection.followers) {
+        if let Some(reference) = reference {
+            *slot = resolve(reference)?;
+        }
+    }
+    let current = settings.get_mut(&body).ok_or(INVALID_UNIT_SETTINGS)?;
+    let changed = current.follower_owned_instance_ids != slots;
+    current.follower_owned_instance_ids = slots;
+    let mut base_ranks = BTreeMap::new();
+    for (&id, &rank) in ranks {
+        if Rarity::try_from(u32::from(rank)).is_err()
+            || base_ranks
+                .insert(base_character_id(id), rank)
+                .is_some_and(|old| old != rank)
+        {
+            return Err("従者設定の正式rankが一致しません。".into());
+        }
+    }
+    project_followers(
+        selection.body.character_id,
+        current,
+        &owned,
+        sources,
+        &base_ranks,
+    )?;
+    if !changed {
+        return Ok(
+            json!({"state":null,"owned_unit_settings_revision":selection.owned_unit_settings_revision}),
+        );
+    }
+    let revision =
+        crate::serialization::value::incrementable_safe_u64(&economy[UNIT_SETTINGS_REVISION])
+            .ok_or("保存世代の上限です。")?
+            + 1;
+    let mut state = economy.clone();
+    state["owned_unit_settings"][body.to_string()] = json!(current);
+    state[UNIT_SETTINGS_REVISION] = json!(revision);
+    Ok(json!({"state":state,"owned_unit_settings_revision":revision}))
+}
+
 pub fn owned_unit_settings(
     economy: &Value,
 ) -> Result<BTreeMap<u64, OwnedUnitSettings>, &'static str> {

@@ -27,7 +27,7 @@ import {installDictionarySettingsUI} from "./data/dictionary/dictionary-settings
 import {prepareStartupLocalAssets} from "./data/startup/startup-local-assets.js";
 import {deletionPolicy, generation, offlineTransaction} from "./data/storage/offline-store.js";
 import {installOfflineEconomyUI} from "./economy/offline-economy-ui.js";
-import {setOwnedSaleLocks, setQuestHelper} from "./economy/offline-economy.js";
+import {setLeader, setOwnedSaleLocks, setQuestHelper} from "./economy/offline-economy.js";
 import {QuestPartyStorage} from "./quest/party/quest-party-storage.js";
 import {installQuestPartySceneView} from "./quest/party/quest-party-scene-view.js";
 import {createQuestRecovery} from "./quest/results/quest-recovery.js";
@@ -655,6 +655,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const detailCard = detailPanel.querySelector("canvas");
   const detailLock = detailPanel.querySelector("[data-unit-sale-lock]");
   const detailHelper = detailPanel.querySelector("[data-unit-quest-helper]");
+  const detailLeader = detailPanel.querySelector("[data-unit-leader]");
   const renderDetailLock = locked => {
     detailLock.textContent = locked ? "売却ロックを解除" : "売却ロックを設定";
     detailLock.setAttribute("aria-pressed", String(locked));
@@ -695,6 +696,24 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     if (result.ok) detail.quest_helper = result.value;
     else showError(result.error, "助っ人を設定できませんでした。");
     renderDetailHelper(detail);
+  };
+  const renderDetailLeader = detail => {
+    const selected = detail.leader?.owned_instance_id === detail.owned.owned_instance_id;
+    detailLeader.textContent = selected ? "リーダー任命中" : "リーダーに任命";
+    detailLeader.setAttribute("aria-pressed", String(selected));
+    detailLeader.disabled = selected || !detail.leader;
+  };
+  detailLeader.onclick = async () => {
+    const detail = unitDetail;
+    const current = () => isCurrentRuntime() && unitDetail === detail && runtime.active?.scene === "unit_detail";
+    if (!detail || !current() || detailLeader.disabled) return;
+    detailLeader.disabled = true;
+    const {owned_instance_id, character_id} = detail.owned;
+    const result = await boundary(() => setLeader({owned_instance_id, character_id}, detail.leader, detail.inventory_revision, current));
+    if (!current()) return;
+    if (result.ok) detail.leader = result.value;
+    else showError(result.error, "リーダーを任命できませんでした。");
+    renderDetailLeader(detail);
   };
   async function showUnitCard(detail) {
     const resolved = await boundary(() => sceneAssets.ownedCharacterCard(detail.owned.character_id));
@@ -855,6 +874,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
       detailLock.disabled = false;
       renderDetailLock(unitDetail.sale_locked);
       renderDetailHelper(unitDetail);
+      renderDetailLeader(unitDetail);
       const {owned, master, name, episode_pt, episode_level, rarity} = unitDetail;
       const identity = `${name ?? "Character"} ID ${owned.character_id}・所持個体 ${owned.owned_instance_id}`;
       const stats = master ? `属性 ${master.attribute}・BP ${master.bp}・HP ${master.hp}・攻撃 ${master.attack}・防御 ${master.defense}・速度 ${master.speed}`

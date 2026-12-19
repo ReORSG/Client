@@ -84,6 +84,62 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let prepared =
         prepare_initial_quest_economy(&initial_sources, OwnershipMode::Standard, &ranks).unwrap();
     {
+        use reorsg_client::quest::storage::apply;
+        let state = &prepared.economy;
+        let original = &state["leader"];
+        let owned = &state["owned_characters"][1];
+        let selection = json!({"owned_instance_id":owned["owned_instance_id"],"character_id":owned["character_id"]});
+        let args = json!([selection, original, state["inventory_revision"]]);
+        let changed = apply(state.clone(), "setLeader", &args).unwrap()["state"].clone();
+        assert_eq!(changed["leader"], selection);
+        assert_eq!(changed["quest_helper"], state["quest_helper"]);
+        assert!(apply(changed, "setLeader", &args).is_err());
+        assert!(
+            apply(
+                state.clone(),
+                "setLeader",
+                &json!([null, original, state["inventory_revision"]])
+            )
+            .is_err()
+        );
+    }
+    {
+        use reorsg_client::quest::{
+            party_storage::{FollowerSelection, prepare_owned_followers},
+            progress::OwnedCharacterReference,
+        };
+        let state = &prepared.economy;
+        let reference = |owned_instance_id, character_id| OwnedCharacterReference {
+            owned_instance_id,
+            character_id,
+        };
+        let mut selection = FollowerSelection {
+            body: reference(2, 1003),
+            followers: [Some(reference(1, 1001)), Some(reference(3, 1009))],
+            inventory_revision: state["inventory_revision"].as_u64().unwrap(),
+            owned_unit_settings_revision: state["owned_unit_settings_revision"].as_u64().unwrap(),
+        };
+        let changed = prepare_owned_followers(state, &selection, &initial_sources, &ranks).unwrap();
+        assert_eq!(
+            changed["state"]["owned_unit_settings"]["2"]["follower_owned_instance_ids"],
+            json!([1, 3])
+        );
+        assert_eq!(
+            changed["state"]["owned_characters"],
+            state["owned_characters"]
+        );
+        assert_eq!(
+            changed["state"]["inventory_revision"],
+            state["inventory_revision"]
+        );
+        assert!(
+            prepare_owned_followers(&changed["state"], &selection, &initial_sources, &ranks)
+                .is_err()
+        );
+        selection.followers[1] = Some(reference(2, 1003));
+        assert!(prepare_owned_followers(state, &selection, &initial_sources, &ranks).is_err());
+    }
+    {
         use reorsg_client::quest::{
             deletion,
             party_storage::{

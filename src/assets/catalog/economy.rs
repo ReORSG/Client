@@ -4,6 +4,19 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 impl Catalog {
+    pub fn prepare_owned_followers(
+        &self,
+        state: &Value,
+        selection: &crate::quest::party_storage::FollowerSelection,
+        ranks: &BTreeMap<u32, u8>,
+    ) -> Result<Value, String> {
+        let sources = self
+            .candidate
+            .as_ref()
+            .filter(|_| self.party_ready)
+            .ok_or("Validated masters are unavailable")?;
+        crate::quest::party_storage::prepare_owned_followers(state, selection, sources, ranks)
+    }
     pub fn normalize_initial_inventory(
         &self,
         economy: &Value,
@@ -489,15 +502,17 @@ impl Catalog {
         let points = state["episode_pt_by_character_id"][character.to_string()]
             .as_u64()
             .unwrap_or(0);
-        let helper = if crate::quest::progress::has_progress_fields(state) {
-            crate::quest::progress::ProgressStatus::from_economy(state)?.quest_helper
+        let (helper, leader) = if crate::quest::progress::has_progress_fields(state) {
+            let progress = crate::quest::progress::ProgressStatus::from_economy(state)?;
+            (progress.quest_helper, progress.leader)
         } else {
-            None
+            (None, None)
         };
         Ok(json!({"owned":record,"master":master,"episode_pt":points,
             "icon_filenames":self.character_icon_filenames(character),
             "sale_locked":locks.contains_key(&instance.to_string()),
             "quest_helper":helper,
+            "leader":leader,
             "inventory_revision":state["inventory_revision"],
             "episode_level":crate::quest::storage::displayed_episode_level(points),
             "name":crate::assets::character_source::collection_name(character, collections)}))

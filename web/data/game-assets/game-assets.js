@@ -5,7 +5,7 @@ import {boundary, fail, ok, assetPolicy, opfsDirectory} from "../../shared/io.js
 import {corruptData} from "../distribution/distribution-errors.js";
 import {deletionPolicy, guardedWrite, generation, offlineTransaction} from "../storage/offline-store.js";
 import {checkStoryQuestProgress, checkStoryViewingProgress, questWeekday} from "../../quest/storage/quest-storage.js";
-import {normalizeInitialInventory, ownedSale, persistInitialOwnership, readOfflineHomeProgress} from "../../economy/offline-economy.js";
+import {normalizeInitialInventory, ownedSale, persistInitialOwnership, readOfflineHomeProgress, setOwnedFollowers} from "../../economy/offline-economy.js";
 import {quoteCatalogDraw, saveCatalogDraw} from "../../economy/gacha-session.js";
 import {DisplayModelSessions} from "../../quest/display-settings/display-model-sessions.js";
 import {recoverManagedRevision} from "../managed-assets/managed-asset-publication.js";
@@ -169,6 +169,24 @@ export class GameAssets {
       const result = JSON.parse(core.normalize_initial_inventory(JSON.stringify(state), placement ?? undefined));
       if (!result.ok) throw new Error(result.error);
       return result.value;
+    });
+  }
+  setOwnedFollowers(selection, current) {
+    const core = this.#core;
+    const marker = this.#published;
+    return setOwnedFollowers(current, async () => {
+      const followers = selection.followers.filter(Boolean);
+      const ids = followers.length ? [selection.body, ...followers].map(row => row.character_id) : [];
+      const ranks = ids.length ? await readCharacterRarities(this.#characterAssets, ids,
+        {storageLocked:true, propagateDictionaryReadFailure:true}) : new Map();
+      const rankText = JSON.stringify(Object.fromEntries(ranks));
+      const selectionText = JSON.stringify(selection);
+      return state => {
+        if (core !== this.#core || marker !== this.#published) throw new Error("ゲームデータが変更されました。");
+        const result = JSON.parse(core.prepare_owned_followers(JSON.stringify(state), selectionText, rankText));
+        if (!result.ok) throw new Error(result.error);
+        return result.value;
+      };
     });
   }
   ownedSale(selections, revision, quote, current) {

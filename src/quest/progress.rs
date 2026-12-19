@@ -183,16 +183,54 @@ pub(super) fn set_quest_helper(
     previous: &Value,
     revision: &Value,
 ) -> Result<Value, &'static str> {
-    let progress = ProgressStatus::from_economy(economy)?;
-    if progress.quest_helper.is_none()
-        || &economy["quest_helper"] != previous
+    set_owned_reference(
+        economy,
+        target,
+        previous,
+        revision,
+        "quest_helper",
+        "助っ人または所持状態が変更されています。",
+        "助っ人に設定する所持個体を確認できません。",
+    )
+}
+
+pub(super) fn set_leader(
+    economy: &mut Value,
+    target: &Value,
+    previous: &Value,
+    revision: &Value,
+) -> Result<Value, &'static str> {
+    set_owned_reference(
+        economy,
+        target,
+        previous,
+        revision,
+        "leader",
+        "リーダーまたは所持状態が変更されています。",
+        "リーダーに設定する所持個体を確認できません。",
+    )
+}
+
+fn set_owned_reference(
+    economy: &mut Value,
+    target: &Value,
+    previous: &Value,
+    revision: &Value,
+    field: &str,
+    conflict: &'static str,
+    missing: &'static str,
+) -> Result<Value, &'static str> {
+    ProgressStatus::from_economy(economy)?;
+    if economy[field].is_null()
+        || &economy[field] != previous
         || &economy["inventory_revision"] != revision
     {
-        return Err("助っ人または所持状態が変更されています。");
+        return Err(conflict);
     }
     if super::storage::pending(economy)?
         || economy.get("initial_party_pending").is_some()
         || [
+            "quest_entry_pending",
             "story_viewing_pending",
             "quest_party_edit_pending",
             "story_defeat_decline_pending",
@@ -207,10 +245,10 @@ pub(super) fn set_quest_helper(
         .as_array()
         .ok_or(INVALID)?;
     if !owns_reference(inventory, target) {
-        return Err("助っ人に設定する所持個体を確認できません。");
+        return Err(missing);
     }
     let selected = serde_json::json!(target);
-    economy["quest_helper"] = selected.clone();
+    economy[field] = selected.clone();
     Ok(selected)
 }
 

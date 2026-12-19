@@ -196,6 +196,15 @@ impl GameAssetsCore {
             },
         ))
     }
+    pub fn prepare_owned_followers(&self, state: &str, selection: &str, ranks: &str) -> String {
+        let result = (|| {
+            let state = crate::serialization::json::parse_value(state)?;
+            let selection = crate::serialization::json::parse(selection)?;
+            let ranks = crate::serialization::json::parse(ranks)?;
+            self.0.prepare_owned_followers(&state, &selection, &ranks)
+        })();
+        crate::platform::response(result)
+    }
     pub fn home_progress(&self, state: &str, collections: Vec<String>) -> String {
         crate::platform::response(crate::serialization::json::parse(state).and_then(|state| {
             self.0

@@ -68,13 +68,35 @@ export function setOwnedSaleLocks(selections, locked, revision, current) {
 }
 
 export function setQuestHelper(selection, previous, revision, current) {
+  return setOwnedReference("setQuestHelper", selection, previous, revision, current);
+}
+
+export function setLeader(selection, previous, revision, current) {
+  return setOwnedReference("setLeader", selection, previous, revision, current);
+}
+
+function setOwnedReference(operation, selection, previous, revision, current) {
   return withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     if (await hasActiveQuestCheckpoint()) throw new Error("クエストの保存を先に復旧してください。");
     return offlineTransaction((state, control) => {
       if (!current()) throw new Error("画面が変更されました。");
       deletionPolicy("guard", control, null);
-      const result = economyOperation(state, "setQuestHelper", selection, previous, revision);
+      const result = economyOperation(state, operation, selection, previous, revision);
       return {state:result.state, answer:result.answer};
+    }, true);
+  });
+}
+
+export function setOwnedFollowers(current, prepare) {
+  return withLocks([QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_LOCK, ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    if (await hasActiveQuestCheckpoint()) throw new Error("クエストの保存を先に復旧してください。");
+    const calculate = await prepare();
+    return offlineTransaction((state, control) => {
+      deletionPolicy("guard", control, null);
+      if (!current()) throw new Error("画面が変更されました。");
+      const result = calculate(state);
+      return result.state === null ? {answer:result.owned_unit_settings_revision}
+        : {state:result.state, answer:result.owned_unit_settings_revision};
     }, true);
   });
 }
