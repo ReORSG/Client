@@ -159,6 +159,7 @@ export class QuestPartyView {
     Object.assign(edit, catalog.value, {replace, token:replace ? opened.value : opened.value.token});
     edit.placementOnly = opened.value.placementOnly === true;
     edit.equipment = opened.value.equipment;
+    edit.summaryFollowers = opened.value.summary_followers;
     edit.equipmentEdits = new Map();
     if (opened.value.collection) {
       edit.collection = opened.value.collection;
@@ -395,7 +396,12 @@ export class QuestPartyView {
     const formation = formations.find(item => item.formation_id === draft.formation_id);
     this.formationPicker.textContent = formation ? `陣形 ${formation.name}` : "陣形を選択";
     if (this.summarize) {
-      const summary = this.summarize(draft.members);
+      const projected = draft.members.map(member => ({character_id:member.character_id,
+        position_no:member.position_no, ability_ids:abilitiesFor(this.#edit, member),
+        follower_character_ids:this.#edit.placementOnly ? this.#edit.summaryFollowers?.[member.owned_instance_id]
+          : member.follower_character_ids}));
+      const summary = this.#edit.placementOnly && projected.some(member => member.follower_character_ids === undefined)
+        ? fail("従者設定を確認できないため、編成能力値を算出できません。") : this.summarize(projected);
       this.summary.textContent = summary.ok
         ? `Rank ${summary.value.rank ?? "—"}・BP ${summary.value.bp}・HP ${summary.value.hp}・攻撃 ${summary.value.attack}・防御 ${summary.value.defense}`
         : summary.error;

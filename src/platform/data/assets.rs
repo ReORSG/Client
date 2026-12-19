@@ -293,7 +293,7 @@ impl GameAssetsCore {
     }
     pub fn quest_party_summary(&self, members: &str) -> String {
         crate::platform::response(
-            serde_json::from_str::<Vec<u32>>(members)
+            serde_json::from_str::<Vec<crate::quest::party::Member>>(members)
                 .map_err(|error| error.to_string())
                 .and_then(|members| self.0.quest_party_summary(&members)),
         )

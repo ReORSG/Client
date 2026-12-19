@@ -276,6 +276,21 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .unwrap();
     assert_eq!(projected.members[1].character_id, 1003);
     assert_eq!(projected.members[1].follower_character_ids, [0, 1001]);
+    let summary_followers =
+        SavedPlacementCollection::summary_followers(&fitted, &initial_sources, &ranks).unwrap();
+    assert_eq!(
+        summary_followers[&2],
+        projected.members[1].follower_character_ids
+    );
+    assert!(
+        !SavedPlacementCollection::summary_followers(
+            &fitted,
+            &initial_sources,
+            &Default::default()
+        )
+        .unwrap()
+        .contains_key(&2)
+    );
     let fixed = json!({"formation_id":projected.formation_id,"members":projected.members});
     let snapshot: reorsg_client::quest::party::Snapshot =
         serde_json::from_value(fixed.clone()).unwrap();

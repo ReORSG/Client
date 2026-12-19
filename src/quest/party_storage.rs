@@ -245,24 +245,45 @@ impl SavedPlacementCollection {
         let owned = owned_party_characters(economy)?;
         let settings = read_owned_unit_settings_for(economy, &owned)?;
         let mut instances = BTreeSet::new();
-        for member in self
-            .parties
-            .iter()
-            .filter(|party| party_id.is_none_or(|id| party.party_id == id))
-            .flat_map(|party| &party.members)
-        {
-            let Some(settings) = settings.get(&member.owned_instance_id) else {
+        let selected: BTreeSet<_> = match party_id {
+            Some(id) => self
+                .parties
+                .iter()
+                .filter(|party| party.party_id == id)
+                .flat_map(|party| party.members.iter().map(|member| member.owned_instance_id))
+                .collect(),
+            None => owned.keys().copied().collect(),
+        };
+        for instance in selected {
+            let Some(settings) = settings.get(&instance) else {
                 continue;
             };
             let followers = &settings.follower_owned_instance_ids;
             if followers.iter().any(|id| *id != 0) {
-                instances.insert(member.owned_instance_id);
+                instances.insert(instance);
                 instances.extend(followers.iter().copied().filter(|id| *id != 0));
             }
         }
         Ok(instances
             .iter()
             .filter_map(|id| owned.get(id).copied().map(base_character_id))
+            .collect())
+    }
+
+    pub fn summary_followers(
+        economy: &Value,
+        sources: &Sources,
+        ranks: &BTreeMap<u32, u8>,
+    ) -> Result<BTreeMap<u64, [u32; game_logic::follower::FOLLOWER_SLOT_COUNT]>, String> {
+        let owned = owned_party_characters(economy)?;
+        let settings = read_owned_unit_settings_for(economy, &owned)?;
+        Ok(owned
+            .iter()
+            .filter_map(|(&instance, &body)| {
+                project_followers(body, &settings[&instance], &owned, sources, ranks)
+                    .ok()
+                    .map(|followers| (instance, followers))
+            })
             .collect())
     }
 

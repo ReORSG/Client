@@ -3724,6 +3724,14 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const switched = await newBuild.prepare();
     assert.equal(switched.ok,true,JSON.stringify(switched));
     assert.equal(newBuild.questReady(1).ok,true);
+    const summaryMember = (id, followers = [0,0]) => ({character_id:id,position_no:1,
+      ability_ids:[0,0],follower_character_ids:followers});
+    const baseSummary = newBuild.questPartySummary([summaryMember(1003)]).value;
+    const followerSummary = newBuild.questPartySummary([summaryMember(1002)]).value;
+    const equippedSummary = newBuild.questPartySummary([summaryMember(1003,[1002,0])]).value;
+    for (const field of ["hp","attack","defense"])
+      assert.equal(Math.fround(equippedSummary[field]), Math.fround(baseSummary[field] + Math.fround(followerSummary[field] * Math.fround(.1))));
+    assert.equal(equippedSummary.bp,baseSummary.bp);
     assert.equal(await new Blob([env.files.get(skillPath.slice(2))]).text(),revisedSkill);
     assert.equal(JSON.parse(env.files.get(markerPath)).revision,nextMarker.revision);
     const startQuest = options => newBuild.startQuestWave(1, async () => ({ok:true,value:{

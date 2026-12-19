@@ -298,10 +298,10 @@ export class QuestPartyStorage {
         if (!saved.ok) return saved;
         if (!saved.value) return fail("初期化済みのクエスト編成がありません。");
         if (this.#edit?.token !== token || this.#catalogRevision() !== catalog) return conflict();
-        const {collection, owned_unit_settings_revision, equipment} = saved.value;
+        const {collection, owned_unit_settings_revision, equipment, summary_followers} = saved.value;
         this.#edit = {token, epoch, catalog, revision:collection.revision,
           settingsRevision:owned_unit_settings_revision};
-        return ok({token, collection, placementOnly:true, equipment});
+        return ok({token, collection, placementOnly:true, equipment, summary_followers});
       }, epoch);
     });
     return result.ok ? result.value : result;

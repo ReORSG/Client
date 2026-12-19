@@ -98,6 +98,13 @@ impl Catalog {
         let available = saved.available_ids(economy, sources, ranks)?;
         let mut result = json!({"collection":saved,"available_ids":available,
             "owned_unit_settings_revision":crate::quest::party_storage::owned_unit_settings_revision(economy)?});
+        if quest_id.is_none() {
+            result["summary_followers"] = json!(
+                crate::quest::party_storage::SavedPlacementCollection::summary_followers(
+                    economy, sources, ranks
+                )?
+            );
+        }
         if let Some(quest) = quest_id {
             let eligible: Vec<_> = saved
                 .parties
@@ -207,32 +214,31 @@ impl Catalog {
         self.party_choices(&Value::Null)
     }
 
-    pub fn quest_party_summary(&self, members: &[u32]) -> Result<Value, String> {
-        use game_logic::model::{PartyCharacterStatus, SpeedRank};
+    pub fn quest_party_summary(
+        &self,
+        members: &[crate::quest::party::Member],
+    ) -> Result<Value, String> {
         let sources = self
             .candidate
             .as_ref()
             .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
-        let mut totals = [0_u64; 4];
+        let mut bp = 0_u64;
+        let mut hp = 0_f32;
+        let mut attack = 0_f32;
+        let mut defense = 0_f32;
         let mut statuses = Vec::with_capacity(members.len());
-        for &id in members {
+        for member in members {
             let master = sources
                 .characters
-                .get(&id)
+                .get(&member.character_id)
                 .ok_or("unknown Quest Character")?;
-            // Each displayed total is the sum of the corresponding unmodified Master values.
-            totals[0] += u64::from(master.bp);
-            totals[1] += u64::from(master.hp);
-            totals[2] += u64::from(master.attack);
-            totals[3] += u64::from(master.defense);
-            statuses.push(PartyCharacterStatus {
-                id,
-                max_hp: master.hp as f32,
-                attack: f32::from(master.attack),
-                defense: f32::from(master.defense),
-                speed: SpeedRank::try_from(u32::from(master.speed))
-                    .map_err(|error| error.to_string())?,
-            });
+            let status = member.battle_stats(sources)?;
+            // Each total is the sum of the same follower-adjusted values used for PartyRank.
+            bp += u64::from(master.bp);
+            hp += status.max_hp;
+            attack += status.attack;
+            defense += status.defense;
+            statuses.push(status);
         }
         let rank = if statuses.is_empty() {
             None
@@ -248,9 +254,7 @@ impl Catalog {
                 .replace("MINUS", "-"),
             )
         };
-        Ok(
-            json!({"rank":rank,"bp":totals[0],"hp":totals[1],"attack":totals[2],"defense":totals[3]}),
-        )
+        Ok(json!({"rank":rank,"bp":bp,"hp":hp,"attack":attack,"defense":defense}))
     }
 
     pub fn party_choices(&self, collections: &Value) -> Result<Value, String> {
