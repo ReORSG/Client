@@ -221,15 +221,15 @@ export function completeLocalOperationHandoff(expected, verifyRecovery) {
   });
 }
 // IDB callbacks must schedule all reads and writes without awaiting OPFS.
-export async function assetImportTransaction(work, write = false, verificationOnly = false) {
+export async function assetImportTransaction(work, write = false, verificationOnly = false, {terminal = false, activity = false} = {}) {
   if (write) await requireBuildWritesAllowed();
-  const sessionGeneration = write ? checkedOperationGeneration() : null;
+  const sessionGeneration = write ? checkedOperationGeneration(terminal) : null;
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const stores = verificationOnly ? (sessionGeneration === null ? [ASSET_VERIFICATION] : [ASSET_VERIFICATION, "quest"])
       : [IMPORT_JOBS, IMPORT_ITEMS, IMPORT_BATCHES, ASSET_REPAIR_OPERATIONS, "quest", ASSET_VERIFICATION];
     const tx = db.transaction(stores, write ? "readwrite" : "readonly");
-    let answer, failure;
+    let answer, failure, observedSession;
     const handle = callback => event => {
       try {
         callback(event);
@@ -238,7 +238,11 @@ export async function assetImportTransaction(work, write = false, verificationOn
         tx.abort();
       }
     };
-    tx.oncomplete = () => { db.close(); resolve(answer); };
+    tx.oncomplete = () => {
+      db.close();
+      if (observedSession) localOperationSessionEvents.dispatchEvent(Object.assign(new Event("observed"), {detail:observedSession.expires_at_ms}));
+      resolve(answer);
+    };
     tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("素材取込記録の保存が中断されました。")); };
     const verification = tx.objectStore(ASSET_VERIFICATION);
     const complete = value => { answer = value; };
@@ -257,6 +261,10 @@ export async function assetImportTransaction(work, write = false, verificationOn
       const session = tx.objectStore("quest").get(LOCAL_OPERATION_SESSION_KEY);
       session.onsuccess = handle(() => {
         operationSessionPolicy("check", session.result, operationOwner(), Date.now(), sessionGeneration);
+        if (activity) {
+          observedSession = operationSessionPolicy("activity", session.result, operationOwner(), Date.now(), sessionGeneration);
+          tx.objectStore("quest").put(observedSession, LOCAL_OPERATION_SESSION_KEY);
+        }
         run();
       });
     }

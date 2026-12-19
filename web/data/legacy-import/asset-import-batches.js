@@ -170,7 +170,7 @@ export function commitDirectImportBatch(operationId, attemptId, outcomes) {
         });
       });
     });
-  }, true);
+  }, true, false, {terminal:true});
 }
 
 export function readDirectRecoveryItems(batch) {
@@ -276,5 +276,5 @@ export function finishDirectImportBatch(committed, verifiedItems = null) {
         else finish();
       });
     });
-  }, true);
+  }, true, false, {terminal:true});
 }

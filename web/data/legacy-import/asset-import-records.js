@@ -51,7 +51,7 @@ export function createImportJob(sourceKind, label, externalMode, placementMode) 
       jobs.add(job, jobId);
       complete(job);
     });
-  }, true);
+  }, true, false, {activity:true});
 }
 
 export function appendImportItems(jobId, attemptId, firstIndex, sources) {
@@ -85,7 +85,7 @@ export function appendImportItems(jobId, attemptId, firstIndex, sources) {
         reserve();
       });
     });
-  }, true);
+  }, true, false, {activity:true});
 }
 
 export function completeImportEnumeration(jobId, attemptId, count, excludedCount) {
@@ -108,7 +108,7 @@ export function completeImportEnumeration(jobId, attemptId, count, excludedCount
         complete(completed);
       });
     });
-  }, true);
+  }, true, false, {activity:true});
 }
 
 export function finishImportJob(job, status) {
@@ -123,7 +123,7 @@ export function finishImportJob(job, status) {
         throw new Error("素材取込の試行状態が更新されました。");
       jobs.put({...current, status}, job.job_id);
     });
-  }, true);
+  }, true, false, {terminal:true});
 }
 
 export function recordStagedImportItems(job, outcomes) {
@@ -156,7 +156,7 @@ export function recordStagedImportItems(job, outcomes) {
       }
       jobs.put({...current, status:"importing"}, job.job_id);
     });
-  }, true);
+  }, true, false, {activity:true});
 }
 
 // Run only during startup recovery, with both asset locks held and journals settled.
@@ -317,7 +317,7 @@ function startValidatedAttempt(job, validate, retryItems = null) {
       jobs.put(next, next.job_id);
       complete(next);
     });
-  }, true);
+  }, true, false, {activity:true});
 }
 
 function checkReadyJob(job, id, attemptId) {

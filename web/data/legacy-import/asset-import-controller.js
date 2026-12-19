@@ -2,6 +2,7 @@ import {appendImportItems, completeImportEnumeration, createImportJob,
   finishImportJob, isPlacedImportResult, MAX_BATCH_ITEMS, readReadyPlacement, readResumableImport,
   startImportAttempt, startReadyPlacement} from "./asset-import-records.js";
 import {assetPolicy} from "../../shared/io.js";
+import {verifyLocalOperationSession} from "../storage/offline-store.js";
 import {addImportName, isUniqueImportName} from "./asset-import-candidate-names.js";
 import {readImportPayload, stageImportPayloads} from "./asset-import-payloads.js";
 
@@ -82,6 +83,7 @@ async function placeRegistered(job, entries, signal, place, onResult) {
     if (stopped) throw stopped;
     signal.throwIfAborted();
     if (outcomes.some(outcome => outcome.result === null)) throw sourceChanged();
+    await verifyLocalOperationSession(true);
   }
   return hasIssues;
 }
@@ -101,7 +103,7 @@ async function runAttempt(job, signal, work, status = completedStatus) {
     return outcome;
   } catch (error) {
     if (error.supportCode !== "ASSET_IMPORT_RECOVERY_REQUIRED") {
-      const status = signal.aborted ? "paused"
+      const status = signal.aborted || error.supportCode === "LOCAL_OPERATION_SESSION_INVALID" ? "paused"
         : error.name === "QuotaExceededError" ? "storage_failed" : "source_unavailable";
       await finishImportJob(job, status);
     }

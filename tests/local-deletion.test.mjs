@@ -220,7 +220,7 @@ import {activeDictionaryMatchesManifest, prepareDictionaryFromRevision,
   repairActiveDictionaryGeneration} from "../web/data/dictionary/dictionary-generation.js";
 import {planStaticDictionaryReplacement} from "../web/data/dictionary/dictionary-replacement-plan.js";
 import {syncDictionaryPointer} from "../web/data/dictionary/dictionary-pointer.js";
-import {appendImportItems, completeImportEnumeration, createImportJob, listWaitingImportJobs} from "../web/data/legacy-import/asset-import-records.js";
+import {appendImportItems, completeImportEnumeration, createImportJob, finishImportJob, listWaitingImportJobs} from "../web/data/legacy-import/asset-import-records.js";
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/legacy-import/asset-import-batches.js";
 import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "../web/data/legacy-import/asset-import-controller.js";
 import {placeWaitingAssetJob} from "../web/data/legacy-import/asset-ready-placement.js";
@@ -4475,10 +4475,13 @@ test("bound operation ownership prevents stale economy and asset writes", async 
     await bindLocalOperationSession(acquired.session_generation);
     assert.equal((await verifyLocalOperationSession()).session_generation,1);
     await offlineTransaction(() => ({state:{revision:1}}),true);
+    const job = await createImportJob("file", "fixture", "copy", "immediate");
     const record = env.records.get("local_operation_session");
     env.records.set("local_operation_session", {...record,phase:"draining",handoff_target_id:"b".repeat(32)});
     await assert.rejects(offlineTransaction(() => ({state:{revision:2}}),true),{supportCode:"LOCAL_OPERATION_SESSION_INVALID"});
     await assert.rejects(assetImportTransaction(() => assert.fail("stale writer started"),true),{supportCode:"LOCAL_OPERATION_SESSION_INVALID"});
+    await assert.rejects(createImportJob("file", "stale fixture", "copy", "immediate"),{supportCode:"LOCAL_OPERATION_SESSION_INVALID"});
+    await finishImportJob(job, "paused");
     await assert.rejects(allocateLocalId("operation_id"),{supportCode:"LOCAL_OPERATION_SESSION_INVALID"});
     assert.equal((await guardedWrite(0, () => assert.fail("stale OPFS writer started"))).ok,false);
     assert.equal(env.records.get("state").revision,1);
