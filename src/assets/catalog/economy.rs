@@ -4,6 +4,19 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 impl Catalog {
+    pub fn normalize_initial_inventory(
+        &self,
+        economy: &Value,
+        placement: Option<&str>,
+    ) -> Result<Value, String> {
+        let Some(sources) = self.candidate.as_ref().filter(|_| self.party_ready) else {
+            return Ok(Value::Null);
+        };
+        Ok(
+            crate::quest::party_storage::normalize_initial_inventory(sources, economy, placement)?
+                .unwrap_or(Value::Null),
+        )
+    }
     pub fn character_icon_filenames(&self, character: u32) -> Vec<String> {
         let Some(sources) = &self.candidate else {
             return Vec::new();

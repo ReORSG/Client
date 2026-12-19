@@ -210,7 +210,7 @@ import {gameDataError} from "../web/data/game-assets/game-data-diagnostics.js";
 import {collectDistributionFiles} from "../web/data/distribution/distribution-downloads.js";
 import {assetPolicy, opfsDirectory} from "../web/shared/io.js";
 import {projectBuildMetadata} from "../web/data/distribution/distribution-manifest-projection.js";
-import {checkOfflineDrawStorage, prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt, readOfflineHomeProgress,
+import {checkOfflineDrawStorage, normalizeInitialInventory, prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt, readOfflineHomeProgress,
   saveOfflineDraw} from "../web/economy/offline-economy.js";
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/display-settings/enemy-display-settings.js";
 import {installDisplayModelSettings} from "../web/quest/display-settings/display-model-settings-ui.js";
@@ -2293,6 +2293,21 @@ test("committed economy survives a failed OPFS copy and refuses a missing princi
     env.failures.delete(copy);
     assert.equal((await prepareOfflineEconomy()).inventory.ok,true);
     assert.deepEqual(JSON.parse(env.files.get(copy)),owned);
+    const duplicate = structuredClone(initial);
+    duplicate.owned_characters[1] = {...duplicate.owned_characters[0],owned_instance_id:2};
+    duplicate.next_owned_instance_id = 3;
+    env.records.set("state",duplicate);
+    env.files.set(copy,JSON.stringify(duplicate.owned_characters));
+    const normalize = state => state.owned_characters[1].owned_instance_id === 0 ? null : {
+      ...state, inventory_revision:state.inventory_revision+1,
+      owned_characters:state.owned_characters.map((slot,index) => index === 1 ? owned[1] : slot),
+    };
+    await normalizeInitialInventory(normalize);
+    assert.equal(env.records.get("state").inventory_revision,1);
+    assert.deepEqual(JSON.parse(env.files.get(copy)),owned);
+    await normalizeInitialInventory(normalize);
+    assert.equal(env.records.get("state").inventory_revision,1);
+    env.records.set("state", initial);
     await checkOfflineDrawStorage();
     const quote = await checkOfflineDrawStorage("HolyStone", 1);
     assert.deepEqual(quote, {currency_item:"1", cost:5, balance:5, free_slots:9998,

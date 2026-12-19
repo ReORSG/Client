@@ -12,9 +12,9 @@ pub(crate) use draft::LAST_PARTY_MEMBER;
 pub use draft::{candidate, edit_members, revision};
 pub(super) use initialization::remove_duplicate_initial_characters;
 pub use initialization::{
-    InitialQuestEconomy, initial_quest_parties, prepare_initial_quest_economy,
-    prepare_initial_quest_economy_after_reset, prepare_ownership_reset, prepare_placement_reset,
-    verify_initial_party_journal,
+    InitialQuestEconomy, initial_quest_parties, normalize_initial_inventory,
+    prepare_initial_quest_economy, prepare_initial_quest_economy_after_reset,
+    prepare_ownership_reset, prepare_placement_reset, verify_initial_party_journal,
 };
 pub(crate) use initialization::{
     verify_ownership_reset_party_journal, verify_placement_reset_party_journal,

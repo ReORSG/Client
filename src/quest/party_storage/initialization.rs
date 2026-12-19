@@ -238,6 +238,16 @@ pub(in crate::quest) fn remove_duplicate_initial_characters(
     economy: &Value,
     characters: &BTreeSet<u32>,
 ) -> Result<Value, &'static str> {
+    Ok(
+        remove_duplicate_initial_characters_if_any(economy, characters)?
+            .unwrap_or_else(|| economy.clone()),
+    )
+}
+
+fn remove_duplicate_initial_characters_if_any(
+    economy: &Value,
+    characters: &BTreeSet<u32>,
+) -> Result<Option<Value>, &'static str> {
     let inventory = storage::economy_inventory(economy)?
         .as_array()
         .ok_or("Invalid Quest inventory")?;
@@ -263,7 +273,7 @@ pub(in crate::quest) fn remove_duplicate_initial_characters(
         }
     }
     if duplicates.is_empty() {
-        return Ok(economy.clone());
+        return Ok(None);
     }
     let settings = owned_unit_settings(economy)?;
     let progress = ProgressStatus::from_economy(economy)?;
@@ -307,7 +317,53 @@ pub(in crate::quest) fn remove_duplicate_initial_characters(
                 + 1
         );
     }
-    Ok(after)
+    Ok(Some(after))
+}
+
+pub fn normalize_initial_inventory(
+    sources: &Sources,
+    economy: &Value,
+    placement: Option<&str>,
+) -> Result<Option<Value>, String> {
+    let initial = sources
+        .characters
+        .values()
+        .filter(|character| character.bp == 0)
+        .map(|character| character.id)
+        .collect();
+    let Some(after) = remove_duplicate_initial_characters_if_any(economy, &initial)? else {
+        return Ok(None);
+    };
+    if storage::pending(economy)?
+        || [
+            "quest_entry_pending",
+            "story_viewing_pending",
+            "quest_party_edit_pending",
+            "story_defeat_decline_pending",
+            "initial_party_pending",
+        ]
+        .iter()
+        .any(|key| !economy[*key].is_null())
+    {
+        return Err("進行中の操作を完了してください。".into());
+    }
+    let placement =
+        SavedPlacementCollection::parse(placement.ok_or("確定編成を確認できません。")?)?;
+    let retained = storage::economy_inventory(&after)?
+        .as_array()
+        .ok_or("Invalid Quest inventory")?
+        .iter()
+        .filter_map(|slot| slot["owned_instance_id"].as_u64())
+        .collect::<BTreeSet<_>>();
+    if placement
+        .parties
+        .iter()
+        .flat_map(|party| &party.members)
+        .any(|member| !retained.contains(&member.owned_instance_id))
+    {
+        return Err("重複した初期個体が保存済み編成に設定されています。".into());
+    }
+    Ok(Some(after))
 }
 
 fn default_unit_settings(inventory: &[Value]) -> Value {

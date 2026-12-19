@@ -210,6 +210,23 @@ export function readOfflineDrawHistory() {
   }, {wait:true});
 }
 
+export async function normalizeInitialInventory(prepare) {
+  const calculate = async write => {
+    const placement = await readSavedQuestPlacementText();
+    return offlineTransaction((state, control) => {
+      deletionPolicy("guard", control, null);
+      const after = state === undefined ? null : prepare(state, placement.ok ? placement.value : null);
+      return write && after ? {state:after, answer:checkedInventory(after)} : {answer:after !== null};
+    }, write);
+  };
+  if (!await calculate(false)) return;
+  await withLocks([QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_LOCK, ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    if (await hasActiveQuestCheckpoint()) throw new Error("クエストの保存を先に復旧してください。");
+    const inventory = await calculate(true);
+    if (inventory) await synchronizeInventory(inventory, await inventoryCopy());
+  });
+}
+
 export function readOfflineHomeProgress(project) {
   return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const copy = await inventoryCopy();

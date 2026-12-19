@@ -624,6 +624,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
       }
     },
     readOwnedList: options => gameAssets.ownedList(options, sceneAssets),
+    prepareInventoryRead: () => gameAssets.normalizeInitialInventory(),
     selectOwned: async selection => {
       if (!isCurrentRuntime() || runtime.active?.scene !== "user/unit/list" || runtime.loading || unitSelection) return;
       unitSelection = selection;

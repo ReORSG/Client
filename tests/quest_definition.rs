@@ -86,7 +86,9 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     {
         use reorsg_client::quest::{
             deletion,
-            party_storage::{prepare_ownership_reset, prepare_placement_reset},
+            party_storage::{
+                normalize_initial_inventory, prepare_ownership_reset, prepare_placement_reset,
+            },
         };
         let mut duplicate = prepared.economy.clone();
         let mut late = duplicate["owned_characters"][0].clone();
@@ -95,6 +97,29 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         duplicate["owned_characters"][3] = prepared.economy["owned_characters"][0].clone();
         duplicate["next_owned_instance_id"] = json!(5);
         duplicate["owned_unit_settings"]["4"] = duplicate["owned_unit_settings"]["1"].clone();
+        duplicate["owned_sale_locks"]["4"] = json!(true);
+        let saved = prepared.party_payload.to_string();
+        let normalized = normalize_initial_inventory(&initial_sources, &duplicate, Some(&saved))
+            .unwrap()
+            .unwrap();
+        assert_eq!(normalized["owned_characters"][0]["owned_instance_id"], 0);
+        assert_eq!(normalized["owned_characters"][3]["owned_instance_id"], 1);
+        assert!(normalized["owned_sale_locks"].get("4").is_none());
+        assert!(
+            normalize_initial_inventory(&initial_sources, &normalized, Some(&saved))
+                .unwrap()
+                .is_none()
+        );
+        let mut referenced = prepared.party_payload.clone();
+        referenced["parties"][0]["members"][0]["owned_instance_id"] = json!(4);
+        assert!(
+            normalize_initial_inventory(
+                &initial_sources,
+                &duplicate,
+                Some(&referenced.to_string())
+            )
+            .is_err()
+        );
         let reset =
             prepare_placement_reset(&duplicate, "broken", &initial_sources, &ranks).unwrap();
         assert_eq!(reset.economy["owned_characters"][0]["owned_instance_id"], 0);

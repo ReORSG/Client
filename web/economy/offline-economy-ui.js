@@ -8,6 +8,7 @@ import {prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt} f
 
 export function installOfflineEconomyUI(runtime, {current, showError, repairGameData,
   selectOwned = null, readOwnedCard = null, readOwnedList = null, renderOwnedIcons = null,
+  prepareInventoryRead = null,
   readDrawReceipt = readOfflineDrawReceipt, readDrawHistory = readOfflineDrawHistory}) {
   const controls = document.querySelector("#offline-gacha-controls");
   const balanceStatus = controls.querySelector("[data-gacha-balances]");
@@ -158,7 +159,10 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     const receiptId = readingDrawReceipt = pendingDrawReceipt;
     const resultWasOpen = drawResult.open;
     economyRefresh = (async () => {
-      const economy = receiptId === null ? await boundary(viewOnly ? readDrawHistory : prepareOfflineEconomy)
+      const economy = receiptId === null ? await boundary(async () => {
+        await prepareInventoryRead?.();
+        return (viewOnly ? readDrawHistory : prepareOfflineEconomy)();
+      })
         : await (async () => {
           const attempt = await boundary(() => readDrawReceipt(receiptId, {includeSnapshot:true}));
           if (!valid() || pendingDrawReceipt !== receiptId) return null;

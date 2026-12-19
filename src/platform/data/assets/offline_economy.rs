@@ -188,6 +188,14 @@ impl GameAssetsCore {
             crate::serialization::json::parse(state).and_then(|state| self.0.item_balances(&state));
         crate::platform::response(result)
     }
+    pub fn normalize_initial_inventory(&self, state: &str, placement: Option<String>) -> String {
+        crate::platform::response(crate::serialization::json::parse_value(state).and_then(
+            |state| {
+                self.0
+                    .normalize_initial_inventory(&state, placement.as_deref())
+            },
+        ))
+    }
     pub fn home_progress(&self, state: &str, collections: Vec<String>) -> String {
         crate::platform::response(crate::serialization::json::parse(state).and_then(|state| {
             self.0
