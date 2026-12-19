@@ -3735,7 +3735,7 @@ test("Scene drawing keeps animated parts between their neighboring sprite layers
       {visible:false, layers:[{...partA, visible:true, geometry:null}]},
       {layers:[{...partA, geometry:below.geometry}, {...partB, geometry:below.geometry}]}, above];
     const uploaded = [];
-    let imageName, vertices, blend, tint;
+    let imageName, vertices, blend, tint, uploads = 0;
     webgl.uniforms = {tint:"tint", patchUV:"uv"};
     webgl.texture = image => image.name;
     webgl.gl = {
@@ -3743,10 +3743,11 @@ test("Scene drawing keeps animated parts between their neighboring sprite layers
       blendFunc(...factors) { blend = factors; },
       uniform4fv(name, value) { if (name === "tint") tint = value; },
       bindTexture(_target, name) { imageName = name; },
-      bufferData(_target, value) { vertices = value; },
-      drawArrays() { uploaded.push([imageName, vertices, blend, tint]); },
+      bufferData(_target, value) { vertices = value; uploads++; },
+      drawArrays(_mode, first, count) { uploaded.push([imageName, vertices.subarray(first * 4, (first + count) * 4), blend, tint]); },
     };
     webgl.drawSprites();
+    assert.equal(uploads, 1);
     assert.deepEqual(uploaded.map(([name]) => name), ["below", "part-a", "part-b", "above"]);
     assert.ok(uploaded.every(([, vertices]) => vertices instanceof Float32Array && vertices.length === 24));
     assert.ok(uploaded[1][1][0] < uploaded[2][1][0]);
@@ -3757,6 +3758,7 @@ test("Scene drawing keeps animated parts between their neighboring sprite layers
     webgl.nodes = [shifted];
     webgl.canvas.getBoundingClientRect = () => ({left:0, top:0, width:1280, height:720});
     webgl.drawSprites();
+    assert.equal(uploads, 2);
     assert.ok(uploaded.at(-1)[1][0] > uploaded[0][1][0]);
     assert.equal(webgl.hit(shifted, 640 + below.matrix[4], 360 - below.matrix[5]), true);
     const overlay = name => ({version:2,scene:name,assets:{bgm:{unused:{file:"./assets/unused.hca"}},se:{},background:{},animation:{},ui:{

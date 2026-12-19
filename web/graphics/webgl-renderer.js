@@ -1,4 +1,4 @@
-import {viewport, renderDrawGeometryBatch, renderGeometry} from "./scene-geometry.js";
+import {viewport, renderDrawGeometryBatch, renderGeometry, PATCH_VERTEX_COUNT} from "./scene-geometry.js";
 
 const VERTEX=`#version 300 es
 in vec2 position; in vec2 uv; out vec2 texcoord;
@@ -137,8 +137,13 @@ export class WebGLRenderer {
     if (!sprites.length) return;
     const records = sprites.map(node => ({matrix:node.matrix, drawMatrix:node.drawMatrix,
       geometry:node.geometry, clip:node.clip, visible:node.visible, tint:node.tint, blend:node.blend}));
-    const plans = renderDrawGeometryBatch(records, this.view, {width:this.rect.width,height:this.rect.height},
+    const {plans, vertices} = renderDrawGeometryBatch(records, this.view, {width:this.rect.width,height:this.rect.height},
       {width:this.canvas.width,height:this.canvas.height});
+    if (!vertices.length) return;
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW);
+    gl.enable(gl.SCISSOR_TEST);
     for (const [index, plan] of plans.entries()) {
       if (plan) this.drawSprite(sprites[index], plan);
     }
@@ -146,13 +151,13 @@ export class WebGLRenderer {
 
   drawSprite(node, plan) {
     const gl=this.gl;
-    gl.enable(gl.SCISSOR_TEST);gl.scissor(...plan.scissor);
+    gl.scissor(...plan.scissor);
     gl.blendFunc(...plan.blend);gl.uniform4fv(this.uniforms.tint,plan.tint);
-    gl.bindTexture(gl.TEXTURE_2D,this.texture(node.image));gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);
+    gl.bindTexture(gl.TEXTURE_2D,this.texture(node.image));
     for(const patch of plan.patches){
       gl.uniform1i(this.uniforms.tiled,patch.tiled?1:0);
       gl.uniform4fv(this.uniforms.patchUV,patch.uv);
-      gl.bufferData(gl.ARRAY_BUFFER,patch.vertices,gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,6);
+      gl.drawArrays(gl.TRIANGLES,patch.firstVertex,PATCH_VERTEX_COUNT);
     }
   }
 
