@@ -80,10 +80,7 @@ export async function loadSceneModel(view, state, model, assets, schedule) {
     if (!committed) {
       reads?.cancel();
       for (const lease of decoded) lease.release();
-      if (animation) {
-        if (!animation.sharedImages) for (const image of animation.images) view.renderer.release(image);
-        animation.dispose();
-      }
+      if (animation) disposeAnimation(animation, view.renderer);
     } else reads?.finish();
   }
   if ((view.isLayerCurrent?.(state) ?? view.current === state) && !state.disposed) {
@@ -119,9 +116,7 @@ function spriteState(model, key, parts, surfaces) {
 export function invalidateSceneModel(state, model, renderer) {
   model.assetReads?.cancel();
   if (model.animation) {
-    if (!model.animation.sharedImages) for (const image of model.animation.images) renderer.release(image);
-    state.animations.delete(model.animation);
-    model.animation.dispose();
+    disposeAnimation(model.animation, renderer, state.animations);
     model.animation = null;
   }
   for (const lease of model.imageLeases ?? []) {
@@ -140,9 +135,12 @@ export function disposeSceneVisuals(state, renderer) {
   for (const model of state.models.values()) model.assetReads?.cancel();
   for (const lease of state.images) lease.release();
   state.images.clear();
-  for (const animation of state.animations) {
-    if (!animation.sharedImages) for (const image of animation.images) renderer.release(image);
-    animation.dispose();
-  }
+  for (const animation of state.animations) disposeAnimation(animation, renderer);
   state.animations.clear();
+}
+
+function disposeAnimation(animation, renderer, animations) {
+  if (!animation.sharedImages) for (const image of animation.images) renderer.release(image);
+  animations?.delete(animation);
+  animation.dispose();
 }

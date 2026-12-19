@@ -411,10 +411,12 @@ export class SceneAssets {
     return this.#validateUse(useKind, signal, () => this.bytes(file, {signal}), decode, dispose);
   }
   async decodeVideo(file, signal, prepare, stop) {
-    return this.#validateUse("usm", signal, async () => {
-      const {blob, hash, path} = await this.#resolveFile(file, signal);
-      return {blob, path, hash:hash ?? await assetHash(blob, signal)};
-    }, ({blob}) => prepare(blob), stop);
+    return this.#validateUse("usm", signal, () => this.#hashedBlob(file, signal),
+      ({blob}) => prepare(blob), stop);
+  }
+  async #hashedBlob(file, signal) {
+    const {blob, hash, path} = await this.#resolveFile(file, signal);
+    return {blob, path, hash:hash ?? await assetHash(blob, signal)};
   }
   async #validateUse(useKind, signal, read, decode, dispose) {
     const parserContract = PARSER_CONTRACT[useKind];
@@ -473,8 +475,8 @@ export class SceneAssets {
       return pool.own(await this.image(data, {signal}));
     }
     return this.#validateUse("scene_image", signal, async () => {
-      const loaded = await this.#resolveFile(data.file, signal);
-      return {...loaded, hash:loaded.hash ?? await assetHash(loaded.blob, signal), extension:extensionOf(data.file)};
+      const loaded = await this.#hashedBlob(data.file, signal);
+      return {...loaded, extension:extensionOf(data.file)};
     }, loaded => {
       const key = JSON.stringify(this.#runtimeKey(loaded.assetPath, loaded.hash, "scene_image"));
       return pool.acquire(key, async () => ({image:await decodeImage(data.file, await loaded.blob.arrayBuffer(), loaded.extension)}));
