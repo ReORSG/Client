@@ -269,11 +269,10 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
         return Err("Invalid verified draw rank");
     }
     let threshold = super::storage::sale_locks::auto_sale_lock_threshold(state)?;
-    if threshold.is_some()
-        && draw
-            .character_ids
-            .iter()
-            .any(|id| !draw.verified_ranks.contains_key(id))
+    if draw
+        .character_ids
+        .iter()
+        .any(|id| !draw.verified_ranks.contains_key(id))
     {
         return Err("正式rankを確認できないため、ガチャの取得を確定できません。");
     }

@@ -544,7 +544,8 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     );
     let mut disabled = issued["state"].clone();
     disabled["auto_sale_lock_min_rank"] = Value::Null;
-    assert!(apply(disabled, "commitGacha", &missing_rank).is_ok());
+    assert!(apply(disabled.clone(), "commitGacha", &missing_rank).is_err());
+    assert!(apply(disabled, "commitGacha", &draw).is_ok());
     for (field, invalid) in [
         ("player_id", json!(u64::MAX.to_string())),
         ("seed", json!("43")),
