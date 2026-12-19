@@ -3051,7 +3051,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     ["./assets/data/items.csv", "offline_item_csv",
       "ID,Name,IconFileName\n" + itemNames.map((name,index) => `${index+1},${name},\n`).join("")],
     ["./assets/data/skill/skill_master.csv", "skill_csv",
-      "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,ENEMY_ONE_ATTACK,,1,0,0\n"],
+      "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel,IconID\n1,,,ENEMY_ONE_ATTACK,,1,0,0,42\n"],
     [fallbackPath, "fallback_asset", png],
   ];
   const distinctTables = [
@@ -3365,7 +3365,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       ["./assets/data/ability/ability_master.csv", "ability_csv",
         "ID,Name,Description,Effect,Condition,EffectLevel,Attribute\n1,,,SELF_BUFF_ATK,ALWAYS,1,\n"],
       ["./assets/data/tactics/tactics_master.csv", "tactics_csv",
-        "ID,Name,Description,TP,Target,LimitType,Limit,Effect,EffectLevel,Talent\n1,,,0,PARTY_ALL,Time,5,BUFF_ATK_DEF,7,0\n"],
+        "ID,Name,Description,TP,Target,LimitType,Limit,Effect,EffectLevel,Talent,IconID\n1,,,0,PARTY_ALL,Time,5,BUFF_ATK_DEF,7,0,42\n"],
       ["./assets/data/formation/formation.csv", "formation_csv",
         "ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,GridID4,Effect,GridID5,Effect\n1,Example,,1,BATTLE_ALL_ATKUP1,,,,,,,,\n"],
       ["./assets/quest/1.json", "quest_json", JSON.stringify({

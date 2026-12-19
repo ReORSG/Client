@@ -46,8 +46,8 @@
     {
       "path": "./assets/data/skill/skill_master.csv",
       "kind": "skill_csv",
-      "size_bytes": 212,
-      "sha256": "d1443566ab66c21759863dadcff08bbd10a676f41e2e24a98c2d9dceecd55b1e"
+      "size_bytes": 225,
+      "sha256": "c6c0426617589880bc0527666637ad20ba49e2d1d0b8fbe254bb25ce175af931"
     },
     {
       "path": "./assets/fallback_assets/character.png",

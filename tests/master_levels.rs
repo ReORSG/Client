@@ -2,7 +2,7 @@ use reorsg_client::assets::{ability_source, master_source::parse_published_csv};
 
 fn skill(effect: &str, main: &str, probability: &str) -> String {
     format!(
-        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,{effect},,{main},0,{probability}\n"
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel,IconID\n1,,,{effect},,{main},0,{probability},42\n"
     )
 }
 
@@ -28,10 +28,10 @@ fn required_skill_levels_start_at_one() {
 #[test]
 fn skill_battle_values_keep_each_effects_units_and_order() {
     let records = parse_published_csv(concat!(
-        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
-        "1,,,RND_2_5,DAMAGE_X2+SELF_HEAL_HP+FRIEND_CANCEL_ABNORMAL,4,2,3\n",
-        "2,,,ENEMY_STATUS_BLIND,,0,0,3\n",
-        "3,,,FLAT_RND_3,,4,0,0\n",
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel,IconID\n",
+        "1,,,RND_2_5,DAMAGE_X2+SELF_HEAL_HP+FRIEND_CANCEL_ABNORMAL,4,2,3,42\n",
+        "2,,,ENEMY_STATUS_BLIND,,0,0,3,42\n",
+        "3,,,FLAT_RND_3,,4,0,0,42\n",
     )).unwrap();
     let random = records[0].battle_values().unwrap();
     assert_eq!(random.main_value, Some(0.55));
@@ -92,7 +92,7 @@ fn skill_battle_values_keep_each_effects_units_and_order() {
         "RND_2_5,DAMAGE_X2+DAMAGE_X2,4,0,3",
     ] {
         let input = format!(
-            "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,{invalid}\n"
+            "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel,IconID\n1,,,{invalid},42\n"
         );
         assert!(
             parse_published_csv(&input)
@@ -119,7 +119,7 @@ fn special_hit_status_distinguishes_zero_from_absent_probability() {
     use reorsg_client::assets::master_source::AdditionalEffect;
     let input = |effects, probability| {
         format!(
-            "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,RND_1_2,{effects},8,0,{probability}\n"
+            "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel,IconID\n1,,,RND_1_2,{effects},8,0,{probability},42\n"
         )
     };
     let skills = parse_published_csv(&input("ENEMY_RANDOM_STATUS_INFLICT", "0")).unwrap();
@@ -213,8 +213,8 @@ fn ability_source_retains_unspecified_and_checks_new_upper_bounds() {
 #[test]
 fn published_skill_preserves_quoted_display_text() {
     let records = parse_published_csv(concat!(
-        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
-        "1,\"Synthetic, skill\",\"Text with \"\"quotes\"\"\",ENEMY_ONE_ATTACK,,1,0,0\n",
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel,IconID\n",
+        "1,\"Synthetic, skill\",\"Text with \"\"quotes\"\"\",ENEMY_ONE_ATTACK,,1,0,0,42\n",
     )).unwrap();
     assert_eq!(records[0].name, "Synthetic, skill");
     assert_eq!(records[0].description, "Text with \"quotes\"");

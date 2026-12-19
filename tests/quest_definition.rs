@@ -580,15 +580,15 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         })).unwrap())].into())].into(),
         rewards: [("23".to_owned(), serde_json::from_value(json!([{"item_id":2,"count":10}])).unwrap())].into(),
         skills: reorsg_client::assets::master_source::parse_published_csv(concat!(
-            "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
-            "1,,,SELF_BUFF_ATK,,1,0,0\n",
-            "2,,,FRIEND_MOST_DAMAGED_HEAL_HP,,1,0,0\n",
-            "4,,,ENEMY_STATUS_BLIND,,0,0,5\n",
-            "6,,,FLAT_RND_3,,1,0,0\n",
-            "7,,,SELF_BUFF_NEXT_DAMAGE,,3,0,0\n",
-            "8,,,SELF_COUNTER,,0,0,0\n",
-            "9,,,SELF_TAUNT,,0,0,0\n",
-            "10,,,FOLLOW_UP_FRIEND_ATTACK,,0,0,0\n"
+            "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel,IconID\n",
+            "1,,,SELF_BUFF_ATK,,1,0,0,42\n",
+            "2,,,FRIEND_MOST_DAMAGED_HEAL_HP,,1,0,0,42\n",
+            "4,,,ENEMY_STATUS_BLIND,,0,0,5,42\n",
+            "6,,,FLAT_RND_3,,1,0,0,42\n",
+            "7,,,SELF_BUFF_NEXT_DAMAGE,,3,0,0,42\n",
+            "8,,,SELF_COUNTER,,0,0,0,42\n",
+            "9,,,SELF_TAUNT,,0,0,0,42\n",
+            "10,,,FOLLOW_UP_FRIEND_ATTACK,,0,0,0,42\n"
         )).unwrap().into_iter().map(|skill| (skill.id,skill)).collect(),
         ..Default::default()
     };
@@ -682,8 +682,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     }
     sources.characters.get_mut(&1009).unwrap().loadout.skill = 1;
     let temporary_hp = reorsg_client::assets::master_source::parse_published_csv(concat!(
-        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
-        "77,,,SELF_BUFF_MAX_HP,,2,0,0\n"
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel,IconID\n",
+        "77,,,SELF_BUFF_MAX_HP,,2,0,0,42\n"
     )).unwrap().pop().unwrap();
     sources.skills.insert(77, temporary_hp);
     sources.characters.get_mut(&1009).unwrap().loadout.skill = 77;
@@ -1040,8 +1040,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     ));
     assert_eq!(restored.controls.random.state(), 42);
     let recovery = reorsg_client::assets::master_source::parse_published_csv(concat!(
-        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
-        "2,,,FRIEND_MOST_DAMAGED_HEAL_HP,,1,0,0\n"
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel,IconID\n",
+        "2,,,FRIEND_MOST_DAMAGED_HEAL_HP,,1,0,0,42\n"
     )).unwrap()[0].quest_main_component(0.0).unwrap();
     assert_eq!(
         restored
@@ -1187,8 +1187,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(action.instance_id, 1);
     assert_eq!(action.panel, game_logic::quest::Panel::DamageDouble);
     let attack = reorsg_client::assets::master_source::parse_published_csv(concat!(
-        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
-        "6,,,RND_2_5,,1,0,0\n"
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel,IconID\n",
+        "6,,,RND_2_5,,1,0,0,42\n"
     )).unwrap()[0].quest_attack_component(0.0).unwrap();
     let mut expected_skill_random = restored.controls.random.clone();
     let original_random = expected_skill_random.clone();
@@ -1216,8 +1216,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     restored.controls.random = original_random.clone();
     let ramp = reorsg_client::assets::master_source::parse_published_csv(concat!(
-        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
-        "7,,,RND_2_5_RAMP,,1,0,0\n"
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel,IconID\n",
+        "7,,,RND_2_5_RAMP,,1,0,0,42\n"
     )).unwrap()[0].quest_attack_component(0.0).unwrap();
     let mut expected = original_random.clone();
     let repeats = candidates[expected.next_bounded(10) as usize];
@@ -1403,8 +1403,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .retain(|entry| entry.status_id != blind);
     restored.roster.enemies[0].battle.actor.ability_states.pop();
     let status = reorsg_client::assets::master_source::parse_published_csv(concat!(
-        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
-        "4,,,ENEMY_STATUS_BLIND,,0,0,5\n"
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel,IconID\n",
+        "4,,,ENEMY_STATUS_BLIND,,0,0,5,42\n"
     )).unwrap()[0].quest_main_component(0.0).unwrap();
     let mut expected = restored.controls.random.clone();
     let expected_targets = if expected.probability(0.99) {
@@ -1728,8 +1728,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     downed.battle.actor.hp.current_hp = 0.0;
     restored.roster.allies.push(downed);
     let revival = reorsg_client::assets::master_source::parse_published_csv(concat!(
-        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
-        "3,,,FRIEND_ONE_REVIVE,,1,0,0\n"
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel,IconID\n",
+        "3,,,FRIEND_ONE_REVIVE,,1,0,0,42\n"
     )).unwrap()[0].quest_main_component(0.0).unwrap();
     let after_recovery = restored.controls.random.state();
     assert_eq!(
@@ -1747,9 +1747,9 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert_eq!(restored.roster.allies[1].battle.actor.hp.current_hp, 0.5);
     let special = reorsg_client::assets::master_source::parse_published_csv(concat!(
-        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
-        "1,,,SELF_COUNTER,,0,0,0\n",
-        "2,,,SELF_BUFF_NEXT_DAMAGE,,3,0,0\n"
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel,IconID\n",
+        "1,,,SELF_COUNTER,,0,0,0,42\n",
+        "2,,,SELF_BUFF_NEXT_DAMAGE,,3,0,0,42\n"
     )).unwrap();
     let rng = restored.controls.random.state();
     assert!(
@@ -2189,8 +2189,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             .is_err()
     );
     sources.skills.extend(reorsg_client::assets::master_source::parse_published_csv(concat!(
-        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
-        "78,,,RND_2_5_RAMP,,1,0,0\n"
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel,IconID\n",
+        "78,,,RND_2_5_RAMP,,1,0,0,42\n"
     )).unwrap().into_iter().map(|skill| (skill.id, skill)));
     let mut ramp_wave = reorsg_client::quest::checkpoint::restore_wave(
         &saved,
@@ -3131,10 +3131,10 @@ fn unresolved_skill_blocks_only_its_quest() {
             "1009,0,0,100,1,1,1,1,0,0,0,0,0,0\n"
         ).into()),
         ("./assets/data/skill/skill_master.csv".into(), concat!(
-            "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
-            "1,,,ENEMY_ONE_ATTACK,,1,0,0\n",
-            "3,,,FLAT_RND_3,,1,0,0\n",
-            "4,,,ALL_FRIEND_HEAL_HP,,1,0,0\n"
+            "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel,IconID\n",
+            "1,,,ENEMY_ONE_ATTACK,,1,0,0,42\n",
+            "3,,,FLAT_RND_3,,1,0,0,42\n",
+            "4,,,ALL_FRIEND_HEAL_HP,,1,0,0,42\n"
         ).into()),
         ("./assets/quest/1.json".into(), unresolved.to_string()),
         ("./assets/quest/2.json".into(), resolved.to_string()),
@@ -3213,7 +3213,7 @@ fn unresolved_skill_blocks_only_its_quest() {
         (
             "./assets/data/tactics/tactics_master.csv",
             "tactics_csv",
-            "ID,Name,Description,TP,Target,LimitType,Limit,Effect,EffectLevel,Talent\n1,,,0,PARTY_ALL,Time,5,BUFF_ATK_DEF,7,0\n",
+            "ID,Name,Description,TP,Target,LimitType,Limit,Effect,EffectLevel,Talent,IconID\n1,,,0,PARTY_ALL,Time,5,BUFF_ATK_DEF,7,0,42\n",
         ),
         (
             "./assets/data/formation/formation.csv",

@@ -31,12 +31,12 @@ fn distribution_cannot_claim_local_character_collection_paths() {
 fn quest_skill_logic_is_derived_only_from_the_master_csv() {
     use reorsg_client::assets::master_source::parse_published_csv;
     let skills = parse_published_csv(concat!(
-        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
-        "1,,,FLAT_ENEMY_ONE_ATTACK,FRIEND_CANCEL_ABNORMAL+SELF_DAMAGE,1,0,0\n",
-        "2,,,FLAT_ENEMY_ONE_ATTACK,,1,0,0\n",
-        "3,,,FLAT_RND_3,SELF_DAMAGE,1,0,0\n",
-        "4,,,SELF_COUNTER,,0,0,0\n5,,,SELF_TAUNT,,0,0,0\n6,,,FOLLOW_UP_FRIEND_ATTACK,,0,0,0\n",
-        "7,,,ENEMY_ONE_ATTACK,,1,0,0\n",
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel,IconID\n",
+        "1,,,FLAT_ENEMY_ONE_ATTACK,FRIEND_CANCEL_ABNORMAL+SELF_DAMAGE,1,0,0,42\n",
+        "2,,,FLAT_ENEMY_ONE_ATTACK,,1,0,0,42\n",
+        "3,,,FLAT_RND_3,SELF_DAMAGE,1,0,0,42\n",
+        "4,,,SELF_COUNTER,,0,0,0,42\n5,,,SELF_TAUNT,,0,0,0,42\n6,,,FOLLOW_UP_FRIEND_ATTACK,,0,0,0,42\n",
+        "7,,,ENEMY_ONE_ATTACK,,1,0,0,42\n",
     )).unwrap();
     let derived: Vec<_> = skills
         .iter()
@@ -108,7 +108,7 @@ fn permanent_gacha_failures_are_separate_from_quest_readiness() {
         ("./assets/data/items.csv", "offline_item_csv", format!("ID,Name,IconFileName\n1,{},\n",
             reorsg_client::assets::offline_item_source::known_name(1).unwrap())),
         ("./assets/data/skill/skill_master.csv", "skill_csv",
-         "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,ENEMY_ONE_ATTACK,,1,0,0\n".into()),
+         "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel,IconID\n1,,,ENEMY_ONE_ATTACK,,1,0,0,42\n".into()),
         (path, "gacha_json", r#"{"R":[1001],"SR":[11001],"SSR":[1003],"UR":[1004]}"#.into()),
     ];
     let manifest_text = json!({"schema_version":1,"files": rows.iter().map(|(path,kind,text)| {
@@ -180,12 +180,12 @@ fn numeric_masters_require_kind_directories() {
 fn duplicate_master_ids_report_all_physical_record_start_lines() {
     use reorsg_client::assets::master_diagnostics::inspect;
     let path = "./assets/data/skill/skill_master.csv";
-    let records = "\u{feff}ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\r\n\
-        001,name,\"line one\r\nline two\",ENEMY_ONE_ATTACK,,1,0,0\r\n\
-        1,name,,ENEMY_ONE_ATTACK,,1,0,0\r\n\
-        1,name,,ENEMY_ONE_ATTACK,,1,0,0\r\n\
-        0,name,,ENEMY_ONE_ATTACK,,1,0,0\r\n\
-        0,name,,ENEMY_ONE_ATTACK,,1,0,0\r\n\
+    let records = "\u{feff}ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel,IconID\r\n\
+        001,name,\"line one\r\nline two\",ENEMY_ONE_ATTACK,,1,0,0,42\r\n\
+        1,name,,ENEMY_ONE_ATTACK,,1,0,0,42\r\n\
+        1,name,,ENEMY_ONE_ATTACK,,1,0,0,42\r\n\
+        0,name,,ENEMY_ONE_ATTACK,,1,0,0,42\r\n\
+        0,name,,ENEMY_ONE_ATTACK,,1,0,0,42\r\n\
         1,name,\"unterminated";
     let inventory = manifest(&entry("skill_csv", path)).unwrap();
     let files = std::collections::BTreeMap::from([(path.to_owned(), records.to_owned())]);

@@ -19,9 +19,10 @@ pub struct TacticsSource {
     pub duration_seconds: Option<u32>,
     pub effects: Vec<Effect>,
     pub talent: bool,
+    pub icon_id: u32,
 }
 
-pub(super) const HEADER: [&str; 10] = [
+pub(super) const HEADER: [&str; 11] = [
     "ID",
     "Name",
     "Description",
@@ -32,6 +33,7 @@ pub(super) const HEADER: [&str; 10] = [
     "Effect",
     "EffectLevel",
     "Talent",
+    "IconID",
 ];
 
 pub fn parse(text: &str) -> Result<BTreeMap<u32, TacticsSource>, String> {
@@ -47,6 +49,7 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, TacticsSource>, String> {
         effects,
         levels,
         talent,
+        icon_id,
     ] in csv::records(text, HEADER)?
     {
         let id: u32 = csv::integer(&id)?;
@@ -101,6 +104,7 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, TacticsSource>, String> {
             duration_seconds,
             effects,
             talent: talent == 1,
+            icon_id: csv::integer(&icon_id)?,
         };
         if result.insert(id, record).is_some() {
             return Err("duplicate Tactics ID".into());

@@ -14,7 +14,7 @@ const MAX_PROBABILITY_LEVEL: u8 = 5;
 // Skill CSV: granted counter, taunt and pursuit react at 100%.
 const GRANTED_REACTION_RATE_PERMILLE: u16 = 1000;
 
-pub(super) const HEADER: [&str; 8] = [
+pub(super) const HEADER: [&str; 9] = [
     "ID",
     "Name",
     "Description",
@@ -23,6 +23,7 @@ pub(super) const HEADER: [&str; 8] = [
     "MainEffectLevel",
     "SubEffectLevel",
     "ProbabilityLevel",
+    "IconID",
 ];
 
 pub fn parse_published_csv(text: &str) -> Result<Vec<SkillSource>, String> {
@@ -37,6 +38,7 @@ pub fn parse_published_csv(text: &str) -> Result<Vec<SkillSource>, String> {
             main,
             sub,
             probability,
+            icon_id,
         ] = row;
         let id = crate::serialization::csv::integer(&id)?;
         let level = |column, value| {
@@ -56,6 +58,7 @@ pub fn parse_published_csv(text: &str) -> Result<Vec<SkillSource>, String> {
             main_effect_level: level("MainEffectLevel", &main)?,
             sub_effect_level: level("SubEffectLevel", &sub)?,
             probability_level: level("ProbabilityLevel", &probability)?,
+            icon_id: crate::serialization::csv::integer(&icon_id)?,
         });
     }
     validate_skills(&records)?;
@@ -80,6 +83,7 @@ pub struct SkillSource {
     pub sub_effect_level: Option<u8>,
     #[serde(deserialize_with = "crate::quest::data::present_option")]
     pub probability_level: Option<u8>,
+    pub icon_id: u32,
 }
 
 impl SkillSource {
