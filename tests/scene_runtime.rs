@@ -188,8 +188,8 @@ fn title_removes_gameplay_buttons_and_their_scene_references() {
     let mut scene = json!({"version":2,"scene":"title","assets":{
         "bgm":{},"se":{},"background":{},"animation":{},
         "ui":{"image":{},"window":{},"toggle button":{},"button":{
-            "draw":{"state":visual_states(["idle", "on push"]),"transition":{"mode":"normal","scene":"gacha"}},
-            "manage":{"state":visual_states(["idle", "on push"]),"transition":{"mode":"normal","scene":"unit_hub"}},
+            "draw":{"state":visual_states(["idle", "on push"]),"transition":{"mode":"normal","scene":"gacha/gacha_top"}},
+            "manage":{"state":visual_states(["idle", "on push"]),"transition":{"mode":"normal","scene":"user/unit/hub_top"}},
             "sign_in":{"state":visual_states(["idle", "on push"]),"transition":{"mode":"normal","scene":"login"}}
         }}
     },"asset_order":["ui.button.draw","ui.button.manage","ui.button.sign_in"],
@@ -223,7 +223,7 @@ fn title_removes_gameplay_buttons_and_their_scene_references() {
     assert!(parsed.assets.ui.button.contains_key("draw"));
     assert_eq!(
         parsed.assets.ui.button["manage"]["transition"]["scene"],
-        "unit_hub"
+        "user/unit/hub_top"
     );
 }
 
@@ -232,7 +232,7 @@ fn title_removes_event_created_gameplay_buttons_before_route_validation() {
     let submenu = json!({"state":visual_states(["off", "on"]),"events":[
         {"type":"show","asset":{"group":"button","name":"draw","layer":3,"critical":false,"prefetch":false,"data":{
             "state":visual_states(["idle", "on push"]),
-            "transition":{"mode":"conditional","routes":[{"condition":"allowed","scene":"gacha"}]}
+            "transition":{"mode":"conditional","routes":[{"condition":"allowed","scene":"gacha/gacha_top"}]}
         }}},
         {"type":"show","asset":{"group":"button","name":"login","layer":4,"critical":false,"prefetch":false,"data":{
             "state":visual_states(["idle", "on push"]),"transition":{"mode":"normal","scene":"login"}
@@ -241,7 +241,7 @@ fn title_removes_event_created_gameplay_buttons_before_route_validation() {
     let mut scene = json!({"version":2,"scene":"title","assets":{
         "bgm":{},"se":{},"background":{},"animation":{},
         "ui":{"image":{},"window":{},"button":{"shortcut":{
-            "state":visual_states(["idle", "on push"]),"transition":{"mode":"normal","scene":"gacha"}
+            "state":visual_states(["idle", "on push"]),"transition":{"mode":"normal","scene":"gacha/gacha_top"}
         }},"toggle button":{"menu":{"state":visual_states(["off", "on"]),"events":[
             {"type":"hide","target":"ui.button.shortcut"},
             {"type":"hide","target":"ui.button.draw"},

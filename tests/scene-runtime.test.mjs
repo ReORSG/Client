@@ -198,7 +198,7 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal(inventory.hidden, true);
   assert.equal(gachaControls.hidden, true);
   assert.equal((await ui.drawFromScene("rare_gacha_1")).ok, false);
-  ui.setScene("gacha");
+  ui.setScene("gacha/gacha_top");
   assert.equal(result.hidden, false);
   assert.equal(inventory.hidden, true);
   assert.equal(gachaControls.hidden, false);
@@ -213,29 +213,29 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal(fixedOptions.hidden,true);
   assert.match(bindingStatus.textContent,/抽選ボタンを利用できません/);
   assert.match(status.textContent, /確認しています/);
-  runtime.hasSceneAction = (scene, code) => scene === "gacha" && code === "rare_gacha_1";
-  ui.setScene("gacha");
+  runtime.hasSceneAction = (scene, code) => scene === "gacha/gacha_top" && code === "rare_gacha_1";
+  ui.setScene("gacha/gacha_top");
   assert.equal(fixedOptions.hidden,false);
   assert.match(bindingStatus.textContent,/一部の抽選ボタン/);
   assert.match(fixedOptions.rows[0].textContent,/聖王石で1連（5）.*所持・残高未確認/);
   assert.deepEqual(history.options, []);
   assert.equal(lookup.disabled, true);
   runtime.gameAssets.gachaReady = () => ({ok:false,kind:"unavailable"});
-  ui.setScene("gacha");
+  ui.setScene("gacha/gacha_top");
   assert.equal(dataRepair.hidden, false);
   const repairing = dataRepair.onclick();
   assert.equal(ui.canLeave().ok, false);
-  runtime.active.scene = "gacha";
+  runtime.active.scene = "gacha/gacha_top";
   const drawDuringRepair = ui.drawFromScene("rare_gacha_1");
   runtime.active.scene = "title";
   assert.equal((await drawDuringRepair).ok, false);
   await repairing;
   assert.equal(ui.canLeave().ok, true);
   runtime.gameAssets.gachaReady = () => ({ok:false,kind:"invalid_published_data"});
-  ui.setScene("gacha");
+  ui.setScene("gacha/gacha_top");
   await dataRepair.onclick();
   assert.deepEqual(repairRequests, [true, false]);
-  runtime.active.scene = "gacha";
+  runtime.active.scene = "gacha/gacha_top";
   let quote;
   runtime.gameAssets.quoteDraw = () => new Promise(resolve => { quote = resolve; });
   const pendingDraw = ui.drawFromScene("rare_gacha_1");
@@ -252,12 +252,12 @@ test("the title hides economy controls and Gacha entry waits for verified receip
     latestDraw:null, recoveredDraw:null, inventory:{ok:true},
     lookupFailure:{ok:false, kind:"receipt_missing", error:"Saved draw not found"},
   };
-  ui.setScene("gacha");
+  ui.setScene("gacha/gacha_top");
   assert.match(status.textContent, /確認しています/);
   assert.equal(result.open, false);
   assert.equal(retry.hidden, true);
   runtime.offlineEconomy.value = {latestDraw:null, inventory:{ok:false,error:"sync failed"}};
-  runtime.active.scene = "gacha";
+  runtime.active.scene = "gacha/gacha_top";
   const blockedDraw = ui.drawFromScene("rare_gacha_1");
   runtime.active.scene = "title";
   assert.equal((await blockedDraw).code,"GACHA_INVENTORY_SYNC_REQUIRED");
@@ -299,7 +299,7 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal(awards.rows[0].children[0],"Updated / ID 1001・所持個体 3");
   ui.setScene("title");
   runtime.gameAssets.hasVerifiedCharacterMaster = false;
-  ui.setScene("gacha");
+  ui.setScene("gacha/gacha_top");
   const withoutMaster = ui.refreshOfflineEconomy(15, true);
   receiptRequests.get(15)(receipt(15));
   await withoutMaster;
@@ -334,7 +334,7 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal(gachaControls.hidden,false);
   const obsoleteReceipt = ui.refreshOfflineEconomy(16, true);
   ui.setScene("title");
-  ui.setScene("gacha");
+  ui.setScene("gacha/gacha_top");
   receiptRequests.get(16)(receipt(16));
   await obsoleteReceipt;
   assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,15);
@@ -342,8 +342,8 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   ui.setScene("title");
   assert.equal(result.hidden, true);
   assert.equal(result.open, false);
-  runtime.active = {scene:"unit_list"};
-  ui.setScene("unit_list");
+  runtime.active = {scene:"user/unit/list"};
+  ui.setScene("user/unit/list");
   await ui.refreshOfflineEconomy(null,true);
   assert.equal(inventory.hidden,false);
   assert.equal(result.hidden,true);
@@ -3324,7 +3324,7 @@ test("Gacha activates only exact buttons within the active Gacha Scene", async (
   assert.equal((await saveParty.execute({})).ok,true);
   assert.equal(actions.has("normal_gacha"),false);
   const draws = [];
-  const index = ["gacha","user/home"].map(scene_name => ({scene_name, path:"./assets/scene/" + scene_name + ".json",
+  const index = ["gacha/gacha_top","user/home"].map(scene_name => ({scene_name, path:"./assets/scene/" + scene_name + ".json",
     scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16)}));
   const sceneRuntime = new SceneRuntime(core, {
     checkEntry:() => ({ok:true}), setLoading() {}, isCurrent:() => true,
@@ -3346,7 +3346,7 @@ test("Gacha activates only exact buttons within the active Gacha Scene", async (
   const activate = (reference, activationId) => sceneRuntime.activate(reference,{activationId,version:"version",generation:1});
   assert.equal((await sceneRuntime.transition("user/home","version",1)).ok,true);
   assert.equal((await activate("ui.button.normal_gacha",1)).ok,true);
-  assert.equal((await sceneRuntime.transition("gacha","version",1)).ok,true);
+  assert.equal((await sceneRuntime.transition("gacha/gacha_top","version",1)).ok,true);
   assert.equal(sceneRuntime.registerBinding(sceneRuntime.active,"ui.button.normal_gacha",() => assert.fail()).ok,false);
   assert.equal((await activate("ui.image.normal_gacha",2)).ok,false);
   assert.equal((await activate("ui.button.Normal_gacha",3)).ok,true);

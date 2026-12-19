@@ -452,7 +452,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     }
     if (name === "unit_detail") {
       const selection = unitSelection;
-      if (!selection || runtime.active?.scene !== "unit_list")
+      if (!selection || runtime.active?.scene !== "user/unit/list")
         return fail("一覧で選択した所持個体を確認できません。");
       const [detail, rarity] = await Promise.all([
         gameAssets.ownedDetail(selection),
@@ -507,7 +507,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     readOwnedCard: id => sceneAssets.ownedCharacterCard(id),
     readOwnedList: options => gameAssets.ownedList(options, sceneAssets),
     selectOwned: async selection => {
-      if (!isCurrentRuntime() || runtime.active?.scene !== "unit_list" || runtime.loading || unitSelection) return;
+      if (!isCurrentRuntime() || runtime.active?.scene !== "user/unit/list" || runtime.loading || unitSelection) return;
       unitSelection = selection;
       try {
         const opened = await runtime.pushScene("unit_detail", {version:sceneVersion,
@@ -719,7 +719,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
       });
     } else {
       unitDetail = null;
-      if (name !== "unit_list") runtime.clearSceneStack();
+      if (name !== "user/unit/list") runtime.clearSceneStack();
     }
   };
   installCommit(view, {

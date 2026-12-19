@@ -55,7 +55,7 @@ export class SceneRuntime {
     this.#lifetime.abort();
   }
   hasSceneAction(scene, action) {
-    if (scene === "gacha" && this.#gachaButtons.has(action))
+    if (scene === "gacha/gacha_top" && this.#gachaButtons.has(action))
       return this.#active?.scene === scene && Object.hasOwn(this.#active.assets.ui.button, action);
     const id = this.#index.get(scene);
     return id !== undefined && [...this.#bindingActions].some(([key, name]) =>
@@ -99,7 +99,7 @@ export class SceneRuntime {
     return ok({scene:result.value, selection:frame.selection, display:frame.display});
   }
   registerBinding(scene, reference, handler) {
-    if (scene?.scene === "gacha" && reference.startsWith("ui.button.") &&
+    if (scene?.scene === "gacha/gacha_top" && reference.startsWith("ui.button.") &&
         this.#gachaButtons.has(reference.slice("ui.button.".length))) return fail("ガチャボタンの結線が重複しています。");
     const key = this.#call("bindingKey", scene, reference, typeof handler === "function");
     if (!key.ok) return key;
@@ -112,7 +112,7 @@ export class SceneRuntime {
     if (this.loading || this.#flag("activating")) return fail("Scene処理中です");
     const resolved = resolveBindings(registry, scenes, this.#index, handlers);
     if (!resolved.ok) return resolved;
-    const gachaId = this.#index.get("gacha");
+    const gachaId = this.#index.get("gacha/gacha_top");
     if ([...this.#gachaButtons].some(name => resolved.value.has(`${gachaId}/ui.button.${name}`)))
       return fail("ガチャボタンの結線が重複しています。");
     this.#bindings = resolved.value;
@@ -291,7 +291,7 @@ export class SceneRuntime {
           : checked.error), code:"SCENE_DATA_INVALID", path, diagnostic:"quest_route_binding_invalid"};
       }
     }
-    if (!layerOnly && name === "gacha") {
+    if (!layerOnly && name === "gacha/gacha_top") {
       const invalid = [...this.#gachaButtons].find(button => scene.assets.ui.button[button]?.transition);
       if (invalid) return {...fail(`ui.button.${invalid}: ガチャボタンにScene遷移は設定できません。`),
         code:"SCENE_DATA_INVALID", path, diagnostic:"gacha_button_transition"};
@@ -488,7 +488,7 @@ export class SceneRuntime {
         return {...fail("助っ人選択画面と出撃パーティ選択画面の接続が未準備です。"), code:"QUEST_SORTIE_SCENE_UNAVAILABLE"};
       }
     }
-    const directDraw = scene.scene === "gacha" && this.#gachaButtons.has(name) &&
+    const directDraw = scene.scene === "gacha/gacha_top" && this.#gachaButtons.has(name) &&
       Object.hasOwn(scene.assets.ui.button, name);
     if (directDraw && button.transition) return fail("ガチャボタンにScene遷移は設定できません。");
     const events = await this.#adapters.applyEvents(button.events ?? [], reference);

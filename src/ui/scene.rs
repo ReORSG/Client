@@ -362,9 +362,9 @@ fn title_gameplay_button(button: &Value) -> bool {
             scene.as_str(),
             Some(
                 "user/home"
-                    | "gacha"
-                    | "unit_hub"
-                    | "unit_list"
+                    | "gacha/gacha_top"
+                    | "user/unit/hub_top"
+                    | "user/unit/list"
                     | "unit_detail"
                     | "unit_enhance"
                     | "quest/quest_edit_formation"
