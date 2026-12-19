@@ -438,7 +438,7 @@ export class SceneAssets {
     const pending = {path, runtime_key:runtimeKey, state:"checking", local_change_revision:startedAt};
     if (this.#validation.get(key)?.state !== "usable") this.#validation.set(key, pending);
     const finish = (state, error) => {
-      if (current(startedAt) && (state === "usable" || this.#validation.get(key) === pending))
+      if (current(startedAt))
         this.#validation.set(key, {...pending, state, ...(error && {error})});
     };
     try {
