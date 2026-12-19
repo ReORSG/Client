@@ -1,6 +1,6 @@
 import init, * as wasm from "../pkg/reorsg_client.js";
 import {setRustCore} from "../shared/rust-core.js";
-import {assetPolicy, boundary, fail, ok, readOpfsFile} from "../shared/io.js";
+import {assetPolicy, boundary, digest as hashBytes, fail, ok, readOpfsFile} from "../shared/io.js";
 import {deletionPolicy, generation, offlineTransaction, withLocks} from "./storage/offline-store.js";
 import {LocalDeletion} from "./local-deletion/local-deletion.js";
 import {discardUnavailableCheckpoint, readQuestRecovery} from "../quest/storage/quest-storage.js";
@@ -58,7 +58,10 @@ export async function openBootstrapQuestRecovery({id, hash, activeRevision}) {
       if (expectedGeneration !== deletionPolicy("guard", control, null))
         return fail(CHECKPOINT_REVIEW_REQUIRED);
       const plan = await deletion.preview({categories:["checkpoint"], assetPaths:[]});
-      if (plan.generation !== expectedGeneration || !checkpointOnly(plan) || plan.files[0].sha256 !== digest)
+      if (plan.generation !== expectedGeneration || !checkpointOnly(plan))
+        return fail(CHECKPOINT_REVIEW_REQUIRED);
+      const observed = plan.files[0]?.sha256 ?? await hashBytes(new TextEncoder().encode(plan.state.quest_checkpoint));
+      if (observed !== digest)
         return fail(CHECKPOINT_REVIEW_REQUIRED);
       return ok(plan);
     }),
@@ -250,5 +253,7 @@ function checkpointResetResult(outcome) {
 
 function checkpointOnly(plan) {
   return plan.categories?.length === 1 && plan.categories[0] === "checkpoint" &&
-    plan.files?.length === 1 && plan.files[0].path === ".cache/quest.json" && plan.files[0].category === "checkpoint";
+    (plan.state?.quest_checkpoint !== undefined
+      ? plan.files?.length === 0 && typeof plan.state.quest_checkpoint === "string"
+      : plan.files?.length === 1 && plan.files[0].path === ".cache/quest.json" && plan.files[0].category === "checkpoint");
 }

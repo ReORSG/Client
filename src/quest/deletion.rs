@@ -56,6 +56,18 @@ const RESET_NULL_FIELDS: [&str; 4] = [
     "quest_return_pending",
 ];
 
+fn clear_checkpoint(state: &mut Value) {
+    use super::storage;
+    if !state[storage::QUEST_CHECKPOINT].is_null() {
+        state[storage::QUEST_CHECKPOINT] = Value::Null;
+        state[super::progress::QUEST_RETURN_PENDING] = Value::Null;
+        state[storage::QUEST_DISPLAY_PENDING] = Value::Null;
+    }
+    if !state[storage::RETURN_CANDIDATE].is_null() {
+        state[storage::RETURN_CANDIDATE] = Value::Null;
+    }
+}
+
 /// Construct the economy payload for an explicitly confirmed whole-progress reset.
 /// The caller must commit it with a new deletion generation and a recovery journal.
 pub fn prepare_progress_reset(state: &Value) -> Result<Value, &'static str> {
@@ -93,6 +105,7 @@ pub fn prepare_progress_reset(state: &Value) -> Result<Value, &'static str> {
     for key in RESET_NULL_FIELDS {
         reset[key] = Value::Null;
     }
+    clear_checkpoint(&mut reset);
     reset
         .as_object_mut()
         .unwrap()
@@ -508,6 +521,7 @@ fn summary(state: &Value, selected: &BTreeSet<String>, confirmed: &[Value]) -> V
                     .as_array()
                     .map_or(0, |a| a.iter().filter(|v| v["owned_instance_id"] != 0).count()),
                 "history" => state["results"].as_object().map_or(0, |o| o.len()),
+                "checkpoint" if !state[super::storage::QUEST_CHECKPOINT].is_null() => 1,
                 "episode" => state["episode_pt_by_character_id"].as_object().map_or(0, |o| o.len()),
                 s if s.starts_with("currency:") => 1,
                 _ => confirmed.iter().filter(|f| f["category"] == kind).count(),
@@ -569,6 +583,9 @@ pub fn commit(
             super::progress::clear_story_recovery_for_history(&mut state, generation)?;
         }
         let items = selected_items(&state, &selected, &confirmed["selection"]["masterItemIds"])?;
+        if selected.contains("checkpoint") {
+            clear_checkpoint(&mut state);
+        }
         super::progress::advance_story_recovery_generation(&mut state, generation, next_generation);
         apply_economy(&mut state, &changes, &items)?;
     }

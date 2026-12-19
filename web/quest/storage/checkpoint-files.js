@@ -21,6 +21,9 @@ export function hasActiveQuestCheckpoint() {
 }
 
 async function hasCheckpointFile(names) {
+  const active = await offlineTransaction(state => ({answer:state && Object.hasOwn(state, "quest_checkpoint")
+    ? state.quest_checkpoint !== null : undefined}), false, {initialOwnershipRecovery:true});
+  if (active !== undefined) return active;
   let directory;
   try {
     directory = await opfsDirectory([".cache"]);
@@ -53,7 +56,7 @@ export async function readCheckpointBytes(directory, name) {
   return readBoundedCheckpointBytes(await handle.getFile());
 }
 
-function requireCheckpointSize(size) {
+export function requireCheckpointSize(size) {
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) throw new Error(limit.error);
   if (size > limit.value)

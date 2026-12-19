@@ -326,11 +326,6 @@ pub fn quest_storage(state: &str, operation: &str, args: &str) -> String {
             {
                 result["answer"] = serde_json::json!(restriction);
             }
-            if operation == "commitRetryCheckpoint"
-                && let Some(economy) = result.get_mut("state")
-            {
-                crate::quest::progress::carry_story_quest_return_on_continue(economy);
-            }
             let economy = &result["state"];
             // The browser's reward calculators use this answer to omit fixed clear rewards.
             if operation == "questCleared" && crate::quest::progress::has_progress_fields(economy) {

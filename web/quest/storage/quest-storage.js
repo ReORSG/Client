@@ -8,7 +8,7 @@ import {cancelStoryViewing, clearAcknowledgedStoryRecovery, readKuuClocks, renew
 import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, offlineTransaction, deletionPolicy, generation,
   guardedWrite} from "../../data/storage/offline-store.js";
 
-import {checkpointDecoder, checkpointName, checkpointWriteJournal, checkpointRecoveryFailure, expiredCheckpointWrite,
+import {hasActiveQuestCheckpoint as hasQuestCheckpoint, requireCheckpointSize, checkpointDecoder, checkpointName, checkpointWriteJournal, checkpointRecoveryFailure, expiredCheckpointWrite,
   optionalCheckpointBytes, readBoundedCheckpointBytes, readCheckpointBytes, readCheckpointText, recoverCheckpointWrite, removeCheckpointFileAndVerifyAbsent,
   writeCheckpoint} from "./checkpoint-files.js";
 
@@ -118,21 +118,21 @@ async function transaction(change, mode = "readwrite", options) {
   return result.ok?result.value:result;
 }
 
-async function hasQuestCheckpoint() {
-  try {
-    const directory = await opfsDirectory([".cache"]);
-    for (const name of [checkpointName, checkpointWriteJournal]) {
-      try {
-        await directory.getFileHandle(name);
-        return true;
-      } catch (error) {
-        if (error.name !== "NotFoundError") throw error;
-      }
-    }
-  } catch (error) {
-    if (error.name !== "NotFoundError") throw error;
+const checkpointBytes = text => new TextEncoder().encode(text);
+
+async function readSavedCheckpoint() {
+  const record = await transaction(state => ok(state.quest_checkpoint), "readonly");
+  if (!record.ok) return record;
+  if (record.value !== undefined) {
+    if (typeof record.value !== "string") return fail("再開データがありません。");
+    requireCheckpointSize(checkpointBytes(record.value).byteLength);
+    return record;
   }
-  return false;
+  const directory = await opfsDirectory([".cache"]);
+  const restored = await recoverCheckpointWrite(directory);
+  if (!restored.ok) return restored;
+  const handle = await directory.getFileHandle(checkpointName);
+  return ok(await readCheckpointText(await handle.getFile()));
 }
 
 export async function questBlocksDataSwitch() {
@@ -379,6 +379,14 @@ class QuestStorage {
       this.#pending = null;
     }
   }
+  prepareQuestReturn(questId, selection, current) {
+    return this.#exclusive(() => transaction(state => current()
+      ? reduce(state, "prepareQuestReturn", questId, this.#generation, selection)
+      : fail(expiredCheckpointWrite)));
+  }
+  cancelQuestPreparation() {
+    return this.#exclusive(() => transaction(state => reduce(state, "cancelQuestPreparation")));
+  }
   allocateRun(capacity, {current = () => true, verify = () => ok(null), questId, partyId = null, checkProgress, questName} = {}) {
     return this.#exclusive(async () => {
       const checked = await verify();
@@ -388,7 +396,8 @@ class QuestStorage {
         const progress = checkProgress?.(state);
         if (progress && !progress.ok) return progress;
         const admission = checkNewAdmission(state, questId, undefined, partyId, this.#generation, this.#completedStoryRequest);
-        return admission.ok ? withClearStatus(state, questId, capacity, bounds => reduce(state, "allocateRun", bounds, {quest_id:questId, quest_name:questName}))
+        return admission.ok ? withClearStatus(state, questId, capacity, bounds => reduce(state, "allocateRun", bounds,
+          {quest_id:questId, quest_name:questName, party_id:partyId, generation:this.#generation}))
           : admission;
       });
     });
@@ -411,15 +420,16 @@ class QuestStorage {
     return this.#exclusive(async () => {
       const existing = await transaction(state => ok(Object.hasOwn(state.results ?? {}, runId)), "readonly");
       if (!existing.ok) return existing;
+      let checkpoint;
       if (!existing.value) {
-        const directory = await opfsDirectory([".cache"]);
-        const restored = await recoverCheckpointWrite(directory);
-        if (!restored.ok) return restored;
-        const text = checkpointDecoder.decode(await readCheckpointBytes(directory, checkpointName));
-        const verified = await matchesCheckpoint(text);
+        checkpoint = await readSavedCheckpoint();
+        if (!checkpoint.ok) return checkpoint;
+        const verified = await matchesCheckpoint(checkpoint.value);
         if (!verified.ok) return verified;
       }
       return transaction(state => {
+        if (checkpoint && state.quest_checkpoint !== undefined && state.quest_checkpoint !== checkpoint.value)
+          return checkpointDiscardExpired();
         const finalize = lines => reduce(state, "finalize", runId, questId, lines.fixed_rewards,
           lines.drops, lines.episode_pt_by_character_id, lines.gold_reward, lines.gold_breakdown,
           lines.episode_participant_order);
@@ -431,13 +441,13 @@ class QuestStorage {
   }
   finalizeDefeat(identity, matchesCheckpoint) {
     return this.#exclusive(async () => {
-      const directory = await opfsDirectory([".cache"]);
-      const restored = await recoverCheckpointWrite(directory);
-      if (!restored.ok) return restored;
-      const text = checkpointDecoder.decode(await readCheckpointBytes(directory, checkpointName));
+      const checkpoint = await readSavedCheckpoint();
+      if (!checkpoint.ok) return checkpoint;
+      const text = checkpoint.value;
       const verified = matchesCheckpoint(text);
       if (!verified.ok) return verified;
       return transaction(state => {
+        if (state.quest_checkpoint !== undefined && state.quest_checkpoint !== text) return checkpointDiscardExpired();
         const matched = reduce(state, "matchesCheckpoint", text, identity.quest_run_id, identity);
         return matched.ok ? reduce(state, "finalizeDefeat", identity) : matched;
       });
@@ -476,14 +486,7 @@ class QuestStorage {
     return this.#exclusive(async () => {
       const recovered = await this.#recoverEntry();
       if (!recovered.ok) return recovered;
-      const result = await boundary(async () => {
-        const directory = await opfsDirectory([".cache"]);
-        const restored = await recoverCheckpointWrite(directory);
-        if (!restored.ok) throw Object.assign(new Error(restored.error), {supportCode:restored.code});
-        const handle = await directory.getFileHandle("quest.json");
-        return readCheckpointText(await handle.getFile());
-      });
-      return result;
+      return readSavedCheckpoint();
     });
   }
   recoveryState({continueFromDigest, expectedGeneration, rewardRunId, includeStory = false} = {}) {
@@ -538,6 +541,21 @@ class QuestStorage {
         const declined = attempt.ok ? attempt.value : attempt;
         if (!declined.ok) return Object.assign(declined, {code:"STORY_DEFEAT_DECLINE_RECOVERY_REQUIRED"});
       }
+      if (state.value.quest_checkpoint !== undefined) {
+        const text = state.value.quest_checkpoint;
+        if (text === null) return this.#homeRecovery(includeStory);
+        const bytes = checkpointBytes(text);
+        const checked = await boundary(() => requireCheckpointSize(bytes.byteLength));
+        const recovered = checked.ok ? reduce(state.value, "recovery", text, this.#generation) : checked;
+        if (!recovered.ok || recovered.value.kind !== "completed")
+          return {...recovered, ...(recovered.ok ? {} : {kind:recovered.kind ?? "corrupt"}),
+            checkpointDigest:await digest(bytes), saveGeneration:this.#generation};
+        const result = recovered.value.result;
+        if (!result.reward_applied || !result.reward_receipt_acknowledged)
+          return fail("確定済みのQuest報酬を確認できませんでした。再開データを保持しました。");
+        const cleanup = await this.#clearReceivedCheckpoint(state.value, result, false);
+        return cleanup.ok ? this.#homeRecovery(includeStory) : cleanup;
+      }
       const opened = await boundary(async () => {
         try {
           const directory = await opfsDirectory([".cache"]);
@@ -590,6 +608,12 @@ class QuestStorage {
   }
   async #homeRecovery(includeStory) {
     if (!includeStory) return ok({kind:"home"});
+    const candidate = await transaction(state => ok(state.quest_return_candidate != null), "readonly");
+    if (!candidate.ok) return candidate;
+    if (candidate.value) {
+      const cancelled = await transaction(state => reduce(state, "cancelQuestPreparation"));
+      if (!cancelled.ok) return cancelled;
+    }
     const cleaned = await clearAcknowledgedStoryRecovery({storageLocked:true});
     if (!cleaned.ok) return {...cleaned, exception:cleaned.exception, kind:"story_viewing_recovery_unverified"};
     const story = await transaction(value => JSON.parse(rustCore().read_offline_story_recovery(
@@ -602,6 +626,9 @@ class QuestStorage {
     return ok({kind:"home"});
   }
   async #clearReceivedCheckpoint(state, result, recoverWrites) {
+    if (state.quest_checkpoint === null) return ok(null);
+    if (state.quest_checkpoint !== undefined)
+      return this.#removeRunCheckpoint(state.quest_checkpoint, result.quest_run_id, false);
     let directory, handle;
     try {
       directory = await opfsDirectory([".cache"]);
@@ -652,12 +679,10 @@ class QuestStorage {
         if (!saved.ok) return {...saved, exception:saved.exception, paidContinuePending:true};
         return completed(snapshot);
       }
-      const directory = await opfsDirectory([".cache"]);
-      const restored = await recoverCheckpointWrite(directory);
-      if (!restored.ok) return restored;
-      const previousBytes = await readCheckpointBytes(directory, "quest.json");
+      const checkpoint = await readSavedCheckpoint();
+      if (!checkpoint.ok) return checkpoint;
       if (!current()) return expired();
-      const previous = checkpointDecoder.decode(previousBytes);
+      const previous = checkpoint.value;
       const verified = await validate(previous);
       if (!verified.ok) return verified;
       const next = await transaction(state => current() ? withClearStatus(state, identity.quest_id, capacity,
@@ -672,6 +697,9 @@ class QuestStorage {
       if (!committed.ok) return committed;
       const saved = await this.#recoverEntry();
       if (!saved.ok) return {...saved, exception:saved.exception, paidContinuePending:true};
+      const verifiedSave = await readSavedCheckpoint();
+      if (!verifiedSave.ok || verifiedSave.value !== next.value.snapshot)
+        return {...fail("再挑戦の保存結果を確認できませんでした。"), code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"};
       return completed(next.value.snapshot);
     });
   }
@@ -681,10 +709,17 @@ class QuestStorage {
         if (state.quest_entry_pending != null) {
           if (state.story_defeat_decline_pending != null) return ok({conflictingStoryDecline:true});
           requireSettledQuestPartyEdit(state);
+          if (state.quest_checkpoint !== undefined) {
+            const checked = reduce(state, "pendingQuestEntry");
+            return checked.ok ? ok({indexed:true, journal:checked.value}) : checked;
+          }
         }
         return reduce(state, "pendingQuestEntry");
       }, "readonly");
       if (!pending.ok || pending.value === null) return pending;
+      if (pending.value.indexed)
+        return transaction(state => reduce(state, "finishQuestEntry", pending.value.journal.snapshot_sha256),
+          "readwrite", {questEntryRecovery:true});
       if (pending.value.conflictingStoryDecline)
         return {...fail("未完了のクエスト入場と撤退が競合しています。保存データは保持されています。"),
           diagnostic:"quest_entry_conflicts_with_story_decline"};
@@ -717,6 +752,8 @@ class QuestStorage {
       const state = await transaction(value => ok(structuredClone(value)), "readonly");
       if (!state.ok) return state;
       if (current && !current()) return fail(expiredCheckpointWrite);
+      if (newQuestId !== undefined || state.value.quest_checkpoint !== undefined)
+        return this.#saveRunCheckpoint(text, validate, confirm, current, newQuestId, partyId, checkProgress);
       const result = await boundary(async () => {
         const directory = await opfsDirectory([".cache"], true);
         const restored = await recoverCheckpointWrite(directory);
@@ -732,51 +769,42 @@ class QuestStorage {
           confirm?.(previous);
           return ok(null);
         }
-        if (newQuestId !== undefined) {
-          const progress = checkProgress?.(state.value);
-          if (progress && !progress.ok) return progress;
-          if (state.value.kuu_access != null) {
-            const admission = await transaction(economy => {
-              const checked = checkNewAdmission(economy, newQuestId, undefined, partyId ?? null,
-                this.#generation, this.#completedStoryRequest);
-              return checked.ok ? ok(economy.kuu_access) : checked;
-            }, "observe");
-            if (!admission.ok) return admission;
-            state.value.kuu_access = admission.value;
-          }
-        }
-        let admissionWeekday;
-        let admissionFailure;
-        let admissionClocks;
-        const stillCurrent = newQuestId === undefined ? current : () => {
-          if (current && !current()) return false;
-          const weekday = questWeekday();
-          if (state.value.kuu_access != null || weekday !== admissionWeekday) {
-            admissionWeekday = weekday;
-            admissionClocks = readKuuClocks();
-            const admission = checkAdmissionAt(state.value, newQuestId, weekday, admissionClocks, partyId ?? null, this.#generation,
-              this.#completedStoryRequest);
-            admissionFailure = admission.ok ? null : admission;
-          }
-          return !admissionFailure;
-        };
-        const written = await writeCheckpoint(directory, text, validate, previousBytes, confirm, stillCurrent, partyId);
-        if (!written.ok && admissionFailure?.code === "QUEST_KUU_ACCESS_EXPIRED" && admissionClocks) {
-          const observed = await transaction(economy => reduce(economy, "observeKuuAccess", admissionClocks.wall,
-            admissionClocks.monotonic), "observe");
-          if (!observed.ok) {
-            if (!written.code) return observed;
-            reportError("QUEST_KUU_OBSERVATION_FAILED", {
-              component:"quest", operation:"observe_kuu_access", exception:observed.exception,
-              detail:{diagnostic:observed.error, quest_id:newQuestId},
-            });
-          }
-        }
-        // Keep the recovery result if the checkpoint writer could not safely roll back.
-        return admissionFailure && !written.ok && !written.code ? admissionFailure : written;
+        return writeCheckpoint(directory, text, validate, previousBytes, confirm, current, partyId);
       });
       return result.ok ? result.value : result;
     });
+  }
+  async #saveRunCheckpoint(text, validate, confirm, current, questId, partyId, checkProgress) {
+    requireCheckpointSize(checkpointBytes(text).byteLength);
+    const saved = await transaction(state => {
+      if (current && !current()) return fail(expiredCheckpointWrite);
+      if (questId !== undefined && state.quest_checkpoint !== text) {
+        const progress = checkProgress?.(state);
+        if (progress && !progress.ok) return progress;
+        const admission = checkNewAdmission(state, questId, undefined, partyId ?? null,
+          this.#generation, this.#completedStoryRequest);
+        if (!admission.ok) return admission;
+      }
+      return reduce(state, "saveRunCheckpoint", text, this.#generation, questId, partyId);
+    });
+    if (!saved.ok) return saved;
+    const checked = await boundary(async () => {
+      const stored = await readSavedCheckpoint();
+      if (!stored.ok) return stored;
+      if (stored.value !== text) return fail("再開データの保存結果が一致しません。");
+      const verified = await validate(stored.value);
+      if (!verified.ok) return verified;
+      if (current && !current()) return fail(expiredCheckpointWrite);
+      confirm?.(stored.value);
+      return ok(null);
+    });
+    const result = checked.ok ? checked.value : checked;
+    return result.ok ? result : {...result, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED", savedWaveIndex:saved.value};
+  }
+  #removeRunCheckpoint(text, runId, declined, wave = null, current = () => true) {
+    return transaction(state => current()
+      ? reduce(state, "removeRunCheckpoint", text, runId, declined, wave, this.#generation)
+      : checkpointDiscardExpired());
   }
   deleteCheckpoint(expectedRunId, explicitlyDeclined = false, wave = null, current = () => true) {
     return this.#exclusive(async () => {
@@ -785,6 +813,9 @@ class QuestStorage {
       if (!state.ok) return state;
       const permitted = reduce(state.value, "canDelete", expectedRunId, explicitlyDeclined);
       if (!permitted.ok) return permitted;
+      if (!explicitlyDeclined && state.value.quest_checkpoint === null) return ok(null);
+      if (state.value.quest_checkpoint !== undefined)
+        return this.#removeRunCheckpoint(state.value.quest_checkpoint, expectedRunId, explicitlyDeclined, wave, current);
       const removed = await boundary(async () => {
         const directory = await opfsDirectory([".cache"]);
         if (!current()) return checkpointDiscardExpired();
@@ -821,6 +852,15 @@ class QuestStorage {
       const entry = reduce(state.value, "pendingQuestEntry");
       if (!entry.ok) return entry;
       if (entry.value !== null) return fail("先に未完了のクエスト入場を復旧してください。");
+      if (state.value.quest_checkpoint !== undefined) {
+        const text = state.value.quest_checkpoint;
+        if (typeof text !== "string" || await digest(checkpointBytes(text)) !== expectedDigest)
+          return checkpointDiscardExpired();
+        const recovery = reduce(state.value, "recovery", text, this.#generation);
+        if (!recovery.ok || !["resume_confirmation", "defeat_confirmation"].includes(recovery.value.kind)
+            || (expectedKind !== undefined && recovery.value.kind !== expectedKind)) return checkpointDiscardExpired();
+        return this.#removeRunCheckpoint(text, JSON.parse(text).quest_run_id, true, null, current);
+      }
       const directory = await opfsDirectory([".cache"]);
       const journal = await boundary(() => directory.getFileHandle(checkpointWriteJournal));
       if (journal.ok)

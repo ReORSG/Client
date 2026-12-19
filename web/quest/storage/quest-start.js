@@ -4,7 +4,7 @@ import {QUEST_DATA_CHANGED, readCatalogQuestInputs} from "./catalog-quest-inputs
 import {acquireQuestLease, checkStoryQuestProgress} from "./quest-storage.js";
 
 export async function startCatalogQuestWave(context, questId, readStartInputs, {current = () => true, verifyParty, verifyResources, setStage, beforeAllocation,
-  selectionStorage = null,
+  selectionStorage = null, returnSelection = {},
   // Unix epoch microseconds = browser wall-clock milliseconds × 1000.
   readClock = () => BigInt(Date.now()) * 1000n} = {}) {
   if (!current()) return fail("クエストの開始操作が更新されました。");
@@ -12,7 +12,7 @@ export async function startCatalogQuestWave(context, questId, readStartInputs, {
   if (!acquired.ok) return acquired;
   const storage = acquired.value;
   const attempt = await boundary(() => prepareQuestStart(context, questId, readStartInputs, storage,
-    {current, verifyParty, verifyResources, readClock, setStage, beforeAllocation, includeStory:!selectionStorage}));
+    {current, verifyParty, verifyResources, readClock, setStage, beforeAllocation, returnSelection, includeStory:!selectionStorage}));
   const started = attempt.ok ? attempt.value : attempt;
   if (started.ok) {
     const wave = started.value;
@@ -44,11 +44,12 @@ export async function startCatalogQuestWave(context, questId, readStartInputs, {
   return released.ok ? started : {...started, exception:started.exception ?? released.exception,
     questCleanupError:released.error};
 }
-async function prepareQuestStart(context, questId, readStartInputs, storage, {current, verifyParty, verifyResources, readClock, setStage, beforeAllocation, includeStory}) {
+async function prepareQuestStart(context, questId, readStartInputs, storage, {current, verifyParty, verifyResources, readClock, setStage, beforeAllocation, returnSelection, includeStory}) {
   const marker = context.readCatalog().marker;
   if (!marker) return fail("検証済みのQuestデータがありません。");
   const ready = context.questReady(questId);
   if (!ready.ok) return ready;
+  let preparedReturn = false;
   const started = await boundary(async () => {
     const active = () => marker === context.readCatalog().marker && current();
     const checkProgress = state => checkStoryQuestProgress(context.readCatalog().core, state, questId);
@@ -61,6 +62,9 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
     if (!active()) return fail("クエストの開始操作が更新されました。");
     const allowed = await storage.checkNewAdmission(questId, undefined, checkProgress);
     if (!allowed.ok) return allowed;
+    const prepared = await storage.prepareQuestReturn(questId, returnSelection, active);
+    if (!prepared.ok) return prepared;
+    preparedReturn = true;
     if (!active()) return fail("クエストの開始操作が更新されました。");
     setStage?.("配布済みのクエストデータを検証中", "quest_data_validation");
     const manifest = await readVerifiedCatalogManifest(marker, "quest_manifest_missing");
@@ -120,5 +124,10 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
       if (!context.waves.has(wave)) wave.free();
     }
   });
-  return started.ok ? started.value : started;
+  const outcome = started.ok ? started.value : started;
+  if (preparedReturn && !outcome.ok && outcome.code !== "QUEST_CHECKPOINT_RECOVERY_REQUIRED") {
+    const cancelled = await storage.cancelQuestPreparation();
+    if (!cancelled.ok) return {...outcome, questCleanupError:cancelled.error};
+  }
+  return outcome;
 }

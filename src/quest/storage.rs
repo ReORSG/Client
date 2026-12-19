@@ -19,6 +19,8 @@ pub(crate) use resume::UNSUPPORTED_CHECKPOINT_SCHEMA;
 
 const MAX_SAFE: u64 = super::data::MAX_OFFLINE_AMOUNT;
 pub(crate) const QUEST_DISPLAY_PENDING: &str = "quest_display_pending";
+pub(crate) const QUEST_CHECKPOINT: &str = "quest_checkpoint";
+pub(crate) const RETURN_CANDIDATE: &str = "quest_return_candidate";
 const MAX_EPISODE_PT: u64 = 7_500;
 const EPISODE_LEVEL_THRESHOLDS: [u64; 5] = [500, 1_500, 3_000, 5_000, MAX_EPISODE_PT];
 
@@ -421,7 +423,29 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
         "latestGachaReceipt" => super::gacha_storage::latest_receipt(&state)?,
         "commitGacha" => super::gacha_storage::commit(&mut state, &a[0])?,
         "commitQuotedGacha" => super::gacha_storage::commit_quoted(&mut state, a)?,
+        "cancelQuestPreparation" => resume::cancel_preparation(&mut state)?,
+        "prepareQuestReturn" => {
+            resume::cancel_preparation(&mut state)?;
+            if !state[QUEST_CHECKPOINT].is_null()
+                || !state[super::progress::QUEST_RETURN_PENDING].is_null()
+                || pending(&state)?
+            {
+                return Err("先に保存済みのQuestを確認してください。".into());
+            }
+            let generation = integer(&a[1]).ok_or("Invalid deletion generation")?;
+            let quest_id = integer(&a[0])
+                .and_then(|id| u32::try_from(id).ok())
+                .filter(|&id| super::categories::has_supported_quest_id_format(id))
+                .ok_or("Invalid Quest ID")?;
+            let selection = a[2].as_object().ok_or("Invalid Quest selection")?;
+            state[RETURN_CANDIDATE] =
+                json!({"quest_id":quest_id, "generation":generation, "selection":selection});
+            Value::Null
+        }
         "allocateRun" => {
+            if !state[QUEST_CHECKPOINT].is_null() {
+                return Err("先に保存済みのQuestを確認してください。".into());
+            }
             if pending(&state)? {
                 return Err("先にQuestの報酬を確認してください".into());
             }
@@ -429,7 +453,23 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
                 return Ok(json!({"capacity_failure":failure}));
             }
             let id = allocatable_run_id(&state).ok_or("QuestRunIDの上限です")?;
+            if !state[RETURN_CANDIDATE].is_null() {
+                if state[RETURN_CANDIDATE]["quest_id"] != a[1]["quest_id"]
+                    || state[RETURN_CANDIDATE]["generation"] != a[1]["generation"]
+                {
+                    return Err("出撃準備の帰還情報が更新されました。".into());
+                }
+                state[RETURN_CANDIDATE]["run_id"] = json!(id);
+            }
             state["next_run_id"] = json!(id + 1);
+            if !state[RETURN_CANDIDATE].is_null() && !state["story_viewing_pending"].is_null() {
+                super::progress::bind_story_viewing_checkpoint(
+                    &mut state,
+                    integer(&a[1]["generation"]).ok_or("Invalid deletion generation")?,
+                    count(&a[1]["party_id"]).ok_or("Invalid Quest party ID")?,
+                    &json!({"quest_id":a[1]["quest_id"],"quest_run_id":id}),
+                )?;
+            }
             state.as_object_mut().unwrap().remove(QUEST_DISPLAY_PENDING);
             if let Some(quest_id) = a[1]["quest_id"]
                 .as_u64()
@@ -467,6 +507,13 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
                     state[QUEST_DISPLAY_PENDING]["quest_run_id"] = journal["new_run_id"].clone();
                 }
                 state["quest_entry_pending"] = journal.clone();
+                super::progress::carry_story_quest_return_on_continue(&mut state);
+                if state.get(QUEST_CHECKPOINT).is_some() {
+                    if state[QUEST_CHECKPOINT] != a[0] {
+                        return Err("再挑戦対象の保存データが更新されました。".into());
+                    }
+                    state[QUEST_CHECKPOINT] = journal["snapshot"].clone();
+                }
             }
             journal
         }
@@ -543,6 +590,8 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
         "readAppliedReward" => rewards::read_applied_reward(&state, &a[0], a[1] == true)?,
         "recovery" => resume::recovery(&state, a)?,
         "canSave" => resume::can_save(&state, a)?,
+        "saveRunCheckpoint" => resume::save_run_checkpoint(&mut state, a)?,
+        "removeRunCheckpoint" => resume::remove_run_checkpoint(&mut state, a)?,
         "canDelete" => {
             let key = count(&a[0]).ok_or("不正なQuestRunIDです")?.to_string();
             if a[1] == true && pending(&state)? {

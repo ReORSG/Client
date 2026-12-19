@@ -63,6 +63,9 @@ pub(super) fn pending_entry(state: &Value) -> Result<Option<&Value>, &'static st
         || journal["costs"] != continue_costs()
         || journal["snapshot_sha256"] == previous_hash
         || journal["snapshot_sha256"] != digest(snapshot)
+        || state
+            .get(super::QUEST_CHECKPOINT)
+            .is_some_and(|stored| stored != &journal["snapshot"])
     {
         return Err(INVALID_ENTRY);
     }

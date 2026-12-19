@@ -328,7 +328,7 @@ impl StoryViewingJournal {
 }
 
 const STORY_JOURNAL: &str = "story_viewing_pending";
-const QUEST_RETURN_PENDING: &str = "quest_return_pending";
+pub(crate) const QUEST_RETURN_PENDING: &str = "quest_return_pending";
 
 fn require_unresolved_story_run(economy: &Value, run_id: u64) -> Result<(), &'static str> {
     let results = economy["results"]
@@ -384,7 +384,7 @@ impl StoryQuestReturn {
     fn is_valid(&self, next_run: u64) -> bool {
         (1..next_run).contains(&self.run_id)
             && self.generation <= crate::serialization::value::MAX_SAFE_INTEGER
-            && super::categories::StoryPart::has_quest_id_format(self.quest_id)
+            && super::categories::has_supported_quest_id_format(self.quest_id)
     }
 }
 

@@ -40,13 +40,14 @@ export class LocalDeletion {
   async #inspectSelection(selection, state) {
     requireSupportedCategories(selection.categories);
     const history = selection.categories.includes("history");
-    if ((history || selection.categories.includes("checkpoint")) && await file(QUEST_CHECKPOINT_WRITE_PATH))
+    const indexed = state?.quest_checkpoint !== undefined;
+    if (!indexed && (history || selection.categories.includes("checkpoint")) && await file(QUEST_CHECKPOINT_WRITE_PATH))
       throw Object.assign(new Error("Questの再開データに未完了の保存処理があります。"),
         {supportCode:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"});
     if (selection.categories.length === 1 && selection.categories[0] === "checkpoint")
-      return {files:await inspectDeletionPath(".cache/" + checkpointName), selection};
+      return {files:indexed ? [] : await inspectDeletionPath(".cache/" + checkpointName), selection};
     let reset = null;
-    const categories = [...selection.categories];
+    const categories = selection.categories.filter(category => !indexed || category !== "checkpoint");
     const resetOwnership = categories.includes("ownership");
     if (selection.progressReset === true) {
       await requireSynchronizedInventory(state);
@@ -64,6 +65,11 @@ export class LocalDeletion {
     }
     const files = await inspectDeletionFiles(categories);
     if (!history) return {files, selection, reset};
+    if (indexed) {
+      const historyCheckpoint = state.quest_checkpoint === null ? null
+        : deletionPolicy("historyCheckpointIdentity", state.quest_checkpoint);
+      return {files, selection:{...selection, historyCheckpoint}, reset};
+    }
     const checkpoint = await file(".cache/" + checkpointName);
     const limit = assetPolicy("jsonByteLimit");
     if (checkpoint && (!limit.ok || checkpoint.size > limit.value))

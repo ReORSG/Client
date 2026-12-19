@@ -1,5 +1,8 @@
-use super::{allocatable_run_id, count, integer, pending, rewards};
-use crate::quest::{checkpoint, party};
+use super::{
+    QUEST_CHECKPOINT, QUEST_DISPLAY_PENDING, RETURN_CANDIDATE, allocatable_run_id, count, integer,
+    pending, rewards,
+};
+use crate::quest::{checkpoint, party, party_storage, progress};
 use serde_json::{Value, json};
 
 pub(crate) const UNSUPPORTED_CHECKPOINT_SCHEMA: &str =
@@ -131,6 +134,18 @@ pub(super) fn recovery(state: &Value, a: &Value) -> Result<Value, String> {
     let snapshot = parse_checkpoint(&a[0])?;
     let run = issued_checkpoint_run(state, &snapshot)?;
     let result = super::results(state)?.get(&run.to_string());
+    if let Some(saved) = state.get(QUEST_CHECKPOINT) {
+        let context = &state[progress::QUEST_RETURN_PENDING];
+        if saved != &a[0]
+            || (result.is_none_or(|entry| entry["outcome"] == "defeat")
+                && (context["run_id"] != run
+                    || context["quest_id"] != snapshot["quest_id"]
+                    || a.get(1)
+                        .is_some_and(|generation| context["generation"] != *generation)))
+        {
+            return Err("保存済みの再開データと帰還記録が一致しません。".into());
+        }
+    }
     let run_is_applied = rewards::validated_applied_runs(state)?.contains(&run);
     if result.is_none() && run_is_applied {
         return Err("Deleted completed Quest cannot resume".into());
@@ -215,5 +230,111 @@ pub(super) fn matches_checkpoint(a: &Value) -> Result<Value, String> {
     {
         return Err("別のQuestの保存データです".into());
     }
+    Ok(Value::Null)
+}
+
+pub(super) fn save_run_checkpoint(state: &mut Value, a: &Value) -> Result<Value, String> {
+    let previous = &state[QUEST_CHECKPOINT];
+    can_save(state, &json!([a[0], previous]))?;
+    let snapshot = parse_checkpoint(&a[0])?;
+    let run = issued_checkpoint_run(state, &snapshot)?;
+    let generation = integer(&a[1]).ok_or("Invalid deletion generation")?;
+    if previous.is_null() {
+        let candidate = &state[RETURN_CANDIDATE];
+        if a[2] != snapshot["quest_id"]
+            || candidate["run_id"] != run
+            || candidate["quest_id"] != a[2]
+            || candidate["generation"] != generation
+            || state["next_run_id"] != run + 1
+        {
+            return Err("出撃準備と再開データが一致しません。".into());
+        }
+        let party_id = if a[3].is_null() {
+            None
+        } else {
+            Some(
+                count(&a[3])
+                    .filter(|&id| id <= u64::from(party_storage::SAVED_PARTY_COUNT))
+                    .ok_or("Invalid committed Quest party ID")?,
+            )
+        };
+        if !progress::clear_story_viewing_after_start_for_party(
+            state, generation, party_id, &snapshot,
+        )? {
+            state[progress::QUEST_RETURN_PENDING] = state[RETURN_CANDIDATE].take();
+        }
+        state[RETURN_CANDIDATE] = Value::Null;
+        if let Some(id) = party_id {
+            state["last_quest_party_id"] = json!(id);
+        }
+    } else if !a[2].is_null() && previous != &a[0] {
+        return Err("別の出撃開始が確定しています。".into());
+    }
+    let context = &state[progress::QUEST_RETURN_PENDING];
+    if context["run_id"] != run
+        || context["quest_id"] != snapshot["quest_id"]
+        || context["generation"] != generation
+    {
+        return Err("帰還記録と再開データが一致しません。".into());
+    }
+    state[QUEST_CHECKPOINT] = a[0].clone();
+    Ok(snapshot["resume_wave_index"].clone())
+}
+
+pub(super) fn cancel_preparation(state: &mut Value) -> Result<Value, String> {
+    let candidate = &state[RETURN_CANDIDATE];
+    if candidate.is_null() {
+        return Ok(Value::Null);
+    }
+    if !state[QUEST_CHECKPOINT].is_null() || !state[progress::QUEST_RETURN_PENDING].is_null() {
+        return Err("開始済みのQuestを保持しました。".into());
+    }
+    if let Some(id) = candidate.get("run_id") {
+        let run = count(id).ok_or("不正なQuestRunIDです")?;
+        if run >= integer(&state["next_run_id"]).ok_or("Invalid Quest run counter")?
+            || super::results(state)?.contains_key(&run.to_string())
+            || rewards::validated_applied_runs(state)?.contains(&run)
+        {
+            return Err("開始候補とQuestの保存状態が一致しません。".into());
+        }
+        if state[QUEST_DISPLAY_PENDING]["quest_run_id"] == run {
+            state[QUEST_DISPLAY_PENDING] = Value::Null;
+        }
+    }
+    state[RETURN_CANDIDATE] = Value::Null;
+    Ok(Value::Null)
+}
+
+pub(super) fn remove_run_checkpoint(state: &mut Value, a: &Value) -> Result<Value, String> {
+    if state[QUEST_CHECKPOINT] != a[0] || a[0].is_null() {
+        return Err("再開データが更新されました。".into());
+    }
+    let snapshot = parse_checkpoint(&a[0])?;
+    let run = issued_checkpoint_run(state, &snapshot)?;
+    if a[1] != run || !state["quest_entry_pending"].is_null() {
+        return Err("別のQuestの保存データです".into());
+    }
+    if a[2] == true {
+        if pending(state)? {
+            return Err("先にQuestの報酬を確認してください".into());
+        }
+        matches_checkpoint(&json!([a[0], run, a[3]]))?;
+    } else {
+        rewards::read_applied_reward(state, &a[1], false)?;
+    }
+    let context = &state[progress::QUEST_RETURN_PENDING];
+    if !context.is_null() {
+        if context["run_id"] != run
+            || context["quest_id"] != snapshot["quest_id"]
+            || context["generation"] != a[4]
+        {
+            return Err("別のQuestの帰還記録を保持しました。".into());
+        }
+        state[progress::QUEST_RETURN_PENDING] = Value::Null;
+    }
+    if state[QUEST_DISPLAY_PENDING]["quest_run_id"] == run {
+        state[QUEST_DISPLAY_PENDING] = Value::Null;
+    }
+    state[QUEST_CHECKPOINT] = Value::Null;
     Ok(Value::Null)
 }
