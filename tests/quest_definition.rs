@@ -3561,6 +3561,7 @@ fn unresolved_skill_blocks_only_its_quest() {
         None,
         Some(Value::Null),
         Some(json!([{"item_id":99,"count":1}])),
+        Some(json!([{"item_id":1,"count":1},{"item_id":1,"count":1}])),
     ] {
         let mut missing_rewards = files.clone();
         let mut invalid = resolved.clone();

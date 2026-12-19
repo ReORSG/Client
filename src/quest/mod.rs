@@ -81,6 +81,8 @@ pub struct Definition {
     pub waves: Vec<Placement>,
 }
 
+const MAX_FIXED_CLEAR_REWARDS: usize = 1;
+
 pub fn definition(text: &str, items: &BTreeSet<u32>) -> Result<Definition, String> {
     let mut wire: BTreeMap<String, serde_json::Value> = crate::serialization::json::parse(text)?;
     let clear_rewards: Vec<data::Reward> = serde_json::from_value(
@@ -88,6 +90,9 @@ pub fn definition(text: &str, items: &BTreeSet<u32>) -> Result<Definition, Strin
             .ok_or("missing clear_rewards")?,
     )
     .map_err(|error| format!("invalid clear_rewards: {error}"))?;
+    if clear_rewards.len() > MAX_FIXED_CLEAR_REWARDS {
+        return Err("invalid clear_rewards: at most one fixed clear reward is allowed".into());
+    }
     for (index, reward) in clear_rewards.iter().enumerate() {
         if reward.item_id == 0
             || !items.contains(&reward.item_id)

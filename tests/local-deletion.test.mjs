@@ -3392,11 +3392,10 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       ["./assets/data/formation/formation.csv", "formation_csv",
         "ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,GridID4,Effect,GridID5,Effect\n1,Example,,1,BATTLE_ALL_ATKUP1,,,,,,,,\n"],
       ["./assets/quest/1.json", "quest_json", JSON.stringify({
-        clear_rewards:[        {item_id:1,count:55},{item_id:2,count:5},{item_id:3,count:1100},
-        ],
+        clear_rewards:[{item_id:1,count:55}],
         enemy_status:{9:{attribute:0,hp:0.25,attack:10000,defense:0,speed:32,skill1:0,skill2:0,gold:3,objecttype:0,animationeffect:0}},
-        wave1:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{},bosstype:0}}}},
-        wave2:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{},bosstype:0}}}},
+        wave1:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{2:{probability:1,count:5}},bosstype:0}}}},
+        wave2:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{3:{probability:1,count:1100}},bosstype:0}}}},
       })],
     ];
     for (const [path,,body] of additions) {
@@ -3891,8 +3890,9 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(cleared.kind,"quest_clear");
     const {reward:receipt} = cleared;
     assert.deepEqual(receipt.gold_reward,{item_id:2,count:11});
-    assert.deepEqual(receipt.gold_breakdown,{enemy:6,fixed:5,drop:0});
-    assert.deepEqual(receipt.fixed_rewards,[{item_id:1,count:55},{item_id:3,count:1100}]);
+    assert.deepEqual(receipt.gold_breakdown,{enemy:6,fixed:0,drop:5});
+    assert.deepEqual(receipt.fixed_rewards,[{item_id:1,count:55}]);
+    assert.deepEqual(receipt.drops,[{item_id:3,count:1100}]);
     assert.deepEqual(env.records.get("state").quest_clear_flags,{"1.json":true});
     const rewardControls = new Map();
     const rewardPanel = {querySelector(selector) {
