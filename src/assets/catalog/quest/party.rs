@@ -335,7 +335,7 @@ impl Catalog {
             .iter()
             .flat_map(|sources| sources.characters.values())
             .map(|character| {
-                let label = character.party_label(collections);
+                let label = crate::assets::character_source::party_label(character, collections);
                 let name = crate::assets::character_source::collection_name(character.id, collections);
                 json!({"character_id":character.id,"attribute":character.attribute,"label":label,"name":name})
             })

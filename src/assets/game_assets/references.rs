@@ -6,45 +6,14 @@ pub(super) fn validate_display_dictionary(
     text: &str,
     contains_id: impl Fn(&u32) -> bool,
 ) -> Result<BTreeMap<u32, Option<i32>>, String> {
-    let (section, fields): (&str, &[&str]) = if skill {
-        ("skills", &["voice", "skillcost"])
+    use game_logic::master_source::display::{self, DisplayKind};
+    let kind = if skill {
+        DisplayKind::Skill
     } else {
-        ("characters", &["animationeffect"])
+        DisplayKind::Character
     };
     let document: serde_json::Value = crate::serialization::json::parse(text)?;
-    let root = document.as_object().ok_or("invalid_display_dictionary")?;
-    let records = document[section]
-        .as_object()
-        .ok_or("invalid_display_dictionary")?;
-    if root.len() != 2 || document["schema_version"].as_u64() != Some(1) {
-        return Err("invalid_display_dictionary".into());
-    }
-    let mut effects = BTreeMap::new();
-    for (id, record) in records {
-        let id = crate::serialization::json::canonical_u32(id)?;
-        if (skill && id == 0) || !contains_id(&id) {
-            return Err("invalid_display_reference".into());
-        }
-        let record = record.as_object().ok_or("invalid_display_record")?;
-        if record.len() != fields.len()
-            || !fields.iter().all(|field| {
-                record.get(*field).is_some_and(|value| {
-                    value
-                        .as_i64()
-                        .and_then(|v| i32::try_from(v).ok())
-                        .is_some_and(|v| !skill || v >= 0)
-                })
-            })
-        {
-            return Err("invalid_display_record".into());
-        }
-        let field = if skill { "voice" } else { "animationeffect" };
-        let value = record[field]
-            .as_i64()
-            .and_then(|value| i32::try_from(value).ok());
-        effects.insert(id, value);
-    }
-    Ok(effects)
+    display::read(kind, document, contains_id).map(|master| master.presentation_values())
 }
 
 pub(super) fn validate_references(
@@ -52,23 +21,10 @@ pub(super) fn validate_references(
     files: &BTreeMap<String, String>,
 ) -> Result<(), String> {
     validate_gacha_references(result)?;
+    let skills = result.skills.keys().copied().collect();
+    let tactics = result.tactics.keys().copied().collect();
     for character in result.characters.values() {
-        if character
-            .loadout
-            .skill_ids()
-            .iter()
-            .any(|id| !result.skills.contains_key(id))
-        {
-            return Err("invalid_reference: Character Skill/UF".into());
-        }
-        if character
-            .loadout
-            .tactics_ids()
-            .iter()
-            .any(|id| !result.tactics.contains_key(id))
-        {
-            return Err("invalid_reference: Character Tactics".into());
-        }
+        character.validate_references(&skills, &tactics)?;
     }
     let item_ids = result
         .items

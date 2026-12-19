@@ -5,6 +5,9 @@ version = 4
 [[package]]
 name = "GameLogic"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "adler2"
