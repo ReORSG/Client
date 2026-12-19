@@ -292,12 +292,13 @@ impl Catalog {
     pub fn random_quest_helpers(
         &self,
         collections: &BTreeMap<u32, String>,
+        names: &Value,
         seed: u64,
     ) -> Result<Value, String> {
         use crate::quest::progress::OwnershipMode;
         use game_logic::{model::Rarity, pseudorandom::Random};
 
-        const PLAYER_NAMES: [&str; 4] = ["アカネ", "ミナト", "ヒカリ", "ナギ"];
+        const QUEST_HELPER_CANDIDATE_COUNT: usize = 10;
         let ranks = self.ownership_ranks(OwnershipMode::UrSsrComplete, collections)?;
         let sources = self
             .candidate
@@ -320,15 +321,15 @@ impl Catalog {
             return Err("助っ人候補のSSR・URキャラクターを確認できません。".into());
         }
         let mut random = Random::new(seed);
-        Ok(json!(
-            PLAYER_NAMES
-                .iter()
-                .map(|name| {
-                    let character_id = candidates[random.next_bounded(count) as usize];
-                    json!({"player_name":name, "character_id":character_id, "skill_allowed":false})
-                })
-                .collect::<Vec<_>>()
-        ))
+        let helpers = (0..QUEST_HELPER_CANDIDATE_COUNT)
+            .map(|_| {
+                let character_id = candidates[random.next_bounded(count) as usize];
+                let name = character_source::collection_name(character_id, names)
+                    .ok_or("助っ人候補のキャラクター名を確認できません。")?;
+                Ok(json!({"player_name":name,"character_id":character_id,"skill_allowed":false}))
+            })
+            .collect::<Result<Vec<_>, &str>>()?;
+        Ok(json!(helpers))
     }
     pub fn item_balances(&self, state: &Value) -> Result<Value, String> {
         use crate::quest::data::MAX_OFFLINE_AMOUNT;

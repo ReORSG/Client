@@ -420,7 +420,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     for (const candidate of selection.candidates) {
       const button = assistPanel.ownerDocument.createElement("button");
       button.type = "button";
-      button.textContent = `${candidate.player_name}・${selection.names.get(candidate.character_id) ?? `Character ID ${candidate.character_id}`}・Skill使用不可`;
+      button.textContent = `${candidate.player_name}・Character ID ${candidate.character_id}・Skill使用不可`;
       button.setAttribute("aria-pressed", "false");
       button.onclick = () => {
         if (!isAssistCurrent(selection) || runtime.active?.scene !== "quest/assist_select") return;
@@ -442,12 +442,11 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
       const routes = gameAssets.questRoutes();
       if (!routes.ok) return routes;
       if (routes.value[selection.route] !== selection.questId) return fail("クエストを選び直してください。");
-      const [candidates, names] = await Promise.all([gameAssets.randomQuestHelpers(signal), boundary(() => gameAssets.characterChoices())]);
+      const candidates = await gameAssets.randomQuestHelpers(signal);
       signal?.throwIfAborted();
       if (!isAssistCurrent(selection)) return fail("助っ人候補の準備中にゲームデータが変更されました。");
       if (!candidates.ok) return candidates;
       selection.candidates = candidates.value;
-      selection.names = new Map(names.ok ? names.value.map(({character_id, name}) => [character_id, name]) : []);
       return ready;
     }
     if (name === "unit_detail") {
