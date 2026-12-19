@@ -330,7 +330,7 @@ impl Controller {
             .iter()
             .map(|drop| reward_totals::RewardLine {
                 item_id: drop.item_id,
-                count: u64::from(drop.count),
+                count: drop.count,
             });
         let (gold_effect_levels, members) = reward_capacity::equipped_rewards(party, sources)?;
         reward_totals::finalize_lines(

@@ -1281,6 +1281,7 @@ fn enemy_gold_uses_primary_slots_and_the_evaluated_ledger() {
     let fixed_enemy = |id, slot| FixedEnemy {
         enemy: Enemy {
             id,
+            bosstype: 0,
             drop: Default::default(),
         },
         slot,

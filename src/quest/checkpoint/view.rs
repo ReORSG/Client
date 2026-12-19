@@ -178,7 +178,7 @@ impl RestoredWave {
                 json!({"type":panel.tray_type(),"actor":actor})
             }).collect::<Vec<_>>(),
             "skill_queue":self.queues.skills().iter()
-                .filter_map(|instance| self.reserved_skills.get(instance)).collect::<Vec<_>>(),
+                .filter_map(|instance| self.reserved_skills.get(&instance.instance_id)).collect::<Vec<_>>(),
         })
     }
 
@@ -233,7 +233,7 @@ impl RestoredWave {
             "allies":self.roster.allies.iter().map(|actor| combatant(actor, Side::Ally)).collect::<Vec<_>>(),
             "enemies":self.roster.enemies.iter().map(|actor| combatant(actor, Side::Enemy)).collect::<Vec<_>>(),
             "skill_actions":self.queues.skills().iter().filter_map(|id|
-                self.reserved_skills.get(id)).collect::<Vec<_>>(),
+                self.reserved_skills.get(&id.instance_id)).collect::<Vec<_>>(),
             "normal_actions":actions,"panels":self.queues.panels().map(|panel| panel.tray_type()),
         })
     }

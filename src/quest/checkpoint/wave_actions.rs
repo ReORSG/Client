@@ -213,8 +213,14 @@ impl RestoredWave {
             return Ok(None);
         };
         validate(actor, reservation.skill_id)?;
-        self.queues
-            .request_skill(instance_id, true, true, false, gauge)?;
+        let queued =
+            self.queues
+                .request_skill(instance_id, actor, can_act(actor), gauge, |id| {
+                    Ok(id == reservation.skill_id)
+                })?;
+        if queued.is_none() {
+            return Ok(None);
+        }
         self.reserved_skills.insert(instance_id, reservation);
         Ok(Some(reservation))
     }
@@ -223,14 +229,15 @@ impl RestoredWave {
         &mut self,
         mut eligible: impl FnMut(&Self, u32, u32) -> bool,
     ) -> Result<Option<SkillReservation>, Error> {
-        use crate::quest::runtime::{gauge, queue::SKILL_ONE_GAUGE};
+        use crate::quest::runtime::queue::SKILL_ONE_GAUGE;
         if self.active_normal.is_some() || !self.pending_turn_reactions.is_empty() {
             return Ok(None);
         }
         if self.active_skill.is_some() {
             return Err(Error::InvalidValue("active Quest Skill"));
         }
-        while let Some(instance_id) = self.queues.next_skill() {
+        while let Some(queued) = self.queues.next_skill() {
+            let instance_id = queued.instance_id;
             let reservation =
                 *self
                     .reserved_skills
@@ -251,35 +258,22 @@ impl RestoredWave {
             } else {
                 Some(&actor.skill_state)
             };
-            let count = slot
-                .filter(|slot| slot.skill_id == reservation.skill_id)
-                .filter(|_| {
-                    source.skill_gauge >= SKILL_ONE_GAUGE
-                        && can_act(actor)
-                        && !status_abnormality::contains(actor, StatusAbnormalityID::Silence)
-                        && eligible(self, instance_id, reservation.skill_id)
-                })
-                .map(|slot| {
-                    slot.activation_count
-                        .checked_add(1)
-                        .ok_or(Error::ArithmeticOverflow)
-                })
-                .transpose()?;
-            let started = self.queues.start_skill(count.is_some())?;
+            let actable = can_act(actor);
+            let castable = slot.is_some_and(|slot| slot.skill_id == reservation.skill_id)
+                && source.skill_gauge >= SKILL_ONE_GAUGE
+                && actable
+                && !status_abnormality::contains(actor, StatusAbnormalityID::Silence)
+                && eligible(self, instance_id, reservation.skill_id);
+            let source = &mut self.roster.allies[index].battle;
+            let started = self.queues.start_skill(
+                instance_id,
+                &mut source.actor,
+                actable,
+                &mut source.skill_gauge,
+                |id| Ok(castable && id == reservation.skill_id),
+            )?;
             self.reserved_skills.remove(&instance_id);
-            if let (Some(_), Some(count)) = (started, count) {
-                let source = &mut self.roster.allies[index].battle;
-                if reservation.uf {
-                    let slot = source
-                        .actor
-                        .uf_skill_state
-                        .as_mut()
-                        .ok_or(Error::InvalidValue("Quest UF slot"))?;
-                    slot.activation_count = count;
-                } else {
-                    source.actor.skill_state.activation_count = count;
-                }
-                source.skill_gauge = gauge::consume(source.skill_gauge, reservation.uf);
+            if started.is_some() {
                 self.active_skill = Some(reservation);
                 return Ok(Some(reservation));
             }
