@@ -38,7 +38,7 @@ import {QuestStartSettings} from "./quest/admission/quest-start-settings.js";
 import {installOfflineQuestEntry} from "./quest/admission/offline-quest-entry.js";
 import {prepareQuestAdmissionScene} from "./quest/admission/quest-admission-scene.js";
 import {decodeScene} from "./scene/scene-schema.js";
-import {installOfflineHomeView} from "./quest/navigation/offline-home-view.js";
+import {installOfflineItemView} from "./quest/navigation/offline-item-view.js";
 import {installQuestBattleScene} from "./quest/battle/quest-battle-scene.js";
 import {installLocalControllers} from "./quest/local-controllers.js";
 import {createOfflineSceneVisit, installHomeRewardGate, installInitialOwnershipGate,
@@ -727,7 +727,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   runtime.returnForQuestRecovery = name => view.renderer.restoreFailed ? openQuestStartupRecovery()
     : runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
   const itemIcon = (element, id) => sceneAssets.prependItemIcon(element, runtime.gameAssets.offlineItemIconFilename(id));
-  const homeView = installOfflineHomeView(runtime, {current:isCurrentRuntime, itemIcon});
+  const itemView = installOfflineItemView(runtime, {current:isCurrentRuntime, itemIcon});
   installHomeRewardGate(view, runtime);
   installInitialOwnershipGate(view, runtime);
   const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
@@ -790,7 +790,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     dataRetry, dataStatus, current: isCurrentRuntime, verifyQuestResume,
     refreshQuestSelection: () => questSelection.refresh(runtime.gameAssets.questEntries,
       typeof prepareQuestBattle === "function", runtime.gameAssets.questCatalogRevision),
-    refreshRewardItems: () => { rewardView.refreshItems(); void homeView.refresh(); },
+    refreshRewardItems: () => { rewardView.refreshItems(); void itemView.refresh(); },
     refreshOfflineEconomy, questPartyMessages, showError,
   });
   const {rewardView, defeatView, isEnteringDefeatRetry} = mountQuestResultViews(runtime, {
@@ -807,7 +807,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     });
     questRecoveryUI.dispose();
     economyUI.dispose();
-    homeView.dispose();
+    itemView.dispose();
     rewardView.destroy();
     defeatView.destroy();
     partyView.close();
@@ -821,7 +821,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     commitEconomyScene(name);
     document.querySelector("#open-initial-ownership").hidden = !initialModePending || name !== "title";
     economyUI.setScene(name);
-    homeView.setScene(name);
+    itemView.setScene(name);
     storyList.hidden = name !== "memorial/top" || storyEpisodes === null;
     const episodes = storyList.querySelector("ol");
     episodes.replaceChildren();

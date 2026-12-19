@@ -2,7 +2,7 @@ import core from "./wasm-core.mjs";
 import {installOfflineSceneActions} from "../web/quest/navigation/offline-scene-actions.js";
 import {questAdmissionLoading, waitForQuestAdmissionStage} from "../web/quest/admission/quest-admission-loading.js";
 import {installOfflineEconomyUI} from "../web/economy/offline-economy-ui.js";
-import {installOfflineHomeView} from "../web/quest/navigation/offline-home-view.js";
+import {installOfflineItemView} from "../web/quest/navigation/offline-item-view.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFile} from "node:fs/promises";
@@ -367,48 +367,47 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal(enhancement.hidden,false);
 });
 
-test("Home progress ignores reads from an obsolete catalog or visit", async t => {
+test("Item balances stay off the home screen and ignore obsolete reads", async t => {
   const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
   t.after(() => saved ? Object.defineProperty(globalThis, "document", saved) : delete globalThis.document);
   const createElement = () => ({children:[], append(...nodes) { this.children.push(...nodes); }});
   const progress = {...createElement(), replaceChildren() { this.children = []; }};
-  const controls = new Map([["details", {}],
-    ["[role=status]", {}], ["[data-home-progress]", progress]]);
+  const controls = new Map([["[role=status]", {}], ["[data-item-balances]", progress]]);
   const panel = {hidden:true, querySelector:selector => controls.get(selector)};
   Object.defineProperty(globalThis, "document", {configurable:true, value:{
     querySelector:() => panel, addEventListener(){}, removeEventListener(){}, createElement,
   }});
   const pending = [];
-  const gameAssets = {questCatalogRevision:"first", homeProgress() {
+  const gameAssets = {questCatalogRevision:"first", itemInventory() {
     return new Promise(resolve => pending.push(resolve));
   }};
   const runtime = {gameAssets};
-  const view = installOfflineHomeView(runtime, {
+  const view = installOfflineItemView(runtime, {
     current:() => true,
   });
   try {
     view.setScene("title");
     assert.equal(panel.hidden,true);
     view.setScene("user/home");
+    assert.equal(panel.hidden,true);
+    assert.equal(pending.length,0);
+    const load = view.setScene("item_list");
     assert.equal(panel.hidden,false);
-    const details = controls.get("details");
-    details.open = true;
-    const load = details.ontoggle();
     gameAssets.questCatalogRevision = "second";
-    const data = amount => ({ok:true,value:{balances:[{name:"Gold",amount}],episode:[],history:[]}});
+    const data = amount => ({ok:true,value:[{name:"Gold",amount}]});
     pending.shift()(data(1));
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(progress.children,[]);
     pending.shift()(data(2));
     await load;
-    assert.equal(progress.children[0].children[1].children[0].textContent,"Gold：2");
+    assert.equal(progress.children[0].textContent,"Gold：2");
     const obsolete = view.refresh();
     const newest = view.refresh();
     pending.pop()(data(4));
     await newest;
     pending.pop()(data(3));
     await obsolete;
-    assert.equal(progress.children[0].children[1].children[0].textContent,"Gold：4");
+    assert.equal(progress.children[0].textContent,"Gold：4");
     const replaced = view.refresh();
     runtime.gameAssets = {...gameAssets};
     pending.shift()(data(5));
@@ -416,7 +415,7 @@ test("Home progress ignores reads from an obsolete catalog or visit", async t =>
     assert.deepEqual(progress.children,[]);
     pending.shift()(data(6));
     await replaced;
-    assert.equal(progress.children[0].children[1].children[0].textContent,"Gold：6");
+    assert.equal(progress.children[0].textContent,"Gold：6");
   } finally { view.dispose(); }
 });
 

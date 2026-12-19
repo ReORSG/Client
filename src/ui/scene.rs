@@ -366,6 +366,7 @@ fn title_gameplay_button(button: &Value) -> bool {
                     | "user/unit/hub_top"
                     | "user/unit/list"
                     | "unit_detail"
+                    | "item_list"
                     | "unit_enhance"
                     | "quest/quest_edit_formation"
                     | "quest/assist_select"

@@ -294,6 +294,7 @@ export class GameAssets {
     return result;
   }
   itemBalances(state) { return JSON.parse(this.#core.item_balances(JSON.stringify(state))); }
+  itemInventory() { return readOfflineHomeProgress(state => this.itemBalances(state)); }
   async homeProgress() {
     const collections = await readCharacterNameCollections(this.#characterAssets);
     return readOfflineHomeProgress(state => JSON.parse(this.#core.home_progress(JSON.stringify(state), collections)));
