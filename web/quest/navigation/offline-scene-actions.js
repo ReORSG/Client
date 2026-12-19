@@ -61,7 +61,7 @@ export function createOfflineSceneVisit() {
 
 export function installOfflineSceneActions(runtime, {
   current, enterQuestScene, questSceneTransition, checkReady, partyView,
-  questSelection, closeResult, retryQuest,
+  closeResult, retryQuest,
 }) {
   runtime.registerOfflineSceneActions = (registry, otherHandlers = new Map()) => {
     const actions = new Map(otherHandlers);
@@ -80,10 +80,9 @@ export function installOfflineSceneActions(runtime, {
     const handlers = [
       ["start_game", "title", navigate("user/home")],
       ["save_quest_party", "quest/quest_edit_formation", () => partyView.saveParty(), true],
-      ["start_quest", "quest/quest_select", ({continueTransition}) =>
-        questSelection.startSelected((questId, revision) => runtime.startOfflineQuest(questId, revision,
-          continueTransition && ((scene, authorization, stage) =>
-            continueTransition(scene, authorization ?? questSceneTransition, stage))))],
+      ["start_quest", "select_party", ({continueTransition}) =>
+        runtime.startSelectedOfflineSortie(continueTransition && ((scene, authorization, stage) =>
+          continueTransition(scene, authorization ?? questSceneTransition, stage)))],
       ["close_quest_result", ["quest/quest_result", "quest/quest_battle"], ({continueTransition}) => closeResult(continueTransition)],
       ["retry_quest", "quest/quest_battle", ({continueTransition}) => retryQuest(continueTransition)],
     ];

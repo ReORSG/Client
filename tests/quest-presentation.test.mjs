@@ -1813,6 +1813,29 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
     return {ok:true,value:{}};
   })).ok,true);
   assert.deepEqual(events.splice(fallbackEventStart),["leased","collection checked","selection opened","released"]);
+  const candidate = {character_id:1001, player_name:"Fixture helper", skill_allowed:false};
+  const assist = await runtime.prepareOfflineAssistSortie("exact route", async context => {
+    assert.deepEqual(context,{questId:9,selectedPartyId:4,parties:sortieParties});
+    assert.deepEqual(events.slice(fallbackEventStart),["leased","collection checked"]);
+    runtime.active = {scene:"quest/assist_select"};
+    return {ok:true,value:{candidates:[candidate]}};
+  });
+  assert.equal(assist.ok,true);
+  assert.equal((await assist.value.startSelected()).ok,false);
+  assert.equal((await assist.value.chooseHelper(1, () => assert.fail("Invalid helper must not open party selection"))).ok,false);
+  assert.equal((await assist.value.chooseHelper(0, async () => ({ok:false,error:"Party Scene unavailable"}))).ok,false);
+  assert.equal(assist.value.helper,null);
+  assert.equal((await assist.value.chooseHelper(0, async () => {
+    runtime.active = {scene:"select_party"};
+    return {ok:true,value:{}};
+  })).ok,true);
+  assert.deepEqual(assist.value.helper,candidate);
+  assert.equal((await assist.value.startSelected()).code,"QUEST_HELPER_BLOCKED_SPEC");
+  assert.equal((await assist.value.cancel(async () => {
+    runtime.active = select;
+    return {ok:true,value:{}};
+  })).ok,true);
+  assert.deepEqual(events.splice(fallbackEventStart),["leased","collection checked","released"]);
   const selected = await runtime.prepareOfflineQuestSortie("exact route",open);
   assert.equal(selected.ok,true);
   assert.equal((await selected.value.start(9)).ok,false);
