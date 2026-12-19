@@ -117,7 +117,7 @@ impl SavedPlacementCollection {
         economy: &Value,
     ) -> Result<bool, &'static str> {
         let owned = owned_party_characters(economy)?;
-        let settings = read_owned_unit_settings(economy)?;
+        let settings = read_owned_unit_settings_for(economy, &owned)?;
         Ok(self.parties.iter().any(|party| {
             let mut base_ids = BTreeSet::new();
             party.party_id == party_id
@@ -203,13 +203,9 @@ impl SavedPlacementCollection {
             .iter()
             .find(|party| party.party_id == party_id)
             .ok_or("Unknown saved Quest party")?;
-        self.project_party(
-            party,
-            &owned_party_characters(economy)?,
-            &read_owned_unit_settings(economy)?,
-            sources,
-            ranks,
-        )
+        let owned = owned_party_characters(economy)?;
+        let settings = read_owned_unit_settings_for(economy, &owned)?;
+        self.project_party(party, &owned, &settings, sources, ranks)
     }
 
     pub fn available_ids(
@@ -219,7 +215,7 @@ impl SavedPlacementCollection {
         ranks: &BTreeMap<u32, u8>,
     ) -> Result<Vec<u32>, String> {
         let owned = owned_party_characters(economy)?;
-        let settings = read_owned_unit_settings(economy)?;
+        let settings = read_owned_unit_settings_for(economy, &owned)?;
         Ok(self
             .parties
             .iter()
@@ -289,7 +285,9 @@ impl SavedPlacementCollection {
         party_id: Option<u32>,
         economy: &Value,
     ) -> Result<BTreeSet<u32>, String> {
-        let settings = read_owned_unit_settings(economy)?;
+        owned_unit_settings_revision(economy)?;
+        let owned = owned_party_characters(economy)?;
+        let settings = read_owned_unit_settings_for(economy, &owned)?;
         let mut instances = BTreeSet::new();
         for member in self
             .parties
@@ -306,19 +304,9 @@ impl SavedPlacementCollection {
                 instances.extend(followers.iter().copied().filter(|id| *id != 0));
             }
         }
-        let inventory = super::storage::owned_inventory(economy)?
-            .as_array()
-            .ok_or("Invalid Quest inventory")?;
-        Ok(inventory
+        Ok(instances
             .iter()
-            .filter_map(|slot| {
-                let id = slot["owned_instance_id"].as_u64()?;
-                if !instances.contains(&id) {
-                    return None;
-                }
-                let character = u32::try_from(slot["character_id"].as_u64()?).ok()?;
-                Some(base_character_id(character))
-            })
+            .filter_map(|id| owned.get(id).copied().map(base_character_id))
             .collect())
     }
 
@@ -438,15 +426,17 @@ const INVALID_UNIT_SETTINGS: &str = "所持個体の設定データが不正で�
 fn read_owned_unit_settings(
     economy: &Value,
 ) -> Result<BTreeMap<u64, OwnedUnitSettings>, &'static str> {
-    use crate::serialization::value::{MAX_SAFE_INTEGER, positive_safe_u64};
     owned_unit_settings_revision(economy)?;
-    let inventory = super::storage::owned_inventory(economy)?
-        .as_array()
-        .ok_or(INVALID_UNIT_SETTINGS)?;
-    let owned: BTreeSet<_> = inventory
-        .iter()
-        .filter_map(|slot| positive_safe_u64(&slot["owned_instance_id"]))
-        .collect();
+    let owned = owned_party_characters(economy)?;
+    read_owned_unit_settings_for(economy, &owned)
+}
+
+fn read_owned_unit_settings_for(
+    economy: &Value,
+    owned: &BTreeMap<u64, u32>,
+) -> Result<BTreeMap<u64, OwnedUnitSettings>, &'static str> {
+    use crate::serialization::value::MAX_SAFE_INTEGER;
+    owned_unit_settings_revision(economy)?;
     let raw = economy["owned_unit_settings"]
         .as_object()
         .ok_or(INVALID_UNIT_SETTINGS)?;
@@ -454,7 +444,7 @@ fn read_owned_unit_settings(
         return Err(INVALID_UNIT_SETTINGS);
     }
     let mut settings = BTreeMap::new();
-    for instance in &owned {
+    for instance in owned.keys() {
         let value = raw
             .get(&instance.to_string())
             .ok_or(INVALID_UNIT_SETTINGS)?;
