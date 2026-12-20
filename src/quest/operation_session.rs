@@ -2,7 +2,8 @@ use crate::serialization::value::{MAX_SAFE_INTEGER, Outcome, safe_u64};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub const LOCAL_SESSION_IDLE_TIMEOUT_MS: u64 = 300_000;
+pub const LOCAL_SESSION_IDLE_TIMEOUT_MS: u64 = 60 * 60 * 1000;
+const PREVIOUS_IDLE_TIMEOUT_MS: u64 = 5 * 60 * 1000;
 const SESSION_ID_HEX_LENGTH: usize = 32;
 const SESSION_FIELD_COUNT: usize = 6;
 const INVALID: &str = "端末内操作セッションの保存情報が不正です。";
@@ -73,10 +74,14 @@ impl Session {
                 session.owner_id.is_some()
                     && session.handoff_target_id.is_none()
                     && session.session_generation > 0
-                    && session
-                        .last_observed_ms
-                        .checked_add(LOCAL_SESSION_IDLE_TIMEOUT_MS)
-                        == Some(session.expires_at_ms)
+                    // Existing active records retain their issued deadline until
+                    // the next accepted operation renews it.
+                    && [LOCAL_SESSION_IDLE_TIMEOUT_MS, PREVIOUS_IDLE_TIMEOUT_MS]
+                        .iter()
+                        .any(|timeout| {
+                            session.last_observed_ms.checked_add(*timeout)
+                                == Some(session.expires_at_ms)
+                        })
             }
             Phase::Draining => {
                 session.owner_id.is_some()
