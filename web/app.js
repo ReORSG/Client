@@ -264,6 +264,8 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   signal.throwIfAborted();
   if (!preparedBuild.ok) return preparedBuild;
   const {wasm, pageId, versioned, interrupted, validateDistributionSources} = preparedBuild.value;
+  setActiveClientBuild(versioned, null, interrupted);
+  if (interrupted) recordActiveClientVersion(versioned.id, "", interrupted);
   const acquiredOperation = await operationSession.acquire(signal, async () => {
     const local = await prepareStartupLocalAssets();
     if (!local.ok) return local;
@@ -313,7 +315,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   signal.throwIfAborted();
   if (!distribution.ok) return distribution;
   const {clientVersion} = distribution.value;
-  recordActiveClientVersion(versioned.id, clientVersion, interrupted);
+  recordActiveClientVersion(versioned.id, clientVersion);
   document.querySelector("#active-client-version").textContent = `Client バージョン ${clientVersion}`;
   const activeBuild = {
     id: pageId,

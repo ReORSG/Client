@@ -5,9 +5,6 @@ function checked(response) {
 }
 
 function validateSavedCatalog(catalog, manifest, files) {
-  // The candidate can provide either generation of the catalog interface.
-  if (typeof catalog.validate_file_entries !== "function")
-    return catalog.validate(manifest, JSON.stringify(files));
   const paths = Object.keys(files).filter(path => files[path] !== undefined);
   return catalog.validate_file_entries(manifest, paths, paths.map(path => files[path]));
 }

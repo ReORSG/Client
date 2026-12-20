@@ -258,7 +258,8 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
           showActions();
         }
         show([result.error, result.path].filter(Boolean).join("\n"));
-        if (result.kind !== "deferred" || result.logContext?.stage === "verify_build_dictionary_compatibility")
+        if (result.kind !== "deferred" || result.diagnostic === "save_compatibility_unverified" ||
+            result.logContext?.stage === "verify_build_dictionary_compatibility")
           logFailure(result, "apply_candidate", selection.active, selection.candidate);
         return;
       }
@@ -325,7 +326,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") void check();
   });
-  return (build, request) => {
+  return (build, request, interrupted) => {
     if (!activeBuild || activeBuild.manifestHash !== build.manifestHash || activeBuild.active_revision !== build.active_revision) {
       startupRequest?.cancel();
       startupRequest = undefined;
@@ -333,6 +334,9 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       activeBuild = build;
       prepared = null;
       showActions();
+    }
+    if (interrupted) {
+      show(`候補Build ${interrupted.newId} の更新を確定できませんでした。現在のBuild ${build.id}。\n原因：${interrupted.diagnostic ?? "candidate_startup_interrupted"}`);
     }
     if (request) {
       if (startupRequest !== request) startupRequest?.cancel();

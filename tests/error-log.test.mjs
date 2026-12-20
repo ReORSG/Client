@@ -775,7 +775,7 @@ test("the save probe uses an opaque sandbox and refuses to run on the applicatio
     character_display_selections:text => text === "valid character settings" ? ok : incompatible,
     enemy_display_selections:text => text === "valid enemy settings" ? ok : incompatible,
     GameAssetsCore:class {
-      validate() { return ok; }
+      validate_file_entries() { return ok; }
       revision_feature_status() { return ok; }
       home_progress(state) { return JSON.parse(state).validHistory ? ok : incompatible; }
       free() {}
@@ -786,9 +786,9 @@ test("the save probe uses an opaque sandbox and refuses to run on the applicatio
     enemyDisplay:"valid enemy settings"};
   const sandbox = createContext({self:probe, mockCandidate:candidate, URL, Blob, saved});
   runInContext(script.replace("await import(moduleUrl)", "mockCandidate"), sandbox);
-  assert.equal((await runInContext("probeSavedData({saved})", sandbox)).ok, true);
-  assert.equal((await runInContext("probeSavedData({saved:{...saved,state:{validHistory:false}}})", sandbox)).ok, false);
-  assert.equal((await runInContext('probeSavedData({saved:{...saved,enemyDisplay:"invalid"}})', sandbox)).ok, false);
+  assert.equal((await runInContext("probeSavedData({saved,files:{}})", sandbox)).ok, true);
+  assert.equal((await runInContext("probeSavedData({saved:{...saved,state:{validHistory:false}},files:{}})", sandbox)).ok, false);
+  assert.equal((await runInContext('probeSavedData({saved:{...saved,enemyDisplay:"invalid"},files:{}})', sandbox)).ok, false);
 });
 
 test("a title trial serves an opaque canvas and keeps the supervisor on the previous Build", async () => {

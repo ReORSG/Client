@@ -29,13 +29,13 @@ async function probeSaveReader(scope, active, candidate, staged) {
   const previous = await staticInventory(cache, active.manifestHash, scope);
   const stagedCache = await caches.open(staged.cacheName);
   const inventory = await staticInventory(stagedCache, candidate.manifestHash, scope);
-  const storageEntry = files => files.get("data/storage/offline-store.js") ?? files.get("data/offline-store.js");
+  const storageEntry = files => files.get("data/storage/offline-store.js");
   const currentStore = await cacheFile(cache, storageEntry(previous.files), scope);
   const candidateStore = await cacheFile(stagedCache, storageEntry(inventory.files), scope);
   const decoder = new TextDecoder("utf-8", {fatal:true});
   const existing = decoder.decode(currentStore);
   const declared = /^const OFFLINE_DATABASE_VERSION = ([1-9][0-9]*);\r?$/m;
-  const currentVersion = declared.exec(existing)?.[1] ?? /indexedDB\.open\("reorsg-offline",([1-9][0-9]*)\)/.exec(existing)?.[1];
+  const currentVersion = declared.exec(existing)?.[1];
   if (!currentVersion || declared.exec(decoder.decode(candidateStore))?.[1] !== currentVersion)
     return defer("候補Buildで既存の保存データを安全に読み込めることを確認できませんでした。", "save_compatibility_unverified");
   const saved = await offlineTransaction((state, control) => ({answer:{state, control}}), false, {existingOnly:true});
@@ -48,9 +48,8 @@ async function probeSaveReader(scope, active, candidate, staged) {
   }));
   const wasm = await cacheFile(stagedCache, inventory.files.get("pkg/reorsg_client_bg.wasm"), scope);
   const moduleBytes = await cacheFile(stagedCache, inventory.files.get("pkg/reorsg_client.js"), scope);
-  const runnerEntry = previous.files.get("data/client-build/client-build-save-probe.js")
-    ?? previous.files.get("data/client-build-save-probe.js");
-  const runner = await cacheFile(cache, runnerEntry, scope);
+  const runnerEntry = inventory.files.get("data/client-build/client-build-save-probe.js");
+  const runner = await cacheFile(stagedCache, runnerEntry, scope);
   const url = new URL(`__build_probe/${candidate.manifestHash}/frame.html`, scope).href;
   const result = await runIsolatedSaveProbe(url, {
     runner:decoder.decode(runner), moduleBytes, wasm, saved, manifest:staged.managed.manifest, files:staged.managed.files,
