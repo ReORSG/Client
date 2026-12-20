@@ -18,6 +18,8 @@ export class AnimationDependencies {
   #atlases = new Map();
   particleEmitters = new Set();
   structureParticles = [];
+  embeddedImages = new Set();
+  embeddedPlists = new Set();
   #paths = new Set();
   #dependencyResolver;
   #spriteIndex;
@@ -45,6 +47,16 @@ export class AnimationDependencies {
     this.#dependencyResolver ??= new (rustCore().AnimationDependencyCore)(this.file, [...this.#paths]);
     return JSON.parse(this.#dependencyResolver.resolve_batch(references));
   }
+  resolveEmbeddedImage(reference) {
+    if (!this.embeddedImages.size) return null;
+    const result = assetPolicy("resolve", reference, this.file, [...this.embeddedImages]);
+    if (!result.ok) throw new Error(result.error);
+    return result.value;
+  }
+  rememberEmbeddedTexture(plist, reference) {
+    this.embeddedPlists.add(plist);
+    if (reference) this.embeddedImages.add(reference);
+  }
   async atlas(path) {
     this.signal?.throwIfAborted();
     if(this.#atlases.has(path))return;
@@ -54,6 +66,8 @@ export class AnimationDependencies {
     catch (error) { throw Object.assign(error, {assetPath:error.assetPath ?? path}); }
     if (this.registerAtlas(path, atlas)) {
       this.structureAtlases.push(new Uint8Array(atlas.structureBytes));
+      if (atlas.embeddedTexture || Object.hasOwn(atlas.texture ?? {}, "embedded"))
+        this.rememberEmbeddedTexture(path, atlas.embedded_reference);
     } else {
       atlas.dispose?.();
     }

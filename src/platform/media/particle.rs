@@ -10,6 +10,7 @@ use wasm_bindgen::prelude::*;
 pub struct ParticleAsset {
     texture: BitmapSource,
     emitter: Option<ParticleEmitter>,
+    embedded_reference: Option<String>,
 }
 
 enum BitmapSource {
@@ -18,7 +19,11 @@ enum BitmapSource {
 }
 
 impl ParticleAsset {
-    pub(super) fn new(plist: &Value, texture: ParticleTexture<'_>) -> Result<Self, JsValue> {
+    pub(super) fn new(
+        plist: &Value,
+        texture: ParticleTexture<'_>,
+        embedded_reference: Option<String>,
+    ) -> Result<Self, JsValue> {
         let emitter = ParticleEmitter::read(plist)?;
         let texture = match texture {
             ParticleTexture::Embedded(bytes) => {
@@ -26,12 +31,19 @@ impl ParticleAsset {
             }
             ParticleTexture::External(path) => BitmapSource::External(path),
         };
-        Ok(Self { texture, emitter })
+        Ok(Self {
+            texture,
+            emitter,
+            embedded_reference,
+        })
     }
 }
 
 #[wasm_bindgen]
 impl ParticleAsset {
+    pub fn embedded_reference(&self) -> Option<String> {
+        self.embedded_reference.clone()
+    }
     pub fn external_path(&self) -> Option<String> {
         match &self.texture {
             BitmapSource::External(path) => Some(path.clone()),

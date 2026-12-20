@@ -27,8 +27,8 @@ export function verifyParticleTexture(bytes, file) {
 
 export function inspectParticleSource(bytes, file) {
   const input = plistInput(bytes);
-  return input.binary ? rustCore().inspect_binary_particle_source(input.binary, file)
-    : rustCore().inspect_xml_particle_source(input.xml, file);
+  return JSON.parse(input.binary ? rustCore().inspect_binary_particle_source(input.binary, file)
+    : rustCore().inspect_xml_particle_source(input.xml, file));
 }
 
 export function prepareParticleAsset(bytes, file, embedded) {
@@ -36,7 +36,8 @@ export function prepareParticleAsset(bytes, file, embedded) {
   const asset = input.binary ? rustCore().prepare_binary_particle_asset(input.binary, file, embedded)
     : rustCore().prepare_xml_particle_asset(input.xml, file, embedded);
   try {
-    return {external:asset.external_path(), bytes:asset.embedded_bytes(), emitter:asset.take_emitter()};
+    return {external:asset.external_path(), bytes:asset.embedded_bytes(), emitter:asset.take_emitter(),
+      embeddedReference:asset.embedded_reference()};
   } finally { asset.free(); }
 }
 

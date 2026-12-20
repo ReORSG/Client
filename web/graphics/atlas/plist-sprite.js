@@ -60,7 +60,7 @@ export async function loadPlistAtlas(source,assets,signal,pool) {
 }
 
 async function prepareAtlas(source, assets, signal, loaded, pool) {
-  const {frames, structureBytes, texture, extent} = await readAtlas(source, assets, loaded, signal);
+  const {frames, structureBytes, texture, extent, embedded_reference} = await readAtlas(source, assets, loaded, signal);
   signal?.throwIfAborted();
   let image, lease;
   const atlasKey = JSON.stringify(["plist", loaded.path ?? source.plist, loaded.hash, assets.dictionaryGenerationId]);
@@ -78,7 +78,7 @@ async function prepareAtlas(source, assets, signal, loaded, pool) {
   try{
     signal?.throwIfAborted();
     plan("check_extent",extent,image.width,image.height);
-    return {frames, structureBytes, async sprite(name) {
+    return {frames, structureBytes, embeddedTexture:Object.hasOwn(texture, "embedded"), embedded_reference, async sprite(name) {
       const geometry = frames.get(name);
       if (!geometry) throw new Error("Unknown atlas sprite");
       return restoreSprite(image, geometry);

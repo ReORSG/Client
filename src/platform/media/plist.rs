@@ -3,7 +3,8 @@ use scene_logic::{
     asset::{AssetPath, PathUse},
     atlas::{
         AtlasTexture, ExternalTextures, ParticleSourceError, ParticleTexture, ParticleTextureError,
-        TextureError, atlas_page_names, particle_texture_source, plist_texture,
+        TextureError, atlas_page_names, particle_external_texture_path, particle_texture_source,
+        plist_texture,
     },
     plist::{Value as Plist, binary, xml_tree},
 };
@@ -40,26 +41,26 @@ fn xml_plist(input: &str) -> crate::serialization::value::Outcome {
 }
 
 #[wasm_bindgen]
-pub fn verify_binary_particle_texture(bytes: &[u8], file: &str) -> Result<(), JsValue> {
+pub fn verify_binary_particle_texture(bytes: &[u8], file: &str) -> Result<Option<String>, JsValue> {
     binary(bytes)
         .and_then(|plist| verify_particle_texture(&plist, file))
         .map_err(JsValue::from_str)
 }
 
 #[wasm_bindgen]
-pub fn verify_xml_particle_texture(input: &str, file: &str) -> Result<(), JsValue> {
+pub fn verify_xml_particle_texture(input: &str, file: &str) -> Result<Option<String>, JsValue> {
     parse_particle_xml(input)
         .and_then(|plist| verify_particle_texture(&plist, file))
         .map_err(JsValue::from_str)
 }
 
 #[wasm_bindgen]
-pub fn inspect_binary_particle_source(bytes: &[u8], file: &str) -> Result<Option<String>, JsValue> {
+pub fn inspect_binary_particle_source(bytes: &[u8], file: &str) -> Result<String, JsValue> {
     inspect_particle_source(binary(bytes), file).map_err(JsValue::from_str)
 }
 
 #[wasm_bindgen]
-pub fn inspect_xml_particle_source(input: &str, file: &str) -> Result<Option<String>, JsValue> {
+pub fn inspect_xml_particle_source(input: &str, file: &str) -> Result<String, JsValue> {
     inspect_particle_source(parse_particle_xml(input), file).map_err(JsValue::from_str)
 }
 
@@ -98,24 +99,69 @@ fn prepare_particle_asset(
         particle_source(&plist, file)
     }
     .map_err(JsValue::from_str)?;
-    ParticleAsset::new(&plist, source)
+    let embedded_reference = match &source {
+        ParticleTexture::Embedded(_) => embedded_particle_reference(&plist, file),
+        ParticleTexture::External(_) => None,
+    };
+    ParticleAsset::new(&plist, source, embedded_reference)
 }
 
-fn verify_particle_texture(plist: &Plist, file: &str) -> Result<(), &'static str> {
-    super::embedded_texture::verify(&particle_payload(plist, file)?)
+fn embedded_particle_reference(plist: &Plist, file: &str) -> Option<String> {
+    let Plist::Object(fields) = plist else {
+        return None;
+    };
+    let Plist::String(name) = fields.get("textureFileName")?.as_ref() else {
+        return None;
+    };
+    embedded_image_reference(AssetPath::new(file, PathUse::Runtime).ok()?, name)
+}
+
+fn embedded_image_reference(path: AssetPath<'_>, name: &str) -> Option<String> {
+    if name.is_empty() {
+        return None;
+    }
+    let reference = particle_external_texture_path(path, name, PathUse::Runtime).ok()?;
+    AssetPath::new(&reference, PathUse::Runtime)
+        .ok()
+        .filter(|path| path.is_one_of(&["png", "jpg"]))?;
+    Some(reference)
+}
+
+fn embedded_atlas_reference(plist: &Plist, file: AssetPath<'_>) -> Option<String> {
+    let Plist::Object(fields) = plist else {
+        return None;
+    };
+    let Plist::Object(metadata) = fields.get("metadata")?.as_ref() else {
+        return None;
+    };
+    ["realTextureFileName", "textureFileName"]
+        .iter()
+        .find_map(|key| {
+            let Plist::String(name) = metadata.get(*key)?.as_ref() else {
+                return None;
+            };
+            embedded_image_reference(file, name)
+        })
+}
+
+fn verify_particle_texture(plist: &Plist, file: &str) -> Result<Option<String>, &'static str> {
+    super::embedded_texture::verify(&particle_payload(plist, file)?)?;
+    Ok(embedded_particle_reference(plist, file))
 }
 
 fn inspect_particle_source(
     plist: Result<Rc<Plist>, &'static str>,
     file: &str,
-) -> Result<Option<String>, &'static str> {
+) -> Result<String, &'static str> {
     let plist = plist?;
     match particle_source(&plist, file)? {
         ParticleTexture::Embedded(bytes) => {
             super::embedded_texture::verify(&bytes)?;
-            Ok(None)
+            Ok(json!({"external":null,"embedded_reference":embedded_particle_reference(&plist, file)}).to_string())
         }
-        ParticleTexture::External(path) => Ok(Some(path)),
+        ParticleTexture::External(path) => {
+            Ok(json!({"external":path,"embedded_reference":null}).to_string())
+        }
     }
 }
 
@@ -183,11 +229,13 @@ fn read_atlas(
     };
     let frames = fields.get("frames").ok_or("Plist is not a sprite atlas")?;
     let (extent, frame_plan) = crate::presentation::atlas::frame_plan(frames)?;
+    let mut embedded_reference = None;
     let (texture, bytes) = match texture {
         AtlasTexture::Embedded(bytes) => {
             if source["verifyEmbedded"] == true {
                 super::embedded_texture::verify(&bytes)?;
             }
+            embedded_reference = embedded_atlas_reference(&plist, file);
             (
                 json!({"embedded":null}),
                 Some(js_sys::Uint8Array::from(bytes.as_ref())),
@@ -196,7 +244,7 @@ fn read_atlas(
         AtlasTexture::External(candidates) => (external_texture(candidates, file, frames)?, None),
     };
     Ok((
-        json!({"frames":frame_plan,"texture":texture,"extent":extent}),
+        json!({"frames":frame_plan,"texture":texture,"extent":extent,"embedded_reference":embedded_reference}),
         bytes,
     ))
 }

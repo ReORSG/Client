@@ -148,7 +148,7 @@ test("Rust animation assets select unique frames and apply pivot and UV correcti
   }), {assetPath:"./assets/models/root.png"});
   const particle = "./assets/models/particle.plist";
   const annotated = {...animation, embedded_textures:[{type:"plist_embedded", plist:particle, field:"textureImageData"}]};
-  const embedded = Buffer.from("YnBsaXN0MDDUAQIDBAUGBgdbZW1pdHRlclR5cGVcbWF4UGFydGljbGVzXxAQcGFydGljbGVMaWZlc3Bhbl8QEHRleHR1cmVJbWFnZURhdGEQABABTxAUc3ludGhldGljIHBpeGVsIGRhdGEIER0qPVBSVAAAAAAAAAEBAAAAAAAAAAgAAAAAAAAAAAAAAAAAAABr", "base64");
+  const embedded = Buffer.from("YnBsaXN0MDDVAQIDBAUGBwgJCltlbWl0dGVyVHlwZVxtYXhQYXJ0aWNsZXNfEBBwYXJ0aWNsZUxpZmVzcGFuXxAPdGV4dHVyZUZpbGVOYW1lXxAQdGV4dHVyZUltYWdlRGF0YRAAEAEQAVlzcGFyay5wbmdPEBRzeW50aGV0aWMgcGl4ZWwgZGF0YQgTHyw/UWRmaGp0AAAAAAAAAQEAAAAAAAAACwAAAAAAAAAAAAAAAAAAAIs=", "base64");
   const missing = Buffer.from("YnBsaXN0MDDTAQIDBAUFW2VtaXR0ZXJUeXBlXG1heFBhcnRpY2xlc18QEHBhcnRpY2xlTGlmZXNwYW4QABABCA8bKDs9AAAAAAAAAQEAAAAAAAAABgAAAAAAAAAAAAAAAAAAAD8=", "base64");
   const withParticle = plist => ({...modelAssets,
     bytes: async file => file === particle ? {bytes:plist} : modelAssets.bytes(file),
@@ -156,12 +156,27 @@ test("Rust animation assets select unique frames and apply pivot and UV correcti
   await confirmAnimationFiles(annotated, withParticle(embedded));
   const withConfigReference = withParticle(embedded);
   const paths = withConfigReference.paths;
-  const referenced = new TextEncoder().encode(JSON.stringify({...source, config_file_path:["particle.plist"]}));
+  const referenced = new TextEncoder().encode(JSON.stringify({...source, config_file_path:["particle.plist"],
+    config_png_path:["particle.png", "spark.png"]}));
   withConfigReference.paths = async extension => extension === "plist" ? ["models/particle.plist"] : paths(extension);
   withConfigReference.bytes = async file => file === particle
     ? {bytes:embedded, path:"models/particle.plist"}
     : {bytes:referenced};
   await confirmAnimationFiles(annotated, withConfigReference);
+  const particleDisplay = structuredClone(source);
+  particleDisplay.armature_data[0].bone_data[0].display_data.push({displayType:2,
+    name:"particle.plist", plist:"particle.plist"});
+  particleDisplay.config_file_path = ["particle.plist"];
+  particleDisplay.config_png_path = ["particle.png"];
+  await confirmAnimationFiles(animation, {...withConfigReference,
+    bytes:async file => file === particle ? withConfigReference.bytes(file) : {
+      bytes:new TextEncoder().encode(JSON.stringify(particleDisplay)),
+    },
+  });
+  await assert.rejects(confirmAnimationFiles(annotated, {...withConfigReference,
+    bytes:async file => file === particle ? withConfigReference.bytes(file) : {bytes:new TextEncoder().encode(
+      JSON.stringify({...source, config_file_path:["particle.plist"], config_png_path:["unrelated.png"]}))},
+  }), /Unresolved animation texture dependency: unrelated.png/);
   for (const load of [confirmAnimationFiles, decodeAnimation]) {
     await assert.rejects(load(annotated, withParticle(missing)), {assetPath:particle, message:/Missing textureImageData/});
   }
@@ -472,7 +487,7 @@ test("embedded plist textures cross WASM as raw bytes", () => {
     [element("key",key), value])});
   const tree = dict({
     frames:dict({hero:dict({frame:element("string","{2,3,4,8}")})}),
-    metadata:dict({textureImageData:element("data","AAEC/w==")}),
+    metadata:dict({textureImageData:element("data","AAEC/w=="), realTextureFileName:element("string","hero_page.png")}),
   });
   const source = {type:"plist_sprite",plist:"./assets/ui/hero.plist",sprite:"hero"};
   const [metadata, bytes] = core.read_xml_plist_atlas(JSON.stringify(tree), JSON.stringify(source));
@@ -480,6 +495,7 @@ test("embedded plist textures cross WASM as raw bytes", () => {
   const plan = JSON.parse(metadata).value;
   assert.deepEqual(plan.extent,[6,11]);
   assert.deepEqual(plan.texture,{embedded:null});
+  assert.equal(plan.embedded_reference,"./assets/ui/hero_page.png");
   const [mismatch] = core.read_xml_plist_atlas(JSON.stringify(tree), JSON.stringify({...source,texture:"external"}));
   assert.equal(JSON.parse(mismatch).error,"Invalid plist source");
   const gzip = gzipSync(bytes);

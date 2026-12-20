@@ -18,13 +18,16 @@ async function loadParticleFile(file, deps, loaded, embedded = false) {
     if (!loaded.has(canonical)) {
       const particle = {structureBytes:new Uint8Array(bytes)};
       if (deps.inspect) {
-        if (embedded) verifyParticleTexture(bytes, canonical);
-        else {
-          const external = inspectParticleSource(bytes, canonical);
+        if (embedded) {
+          const reference = verifyParticleTexture(bytes, canonical);
+          deps.rememberEmbeddedTexture(canonical, reference);
+        } else {
+          const {external, embedded_reference:reference} = inspectParticleSource(bytes, canonical);
           if (external) await deps.confirmFile(external);
+          else deps.rememberEmbeddedTexture(canonical, reference);
         }
       } else {
-        const {external, bytes:embeddedBytes, emitter} = prepareParticleAsset(bytes, canonical, embedded);
+        const {external, bytes:embeddedBytes, emitter, embeddedReference} = prepareParticleAsset(bytes, canonical, embedded);
         if (emitter) deps.particleEmitters.add(emitter);
         const key = external ?? "particle:" + canonical;
         const image = external ? await deps.loadFileImage(external)
@@ -32,6 +35,7 @@ async function loadParticleFile(file, deps, loaded, embedded = false) {
             ? deps.pool.acquire(JSON.stringify(["particle", canonical, hash, deps.assets.dictionaryGenerationId]),
               async () => ({image:await embeddedImage(embeddedBytes)}))
             : embeddedImage(embeddedBytes));
+        if (!external) deps.rememberEmbeddedTexture(canonical, embeddedReference);
         Object.assign(particle, {emitter, image});
       }
       loaded.set(canonical, particle);
@@ -89,6 +93,8 @@ async function loadDependencies(model,deps,particles) {
     }
   }
   const dependencies=planValue(model.dependencies);
+  const plistReferences = new Set([...dependencies.atlases, ...(model.particleReferences ?? [])]
+    .map(reference => reference.replaceAll("\\", "/").toLowerCase()));
   const references = [...dependencies.atlases, ...dependencies.images];
   const resolved = deps.resolveBatch(references);
   // Consume results in authored order so earlier file errors keep their precedence.
@@ -96,6 +102,22 @@ async function loadDependencies(model,deps,particles) {
     let path;
     try {
       path = planValue(outcome);
+      // config_png_path lists image candidates. A verified embedded texture
+      // satisfies its own authored reference, including an absent external file.
+      if (index >= dependencies.atlases.length) {
+        const embedded = deps.resolveEmbeddedImage(references[index]);
+        if (embedded && (!path || embedded.toLowerCase() === path.toLowerCase())) continue;
+        // A matching authored plist reference can also identify an embedded
+        // candidate when textureFileName is absent or uses a different name.
+        // Standalone images used by displays are still resolved separately.
+        if (!path && /\.(png|jpg)$/i.test(references[index])) {
+          const paired = references[index].replace(/\.(png|jpg)$/i, ".plist");
+          if (plistReferences.has(paired.replaceAll("\\", "/").toLowerCase())) {
+            const plist = deps.resolve(paired);
+            if (plist && deps.embeddedPlists.has(plist)) continue;
+          }
+        }
+      }
     } catch (cause) {
       throw animationDependencyError(deps.file, references[index], "Invalid animation dependency", cause);
     }
