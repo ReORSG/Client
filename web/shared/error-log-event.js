@@ -8,6 +8,13 @@ const exceptionNames = new Set(["Error", "TypeError", "RangeError", "SyntaxError
 const hash = /^[0-9a-f]{64}$/;
 const hexCommit = /^[0-9a-f]{40}$/;
 const messages = {
+  invalid_operation_session:"The saved local operation session record is invalid.",
+  operation_session_changed:"The local operation session is no longer active for this request.",
+  operation_session_inactive:"The saved local operation session is idle or draining.",
+  operation_session_owner_changed:"The local operation session owner or generation has changed.",
+  operation_session_expired:"The local operation session inactivity deadline has elapsed.",
+  operation_session_unbound:"The client has not acquired a local operation session.",
+  operation_session_clock_reversed:"The device clock is earlier than the last saved session observation.",
   client_build_id_mismatch:"The startup document Build ID differs from the static distribution manifest Build ID.",
   client_build_manifest_conflict:"The published manifest differs from the verified manifest for the same Build ID.",
   candidate_startup_interrupted:"The candidate startup was interrupted before confirmation and the previous Build was restored.",
@@ -50,6 +57,16 @@ function safePath(value) {
     /^builds\/[1-9][0-9]{0,15}\/static_manifest\.json$/.test(relative) ||
     /^(?:index\.html|app\.js|startup\.js|sw\.js|build-state\.js|config\.cfg|static_manifest\.json|runtime_config\.json|game_assets_source\.json|game_assets_manifest\.json|asset_dictionary_sha256\.json)$/.test(relative)
     ? relative : undefined;
+}
+
+function safeRuntimeAssetPath(value) {
+  if (typeof value !== "string") return undefined;
+  const relative = value.replace(/^\.\//, "");
+  if (relative.length > 260 || !relative.startsWith("assets/") ||
+      relative.split("/").some(part => !part || part.startsWith(".")) ||
+      !/^[a-zA-Z0-9_./ ()-]+\.(?:png|jpg|hca|usm|plist|exportjson|html|css|js|json)$/i.test(relative))
+    return undefined;
+  return relative;
 }
 
 function contextOf(detail) {
@@ -125,12 +142,25 @@ function safeStack(stack, origin) {
 
 export function createErrorEvent(code, {component, operation, detail, exception, document, origin, activeClientIdentity}) {
   const context = contextOf(detail);
+  let localAssetPath = ["ASSET_LOCAL_MISSING", "ASSET_LOCAL_HASH_MISMATCH"].includes(code)
+    ? safeRuntimeAssetPath(detail?.path) : undefined;
   const kind = exceptionKind(exception);
   const causes = [];
   for (let cause = exception; cause != null && causes.length < 8; cause = cause.cause) {
     const name = exceptionKind(cause);
+    if (cause.supportCode === "ASSET_LOCAL_MISSING" || cause.supportCode === "ASSET_LOCAL_HASH_MISMATCH") {
+      const path = safeRuntimeAssetPath(cause.assetPath);
+      if (path) localAssetPath = path;
+      context.stage ??= cause.supportCode === "ASSET_LOCAL_MISSING" ? "read_local_asset" : "verify_local_asset";
+    }
+    if (cause.supportCode === "LOCAL_OPERATION_SESSION_INVALID") {
+      const session = contextOf(cause.logContext);
+      if (session.stage) context.stage ??= session.stage;
+      if (session.diagnostic) context.diagnostic ??= session.diagnostic;
+    }
     causes.push({type:name, message:`${name} reported by the runtime`});
   }
+  if (localAssetPath) context.path = localAssetPath;
   const rawId = document?.querySelector('meta[name="client-build-id"]')?.content;
   const buildId = Number(rawId);
   const supportCode = errorCode.test(code ?? "") ? code : undefined;
@@ -142,7 +172,7 @@ export function createErrorEvent(code, {component, operation, detail, exception,
     client_build_id:activeClientIdentity?.buildId ?? (Number.isSafeInteger(buildId) && buildId > 0 ? buildId : 0),
     component, operation, error_code:internalCode,
     message:Object.hasOwn(messages, context.diagnostic) ? messages[context.diagnostic]
-      : `${component} / ${operation}: ${context.diagnostic ?? internalCode}`,
+      : `${component} / ${operation}: ${context.diagnostic ?? internalCode}${context.path ? " (" + context.path + ")" : ""}`,
     context, causes, stack:safeStack(exception?.stack, origin),
   };
 }

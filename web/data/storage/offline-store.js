@@ -55,7 +55,21 @@ function operationSessionPolicy(method, ...args) {
   if (!result.ok) {
     if (activeOperationGeneration !== null && (method === "check" || method === "activity"))
       queueMicrotask(() => localOperationSessionEvents.dispatchEvent(new Event("lost")));
-    throw Object.assign(new Error(result.error), {supportCode:"LOCAL_OPERATION_SESSION_INVALID"});
+    let diagnostic = ({
+      "端末内操作セッションの保存情報が不正です。":"invalid_operation_session",
+      "操作セッションが変更されました。最新の状態を確認してください。":"operation_session_changed",
+      "端末時計が逆行しています。時刻を確認してください。":"operation_session_clock_reversed",
+    })[result.error];
+    if (diagnostic === "operation_session_changed" && (method === "check" || method === "activity")) {
+      const [session, owner, now, generation] = args;
+      if (session.phase !== "active") diagnostic = "operation_session_inactive";
+      else if (session.owner_id !== owner || session.session_generation !== generation)
+        diagnostic = "operation_session_owner_changed";
+      else if (now >= session.expires_at_ms) diagnostic = "operation_session_expired";
+    }
+    const stage = "operation_session_" + method.replace(/[A-Z]/g, character => "_" + character.toLowerCase());
+    throw Object.assign(new Error(result.error), {supportCode:"LOCAL_OPERATION_SESSION_INVALID",
+      logContext:{stage, diagnostic}});
   }
   return result.value;
 }
@@ -73,7 +87,8 @@ function checkedOperationGeneration(terminal = false) {
   if (terminal && (activeOperationGeneration !== null || operationRecoveryDepth !== 0)) return null;
   if (activeOperationGeneration !== null) return activeOperationGeneration;
   if (operationSessionRequired && operationRecoveryDepth === 0)
-    throw Object.assign(new Error("端末内の操作権を取得してください。"), {supportCode:"LOCAL_OPERATION_SESSION_INVALID"});
+    throw Object.assign(new Error("端末内の操作権を取得してください。"), {supportCode:"LOCAL_OPERATION_SESSION_INVALID",
+      logContext:{stage:"operation_session_check", diagnostic:"operation_session_unbound"}});
   return null;
 }
 
