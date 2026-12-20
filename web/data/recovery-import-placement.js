@@ -3,7 +3,7 @@ import {trackDestinationWrites} from "./storage/asset-writer-state.js";
 import {backupPath, finishRecoveryImport, parallelRecoveryItems, persistRecoveryImport,
   restoreImportItem, streamImportBlob, verifyImportSize, writeImportBytes, writeImportStream} from "./storage/recovery-import-journal.js";
 
-async function prepareBackups(journal, batch, destinations, signal, onProgress) {
+async function prepareBackups(journal, batch, destinations, signal, onProgress, activity) {
   await parallelRecoveryItems(journal.items, async (item, itemIndex) => {
     for (const [entryIndex, entry] of item.entries.entries()) {
       signal.throwIfAborted();
@@ -13,7 +13,10 @@ async function prepareBackups(journal, batch, destinations, signal, onProgress) 
       const {directory, name} = await destinations.locate(backupPath(journal, itemIndex, entryIndex), true);
       const snapshot = batch[itemIndex].previous.get(entry.destination_path);
       await writeImportBytes(directory, name, old.size, use => streamImportBlob(snapshot, signal, use), signal,
-        detail => onProgress("既存素材を保全中", detail));
+        detail => {
+          onProgress("既存素材を保全中", detail);
+          if (detail.bytes > 0) return activity();
+        });
     }
   });
 }
@@ -30,7 +33,7 @@ async function writeItem(item, candidate, destinations, signal, progress) {
   return handles;
 }
 
-async function saveBatchItems(journal, batch, destinations, signal, onDone, onProgress, stopForQuota, stopped) {
+async function saveBatchItems(journal, batch, destinations, signal, onDone, onProgress, stopForQuota, stopped, activity) {
   const results = journal.items.map(item => ({...item, saved:false}));
   const written = [];
   const failures = new Map();
@@ -43,7 +46,10 @@ async function saveBatchItems(journal, batch, destinations, signal, onDone, onPr
     failures.set(index, error);
   };
   let completed = 0;
-  const writing = detail => onProgress("素材を書き込み中", {...detail, completed, total:batch.length});
+  const writing = detail => {
+    onProgress("素材を書き込み中", {...detail, completed, total:batch.length});
+    if (detail.bytes > 0) return activity();
+  };
   writing({phaseStart:true});
   await parallelRecoveryItems(batch, async (candidate, index) => {
     try {
@@ -85,7 +91,7 @@ async function saveBatchItems(journal, batch, destinations, signal, onDone, onPr
   return results;
 }
 
-export async function placeRecoveryBatch(batch, active, destinations, signal, onDone, onCommitted, onProgress = () => {}) {
+export async function placeRecoveryBatch(batch, active, destinations, signal, onDone, onCommitted, onProgress = () => {}, activity = () => {}) {
   const current = (await reorsgClientBuildState()).active;
   if (current?.id !== active.id || current.active_revision !== active.active_revision ||
       current.dictionary?.generation_id !== active.dictionary.generation_id)
@@ -106,11 +112,11 @@ export async function placeRecoveryBatch(batch, active, destinations, signal, on
   let items;
   try {
     items = await trackDestinationWrites(operation, paths, async () => {
-      await prepareBackups(planned, batch, destinations, signal, onProgress);
+      await prepareBackups(planned, batch, destinations, signal, onProgress, activity);
       await persistRecoveryImport(prepared, planned);
       writing = true;
       return saveBatchItems(prepared, batch, destinations, signal, onDone, onProgress,
-        () => { stopped = true; }, () => stopped);
+        () => { stopped = true; }, () => stopped, activity);
     });
   } catch (error) {
     if (!writing && error.reason !== "writer_stop_unconfirmed") await finishRecoveryImport(planned);

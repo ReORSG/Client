@@ -154,7 +154,7 @@ export async function writeImportStream(directory, name, size, stream, signal, p
       if (written > size) throw new Error("書込サイズが予定値を超えました。");
       progress({waiting:true});
       await writer.write(bytes);
-      progress({bytes:written});
+      await progress({bytes:written});
     });
     signal?.throwIfAborted();
     if (written !== size) throw new Error("書込サイズが一致しません。");

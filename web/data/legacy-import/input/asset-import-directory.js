@@ -29,7 +29,7 @@ export async function countImportDirectory(directory, signal, onFound = () => {}
       const path = parent.path + "/" + handle.name;
       if (!snapshots) {
         files.push({name:handle.name, path, useFile:async use => use(await handle.getFile())});
-        onFound(files.length);
+        await onFound(files.length);
         continue;
       }
       let snapshot;
@@ -53,7 +53,7 @@ export async function countImportDirectory(directory, signal, onFound = () => {}
         signal?.throwIfAborted();
         await parent.directory.removeEntry(handle.name);
       }});
-      onFound(files.length);
+      await onFound(files.length);
     }
   }
   return files;

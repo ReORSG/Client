@@ -29,7 +29,7 @@ export async function verifyRecoveryCapacity(required) {
     throw new DOMException("素材を取り込むための空き容量を確保できません。", "QuotaExceededError");
 }
 
-async function inspectZip(archive, signal, activeHash, onProgress) {
+async function inspectZip(archive, signal, activeHash, onProgress, activity) {
   const workerUnavailable = cause => Object.assign(new Error("ZIP の検証に必要な処理を起動できませんでした。", {cause}),
     {supportCode:"ASSET_IMPORT_ZIP_WORKER_UNAVAILABLE"});
   signal.throwIfAborted();
@@ -42,13 +42,22 @@ async function inspectZip(archive, signal, activeHash, onProgress) {
   try {
     worker = new Worker(new URL(`__user_zip_worker/${hash}/user-zip-worker.js`, scope), {type:"module"});
     return await new Promise((resolve, reject) => {
+      let lastCount = 0;
+      let pendingActivity;
       // Inspection only reads the input Blob. Termination cannot interrupt a storage write.
       cancel = () => reject(signal.reason);
       signal.addEventListener("abort", cancel, {once:true});
       signal.throwIfAborted();
       worker.onmessage = ({data}) => {
-        if (data.type === "progress") onProgress("ZIP の構造を検証中", data.count, data.total);
-        if (data.type === "complete") resolve(data.entries);
+        if (data.type === "progress") {
+          onProgress("ZIP の構造を検証中", data.count, data.total);
+          if (data.count > lastCount) {
+            lastCount = data.count;
+            pendingActivity ??= Promise.resolve().then(() => activity()).catch(reject)
+              .finally(() => { pendingActivity = undefined; });
+          }
+        }
+        if (data.type === "complete") Promise.resolve(pendingActivity).then(() => resolve(data.entries), reject);
         if (data.type === "failed") reject(Object.assign(new Error(data.error),
           {supportCode:data.code ?? "ASSET_IMPORT_ZIP_INVALID"}));
         if (data.type === "unavailable") reject(workerUnavailable(data.error));
@@ -65,9 +74,9 @@ async function inspectZip(archive, signal, activeHash, onProgress) {
   }
 }
 
-export async function withRecoveryZip(archive, {signal, onProgress, activeHash}, use) {
+export async function withRecoveryZip(archive, {signal, onProgress, activeHash, activity = () => {}}, use) {
   onProgress("ZIP の構造を検証中", 0);
-  const locations = await inspectZip(archive, signal, activeHash, onProgress);
+  const locations = await inspectZip(archive, signal, activeHash, onProgress, activity);
   signal.throwIfAborted();
   onProgress("ZIP の候補を列挙", locations.length, locations.length);
   const operation = await allocateLocalId("operation_id");
@@ -94,7 +103,10 @@ export async function withRecoveryZip(archive, {signal, onProgress, activeHash},
             directory ??= await root.getDirectoryHandle(name, {create:true});
             const handle = await writeImportBytes(directory, String(index), entry.uncompressed,
               useBytes => stream(signal, useBytes), signal,
-              detail => onProgress("照合用の ZIP 素材を展開中", expanded, undefined, detail));
+              detail => {
+                onProgress("照合用の ZIP 素材を展開中", expanded, undefined, detail);
+                if (detail.bytes > 0) return activity();
+              });
             snapshot = await handle.getFile();
           });
           expanded++;

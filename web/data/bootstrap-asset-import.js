@@ -2,7 +2,7 @@ import init, * as wasm from "../pkg/reorsg_client.js";
 import {SceneAssets} from "../scene/scene-assets.js";
 import {setRustCore} from "../shared/rust-core.js";
 import {QUEST_IDLE_ASSET_WRITE_LOCKS, deletionPolicy, generation as deletionGeneration, offlineTransaction,
-  withLocks} from "./storage/offline-store.js";
+  verifyLocalOperationSession, withLocks} from "./storage/offline-store.js";
 import {requireSettledAssetOperations} from "./storage/asset-operation-guard.js";
 import {beginAssetWriterRecovery, verifyAssetWriterStopped} from "./storage/asset-writer-state.js";
 import {matchesClientBuild, selectClientBuild, selectedClientBuild} from "./client-build/client-build-storage.js";
@@ -26,6 +26,22 @@ import "../build-state.js";
 
 function reject(message) { throw new Error(message); }
 
+const IMPORT_ACTIVITY_INTERVAL_MS = 60 * 1000;
+
+function importActivity(signal) {
+  let last = -Infinity;
+  let pending;
+  return async (force = false) => {
+    signal.throwIfAborted();
+    if (!pending && (force || performance.now() - last >= IMPORT_ACTIVITY_INTERVAL_MS)) {
+      pending = verifyLocalOperationSession(true).then(() => {
+        last = performance.now();
+      }).finally(() => { pending = undefined; });
+    }
+    if (pending) await pending;
+    signal.throwIfAborted();
+  };
+}
 export async function openRecoveryUpdateSettings(elements) {
   await init();
   setRustCore(wasm);
@@ -74,7 +90,9 @@ export async function importRecoveryAssetSelection(selection, {signal, onProgres
   try {
     return await withLocks(QUEST_IDLE_ASSET_WRITE_LOCKS, async () => {
       await offlineTransaction((_state, control) => ({answer:deletionPolicy("guard", control, epoch)}));
-      return importUnderLock(selection, owner.clientId, {signal, onProgress, confirmPlan, runtimeAssets});
+      const activity = importActivity(signal);
+      await activity(true);
+      return importUnderLock(selection, owner.clientId, {signal, onProgress, confirmPlan, runtimeAssets, activity});
     });
   } finally {
     if (!(await requestBuildWorker("client-build-release"))?.ok)
@@ -110,9 +128,12 @@ async function importUnderLock(selection, clientId, options) {
     const process = sources => processSelection(sources, dictionaries, managed, assets, state.active, options,
       selection.kind === "zip" ? "ZIP 素材を展開・保存中" : "素材を保存中");
     if (selection.kind === "zip") return await withRecoveryZip(selection.files[0],
-      {signal, onProgress, activeHash:state.active.manifestHash}, process);
+      {signal, onProgress, activeHash:state.active.manifestHash, activity:options.activity}, process);
     const sources = selection.directory
-      ? (await countImportDirectory(selection.directory, signal, count => onProgress("フォルダーを列挙中", count), false))
+      ? (await countImportDirectory(selection.directory, signal, async count => {
+        onProgress("フォルダーを列挙中", count);
+        await options.activity();
+      }, false))
         .map(source => ({name:source.name, label:source.path, open:() => source.useFile(file => file)}))
       : selection.files.map(file => ({name:file.name, size:file.size,
         label:file.webkitRelativePath || file.name, open:() => file}));
@@ -123,7 +144,8 @@ async function importUnderLock(selection, clientId, options) {
   }
 }
 
-async function processSelection(sources, dictionaries, managed, assets, active, {signal, onProgress, confirmPlan}, saveTask) {
+async function processSelection(sources, dictionaries, managed, assets, active, {signal, onProgress, confirmPlan, activity}, saveTask) {
+  await activity(true);
   const entries = [];
   for (const [index, source] of sources.entries()) {
     if (index % MAX_BATCH_ITEMS === 0) await new Promise(resolve => setTimeout(resolve, 0));
@@ -135,16 +157,18 @@ async function processSelection(sources, dictionaries, managed, assets, active, 
       if (signal.aborted || error.reason === "writer_stop_unconfirmed" || error.name === "QuotaExceededError") throw error;
       entries.push({label:source.label, status:"failed", reason:error.message, reasonCode:error.supportCode});
     }
+    await activity();
   }
   const destinations = importDestinations();
-  const groups = await groupRecoveryDestinations(entries, signal, onProgress);
-  await inspectRecoveryDestinations(groups, destinations, signal, onProgress);
+  const groups = await groupRecoveryDestinations(entries, signal, onProgress, activity);
+  await inspectRecoveryDestinations(groups, destinations, signal, onProgress, activity);
   for (const entry of entries) {
     if (entry.status !== "matched") continue;
     if (!entry.writePaths.length) entry.status = "identical";
     else if (entry.writePaths.some(path => entry.previous.has(path))) entry.status = "replacement";
   }
   const selected = await confirmPlan(entries, async choices => {
+    await verifyLocalOperationSession();
     if (conflictingChoices(groups, choices)) reject("同じ保存先に対して内容が異なる素材が選ばれています。");
     const writes = new Map();
     for (const entry of entries) {
@@ -156,6 +180,7 @@ async function processSelection(sources, dictionaries, managed, assets, active, 
   });
   signal.throwIfAborted();
   if (!selected) return entries;
+  await activity(true);
   for (const entry of entries) {
     if (selected.has(entry)) entry.status = "matched";
     else if (entry.status === "replacement") entry.status = "kept";
@@ -164,11 +189,12 @@ async function processSelection(sources, dictionaries, managed, assets, active, 
   const matched = entries.filter(entry => entry.status === "matched");
   if (matched.every(entry => Number.isSafeInteger(entry.readOrder)))
     matched.sort((left, right) => left.readOrder - right.readOrder);
-  await saveSelection(matched, active, destinations, assets, signal, progress);
+  await saveSelection(matched, active, destinations, assets, signal, progress, activity);
+  await activity(true);
   return entries;
 }
 
-async function saveSelection(entries, active, destinations, assets, signal, onProgress) {
+async function saveSelection(entries, active, destinations, assets, signal, onProgress, activity) {
   const written = new Set();
   let pending = [];
   let pendingPaths = new Set();
@@ -185,14 +211,16 @@ async function saveSelection(entries, active, destinations, assets, signal, onPr
   report(undefined, true);
   const flush = async () => {
     if (!pending.length) return;
+    await activity();
     const previousDone = done;
     await placeRecoveryBatch(pending, active, destinations, signal, () => { done++; }, items => {
       changed.push(...items);
       for (const item of items) for (const entry of item.entries) written.add(entry.destination_path);
     }, (task, detail) => report({...detail, task, previousDone, selectionTotal:entries.length},
-      detail.recovering === true || detail.phaseStart === true || detail.phaseEnd === true));
+      detail.recovering === true || detail.phaseStart === true || detail.phaseEnd === true), activity);
     pending = [];
     pendingPaths = new Set();
+    await activity();
   };
   try {
     for (const entry of entries) {

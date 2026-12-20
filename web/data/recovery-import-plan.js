@@ -58,7 +58,7 @@ async function yieldBatch(index, signal) {
   signal.throwIfAborted();
 }
 
-export async function groupRecoveryDestinations(entries, signal, onProgress = () => {}) {
+export async function groupRecoveryDestinations(entries, signal, onProgress = () => {}, activity = () => {}) {
   const counts = new Map();
   for (const [index, entry] of entries.entries()) {
     await yieldBatch(index, signal);
@@ -72,6 +72,7 @@ export async function groupRecoveryDestinations(entries, signal, onProgress = ()
   for (const [index, entry] of entries.entries()) {
     onProgress("比較対象を確認中", index, entries.length);
     await yieldBatch(index, signal);
+    await activity();
     if (entry.status !== "matched" || !entry.paths.some(path => counts.get(path + "\n" + entry.size) > 1)) continue;
     try {
       await entry.open();
@@ -84,6 +85,7 @@ export async function groupRecoveryDestinations(entries, signal, onProgress = ()
   for (const [index, entry] of entries.entries()) {
     onProgress("候補の競合を照合中", index, entries.length);
     await yieldBatch(index, signal);
+    await activity();
     if (entry.status !== "matched") continue;
     const candidateGroups = [];
     for (const path of entry.paths) {
@@ -140,7 +142,7 @@ async function inspectDestination(path, candidates, old, signal) {
   }
 }
 
-export async function inspectRecoveryDestinations(groups, destinations, signal, onProgress = () => {}) {
+export async function inspectRecoveryDestinations(groups, destinations, signal, onProgress = () => {}, activity = () => {}) {
   let inspected = 0;
   const paths = [...groups];
   for (let offset = 0; offset < paths.length; offset += MAX_BATCH_ITEMS) {
@@ -156,6 +158,7 @@ export async function inspectRecoveryDestinations(groups, destinations, signal, 
       signal.throwIfAborted();
       await inspectDestination(path, candidates, existing[index], signal);
       onProgress("保存先の内容を確認中", ++inspected, groups.size);
+      await activity();
     }
   }
   onProgress("保存先の内容を確認中", inspected, groups.size);
