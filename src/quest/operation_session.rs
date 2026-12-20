@@ -1,9 +1,8 @@
 use crate::serialization::value::{MAX_SAFE_INTEGER, Outcome, safe_u64};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Value, json};
 
 pub const LOCAL_SESSION_IDLE_TIMEOUT_MS: u64 = 60 * 60 * 1000;
-const PREVIOUS_IDLE_TIMEOUT_MS: u64 = 5 * 60 * 1000;
 const SESSION_ID_HEX_LENGTH: usize = 32;
 const SESSION_FIELD_COUNT: usize = 6;
 const INVALID: &str = "端末内操作セッションの保存情報が不正です。";
@@ -21,12 +20,41 @@ enum Phase {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Session {
+    #[serde(
+        serialize_with = "serialize_session_id",
+        deserialize_with = "deserialize_session_id"
+    )]
     owner_id: Option<String>,
     session_generation: u64,
     expires_at_ms: u64,
     last_observed_ms: u64,
     phase: Phase,
+    #[serde(
+        serialize_with = "serialize_session_id",
+        deserialize_with = "deserialize_session_id"
+    )]
     handoff_target_id: Option<String>,
+}
+
+fn serialize_session_id<S: Serializer>(
+    id: &Option<String>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match id {
+        Some(id) => serializer.serialize_str(id),
+        None => serializer.serialize_u32(0),
+    }
+}
+
+fn deserialize_session_id<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    let value = Value::deserialize(deserializer)?;
+    match value {
+        Value::Number(number) if number.as_u64() == Some(0) => Ok(None),
+        Value::String(id) if valid_id(&id) => Ok(Some(id)),
+        _ => Err(serde::de::Error::custom(INVALID)),
+    }
 }
 
 impl Session {
@@ -74,14 +102,10 @@ impl Session {
                 session.owner_id.is_some()
                     && session.handoff_target_id.is_none()
                     && session.session_generation > 0
-                    // Existing active records retain their issued deadline until
-                    // the next accepted operation renews it.
-                    && [LOCAL_SESSION_IDLE_TIMEOUT_MS, PREVIOUS_IDLE_TIMEOUT_MS]
-                        .iter()
-                        .any(|timeout| {
-                            session.last_observed_ms.checked_add(*timeout)
-                                == Some(session.expires_at_ms)
-                        })
+                    && session
+                        .last_observed_ms
+                        .checked_add(LOCAL_SESSION_IDLE_TIMEOUT_MS)
+                        == Some(session.expires_at_ms)
             }
             Phase::Draining => {
                 session.owner_id.is_some()
@@ -162,6 +186,28 @@ fn valid_id(id: &str) -> bool {
 pub fn dispatch(method: &str, args: &Value) -> Outcome {
     if method == "initial" {
         return Ok(json!(Session::initial()));
+    }
+    if matches!(method, "readInvalid" | "resetInvalid") {
+        // Explicit recovery of a rejected control record preserves its generation
+        // and clock boundary without interpreting the old session format.
+        if Session::read(&args[0]).is_ok() {
+            return Err(CHANGED);
+        }
+        let generation = safe_u64(&args[0]["session_generation"]).ok_or(INVALID)?;
+        let observed = safe_u64(&args[0]["last_observed_ms"]).ok_or(INVALID)?;
+        if method == "readInvalid" {
+            return Ok(args[0].clone());
+        }
+        if args[0] != args[3] {
+            return Err(CHANGED);
+        }
+        let owner = args[1].as_str().filter(|id| valid_id(id)).ok_or(INVALID)?;
+        let now = safe_u64(&args[2]).ok_or(INVALID)?;
+        let mut session = Session::initial();
+        session.session_generation = generation;
+        session.last_observed_ms = observed;
+        session.acquire(owner, now)?;
+        return Ok(json!(session));
     }
     let mut session = Session::read(&args[0])?;
     if method == "read" {

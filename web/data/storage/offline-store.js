@@ -178,14 +178,14 @@ function openDatabase({existingOnly = false} = {}) {
 
 // The operation record is independent of economy/deletion resets and lives in the same IDB store.
 async function operationSessionTransaction(method, expected) {
-  const write = method !== "read" && method !== "check";
+  const write = !["read", "check", "readInvalid"].includes(method);
   if (write) await requireBuildWritesAllowed();
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const tx = db.transaction("quest", write ? "readwrite" : "readonly");
     const store = tx.objectStore("quest");
     const request = store.get(LOCAL_OPERATION_SESSION_KEY);
-    const completing = method === "finishHandoff" || method === "retargetHandoff";
+    const completing = ["finishHandoff", "retargetHandoff", "resetInvalid"].includes(method);
     const stateRequest = completing ? store.get("state") : null;
     const controlRequest = completing ? store.get("deletion-control") : null;
     let readyCount = 0;
@@ -221,7 +221,7 @@ async function operationSessionTransaction(method, expected) {
 }
 
 export function localOperationSession(method, expected = null) {
-  if (!["read", "check", "activity", "acquireIdle", "beginHandoff"].includes(method))
+  if (!["read", "check", "activity", "acquireIdle", "beginHandoff", "readInvalid"].includes(method))
     throw new Error("操作セッションの操作が不正です。");
   return operationSessionTransaction(method, expected);
 }
@@ -233,6 +233,13 @@ export function completeLocalOperationHandoff(expected, verifyRecovery) {
     const draining = expected.handoff_target_id === operationOwner() ? expected
       : await operationSessionTransaction("retargetHandoff", expected);
     return operationSessionTransaction("finishHandoff", draining);
+  });
+}
+
+export function resetInvalidLocalOperationSession(expected, verifyRecovery) {
+  return withLocks([QUEST_RUN_LOCK, "offline-economy-write", QUEST_PARTY_LOCK, ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    if (await verifyRecovery() !== true) throw new Error("以前の操作の安全な停止を確認できません。");
+    return operationSessionTransaction("resetInvalid", expected);
   });
 }
 // IDB callbacks must schedule all reads and writes without awaiting OPFS.

@@ -1,7 +1,7 @@
 import {boundary, fail, ok} from "../../shared/io.js";
 import {LOCAL_OPERATION_SESSION_CHANNEL, bindLocalOperationSession, completeLocalOperationHandoff,
   hasBoundOperationSession, localOperationSession, localOperationSessionEvents, requireOperationSessionForClient,
-  verifyLocalOperationSession, withOperationSessionRecovery} from "../storage/offline-store.js";
+  verifyLocalOperationSession, withOperationSessionRecovery, resetInvalidLocalOperationSession} from "../storage/offline-store.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 
 export function installLocalOperationSession(dialog, onLost) {
@@ -49,9 +49,11 @@ export function installLocalOperationSession(dialog, onLost) {
     channel.onmessage = () => void check();
   };
 
-  function confirm(signal) {
-    description.textContent = "別の操作セッションが残っています。引き継ぐと以前の操作権と未保存の編集が失効します。保存済みの進行を確認してから操作を続けます。";
-    accept.textContent = "操作権を引き継ぐ";
+  function confirm(signal, invalid = false) {
+    description.textContent = invalid
+      ? "操作セッションの保存形式が現行仕様と一致しません。以前の操作権と未保存の編集を失効させ、操作権を再作成します。保存済みの進行と素材は保持します。"
+      : "別の操作セッションが残っています。引き継ぐと以前の操作権と未保存の編集が失効します。保存済みの進行を確認してから操作を続けます。";
+    accept.textContent = invalid ? "操作権を再作成" : "操作権を引き継ぐ";
     cancel.hidden = false;
     return new Promise(resolve => {
       const finish = confirmed => {
@@ -74,7 +76,25 @@ export function installLocalOperationSession(dialog, onLost) {
     async acquire(signal, recover) {
       requireOperationSessionForClient();
       if (lost) return fail("操作権を再取得するにはページを再読み込みしてください。");
-      const record = await localOperationSession("read");
+      const read = await boundary(() => localOperationSession("read"));
+      if (!read.ok) {
+        if (read.exception?.logContext?.diagnostic !== "invalid_operation_session" || hasBoundOperationSession())
+          return read;
+        const invalid = await localOperationSession("readInvalid");
+        if (!await confirm(signal, true)) return fail("操作権の再作成を取り消しました。");
+        signal.throwIfAborted();
+        const restored = await withOperationSessionRecovery(recover);
+        if (!restored.ok) return restored;
+        signal.throwIfAborted();
+        const acquired = await resetInvalidLocalOperationSession(invalid, async () => {
+          await requireSettledAssetOperations(null, {rejectPreparingBuild:true});
+          return true;
+        });
+        await bindLocalOperationSession(acquired.session_generation);
+        listen();
+        return ok(restored.value);
+      }
+      const record = read.value;
       if (record.phase === "idle") {
         const acquired = await localOperationSession("acquireIdle");
         await bindLocalOperationSession(acquired.session_generation);
