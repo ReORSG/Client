@@ -3,6 +3,17 @@ import {assetPolicy} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {readPlan} from "./asset-policy.js";
 
+export function animationDependencyError(file, reference, message, cause) {
+  const diagnostic = cause?.message === "Ambiguous animation dependency"
+    ? "animation_dependency_ambiguous"
+    : cause ? "animation_dependency_invalid" : "animation_dependency_missing";
+  return Object.assign(new Error(message + ": " + reference, {cause}), {
+    assetPath:file,
+    logContext:{stage:"resolve_animation_dependency", diagnostic,
+      animation_path:file, dependency_reference:reference},
+  });
+}
+
 export class AnimationDependencies {
   #atlases = new Map();
   particleEmitters = new Set();
@@ -57,7 +68,8 @@ export class AnimationDependencies {
   async sprite(name,plist=null) {
     this.signal?.throwIfAborted();
     if(typeof name!=="string"||!name)throw new Error("Missing display image");
-    const scope=plist?this.resolve(plist):null;if(plist&&!scope)throw new Error("Unresolved display atlas");
+    const scope=plist?this.resolve(plist):null;
+    if(plist&&!scope)throw animationDependencyError(this.file, plist, "Unresolved display atlas");
     if(scope)await this.atlas(scope);
     this.signal?.throwIfAborted();
     this.#spriteIndex ??= new (rustCore().AnimationSpriteCore)();
@@ -75,7 +87,7 @@ export class AnimationDependencies {
       if (this.inspect) return this.confirmFile(file);
       return this.loadFileImage(file);
     }
-    throw new Error("Unresolved animation image");
+    throw animationDependencyError(this.file, name, "Unresolved animation image");
   }
   async loadImage(key, create) {
     if (this.images.has(key)) return this.images.get(key);

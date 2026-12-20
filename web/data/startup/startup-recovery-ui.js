@@ -84,12 +84,14 @@ export function showStartupRecovery(outcome, {
     ? `\n原因コード：${diagnostic}` : "";
   const scene = typeof outcome.scene === "string" ? `Scene：${outcome.scene}` : "";
   const reference = typeof outcome.reference === "string" ? `参照：${outcome.reference}` : "";
+  const dependency = typeof outcome.logContext?.dependency_reference === "string"
+    ? `依存素材：${outcome.logContext.dependency_reference}` : "";
   startupErrorContext.hidden = cancelled || (typeof path !== "string" && !scene && !reference && !oldData && !cause);
   if (!startupErrorContext.hidden) {
     const phase = outcome.logContext?.stage ?? startupPhase;
     const target = typeof path === "string" && path !== outcome.reference ? `対象：${path}` : "";
     startupErrorContext.querySelector("p").textContent =
-      [`処理：${phase}`, scene, reference, target, oldData].filter(Boolean).join("\n") + cause;
+      [`処理：${phase}`, scene, reference, dependency, target, oldData].filter(Boolean).join("\n") + cause;
     if (scene && outcome.startupCode === "INITIAL_SCENE_RESOURCE_UNAVAILABLE") startupErrorContext.open = true;
   }
   redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;

@@ -3,7 +3,7 @@ import {parseWidgets,prepareWidgetPose} from "./widget-animation.js";
 import {decodeAssetBytes, digest} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {plan, planValue} from "./asset-policy.js";
-import {AnimationDependencies} from "./dependencies.js";
+import {AnimationDependencies, animationDependencyError} from "./dependencies.js";
 import {inspectParticleSource, prepareParticleAsset, verifyParticleTexture} from "../atlas/plist.js";
 import {embeddedImage} from "../atlas/bitmap.js";
 
@@ -78,7 +78,7 @@ async function loadDependencies(model,deps,particles) {
     const seen = new Set();
     for (const reference of model.particleReferences) {
       const file = deps.resolve(reference);
-      if (!file) throw Object.assign(new Error("Unresolved animation particle plist: " + reference),
+      if (!file) throw Object.assign(animationDependencyError(deps.file, reference, "Unresolved animation particle plist"),
         {assetPath:reference});
       await loadParticleFile(file, deps, particles);
       const particle = particles.get(file);
@@ -89,15 +89,21 @@ async function loadDependencies(model,deps,particles) {
     }
   }
   const dependencies=planValue(model.dependencies);
-  const resolved = deps.resolveBatch([...dependencies.atlases, ...dependencies.images]);
+  const references = [...dependencies.atlases, ...dependencies.images];
+  const resolved = deps.resolveBatch(references);
   // Consume results in authored order so earlier file errors keep their precedence.
   for (const [index, outcome] of resolved.entries()) {
-    const path = planValue(outcome);
+    let path;
+    try {
+      path = planValue(outcome);
+    } catch (cause) {
+      throw animationDependencyError(deps.file, references[index], "Invalid animation dependency", cause);
+    }
     if (index < dependencies.atlases.length) {
-      if (!path) throw new Error("Unresolved animation plist");
+      if (!path) throw animationDependencyError(deps.file, references[index], "Unresolved animation plist");
       if (!particles.has(path)) await deps.atlas(path);
     } else {
-      if (!path) throw new Error("Unresolved animation texture dependency");
+      if (!path) throw animationDependencyError(deps.file, references[index], "Unresolved animation texture dependency");
       if (deps.inspect) await deps.confirmFile(path);
     }
   }

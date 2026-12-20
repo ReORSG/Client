@@ -9,7 +9,8 @@ import {CHARACTER_FALLBACK} from "./asset-source.js";
 
 function initialSceneReferenceFailure(failure, scene, reference) {
   const exception = failure.exception;
-  return {...failure, exception, scene, reference, path:failure.path ?? exception?.assetPath ?? reference};
+  return {...failure, exception, scene, reference, path:failure.path ?? exception?.assetPath ?? reference,
+    logContext:{...exception?.logContext, ...failure.logContext, scene, scene_reference:reference}};
 }
 
 function trackInitialResources(assets, signal) {

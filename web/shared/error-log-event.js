@@ -8,6 +8,9 @@ const exceptionNames = new Set(["Error", "TypeError", "RangeError", "SyntaxError
 const hash = /^[0-9a-f]{64}$/;
 const hexCommit = /^[0-9a-f]{40}$/;
 const messages = {
+  animation_dependency_missing:"An animation dependency was not resolved in the active asset dictionaries.",
+  animation_dependency_ambiguous:"More than one animation dependency matches the authored reference.",
+  animation_dependency_invalid:"The animation dependency reference or its dictionary is invalid.",
   invalid_operation_session:"The saved local operation session record is invalid.",
   operation_session_changed:"The local operation session is no longer active for this request.",
   operation_session_inactive:"The saved local operation session is idle or draining.",
@@ -73,6 +76,16 @@ function contextOf(detail) {
   const context = {};
   const path = safePath(detail?.path);
   if (path) context.path = path;
+  for (const key of ["scene_reference", "animation_path"]) {
+    const path = safeRuntimeAssetPath(detail?.[key]);
+    if (path) context[key] = path;
+  }
+  if (typeof detail?.dependency_reference === "string") {
+    const reference = detail.dependency_reference.replaceAll("\\", "/").replace(/^\.\//, "");
+    if (reference.length <= 260 && /^[a-zA-Z0-9_./ ()-]+$/.test(reference) &&
+        reference.split("/").every(part => part && !part.startsWith(".")))
+      context.dependency_reference = reference;
+  }
   const candidatePath = safePath(detail?.candidate_path);
   if (candidatePath) context.candidate_path = candidatePath;
   for (const key of ["diagnostic", "candidate_diagnostic", "stage", "data_type", "source", "ready", "api", "master_kind", "sw_state"]) {
@@ -157,6 +170,12 @@ export function createErrorEvent(code, {component, operation, detail, exception,
       const session = contextOf(cause.logContext);
       if (session.stage) context.stage ??= session.stage;
       if (session.diagnostic) context.diagnostic ??= session.diagnostic;
+    }
+    if (cause.logContext?.stage === "resolve_animation_dependency") {
+      const dependency = contextOf(cause.logContext);
+      for (const key of ["stage", "diagnostic", "animation_path", "dependency_reference"])
+        if (dependency[key]) context[key] ??= dependency[key];
+      localAssetPath ??= dependency.animation_path;
     }
     causes.push({type:name, message:`${name} reported by the runtime`});
   }

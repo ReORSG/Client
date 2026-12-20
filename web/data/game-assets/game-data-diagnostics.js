@@ -38,6 +38,8 @@ export function gameDataError(failure, fallbackCode, fallbackMessage) {
     component:failure.dataType === "manifest" ? "static_distribution" : "game_data",
     operation:failure.logContext?.stage ?? "prepare",
     detail:{...failure.logContext, path:failure.path ?? failure.logContext?.path,
+      scene:failure.scene ?? failure.logContext?.scene,
+      scene_reference:failure.reference ?? failure.logContext?.scene_reference,
       diagnostic:failure.diagnostic ?? failure.reason ?? failure.logContext?.diagnostic, data_type:failure.dataType,
       http_status:failure.httpStatus ?? failure.logContext?.http_status,
       game_assets_commit:failure.commitSha, old_active_usable:failure.previousActive},
