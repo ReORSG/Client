@@ -6,7 +6,13 @@ import {prepareSceneRuntime} from "./startup/scene-startup.js";
 import {TrialSceneAssets} from "./trial-scene-assets.js";
 
 function requireSuccess(result) {
-  if (!result.ok) throw Object.assign(new Error(result.error), {diagnostic:result.diagnostic, path:result.path});
+  if (!result.ok) {
+    const missing = result.code === "ASSET_LOCAL_MISSING" || result.exception?.supportCode === "ASSET_LOCAL_MISSING";
+    throw Object.assign(new Error(result.error), {
+      diagnostic:missing ? "candidate_title_asset_missing" : result.diagnostic,
+      path:result.exception?.assetPath ?? result.path,
+    });
+  }
   return result.value;
 }
 

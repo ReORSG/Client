@@ -1216,7 +1216,10 @@ function trialMessageTransition(current, clientId, message) {
       ? message.diagnostic : "candidate_startup_failed";
     const path = typeof message.path === "string" ? message.path.replace(/^\.\//, "") : "";
     const knownTrialPath = /^(?:assets\/(?:scene|fallback_assets)\/[a-zA-Z0-9_][a-zA-Z0-9_. -]{0,155}\.(?:json|png)|pkg\/reorsg_client_bg\.wasm|game_assets_manifest\.json|static_manifest\.json|index\.html)$/;
-    return {state:interruptedTrial(current, pending, diagnostic, knownTrialPath.test(path) ? path : undefined)};
+    const missingAssetPath = diagnostic === "candidate_title_asset_missing" && path.length <= 260 &&
+      /^assets\/[a-zA-Z0-9_./ ()-]+\.(?:png|jpg|hca|usm|plist|exportjson)$/i.test(path) &&
+      path.split("/").every(part => part && !part.startsWith("."));
+    return {state:interruptedTrial(current, pending, diagnostic, knownTrialPath.test(path) || missingAssetPath ? path : undefined)};
   }
 }
 
@@ -1605,8 +1608,10 @@ addEventListener("message", async function receive(event) {
     const {renderTrialTitle} = await import("reorsg-trial/scene/trial-scene-renderer.js");
     await renderTrialTitle(wasm, event.data, assets);
     result.postMessage({ok:true});
-  } catch {
-    result.postMessage({ok:false, diagnostic:"candidate_title_render_failed"});
+  } catch (error) {
+    result.postMessage({ok:false,
+      diagnostic:error?.diagnostic === "candidate_title_asset_missing" ? error.diagnostic : "candidate_title_render_failed",
+      path:typeof error?.path === "string" ? error.path : undefined});
   } finally {
     for (const url of urls) URL.revokeObjectURL(url);
     assets.close();

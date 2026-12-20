@@ -21,6 +21,7 @@ const messages = {
   client_build_id_mismatch:"The startup document Build ID differs from the static distribution manifest Build ID.",
   client_build_manifest_conflict:"The published manifest differs from the verified manifest for the same Build ID.",
   candidate_startup_interrupted:"The candidate startup was interrupted before confirmation and the previous Build was restored.",
+  candidate_title_asset_missing:"The candidate Build title requires a local asset that is missing.",
   raw_manifest_hash_mismatch:"The stored manifest bytes do not match the SHA-256 recorded for the active distribution.",
   invalid_active_reference:"The saved active distribution reference has an invalid format.",
   missing_published_manifest:"The server did not provide the startup distribution manifest.",
@@ -74,7 +75,8 @@ function safeRuntimeAssetPath(value) {
 
 function contextOf(detail) {
   const context = {};
-  const path = safePath(detail?.path);
+  const path = safePath(detail?.path) ?? (detail?.diagnostic === "candidate_title_asset_missing"
+    ? safeRuntimeAssetPath(detail.path) : undefined);
   if (path) context.path = path;
   for (const key of ["scene_reference", "animation_path"]) {
     const path = safeRuntimeAssetPath(detail?.[key]);

@@ -59,6 +59,7 @@ async function inspectTrial(trial) {
     }, channel.port);
     if (!result?.ok) throw Object.assign(new Error("候補Buildのタイトルを描画できませんでした。"), {
       diagnostic:result?.diagnostic ?? "candidate_title_render_failed",
+      path:result?.path,
     });
   } finally {
     channel.close();
