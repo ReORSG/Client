@@ -19,6 +19,12 @@ export function parsePlist(bytes) {
     : rustCore().parse_xml_plist_tree(input.xml));
 }
 
+export function animationPlistKind(bytes) {
+  const input = plistInput(bytes);
+  return input.binary ? rustCore().binary_animation_plist_kind(input.binary)
+    : rustCore().xml_animation_plist_kind(input.xml);
+}
+
 export function verifyParticleTexture(bytes, file) {
   const input = plistInput(bytes);
   if (input.binary) return rustCore().verify_binary_particle_texture(input.binary, file);

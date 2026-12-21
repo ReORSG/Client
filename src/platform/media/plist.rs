@@ -40,6 +40,36 @@ fn xml_plist(input: &str) -> crate::serialization::value::Outcome {
         .and_then(|value| crate::assets::plist::xml_tree(&value))
 }
 
+fn animation_plist_kind(plist: &Plist) -> Result<String, &'static str> {
+    let Plist::Object(fields) = plist else {
+        return Err("Invalid animation plist");
+    };
+    if fields.contains_key("frames") {
+        return Ok("atlas".into());
+    }
+    if ["emitterType", "maxParticles", "particleLifespan"]
+        .iter()
+        .all(|key| fields.contains_key(*key))
+    {
+        return Ok("particle".into());
+    }
+    Err("Unknown animation plist kind")
+}
+
+#[wasm_bindgen]
+pub fn binary_animation_plist_kind(bytes: &[u8]) -> Result<String, JsValue> {
+    binary(bytes)
+        .and_then(|plist| animation_plist_kind(&plist))
+        .map_err(JsValue::from_str)
+}
+
+#[wasm_bindgen]
+pub fn xml_animation_plist_kind(input: &str) -> Result<String, JsValue> {
+    parse_particle_xml(input)
+        .and_then(|plist| animation_plist_kind(&plist))
+        .map_err(JsValue::from_str)
+}
+
 #[wasm_bindgen]
 pub fn verify_binary_particle_texture(bytes: &[u8], file: &str) -> Result<Option<String>, JsValue> {
     binary(bytes)

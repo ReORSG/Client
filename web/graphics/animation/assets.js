@@ -4,15 +4,15 @@ import {decodeAssetBytes, digest} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {plan, planValue} from "./asset-policy.js";
 import {AnimationDependencies, animationDependencyError} from "./dependencies.js";
-import {inspectParticleSource, prepareParticleAsset, verifyParticleTexture} from "../atlas/plist.js";
+import {animationPlistKind, inspectParticleSource, prepareParticleAsset, verifyParticleTexture} from "../atlas/plist.js";
 import {embeddedImage} from "../atlas/bitmap.js";
 
-async function loadParticleFile(file, deps, loaded, embedded = false) {
+async function loadParticleFile(file, deps, loaded, embedded = false, source) {
   if (loaded.has(file)) return;
   const {signal} = deps;
   signal?.throwIfAborted();
   try {
-    const {bytes, path, hash} = await deps.assets.bytes(file, {signal});
+    const {bytes, path, hash} = source ?? await deps.assets.bytes(file, {signal});
     signal?.throwIfAborted();
     const canonical = path === undefined ? file : "./assets/" + path;
     if (!loaded.has(canonical)) {
@@ -43,8 +43,35 @@ async function loadParticleFile(file, deps, loaded, embedded = false) {
     loaded.set(file, loaded.get(canonical));
   } catch (error) {
     signal?.throwIfAborted();
-    throw Object.assign(error instanceof Error ? error : new Error(String(error)),
-      {assetPath:error?.assetPath ?? file});
+    throw Object.assign(error instanceof Error ? error : new Error(String(error)), {
+      assetPath:error?.assetPath ?? file,
+      logContext:{stage:"prepare_animation_plist", animation_path:deps.file, dependency_reference:file,
+        diagnostic:error?.supportCode ? undefined : "animation_particle_invalid", ...error?.logContext},
+    });
+  }
+}
+
+async function loadConfigPlist(path, deps, particles) {
+  if (particles.has(path)) {
+    deps.recordParticle(particles.get(path));
+    return;
+  }
+  if (deps.hasAtlas(path)) return;
+  let source, kind;
+  try {
+    source = await deps.assets.bytes(path, {signal:deps.signal});
+    kind = animationPlistKind(source.bytes);
+  } catch (cause) {
+    const error = cause instanceof Error ? cause : new Error(String(cause));
+    throw Object.assign(error, {assetPath:error.assetPath ?? path,
+      logContext:{stage:"classify_animation_plist", animation_path:deps.file, dependency_reference:path,
+        diagnostic:error.supportCode ? undefined : "animation_plist_invalid", ...error.logContext}});
+  }
+  if (kind === "particle") {
+    await loadParticleFile(path, deps, particles, false, source);
+    deps.recordParticle(particles.get(path));
+  } else {
+    await deps.atlas(path, source);
   }
 }
 
@@ -79,17 +106,12 @@ async function loadArmatureImages(model,deps,particles) {
 async function loadDependencies(model,deps,particles) {
   await deps.initialize();
   if (model.kind === "armature") {
-    const seen = new Set();
     for (const reference of model.particleReferences) {
       const file = deps.resolve(reference);
       if (!file) throw Object.assign(animationDependencyError(deps.file, reference, "Unresolved animation particle plist"),
         {assetPath:reference});
       await loadParticleFile(file, deps, particles);
-      const particle = particles.get(file);
-      if (particle && !seen.has(particle)) {
-        seen.add(particle);
-        deps.structureParticles.push(particle.structureBytes);
-      }
+      deps.recordParticle(particles.get(file));
     }
   }
   const dependencies=planValue(model.dependencies);
@@ -123,7 +145,7 @@ async function loadDependencies(model,deps,particles) {
     }
     if (index < dependencies.atlases.length) {
       if (!path) throw animationDependencyError(deps.file, references[index], "Unresolved animation plist");
-      if (!particles.has(path)) await deps.atlas(path);
+      await loadConfigPlist(path, deps, particles);
     } else {
       if (!path) throw animationDependencyError(deps.file, references[index], "Unresolved animation texture dependency");
       if (deps.inspect) await deps.confirmFile(path);

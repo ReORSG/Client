@@ -11,6 +11,9 @@ const messages = {
   animation_dependency_missing:"An animation dependency was not resolved in the active asset dictionaries.",
   animation_dependency_ambiguous:"More than one animation dependency matches the authored reference.",
   animation_dependency_invalid:"The animation dependency reference or its dictionary is invalid.",
+  animation_plist_invalid:"The referenced animation plist is neither a supported atlas nor a particle configuration.",
+  animation_atlas_invalid:"The referenced animation atlas failed validation.",
+  animation_particle_invalid:"The referenced animation particle configuration failed validation.",
   invalid_operation_session:"The saved local operation session record is invalid.",
   operation_session_changed:"The local operation session is no longer active for this request.",
   operation_session_inactive:"The saved local operation session is idle or draining.",
@@ -75,7 +78,8 @@ function safeRuntimeAssetPath(value) {
 
 function contextOf(detail) {
   const context = {};
-  const path = safePath(detail?.path) ?? (detail?.diagnostic === "candidate_title_asset_missing"
+  const path = safePath(detail?.path) ?? (detail?.diagnostic === "candidate_title_asset_missing" ||
+      ["resolve_animation_dependency", "classify_animation_plist", "prepare_animation_plist"].includes(detail?.stage)
     ? safeRuntimeAssetPath(detail.path) : undefined);
   if (path) context.path = path;
   for (const key of ["scene_reference", "animation_path"]) {
@@ -173,11 +177,11 @@ export function createErrorEvent(code, {component, operation, detail, exception,
       if (session.stage) context.stage ??= session.stage;
       if (session.diagnostic) context.diagnostic ??= session.diagnostic;
     }
-    if (cause.logContext?.stage === "resolve_animation_dependency") {
+    if (["resolve_animation_dependency", "classify_animation_plist", "prepare_animation_plist"].includes(cause.logContext?.stage)) {
       const dependency = contextOf(cause.logContext);
       for (const key of ["stage", "diagnostic", "animation_path", "dependency_reference"])
         if (dependency[key]) context[key] ??= dependency[key];
-      localAssetPath ??= dependency.animation_path;
+      localAssetPath ??= safeRuntimeAssetPath(cause.assetPath) ?? dependency.animation_path;
     }
     causes.push({type:name, message:`${name} reported by the runtime`});
   }

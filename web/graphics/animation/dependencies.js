@@ -18,6 +18,7 @@ export class AnimationDependencies {
   #atlases = new Map();
   particleEmitters = new Set();
   structureParticles = [];
+  #recordedParticles = new Set();
   embeddedImages = new Set();
   embeddedPlists = new Set();
   #paths = new Set();
@@ -57,13 +58,25 @@ export class AnimationDependencies {
     this.embeddedPlists.add(plist);
     if (reference) this.embeddedImages.add(reference);
   }
-  async atlas(path) {
+  recordParticle(particle) {
+    if (this.#recordedParticles.has(particle)) return;
+    this.#recordedParticles.add(particle);
+    this.structureParticles.push(particle.structureBytes);
+  }
+  hasAtlas(path) { return this.#atlases.has(path); }
+  async atlas(path, loaded) {
     this.signal?.throwIfAborted();
     if(this.#atlases.has(path))return;
     const loader = this.inspect ? inspectPlistAtlas : loadPlistAtlas;
     let atlas;
-    try { atlas = await loader({plist:path},this.assets,this.signal,this.pool); }
-    catch (error) { throw Object.assign(error, {assetPath:error.assetPath ?? path}); }
+    try {
+      atlas = await loader({plist:path}, this.assets, this.signal, this.inspect ? loaded : this.pool);
+    } catch (cause) {
+      const error = cause instanceof Error ? cause : new Error(String(cause));
+      throw Object.assign(error, {assetPath:error.assetPath ?? path,
+        logContext:{stage:"prepare_animation_plist", animation_path:this.file, dependency_reference:path,
+          diagnostic:error.supportCode ? undefined : "animation_atlas_invalid", ...error.logContext}});
+    }
     if (this.registerAtlas(path, atlas)) {
       this.structureAtlases.push(new Uint8Array(atlas.structureBytes));
       if (atlas.embeddedTexture || Object.hasOwn(atlas.texture ?? {}, "embedded"))

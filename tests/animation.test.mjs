@@ -163,6 +163,10 @@ test("Rust animation assets select unique frames and apply pivot and UV correcti
     ? {bytes:embedded, path:"models/particle.plist"}
     : {bytes:referenced};
   await confirmAnimationFiles(annotated, withConfigReference);
+  await confirmAnimationFiles(animation, withConfigReference);
+  await assert.rejects(confirmAnimationFiles(animation, {...withConfigReference,
+    bytes:async file => file === particle ? {bytes:missing} : withConfigReference.bytes(file),
+  }), {assetPath:particle});
   const particleDisplay = structuredClone(source);
   particleDisplay.armature_data[0].bone_data[0].display_data.push({displayType:2,
     name:"particle.plist", plist:"particle.plist"});

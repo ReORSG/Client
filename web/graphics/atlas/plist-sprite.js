@@ -36,9 +36,9 @@ async function readAtlas(source, assets, {bytes}, signal) {
     throw Object.assign(new Error("Unknown atlas sprite"), {assetPath:source.plist});
   return {...parsed, frames, structureBytes:bytes, texture:await atlasSource(parsed.texture, assets, signal)};
 }
-export async function inspectPlistAtlas(source, assets, signal) {
+export async function inspectPlistAtlas(source, assets, signal, loaded) {
   const atlas = await readAtlas({...source, verifyEmbedded:true}, assets,
-    await assets.bytes(source.plist, {signal}), signal);
+    loaded ?? await assets.bytes(source.plist, {signal}), signal);
   signal?.throwIfAborted();
   const {texture} = atlas;
   if (texture.file) {
