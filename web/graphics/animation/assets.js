@@ -29,6 +29,7 @@ async function loadParticleFile(file, deps, loaded, embedded = false, source) {
       } else {
         const {external, bytes:embeddedBytes, emitter, embeddedReference} = prepareParticleAsset(bytes, canonical, embedded);
         if (emitter) deps.particleEmitters.add(emitter);
+        else console.warn("Unsupported particle emitter mode:", canonical);
         const key = external ?? "particle:" + canonical;
         const image = external ? await deps.loadFileImage(external)
           : await deps.loadImage(key, () => deps.pool
