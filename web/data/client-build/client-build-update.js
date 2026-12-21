@@ -33,6 +33,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   let deferredStartupCheck = null;
   let applying = false;
   let prepared = null;
+  let preparedRestore;
   let postponed = null;
   let attempted = null;
   let peerStopped = false;
@@ -138,11 +139,6 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     const checked = startupChecks ?? await Promise.all(updateManifestChecks(expected, manual, signal));
     if (!manual && !await automaticUpdatesEnabled() || activeBuild !== expected || signal.aborted) return;
     const [revision, policy, dictionary] = checked;
-    const workerCheck = boundary(async () => {
-      const registration = await navigator.serviceWorker?.getRegistration();
-      if (prepare && registration && (manual || await automaticUpdatesEnabled()) &&
-          activeBuild === expected && !signal.aborted) await registration.update();
-    });
     if (dictionary?.ok && dictionary.value.release) acceptDictionary(dictionary.value.release);
     if (prepare && policy?.ok && policy.value.ok) {
       const save = boundary(() => saveOperatorPolicy(policy.value.value.text));
@@ -167,8 +163,6 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
         detail:{...dictionaryFailure.logContext, path:dictionaryFailure.path ?? "asset_dictionary_manifest.json",
           diagnostic:dictionaryFailure.diagnostic, http_status:dictionaryFailure.httpStatus},
       });
-    const worker = await workerCheck;
-    if (!worker.ok && activeBuild === expected) logFailure(worker, "check_service_worker", expected);
     if (!revision) return;
     const result = revision.ok ? revision.value : revision;
     if (!result.ok) {
@@ -183,6 +177,20 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     }
     const candidate = result.value;
     if (expected && candidate.changed) {
+      if (prepare) {
+        const worker = await boundary(async () => {
+          const registration = await navigator.serviceWorker?.getRegistration();
+          if (registration && (manual || await automaticUpdatesEnabled()) &&
+              activeBuild === expected && !signal.aborted) await registration.update();
+        });
+        if (!worker.ok && activeBuild === expected && !signal.aborted)
+          logFailure(worker, "check_service_worker", expected, candidate);
+      }
+      if (prepare && !prepared) {
+        await preparedRestore;
+        if (!prepared && activeBuild === expected && !signal.aborted) await restorePrepared(expected, manual);
+        if (activeBuild !== expected || signal.aborted) return;
+      }
       if (prepared?.candidate.manifestHash === candidate.manifestHash) {
         show(`取得済み。現在のBuild ${expected.id}、候補Build ${candidate.id}。`);
         return;
@@ -246,6 +254,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     if (manual) show("Clientの更新を確認中…");
     try {
       if (manual && expected) {
+        await preparedRestore;
         await restorePrepared(expected, true);
         if (prepared?.localOnly && navigator.onLine === false) return;
       }
@@ -269,19 +278,22 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       startup?.signal.removeEventListener("abort", abortStartupCheck);
       parentSignal?.removeEventListener("abort", abortParent);
       abandonStartupCheck(startup);
-      checking = false;
-      if (automaticRequest === controller) automaticRequest = undefined;
-      for (const button of buttons) button.disabled = false;
-      if ((startup || manual) && release && (manual || await automaticUpdatesEnabled()) && activeBuild === expected && !controller.signal.aborted)
-        onDictionaryRelease?.(release);
-      const deferred = deferredStartupCheck;
-      deferredStartupCheck = null;
-      finishCheck();
-      if (deferred?.build === activeBuild) {
-        void check(false, deferred.request);
-      } else if (foregroundCheckPending) {
-        foregroundCheckPending = false;
-        void check();
+      try {
+        if ((startup || manual) && release && (manual || await automaticUpdatesEnabled()) && activeBuild === expected && !controller.signal.aborted)
+          onDictionaryRelease?.(release);
+      } finally {
+        checking = false;
+        if (automaticRequest === controller) automaticRequest = undefined;
+        for (const button of buttons) button.disabled = false;
+        const deferred = deferredStartupCheck;
+        deferredStartupCheck = null;
+        finishCheck();
+        if (deferred?.build === activeBuild) {
+          void check(false, deferred.request);
+        } else if (foregroundCheckPending) {
+          foregroundCheckPending = false;
+          void check();
+        }
       }
     }
   }
@@ -298,6 +310,15 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     const selection = prepared;
     if (!canApply()) return;
     applying = true;
+    if (selection.localOnly && startupActions.applyStored) {
+      try { startupActions.applyStored(selection); }
+      catch (exception) {
+        applying = false;
+        show("更新用の起動画面に移行できませんでした。");
+        logFailure({exception}, "open_prepared_update", selection.active, selection.candidate);
+      }
+      return;
+    }
     const startupWork = startupActions.beginApply?.();
     if (startupActions.beginApply && !startupWork) { applying = false; return; }
     const restoreInput = suspendUpdateInput();
@@ -394,7 +415,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       activeBuild = build;
       prepared = null;
       showActions();
-      void restorePrepared(build).catch(exception => logFailure({exception}, "read_prepared_build", build));
+      preparedRestore = restorePrepared(build).catch(exception => logFailure({exception}, "read_prepared_build", build));
     }
     if (interrupted) {
       show(`候補Build ${interrupted.newId} の更新を確定できませんでした。現在のBuild ${build.id}。\n原因：${interrupted.diagnostic ?? "candidate_startup_interrupted"}`);

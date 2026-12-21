@@ -15,12 +15,28 @@ const BOOTSTRAP_PROTOCOL = 1;
 const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
 const BOOTSTRAP_RECOVERY_TIMEOUT_MS = 15_000;
 const requestedRecovery = new URL(location.href).searchParams.get("repair");
+const PREPARED_UPDATE_APPROVAL_KEY = "reorsg-prepared-update-approval";
+let preparedApproval = takePreparedApproval();
 let replacement = null;
 let retryRequiresReload = false;
 let initialAcquisitionPending = true;
 let initialDownload = null;
 let initialPrepared = null;
 let questInspection = null;
+
+function takePreparedApproval() {
+  const url = new URL(location.href);
+  const hash = url.searchParams.get("apply_prepared");
+  if (requestedRecovery !== "build" || !hash) return null;
+  try {
+    const text = sessionStorage.getItem(PREPARED_UPDATE_APPROVAL_KEY);
+    sessionStorage.removeItem(PREPARED_UPDATE_APPROVAL_KEY);
+    url.searchParams.delete("apply_prepared");
+    history.replaceState(history.state, "", url);
+    const approval = JSON.parse(text);
+    return approval?.hash === hash ? approval : null;
+  } catch { return null; }
+}
 const errorLog = import("./shared/error-log.js").then(log => {
   log.startErrorLog();
   document.querySelector("[data-error-log-download]").hidden = false;
@@ -148,6 +164,8 @@ function requestBootstrap(worker, type, timeout = BOOTSTRAP_RECOVERY_TIMEOUT_MS,
 }
 
 async function boot(forceRecovery = ["build", "quest", "assets"].includes(requestedRecovery), firstAcquisition = false) {
+  const approval = preparedApproval;
+  preparedApproval = null;
   questInspection = null;
   retryRequiresReload = false;
   retry.hidden = true;
@@ -216,7 +234,13 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
         refreshInstall.hidden = false;
         questRecovery.hidden = false;
         retry.hidden = false;
-        if (state.preparedBuild) offerPreparedUpdate(state.preparedBuild, worker);
+        if (state.preparedBuild) {
+          const record = state.preparedBuild;
+          offerPreparedUpdate(record, worker);
+          if (approval && record.id === approval.id && record.hash === approval.hash &&
+              record.previousId === approval.previousId && record.previousHash === approval.previousHash)
+            void applyReplacement(approval);
+        }
         return;
       }
       if (state.initialInterrupted) {
@@ -248,10 +272,13 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
 }
 
 function offerPreparedUpdate(record, worker) {
-  replacement = {...record, async apply() {
+  replacement = {...record, async apply(approval) {
     const prepared = await requestBootstrap(worker, "bootstrap-prepared-update", BOOTSTRAP_RECOVERY_TIMEOUT_MS);
     if (!prepared?.ok || prepared.id !== record.id || prepared.hash !== record.hash)
       return {ok:false, error:"取得済み更新を確認できませんでした。", diagnostic:prepared?.reason};
+    if (approval && (prepared.activeRevision !== approval.activeRevision ||
+        prepared.previousId !== approval.previousId || prepared.previousHash !== approval.previousHash))
+      return {ok:false, error:"使用中の配布世代が変更されました。更新をもう一度確認してください。", diagnostic:"active_build_changed"};
     const module = await import(`./__bootstrap_install/${prepared.hash}/data/client-build/bootstrap-build-recovery.js`);
     return module.applyStoredUpdate({...prepared,
       progressCanvas:document.querySelector("#boot-progress-scene"),
@@ -445,7 +472,7 @@ installCancel.addEventListener("click", () => {
 });
 globalThis.navigator?.serviceWorker?.addEventListener?.("controllerchange", startInitialAcquisition);
 repair.addEventListener("click", () => void acquire(true));
-replacementApply.addEventListener("click", async () => {
+async function applyReplacement(approval) {
   if (!replacement || replacementApply.disabled) return;
   const candidate = replacement;
   const previousInert = document.body.inert;
@@ -453,7 +480,7 @@ replacementApply.addEventListener("click", async () => {
   replacementApply.disabled = true;
   try {
     status.textContent = "候補 Build の適用条件を確認しています…";
-    const applied = await candidate.apply();
+    const applied = await candidate.apply(approval);
     if (!applied.ok) {
       if (applied.kind !== "deferred") reportBootFailure("apply_replacement_build", applied, candidate);
       status.textContent = applied.error;
@@ -469,7 +496,8 @@ replacementApply.addEventListener("click", async () => {
     replacementApply.disabled = false;
     document.body.inert = previousInert;
   }
-});
+}
+replacementApply.addEventListener("click", () => applyReplacement());
 async function withQuestRecoveryControls(work) {
   if (questAction.disabled || questRecovery.disabled) return;
   const controls = [questAction, questRetry, questRecovery, retry, install, repair, replacementApply];

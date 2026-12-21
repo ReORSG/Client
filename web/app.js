@@ -80,6 +80,7 @@ let disposeInitialOwnership = null;
 let pendingDispose = null;
 let recoveryAssets = null;
 const initialAcquisition = location.hash === "#initial-preparation";
+const PREPARED_UPDATE_APPROVAL_KEY = "reorsg-prepared-update-approval";
 if (initialAcquisition) {
   const initialPreparationUrl = new URL(location.href);
   initialPreparationUrl.hash = "";
@@ -301,6 +302,25 @@ const setActiveClientBuild = installClientBuildUpdate(
     if (starting || settingsBusy()) return;
     if (assetSettings.open) assetSettings.close();
     void initialize(false, false, "build");
+  }, applyStored({candidate, active}) {
+    const target = bootstrapRecoveryUrl();
+    // Bootstrap consumes the user's explicit approval once, after the game document has unloaded.
+    try {
+      sessionStorage.setItem(PREPARED_UPDATE_APPROVAL_KEY, JSON.stringify({
+        id:candidate.id, hash:candidate.manifestHash, previousId:active.id,
+        previousHash:active.manifestHash, activeRevision:active.active_revision,
+      }));
+      target.searchParams.set("apply_prepared", candidate.manifestHash);
+    } catch { /* The recovery screen still offers the existing explicit apply button. */ }
+    starting = true;
+    try {
+      stopActiveRuntime();
+      location.replace(target.href);
+    } catch (error) {
+      starting = false;
+      void initialize(false, false, "resume");
+      throw error;
+    }
   }, beginApply() {
     if (starting || settingsBusy()) return null;
     if (assetSettings.open) assetSettings.close();

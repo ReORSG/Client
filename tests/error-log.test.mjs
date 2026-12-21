@@ -1372,6 +1372,33 @@ test("Bootstrap leaves interrupted initial acquisition waiting after a page rest
   assert.equal(querySelector("#boot-install").hidden,false);
   assert.equal(querySelector("#boot-install").textContent,"初回データの取得を再開");
   assert.equal(runInContext("initialAcquisitionPending", context),false);
+
+  const record = {id:8, hash:"a".repeat(64), previousId:7, previousHash:"b".repeat(64)};
+  const approval = {...record, activeRevision:3};
+  const approvedLocation = {href:scope + "?repair=build&apply_prepared=" + record.hash};
+  const storage = new Map([["reorsg-prepared-update-approval", JSON.stringify(approval)]]);
+  const applied = [];
+  const updateController = {postMessage(message, [port]) {
+    assert.equal(message.type, "bootstrap-state");
+    port.postMessage({ok:true, ready:true, fixedBuildId:7, hasActive:true, preparedBuild:record});
+    port.close();
+  }};
+  const approvedContext = createContext({
+    URL, MessageChannel, performance, clearTimeout, setTimeout, document:{querySelector},
+    window:{isSecureContext:true}, location:approvedLocation,
+    history:{replaceState(_state,_title,url) { approvedLocation.href = url.href; }},
+    sessionStorage:{getItem:key => storage.get(key), removeItem:key => storage.delete(key)},
+    navigator:{serviceWorker:{controller:updateController, getRegistration:async () => ({scope, active:updateController})}},
+    applyCandidate:value => applied.push(JSON.parse(JSON.stringify(value))),
+  });
+  runInContext(source.replace(/void boot\(\);\s*$/, ""), approvedContext);
+  runInContext("offerPreparedUpdate = () => {}; applyReplacement = applyCandidate", approvedContext);
+  await runInContext("boot()", approvedContext);
+  assert.deepEqual(applied,[approval]);
+  assert.equal(storage.size,0);
+  assert.equal(approvedLocation.href,scope + "?repair=build");
+  await runInContext("boot()", approvedContext);
+  assert.deepEqual(applied,[approval]);
 });
 
 test("Bootstrap offers partial use only after binding it to a separate user action", async () => {
