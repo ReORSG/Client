@@ -33,27 +33,70 @@ export class AudioSystem {
   async prepareBytes(bytes, hash, filename, codec = "hca", options) {
     return prepareDecodedAudio(bytes, hash, filename, codec, options);
   }
-  unlock() {
-    if (!this.#foreground) return Promise.resolve();
+  #ensureContext() {
     if (!this.context) {
       const context = this.context = new AudioContext();
       context.addEventListener?.("statechange", () => {
         if (!this.#core || this.context !== context || !this.#foreground) return;
         this.#discardStalePlayback();
-        if (context.state === "running") this.onPermissionChange?.(false);
-        else if (this.bgm?.started || this.pendingBgm) this.onPermissionChange?.(true);
+        this.#updatePermissionNotice();
+        if (context.state === "running") this.#startPendingBgm(context).catch(error => {
+          this.onError(error.message, error.supportCode ?? "audio_output_failed");
+        });
       });
     }
+    return this.context;
+  }
+  #updatePermissionNotice() {
+    this.onPermissionChange?.(this.#foreground && this.context?.state !== "running" &&
+      Boolean(this.pendingBgm || this.bgm?.started));
+  }
+  async #startPendingBgm(context) {
+    if (!this.#core || !this.#foreground || this.context !== context || context.state !== "running") return;
     const discardedPending = this.#discardStalePlayback();
-    return this.context.resume().then(() => {
-      if (!this.#foreground || this.context.state !== "running") return;
-      this.onPermissionChange?.(false);
-      if (!this.pendingBgm) return discardedPending
-        ? {ok:false,error:"stale_audio",state:"not_requested"} : undefined;
-      const {resource, prepared, isCurrent} = this.pendingBgm;
-      this.pendingBgm = null;
-      this.#policy("clearPending");
-      return this.play(resource, "bgm", prepared, isCurrent);
+    this.#updatePermissionNotice();
+    if (!this.pendingBgm) return discardedPending
+      ? {ok:false,error:"stale_audio",state:"not_requested"} : undefined;
+    const {resource, prepared, isCurrent} = this.pendingBgm;
+    // Consume the current request before starting playback; resume and statechange can race.
+    this.pendingBgm = null;
+    this.#policy("clearPending");
+    return this.play(resource, "bgm", prepared, isCurrent);
+  }
+  unlock() {
+    if (!this.#foreground || !this.#core) return Promise.resolve();
+    const context = this.#ensureContext();
+    const discardedPending = this.#discardStalePlayback();
+    this.#updatePermissionNotice();
+    return context.resume().then(async () => {
+      const resumed = await this.#startPendingBgm(context);
+      return resumed ?? (discardedPending ? {ok:false,error:"stale_audio",state:"not_requested"} : undefined);
+    }, error => {
+      if (error.name !== "NotAllowedError") throw error;
+      this.#updatePermissionNotice();
+      return {ok:false,error:"permission_pending",state:"permission_pending"};
+    });
+  }
+  requestInitialBgmPlayback() {
+    const context = this.context;
+    const pending = this.pendingBgm;
+    if (!context || !this.#foreground || !pending || pending.autoplayRequested) return;
+    pending.autoplayRequested = true;
+    // The browser may leave this Promise pending until a user gesture. Scene commit never awaits it.
+    const resume = context.state === "running" ? Promise.resolve() : context.resume();
+    void resume.then(() => {
+      if (this.pendingBgm === pending) return this.#startPendingBgm(context);
+    }, error => {
+      if (!this.#core || this.context !== context || this.pendingBgm !== pending) return;
+      if (error.name === "NotAllowedError") this.#updatePermissionNotice();
+      else {
+        this.#discardPendingBgm();
+        this.#policy("clearPending");
+        this.#updatePermissionNotice();
+        this.onError(error.message, error.supportCode ?? "audio_output_failed");
+      }
+    }).catch(error => {
+      if (this.#core && this.context === context) this.onError(error.message, error.supportCode ?? "audio_output_failed");
     });
   }
   setForeground(value) {
@@ -76,9 +119,9 @@ export class AudioSystem {
             throw error;
           }
           this.backgroundPaused = context.state !== "running";
-          if (this.#foreground && this.context === context)
-            this.onPermissionChange?.(this.backgroundPaused);
+          if (this.#foreground && this.context === context) this.#updatePermissionNotice();
         }
+        await this.#startPendingBgm(context);
       }
     });
     this.#foregroundChange = change;
@@ -95,6 +138,7 @@ export class AudioSystem {
     if (silence || nextBgm !== null && this.pendingBgm?.resource.hash !== nextBgm)
       this.#discardPendingBgm();
     if (!silence && nextBgm === null) this.retainBgm();
+    this.#updatePermissionNotice();
   }
   retainBgm() {
     // A committed Scene may inherit a track without registering the same audio name.
@@ -121,7 +165,7 @@ export class AudioSystem {
     }
     return false;
   }
-  async prepareBgmPlayback(resource, signal) {
+  async prepareBgmPlayback(resource, signal, {initializeContext = false} = {}) {
     signal?.throwIfAborted();
     if (this.bgm?.hash === resource.hash || this.pendingBgm?.resource.hash === resource.hash) return null;
     const worker = await resource.open(signal);
@@ -131,6 +175,7 @@ export class AudioSystem {
       validatePcm(first.pcm, resource.sampleRate);
       if (first.eof) await worker.request("reset", {}, [], signal);
       signal?.throwIfAborted();
+      if (initializeContext) this.#ensureContext();
       if (this.context) {
         node = pcmNode(this.context, first.pcm, resource.sampleRate);
         gain = this.context.createGain();
@@ -157,7 +202,7 @@ export class AudioSystem {
       prepared?.dispose();
       return {ok:false,error:"stale_audio",state:"not_requested"};
     }
-    const decision=this.#policy("begin",kind,resource.hash,this.context?.state==="running");
+    const decision=this.#policy("begin",kind,resource.hash,this.#foreground&&this.context?.state==="running");
     if (decision.duplicate) {
       if (kind === "bgm" && this.pendingBgm?.resource.hash === resource.hash) {
         // The prepared PCM matches the hash, but permission resumes against the new Scene's asset.
@@ -178,7 +223,7 @@ export class AudioSystem {
       if (decision.pending) this.pendingBgm = {resource, prepared, isCurrent};
     }
     if (decision.permission_pending) {
-      this.onPermissionChange?.(true);
+      this.#updatePermissionNotice();
       if (!decision.pending) prepared?.dispose();
       return {ok:false,error:"permission_pending",state:"permission_pending"};
     }
@@ -230,6 +275,7 @@ export class AudioSystem {
     for (const playback of this.playbacks) {
       if (playback.assetPath === path && playback.hash === old_hash) playback.stop();
     }
+    this.#updatePermissionNotice();
   }
   #pumpPlayback(context, gain, playback, resource, kind, isCurrent) {
     let eof = false;

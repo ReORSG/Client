@@ -15,7 +15,8 @@ export async function prepareSceneBgm(state, reference, required, audio, signal)
   state.bgmError = state.audioErrors?.get(reference);
   if (state.selectedBgm) {
     try {
-      state.preparedBgm = await audio?.prepareBgmPlayback?.(state.selectedBgm, signal);
+      state.preparedBgm = await audio?.prepareBgmPlayback?.(state.selectedBgm, signal,
+        {initializeContext:state.scene.scene === "title"});
     } catch (error) {
       signal?.throwIfAborted();
       if (required) return {...fail(reference + ": " + error.message),
@@ -36,7 +37,10 @@ export function activateSceneAudio(view, state, pendingEffects) {
     const pending = state.audio.get(reference);
     const isCurrent = () => view.current === state && !state.disposed &&
       state.bgmReference === reference && state.audio.get(reference) === pending;
-    view.audio?.play(state.selectedBgm, "bgm", prepared, isCurrent).catch(error => {
+    view.audio?.play(state.selectedBgm, "bgm", prepared, isCurrent).then(result => {
+      if (isCurrent() && state.scene.scene === "title" && result.state === "permission_pending")
+        view.audio?.requestInitialBgmPlayback?.();
+    }).catch(error => {
       if (isCurrent()) view.onError(error.message, error.supportCode ?? "AUDIO_PLAYBACK_FAILED",
         audioFailure(state, reference, error, "play_audio"));
     });

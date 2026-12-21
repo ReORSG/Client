@@ -212,7 +212,7 @@ test("hiding during an audio resume still leaves the audio context suspended", a
   } finally { audio.destroy(); }
 });
 
-test("permission-pending BGM keeps its prepared PCM until unlock or replacement", async () => {
+test("permission-pending BGM keeps its prepared PCM until unlock or replacement", async t => {
   const calls = [];
   const audio = new AudioSystem();
   const worker = {
@@ -297,6 +297,58 @@ test("permission-pending BGM keeps its prepared PCM until unlock or replacement"
   } finally {
     audio.destroy();
   }
+
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "AudioContext");
+  t.after(() => previous ? Object.defineProperty(globalThis, "AudioContext", previous) : delete globalThis.AudioContext);
+  let contextState = "running";
+  let stateChanged;
+  let resumeAutomatically;
+  let creations = 0;
+  let gain;
+  Object.defineProperty(globalThis, "AudioContext", {configurable:true, value:class {
+    constructor() { creations++; this.state = contextState; this.currentTime = 0; this.destination = {}; }
+    addEventListener(name, callback) { if (name === "statechange") stateChanged = callback; }
+    createGain() { return gain = {gain:{}, connect(){}, disconnect(){}}; }
+    createBuffer(_channels, length) { return {length, getChannelData:() => new Float32Array(length)}; }
+    createBufferSource() { return {connect(){}, disconnect(){}, stop(){}, start(){ calls.push("start"); }}; }
+    resume() {
+      if (this.state === "running") return Promise.resolve();
+      return new Promise(resolve => { resumeAutomatically = resolve; });
+    }
+    close() {}
+  }});
+  const title = new AudioSystem();
+  const notices = [];
+  title.onPermissionChange = pending => notices.push(pending);
+  try {
+    calls.length = 0;
+    title.setVolumePercent("bgm", 0);
+    const prepared = await title.prepareBgmPlayback(resource, undefined, {initializeContext:true});
+    assert.equal(creations,1);
+    assert.deepEqual(calls,["open","pull"]);
+    assert.equal((await title.play(resource,"bgm",prepared)).state,"playing");
+    assert.equal(gain.gain.value,0);
+    assert.deepEqual(calls,["open","pull","start"]);
+    assert.ok(!notices.includes(true));
+  } finally { title.destroy(); }
+
+  contextState = "suspended";
+  const waitingTitle = new AudioSystem();
+  waitingTitle.onPermissionChange = pending => notices.push(pending);
+  try {
+    calls.length = notices.length = 0;
+    const prepared = await waitingTitle.prepareBgmPlayback(resource, undefined, {initializeContext:true});
+    const result = await waitingTitle.play(resource,"bgm",prepared);
+    assert.equal(result.state,"permission_pending");
+    assert.equal(notices.at(-1),true);
+    waitingTitle.requestInitialBgmPlayback();
+    waitingTitle.context.state = "running";
+    stateChanged();
+    resumeAutomatically();
+    await waitingTitle.unlock();
+    assert.equal(notices.at(-1),false);
+    assert.deepEqual(calls,["open","pull","start"]);
+  } finally { waitingTitle.destroy(); }
 });
 
 test("trial audio validates decoded PCM without opening the persistent key cache", async t => {
