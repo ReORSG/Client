@@ -1,4 +1,6 @@
 import {rustCore} from "../shared/rust-core.js";
+import {renderGeometry} from "../graphics/scene-geometry.js";
+import {decodeScene} from "./scene-schema.js";
 import {SceneInput} from "./scene-input.js";
 import {buildSceneNodes} from "./scene-drawing.js";
 import {playSceneVideo} from "./scene-video.js";
@@ -19,6 +21,7 @@ export class SceneView {
   #pendingInvalidations;
   #preparations = new Set();
   #previousDuringDraw;
+  #dimImage;
 
   layers(state = this.current) { return state ? [state, ...(state.layers ?? [])] : []; }
   isLayerCurrent(state) { return Boolean(state && !state.disposed && this.layers().includes(state)); }
@@ -201,22 +204,95 @@ export class SceneView {
     const root = await this.#prepareLayer(scene, ticket, options);
     if (!root.ok) return root;
     const state = root.value;
-    const overlays = options.overlays ?? [];
-    if (scene.overlays?.length && !overlays.length) {
+    state.overlayCatalogue = new Map((options.overlays ?? []).map(child => [child.scene, child]));
+    if (scene.overlays?.some(name => !state.overlayCatalogue.has(name))) {
       await this.dispose(state);
       return fail("Overlay Scene dependencies are unavailable");
     }
-    if (!overlays.length) return root;
     state.layers = [];
-    try {
-      for (const child of overlays) {
-        const prepared = await this.#prepareLayer(child, null, {...options, overlay:true, bindPreparation:undefined});
-        if (!prepared.ok) { await this.dispose(state); return prepared; }
-        prepared.value.layerIndex = state.layers.length + 1;
-        state.layers.push(prepared.value);
+    return root;
+  }
+  #rebuildOverlayLayers(root) {
+    const layers = [];
+    const visit = parent => {
+      for (const child of parent.overlayChildren ?? []) {
+        child.layerIndex = layers.length + 1;
+        layers.push(child);
+        visit(child);
       }
-      return root;
-    } catch (error) { await this.dispose(state); return fail(error.message); }
+    };
+    visit(root);
+    root.layers = layers;
+  }
+  async openOverlay(name, reference, current = () => true, onAction) {
+    const root = this.current;
+    const dynamic = typeof name === "object" && name !== null;
+    const parent = reference === undefined ? (dynamic ? this.layers().at(-1) : root) : this.control(reference)?.state;
+    if (!root || !parent || !this.isLayerCurrent(parent)) return fail("Overlay Scene parent unavailable");
+    let scene;
+    if (dynamic) {
+      const decoded = decodeScene(rustCore(), new TextEncoder().encode(JSON.stringify(name)), name.scene);
+      if (!decoded.ok) return decoded;
+      scene = decoded.value;
+      if (scene.overlays?.some(child => !root.overlayCatalogue?.has(child)))
+        return fail("Overlay Scene unavailable");
+    } else {
+      if (!parent.scene.overlays?.includes(name)) return fail("Overlay Scene is not registered");
+      scene = root.overlayCatalogue?.get(name);
+      if (!scene) return fail("Overlay Scene unavailable");
+    }
+    const children = parent.overlayChildren ??= [];
+    if (children.some(child => child.scene.scene === scene.scene)) return ok(null);
+    const prepared = await this.#prepareLayer(scene, null, {assets:root.assets, signal:root.signal, overlay:true});
+    if (!prepared.ok) return prepared;
+    const child = prepared.value;
+    if (this.current !== root || !this.isLayerCurrent(parent) || !current()) {
+      await this.dispose(child);
+      return fail("Overlay Scene request expired");
+    }
+    if (children.some(existing => existing.scene.scene === scene.scene)) {
+      await this.dispose(child);
+      return ok(null);
+    }
+    this.cancelPointer();
+    const order = parent.scene.overlays ?? [];
+    const index = dynamic ? -1 : children.findIndex(existing =>
+      existing.dynamicOverlay || order.indexOf(existing.scene.scene) > order.indexOf(scene.scene));
+    child.dynamicOverlay = dynamic;
+    if (dynamic) child.overlayAction = onAction;
+    if (index === -1) children.push(child);
+    else children.splice(index,0,child);
+    this.#rebuildOverlayLayers(root);
+    this.#preparations.delete(child);
+    try { this.refresh(); }
+    catch (error) {
+      children.splice(children.indexOf(child),1);
+      this.#rebuildOverlayLayers(root);
+      await this.dispose(child);
+      this.refresh();
+      return fail(error.message);
+    }
+    return ok(null);
+  }
+  async closeOverlay(reference) {
+    const root = this.current;
+    const child = root?.layers?.at(-1);
+    if (!child || (reference !== undefined && this.control(reference)?.state !== child))
+      return fail("No foreground overlay Scene");
+    const parent = this.layers().find(layer => layer.overlayChildren?.includes(child));
+    if (!parent) return fail("Overlay Scene parent unavailable");
+    this.cancelPointer();
+    parent.overlayChildren.splice(parent.overlayChildren.indexOf(child),1);
+    this.#rebuildOverlayLayers(root);
+    try { this.refresh(); }
+    catch (error) {
+      parent.overlayChildren.push(child);
+      this.#rebuildOverlayLayers(root);
+      this.refresh();
+      return fail(error.message);
+    }
+    await this.dispose(child);
+    return ok(null);
   }
   async #prepareLayer(scene,ticket,{assets=this.assets,criticalOnly=false,bgm,signal,bindPreparation,overlay=false}={}) {
     const state={scene,ticket,assets,signal,core:new (rustCore().SceneViewCore)(),models:new Map(),ready:new Set(),images:new Set(),animations:new Set(),audio:new Map(),disposed:false,groups:new Map(),overrides:new Map(),plannedReferences:new Set()};
@@ -335,6 +411,15 @@ export class SceneView {
     if (this.questField) nodes.splice(this.questField.layer, 0, ...this.questField.nodes);
     for (const child of state.layers ?? []) {
       const prefix = `${child.layerIndex}/`;
+      if (child.scene.overlay_options?.dim_below !== false) {
+        if (!this.#dimImage) {
+          this.#dimImage = new OffscreenCanvas(1, 1);
+          const context = this.#dimImage.getContext("2d");
+          context.fillStyle = "#fff";
+          context.fillRect(0, 0, 1, 1);
+        }
+        nodes.push({ref:prefix+"overlay_dim",image:this.#dimImage,...renderGeometry("overlayDim"),interactive:false});
+      }
       const effects = pendingEffects ? [] : undefined;
       const frame = buildSceneNodes(this, child, this.presentation(child),
         pressedReference?.startsWith(prefix) ? pressedReference.slice(prefix.length) : undefined, effects);
@@ -344,7 +429,7 @@ export class SceneView {
     }
     this.renderer.setNodes(nodes);
     if(running&&this.#animationForeground()&&!this.animationFrame)this.animationFrame=requestAnimationFrame(()=>{this.animationFrame=null;try{this.refresh();}catch(error){this.onError(error.message,"SCENE_ANIMATION_FAILED");}});
-    if (pointer && pressedReference !== "start_game" &&
+    if (pointer && pressedReference !== "start_game" && pressedReference !== "overlay_outside" &&
         !nodes.some(node => node.ref === pressedReference && node.interactive)) this.cancelPointer();
   }
   commit(state, _previous, drawCurrent) {
@@ -549,6 +634,7 @@ export class SceneView {
     for (const state of this.#preparations) this.dispose(state);
     if (this.current) this.dispose(this.current);
     this.current = null;
+    if (this.#dimImage) this.renderer.release(this.#dimImage);
     this.renderer.destroy();
   }
 }

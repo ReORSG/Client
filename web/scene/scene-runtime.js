@@ -11,7 +11,6 @@ export class SceneRuntime {
   #readScene;
   #scenePaths = new Map();
   #active = null;
-  #activeLayers = [];
   #sceneStack = [];
   #activations = new Map();
   #bindings = new Map();
@@ -49,7 +48,6 @@ export class SceneRuntime {
     this.#activations.clear();
     this.#bindingLoad = null;
     this.#active = null;
-    this.#activeLayers = [];
     this.#core?.free();
     this.#core = null;
     this.#lifetime.abort();
@@ -400,7 +398,6 @@ export class SceneRuntime {
         if (!result.ok) return result;
         committed = true;
         this.#active = scene;
-        this.#activeLayers = overlays.value;
         this.#sceneGeneration++;
         this.#activations.clear();
         staged?.publish();
@@ -456,19 +453,38 @@ export class SceneRuntime {
     const scene = this.#active;
     if (!this.#activationCurrent(scene, context)) return fail("Scene入力を受け付けられません");
     if (reference === "start_game")
-      return scene.scene === "title" ? this.transition("user/home", context.version, context.generation) : fail("タイトル画面ではありません。");
+      return scene.scene === "title" && !this.#adapters.layers?.().at(-1)?.layerIndex ? this.transition("user/home", context.version, context.generation) : fail("タイトル画面ではありません。");
     if (scene.scene === "loading") return fail("クエストの準備中です。");
+    const top = this.#adapters.layers?.().at(-1);
+    if (reference === "overlay_outside")
+      return top?.layerIndex && top.scene.overlay_options?.close_on_outside_tap
+        ? this.#adapters.closeOverlay() : fail("Overlay outside tap is unavailable");
+    if (top?.layerIndex && !reference.startsWith(top.layerIndex + "/"))
+      return fail("Overlay blocks background input");
     const control = this.#call("activationControl", reference);
     if (!control.ok) return control;
     const {kind, name, layer} = control.value;
     if (layer > 0) {
-      const child = this.#activeLayers[layer - 1];
+      const child = this.#adapters.control?.(reference)?.state;
       if (!child) return fail("Unknown overlay Scene layer");
       if (kind === "toggle button") return this.#activateToggle(scene, reference, context);
       const button = this.#adapters.buttonData?.(reference);
       if (!button) return fail("Unknown overlay Scene button");
+      const localReference = reference.slice(reference.indexOf("/") + 1);
+      const binding = child.overlayAction
+        ? action => child.overlayAction(localReference, action)
+        : this.#bindingFor(child.scene, localReference);
+      if (binding) {
+        const result = await this.#activateBinding(binding, scene, button.transition, context);
+        if (!result?.ok || !this.#activationCurrent(scene, context)) return result;
+        if (kind === "button") {
+          const events = await this.#buttonEvents(button, reference, scene, context);
+          if (!events.ok) return events;
+        }
+        return result;
+      }
       if (kind === "button") {
-        const events = await this.#adapters.applyEvents(button.events ?? [], reference);
+        const events = await this.#buttonEvents(button, reference, scene, context);
         if (!events.ok) return events;
       }
       if (!this.#activationCurrent(scene, context)) return fail("Sceneの操作が失効しました");
@@ -490,7 +506,7 @@ export class SceneRuntime {
       if (!routes.ok) return routes;
       if (Object.hasOwn(routes.value, name)) {
         if (this.openOfflineAssistSelection) {
-          const events = await this.#adapters.applyEvents(button.events ?? [], reference);
+          const events = await this.#buttonEvents(button, reference, scene, context);
           if (!events.ok) return events;
           if (!this.#activationCurrent(scene, context)) return fail("Sceneの操作が失効しました");
           return this.#activateBinding(({continueTransition}) => this.openOfflineAssistSelection(
@@ -503,7 +519,7 @@ export class SceneRuntime {
     const directDraw = scene.scene === "gacha/gacha_top" && this.#gachaButtons.has(name) &&
       Object.hasOwn(scene.assets.ui.button, name);
     if (directDraw && button.transition) return fail("ガチャボタンにScene遷移は設定できません。");
-    const events = await this.#adapters.applyEvents(button.events ?? [], reference);
+    const events = await this.#buttonEvents(button, reference, scene, context);
     if (!events.ok) return events;
     if (!this.#activationCurrent(scene, context)) return fail("Sceneの操作が失効しました");
     if (directDraw) {
@@ -516,6 +532,22 @@ export class SceneRuntime {
       return this.#activateBinding(binding, scene, button.transition, context);
     }
     return button.transition ? this.#followTransition(scene, button.transition, context) : ok(null);
+  }
+  async #buttonEvents(button, reference, scene, context) {
+    const events = await this.#adapters.applyEvents(button.events ?? [], reference);
+    if (!events.ok) return events;
+    if (!button.events?.length) return ok(null);
+    const commands = this.#call("overlayCommands", button);
+    if (!commands.ok) return commands;
+    const current = () => this.#activationCurrent(scene, context);
+    for (const command of commands.value) {
+      if (!current()) return fail("Sceneの操作が失効しました");
+      const changed = command.type === "open_overlay"
+        ? await this.#adapters.openOverlay(command.scene, reference, current)
+        : await this.#adapters.closeOverlay(reference);
+      if (!changed.ok) return changed;
+    }
+    return ok(null);
   }
   async #activateBinding(binding, scene, transition, context) {
     const started = this.#call("beginAction", Boolean(transition));

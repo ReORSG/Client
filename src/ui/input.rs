@@ -87,6 +87,15 @@ impl Input {
                         (hit, true)
                     };
                 let wire = reference.as_str().ok_or("Invalid pointer reference")?;
+                if wire == "overlay_outside" {
+                    return Ok((
+                        0,
+                        Hit {
+                            target: Target::Button(wire.to_owned()),
+                            enabled,
+                        },
+                    ));
+                }
                 let (layer, reference) =
                     super::scene::layer_reference(wire).ok_or("Invalid pointer reference")?;
                 let target = match reference.parts().0 {

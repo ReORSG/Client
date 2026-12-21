@@ -72,19 +72,31 @@ export class SceneInput {
 
   buttonHits(event) {
     const renderer = this.view.renderer;
-    if (renderer.hitButtons) return renderer.hitButtons(event.clientX, event.clientY);
-    return renderer.nodes.filter(node => (node.button || node.interactive) &&
-      renderer.hit(node, event.clientX, event.clientY));
+    const top = this.view.layers?.().at(-1);
+    if (top?.layerIndex && this.overlayOutside(event))
+      return [{ref:"overlay_outside",interactive:true}];
+    const hits = renderer.hitButtons ? renderer.hitButtons(event.clientX, event.clientY)
+      : renderer.nodes.filter(node => (node.button || node.interactive) && renderer.hit(node, event.clientX, event.clientY));
+    return top?.layerIndex ? hits.filter(node => node.ref?.startsWith(top.layerIndex + "/")) : hits;
+  }
+
+  overlayOutside(event) {
+    const top = this.view.layers?.().at(-1);
+    if (!top?.layerIndex || !top.scene.overlay_options?.close_on_outside_tap) return false;
+    const renderer = this.view.renderer;
+    const origin = renderer.pointerOrigin();
+    return origin !== null && renderGeometry("overlayOutside",top.scene.overlay_options,renderer.view,origin,event.clientX,event.clientY);
   }
 
   onTitleBackground(event) {
-    if (this.view.current?.scene?.scene !== "title") return false;
+    if (this.view.current?.scene?.scene !== "title" || this.view.layers?.().at(-1)?.layerIndex) return false;
     const document = this.canvas.ownerDocument;
     if (document && document.elementFromPoint(event.clientX, event.clientY) !== this.canvas) return false;
     return this.view.renderer.hitViewport?.(event.clientX, event.clientY) === true;
   }
 
   isInside(event, reference) {
+    if (reference === "overlay_outside") return this.overlayOutside(event);
     if (reference === "start_game")
       return this.onTitleBackground(event) && this.buttonHits(event).length === 0;
     if (/^(?:[1-9]\d*\/)?background\.main$/.test(reference)) {
@@ -103,7 +115,7 @@ export class SceneInput {
     const reference = this.policy("referenceFor", event.pointerId);
     if (reference === null) return;
     const current = this.pressedState === this.view.current;
-    const cancelled = this.policy("move", event.pointerId, current, current && this.stayedInside(event, reference));
+    const cancelled = this.policy("move", event.pointerId, current, current && reference !== "overlay_outside" && this.stayedInside(event, reference));
     if (cancelled) this.releaseCapture(cancelled);
   }
 
@@ -111,7 +123,7 @@ export class SceneInput {
     const renderer = this.view.renderer;
     if (this.pressedLayout !== renderer.pointerLayoutRevision ||
         renderer.pointerLayoutCurrent?.() === false) return false;
-    if (reference !== "start_game" && !/^(?:[1-9]\d*\/)?background\.main$/.test(reference) && renderer.hitPath) {
+    if (reference !== "start_game" && reference !== "overlay_outside" && !/^(?:[1-9]\d*\/)?background\.main$/.test(reference) && renderer.hitPath) {
       const node = renderer.nodes.find(node => node.ref === reference);
       return Boolean(node?.interactive && renderer.hitPath(node, [event, ...(event.getCoalescedEvents?.() ?? [])]));
     }
@@ -163,7 +175,7 @@ export class SceneInput {
     const origin = view.renderer.pointerOrigin();
     if (!origin) return;
     const layers = view.layers?.() ?? [view.current];
-    for (const state of [...layers].reverse()) {
+    for (const state of layers.slice(-1)) {
       const models = state.order.filter(model => model.group && model.states.size);
       const displays = view.logic(state, "spriteNodes", models.map(model => [model.ref, model.matrix]), null);
       const content = models.flatMap((model, index) => {

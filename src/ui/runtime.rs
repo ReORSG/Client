@@ -187,6 +187,20 @@ impl Runtime {
                 };
                 Ok(json!({"kind":kind,"name":name,"layer":layer}))
             }
+            "overlayCommands" => {
+                use scene_logic::document::{OverlayCommand, button_overlay_commands};
+                let commands = button_overlay_commands(&a[0])?;
+                Ok(json!(
+                    commands
+                        .into_iter()
+                        .map(|command| match command {
+                            OverlayCommand::Open(name) =>
+                                json!({"type":"open_overlay","scene":name.as_str()}),
+                            OverlayCommand::Close => json!({"type":"close_overlay"}),
+                        })
+                        .collect::<Vec<_>>()
+                ))
+            }
             "resolveOverlayOrder" => {
                 let root = scene_logic::document::SceneDocument::from_value(a[0].clone(), None)
                     .map_err(|_| "Invalid overlay root Scene")?;

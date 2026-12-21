@@ -360,6 +360,34 @@ fn wheel(a: &Value) -> Outcome {
 }
 pub fn dispatch(method: &str, a: &Value) -> Outcome {
     match method {
+        "overlayOutside" => {
+            let options: scene_logic::document::OverlayOptions = parse(&a[0])?;
+            if !options.valid() {
+                return Err("Invalid overlay options");
+            }
+            let view: View = parse(&a[1])?;
+            let point = surface_point(&a[2], &a[3], &a[4])?;
+            if !view
+                .viewport()
+                .surface_clip(None)
+                .is_some_and(|rect| rect.contains(point))
+            {
+                return Ok(json!(false));
+            }
+            Ok(json!(
+                view.viewport()
+                    .surface_to_scene(point)
+                    .is_some_and(|logical| options.outside(logical))
+            ))
+        }
+        "overlayDim" => {
+            const OVERLAY_DIM_ALPHA: f64 = 0.60;
+            use scene_logic::geometry::{SCENE_HEIGHT, SCENE_WIDTH};
+            Ok(
+                json!({"matrix":[1,0,0,1,0,0],"geometry":{"width":SCENE_WIDTH,"height":SCENE_HEIGHT,
+                "patches":[{"x":0,"y":0,"width":SCENE_WIDTH,"height":SCENE_HEIGHT,"u0":0,"v0":0,"u1":1,"v1":1}]},"tint":[0,0,0,OVERLAY_DIM_ALPHA]}),
+            )
+        }
         "viewportHit" => {
             let view: View = parse(&a[0])?;
             let x = n(&a[2])? - n(&a[1]["left"])?;

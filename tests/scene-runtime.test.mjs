@@ -3197,7 +3197,9 @@ test("normal Scene navigation uses the authored destination without a business b
   assert.equal(runtime.active.scene, "edit_quest_formation");
   assert.deepEqual(requests, ["user/home", "edit_quest_formation", "edit_quest_formation"]);
   assert.equal((await runtime.transition("user/home", "version", 1)).ok, true);
-  assert.equal((await runtime.activate("3/ui.button.navigate", {activationId:3, version:"version", generation:1})).ok,true);
+  assert.equal((await runtime.activate("3/ui.button.navigate", {activationId:3, version:"version", generation:1})).ok,false);
+  assert.equal(runtime.active.scene,"user/home");
+  assert.equal((await activate(4)).ok,true);
   assert.equal(runtime.active.scene,"edit_quest_formation");
   overlayCycle = true;
   const failed = await runtime.transition("user/home", "version", 1);
@@ -3789,7 +3791,7 @@ test("Scene drawing keeps animated parts between their neighboring sprite layers
     assert.equal(uploads, 2);
     assert.ok(uploaded.at(-1)[1][0] > uploaded[0][1][0]);
     assert.equal(webgl.hit(shifted, 640 + below.matrix[4], 360 - below.matrix[5]), true);
-    const overlay = name => ({version:2,scene:name,assets:{bgm:{unused:{file:"./assets/unused.hca"}},se:{},background:{},animation:{},ui:{
+    const overlay = name => ({version:2,scene:name,overlay_options:{dim_below:false},assets:{bgm:{unused:{file:"./assets/unused.hca"}},se:{},background:{},animation:{},ui:{
       image:{},button:{},window:{},"toggle button":{shared:{...placement, default:"off",state:{
         off:{file:`./assets/ui/${name}-off.png`,uv:{u0:0,v0:0,u1:1,v1:1}},
         on:{file:`./assets/ui/${name}-on.png`,uv:{u0:0,v0:0,u1:1,v1:1}},
@@ -3798,12 +3800,17 @@ test("Scene drawing keeps animated parts between their neighboring sprite layers
     const composited = await view.prepare({...scene,overlays:["hud","picker"]},null,{overlays:[hud,picker]});
     assert.equal(composited.ok,true,composited.error);
     assert.equal(view.commit(composited.value).ok,true);
+    assert.equal(view.layers().length,1);
+    assert.equal((await view.openOverlay("hud")).ok,true);
+    assert.equal((await view.openOverlay("picker")).ok,true);
     assert.deepEqual(renderer.nodes.slice(-2).map(node => node.ref),["1/ui.toggle button.shared","2/ui.toggle button.shared"]);
     assert.equal((await view.toggle("2/ui.toggle button.shared")).ok,true);
     assert.deepEqual(renderer.nodes.slice(-2).map(node => node.image.name),["hud-off","picker-on"]);
     const reversed = await view.prepare({...scene,overlays:["picker","hud"]},null,{overlays:[picker,hud]});
     assert.equal(reversed.ok,true,reversed.error);
     assert.equal(view.commit(reversed.value).ok,true);
+    assert.equal((await view.openOverlay("hud")).ok,true);
+    assert.equal((await view.openOverlay("picker")).ok,true);
     assert.deepEqual(renderer.nodes.slice(-2).map(node => node.image.name),["picker-off","hud-off"]);
     const readImage = view.assets.image;
     view.assets.image = async (data, options) => {
@@ -3811,16 +3818,22 @@ test("Scene drawing keeps animated parts between their neighboring sprite layers
       return readImage(data, options);
     };
     const unavailable = await view.prepare({...scene,overlays:["hud","picker"]},null,{overlays:[hud,picker]});
-    assert.equal(unavailable.ok,false);
-    assert.equal(view.current,reversed.value);
-    assert.deepEqual(renderer.nodes.slice(-2).map(node => node.image.name),["picker-off","hud-off"]);
+    assert.equal(unavailable.ok,true);
+    assert.equal(view.commit(unavailable.value).ok,true);
+    assert.equal((await view.openOverlay("hud")).ok,false);
+    assert.equal(view.layers().length,1);
     view.assets.image = readImage;
     const nestedHud = {...hud,overlays:["picker"]};
     const repeated = await view.prepare({...scene,overlays:["hud","picker"]},null,{overlays:[nestedHud,picker,picker]});
     assert.equal(repeated.ok,true,repeated.error);
     assert.equal(view.commit(repeated.value).ok,true);
+    assert.equal((await view.openOverlay("hud")).ok,true);
+    assert.equal((await view.openOverlay("picker","1/ui.toggle button.shared")).ok,true);
+    assert.equal((await view.openOverlay("picker")).ok,true);
     assert.equal((await view.toggle("3/ui.toggle button.shared")).ok,true);
     assert.deepEqual(renderer.nodes.slice(-3).map(node => node.image.name),["hud-off","picker-off","picker-on"]);
+    assert.equal((await view.closeOverlay()).ok,true);
+    assert.deepEqual(renderer.nodes.slice(-2).map(node => node.image.name),["hud-off","picker-off"]);
   } finally {
     view.destroy();
   }
