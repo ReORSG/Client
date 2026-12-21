@@ -512,6 +512,12 @@ class QuestStorage {
                 run_id:result.quest_run_id},
             });
           }
+          if (includeStory && rewardRunId === undefined) {
+            if (!cleaned.ok) return cleaned;
+            const acknowledged = await transaction(state => reduce(state, "acknowledge", result.quest_run_id));
+            if (!acknowledged.ok) return acknowledged;
+            return this.#homeRecovery(true);
+          }
         }
         return {...pending, saveGeneration:this.#generation};
       }

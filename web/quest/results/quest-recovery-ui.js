@@ -230,9 +230,7 @@ export function installQuestRecoveryActions(runtime, {
     const visit = getHomeVisit();
     const failed = runtime.questRecovery;
     const defeated = ["defeat_confirmation", "defeat_verified"].includes(failed?.kind);
-    const confirmation = defeated ? "撤退すると、このクエストの未受取報酬と再開データを失います。撤退しますか？"
-      : "クエストの再開データを削除しますか？";
-    if (!canDiscardQuestData(failed) || !window.confirm(confirmation)) return;
+    if (!canDiscardQuestData(failed) || (!defeated && !window.confirm("クエストの再開データを削除しますか？"))) return;
     const expectedKind = defeated ? "defeat_confirmation" :
       failed.kind === "resume_verified" ? "resume_confirmation" : undefined;
     const stillCurrent = () => current() && getHomeVisit() === visit && runtime.questRecovery === failed;
