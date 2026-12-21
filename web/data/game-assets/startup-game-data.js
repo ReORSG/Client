@@ -134,8 +134,7 @@ export async function prepareStartupGameData({
       startupCode:"CHARACTER_FALLBACK_LOAD_FAILED",
       startupMessage:"キャラクター表示に必要な代替画像を読み込めませんでした。",
     });
-    const firstGameData = hasSource &&
-      (networkOnly || !startupDownloadCancel.hidden || await gameAssets.needsInitialGameData());
+    const firstGameData = hasSource && (firstConnection || networkOnly);
     if (firstGameData) startupDownloadCancel.hidden = false;
     initiallyPrepared = firstGameData
       ? await gameAssets.prepare({redownload:networkOnly, signal, onProgress})

@@ -36,7 +36,7 @@ export function describeStartupDictionaryFailure(prepared) {
       "素材辞書を準備できませんでした。配布データを再ダウンロードしてください。"};
 }
 
-export async function requireStartupDictionarySnapshot(sceneAssets, signal, activeBuild) {
+export async function requireStartupDictionarySnapshot(sceneAssets, signal, activeBuild, reuseVerified = false) {
   const requireCurrentBuild = async () => {
     if (activeBuild && !await isActiveBuildWritable(activeBuild))
       throw Object.assign(new Error("辞書の確認中に使用中のBuildが変更されました。"),
@@ -47,7 +47,8 @@ export async function requireStartupDictionarySnapshot(sceneAssets, signal, acti
   const readSnapshot = async () => {
     await requireCurrentBuild();
     try {
-      await sceneAssets.prepareDictionaries();
+      if (!reuseVerified || sceneAssets.dictionaryGenerationId !== activeBuild?.dictionary?.generation_id)
+        await sceneAssets.prepareDictionaries();
     } finally {
       await requireCurrentBuild();
     }

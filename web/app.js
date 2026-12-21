@@ -10,6 +10,7 @@ import {prepareDistribution} from "./data/distribution/distribution.js";
 import {createStartupManifestRequest} from "./data/client-build/client-build-discovery.js";
 import {automaticUpdatesEnabled} from "./data/dictionary/dictionary-update-policy.js";
 import {titlePreparation} from "./data/startup/title-preparation.js";
+import {displayActiveValidationProgress} from "./scene/startup/initial-progress-scene.js";
 import {installClientBuildUpdate} from "./data/client-build/client-build-update.js";
 import {recordActiveClientVersion} from "./data/client-build/client-build-startup.js";
 import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
@@ -122,12 +123,16 @@ async function initialize(networkOnly = false, titleRetry = false) {
     titlePreparing = true;
     startupTask(controller.signal, "タイトル準備中", 0, null);
   });
+  if (titleRetry && !initialAcquisition) title.start();
   const reportProgress = (task, completed, total, bytes) => {
     if (!normal && !titlePreparing) startupTask(controller.signal, task, completed, total, bytes);
   };
-  const work = boundary(() => start(networkOnly, controller.signal, normal, title, reportProgress, titleRetry))
+  let closeValidationPreview;
+  const work = boundary(() => start(networkOnly, controller.signal, normal, title, reportProgress, titleRetry,
+    close => { closeValidationPreview = close; }))
     .then(result => title.check() ?? (result.ok ? result.value : result));
   const outcome = await Promise.race([work, title.timeout]);
+  closeValidationPreview?.();
   title.stop();
   startupDownload = null;
   startupDownloadCancel.hidden = true;
@@ -194,7 +199,7 @@ function stopActiveRuntime() {
   resumeAudio.hidden = true;
 }
 
-function requestInitialOwnership(gameAssets, current, onCommitted) {
+function requestInitialOwnership(gameAssets, current, onCommitted, prepareEvidence) {
   const open = document.querySelector("#open-initial-ownership");
   const dialog = document.querySelector("#initial-ownership");
   const form = dialog.querySelector("form");
@@ -217,6 +222,10 @@ function requestInitialOwnership(gameAssets, current, onCommitted) {
     setSaving(true);
     status.textContent = "初回配布を準備しています…";
     const attempt = await boundary(async () => {
+      if (prepareEvidence) {
+        const prepared = await prepareEvidence(signal);
+        if (!prepared.ok) return prepared;
+      }
       const epoch = await generation();
       return gameAssets.commitInitialOwnership(mode, epoch, () => current() && dialog.open && !signal.aborted);
     });
@@ -253,7 +262,7 @@ const setActiveClientBuild = installClientBuildUpdate(
   stopActiveRuntime,
   release => dictionaryMaintenance.offerRelease(release));
 
-async function start(networkOnly, signal, normal, title, reportProgress, titleRetry) {
+async function start(networkOnly, signal, normal, title, reportProgress, titleRetry, registerPreview) {
   // Returning from settings must stop the old Scene before storage or network reads yield.
   stopActiveRuntime();
   const preparedBuild = await prepareStartupBuild(() => {
@@ -284,16 +293,16 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   }), false, {initialOwnershipRecovery:true}));
   const beforeRecovery = await readStartupSave();
   signal.throwIfAborted();
-  const wasInitialized = beforeRecovery.ok && !beforeRecovery.value.firstConnection;
-  if (wasInitialized && (titleRetry || initialAcquisition && !networkOnly)) title.start();
+  const fullInitialPreparation = initialAcquisition && beforeRecovery.ok && beforeRecovery.value.firstConnection;
+  if (!fullInitialPreparation && titleRetry) title.start();
   const checkAtStartup = normal && await automaticUpdatesEnabled();
   signal.throwIfAborted();
   const request = checkAtStartup ? createStartupManifestRequest() : null;
   if (request) {
     signal.addEventListener("abort", () => request.cancel(), {once:true});
     startupTask(signal, "ダウンロードチェック中", 0, null);
-    if (wasInitialized) void request.ready.then(({at}) => { if (!signal.aborted) title.start(at); });
-  } else if (normal && wasInitialized) title.start();
+    if (!fullInitialPreparation) void request.ready.then(({at}) => { if (!signal.aborted) title.start(at); });
+  } else if (normal && !fullInitialPreparation) title.start();
   setActiveClientBuild(versioned, request);
   title.setStage("prepare_local_recovery");
   const localRecovery = acquiredOperation.value ? ok(acquiredOperation.value) : await prepareStartupLocalAssets();
@@ -306,13 +315,33 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     startupCode:"STARTUP_SAVE_READ_FAILED",
     startupMessage:"保存済みの進行を確認できませんでした。起動を再試行してください。"};
   const {firstConnection, control:{pending:pendingDeletion}} = savedDeletion.value;
+  let validationPreview;
+  if (fullInitialPreparation || networkOnly) {
+    const preview = await boundary(async () => {
+      const scope = (await navigator.serviceWorker.getRegistration())?.scope;
+      if (!scope) return fail("配信範囲を確認できませんでした。");
+      return displayActiveValidationProgress(wasm, versioned, scope,
+        document.querySelector("#startup-validation-scene"), signal,
+        (detail, code) => reportError(code ?? "INITIAL_PROGRESS_SCENE_UNAVAILABLE", {
+          component:"game_data", operation:"display_initial_progress", detail,
+        }));
+    });
+    if (preview.ok && preview.value.ok) {
+      validationPreview = preview.value.value;
+      registerPreview(validationPreview);
+    }
+  }
   title.setStage("prepare_distribution");
   const distribution = await prepareDistribution({networkOnly,
+    fullValidation:fullInitialPreparation,
     signal,
     activeBuild:versioned,
     clientBuildId: document.querySelector('meta[name="client-build-id"]')?.content || null,
     validateCandidate: validateDistributionSources,
-    onProgress: reportProgress,
+    onProgress:(task, complete, total, bytes) => {
+      reportProgress(task, complete, total, bytes);
+      validationPreview?.updateProgress?.(complete, total);
+    },
   });
   signal.throwIfAborted();
   if (!distribution.ok) return distribution;
@@ -347,16 +376,24 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const gameAssets = new GameAssets(wasm, source, distribution.value.version,
     () => activeRuntime?.server?.session.state.player_id ?? null, distribution.value.gameAssetsMetadata, versioned, recoveryAssets);
   title.setStage("prepare_startup_game_data");
-  const preparedGameData = await prepareStartupGameData({
+  const gameDataOptions = {
     gameAssets, files: distribution.value.files, readScene: (name, readSignal) => distribution.value.readScene(name, readSignal),
-    sceneIndex, activeBuild:versioned, wasm, recoveryAssets, hasSource: source !== null, networkOnly, pendingDeletion, firstConnection,
+    sceneIndex, activeBuild:versioned, wasm, recoveryAssets, hasSource: source !== null, networkOnly, pendingDeletion,
+    firstConnection:firstConnection && fullInitialPreparation,
     distributionPublication:distribution.value.publication, distributionFailures:distribution.value.publicationFailures,
     verifyDistributionPublication:distribution.value.verifyPublication,
     signal, startupDownloadCancel,
-    onProgress:firstConnection ? (task, complete, total, bytes) => startupTask(signal, task, complete, total, bytes) : reportProgress,
-  });
+    onProgress:(task, complete, total, bytes) => {
+      if (firstConnection) startupTask(signal, task, complete, total, bytes);
+      else reportProgress(task, complete, total, bytes);
+      const fileProgress = ["保存済みゲームデータを検証中", "保存済みの配布ファイルを再検証中"].includes(task);
+      validationPreview?.updateProgress?.(fileProgress ? complete : null, fileProgress ? total : null);
+    },
+  };
+  const preparedGameData = await prepareStartupGameData(gameDataOptions);
   signal.throwIfAborted();
   if (!preparedGameData.ok) {
+    validationPreview?.();
     const assets = recoveryAssets;
     const readScene = (name, readSignal) => distribution.value.readScene(name, readSignal);
     const verifyImportedAssets = async (verifySignal, onProgress) => {
@@ -376,14 +413,22 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   if (initialResources) {
     const attempt = await boundary(() => initialResources.verify());
     const verified = attempt.ok ? attempt.value : attempt;
-    if (!verified.ok) return initialResourceFailure(verified);
+    if (!verified.ok) {
+      validationPreview?.();
+      return initialResourceFailure(verified);
+    }
   }
+  validationPreview?.();
   signal.throwIfAborted();
   title.start();
   signal.throwIfAborted();
   title.setStage("prepare_scene_runtime");
   const sceneSetup = await prepareSceneRuntime(wasm, distribution.value, {
     signal,
+    createAssets:({audioDecoder}) => {
+      recoveryAssets.audioDecoder = audioDecoder;
+      return recoveryAssets;
+    },
     onMissingAsset:path => assetImportDialog?.offer(path),
     onAudio: audio => {
       activeAudio = audio;
@@ -404,7 +449,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   signal.throwIfAborted();
   if (!pendingDeletion) {
     title.setStage("prepare_title_dictionaries");
-    const dictionaries = await boundary(() => requireStartupDictionarySnapshot(sceneAssets, signal, versioned));
+    const dictionaries = await boundary(() => requireStartupDictionarySnapshot(sceneAssets, signal, versioned, true));
     signal.throwIfAborted();
     if (!dictionaries.ok) return Object.assign(describeStartupDictionaryFailure(dictionaries), {
       logContext:{stage:"prepare_title_dictionaries"},
@@ -617,6 +662,24 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   }
   view.readQuestRouteProgress = () => runtime.gameAssets.questRouteProgress();
   view.checkEntry = async (name, signal) => {
+    if (name !== "title") {
+      const featureKinds = [];
+      const questKinds = ["quest_json", "quest_routes_json", "character_quest_display_json", "skill_quest_display_json"];
+      if (name.startsWith("quest/") || name.startsWith("memorial/") || name === "select_party")
+        featureKinds.push(...questKinds);
+      if (name.startsWith("gacha/")) featureKinds.push("gacha_json");
+      if (name === "user/home") {
+        const {readQuestRecovery} = await import("./quest/storage/quest-storage.js");
+        const recovery = await readQuestRecovery({includeStory:true});
+        if (recovery.ok && recovery.value.kind !== "home") featureKinds.push(...questKinds);
+      }
+      const prepared = await gameAssets.prepare({featureKinds, signal});
+      signal?.throwIfAborted();
+      if (!prepared.featurePrepared) return prepared;
+      runtime.setGachaAction(gameAssets.gachaButtonNames(), activation => economyUI.drawFromScene(activation.name));
+      if (featureKinds.includes("quest_json")) questSelection.refresh(gameAssets.questEntries,
+        typeof prepareQuestBattle === "function", gameAssets.questCatalogRevision);
+    }
     const ready = await checkGameplay(name, signal);
     if (!ready.ok) return ready;
     if (name === "memorial/top") {
@@ -1023,20 +1086,30 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   });
   pendingDispose=null;
   document.querySelector("#startup").hidden = true;
-  if (initialResources) {
+  if (firstConnection) {
     initialModePending = true;
     disposeInitialOwnership = requestInitialOwnership(gameAssets,
       () => activeRuntime === runtime && runtime.active?.scene === "title", () => {
         initialModePending = false;
         void refreshOfflineEconomy();
+      }, initialResources ? undefined : async modeSignal => {
+        const prepared = await prepareStartupGameData({...gameDataOptions, firstConnection:true, signal:modeSignal});
+        if (!prepared.ok) return prepared;
+        const evidence = prepared.initialResources;
+        if (!evidence) return fail("初回配布の確認結果を取得できませんでした。");
+        initialOwnershipEvidence?.close();
+        initialOwnershipEvidence = evidence;
+        gameAssets.permitInitialOwnershipAfterTitle(evidence);
+        return ok(null);
       });
   }
   // Quest-only acquisition must not hold the home Scene behind an unavailable distribution.
   void (async () => {
+    if (!gameAssets.hasPublishedCandidate) return;
     const economy = await boundary(refreshOfflineEconomy);
     if (activeRuntime !== runtime) return;
     if (!economy.ok) showError(economy.error, "所持データを読み込めませんでした。", "INVENTORY_READ_FAILED");
-    if (activeRuntime === runtime) await prepareGameData(false, initiallyPrepared);
+    if (activeRuntime === runtime && initiallyPrepared) await prepareGameData(false, initiallyPrepared);
   })();
   return ok(runtime);
 

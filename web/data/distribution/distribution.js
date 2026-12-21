@@ -40,11 +40,11 @@ export {readVerifiedScene} from "./distribution-files.js";
 export {checkDistributionRevision} from "./distribution-metadata.js";
 
 export async function prepareDistribution({networkOnly = false, clientBuildId = null, validateCandidate,
-  onProgress = () => {}, onInitial = () => {}, signal, expectedRevision = null, activeBuild = null} = {}) {
-  const result=await boundary(()=>withLocks(ASSET_STORAGE_WRITE_LOCKS,()=>prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal,expectedRevision,activeBuild})));
+  onProgress = () => {}, onInitial = () => {}, signal, expectedRevision = null, activeBuild = null, fullValidation = false} = {}) {
+  const result=await boundary(()=>withLocks(ASSET_STORAGE_WRITE_LOCKS,()=>prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal,expectedRevision,activeBuild,fullValidation})));
   return result.ok?result.value:result;
 }
-async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal,expectedRevision,activeBuild}) {
+async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal,expectedRevision,activeBuild,fullValidation}) {
   const stageRevision = expectedRevision !== null;
   if (stageRevision && !networkOnly) return fail("修正版の配布目録を再確認できませんでした。");
   onProgress("配布目録を確認中", 0, null);
@@ -105,10 +105,13 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     const stagingName = stagingPrefix + manifestHash;
     const stagingCache = reuseActive ? null : await caches.open(stagingName);
     const priorCache = stageRevision && activeName ? await caches.open(activeName) : null;
+    const startupOnly = Boolean(activeBuild && reuseActive && !networkOnly && !fullValidation);
+    const startupPaths = new Set(["runtime_config.json", SCENE_INDEX, "assets/scene/title.json"]);
     const collected = await collectDistributionFiles({
       files: manifest.files, baseUrl, cache, stagingCache, priorCache, reuseActive, networkOnly, stageRevision,
       signal, onProgress, scenePaths, unavailable, fixedBuild:versioned, activeBuild, plannedFiles:planned.files,
       initial:activeName === null && !activeBuild && !stageRevision,
+      selectedPaths:startupOnly ? startupPaths : undefined,
     });
     if (!collected.ok) return collected;
     const staged = collected.value;
@@ -124,7 +127,16 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
         new TextDecoder("utf-8", {fatal:true}).decode(sceneIndex), manifest.files));
       if (!indexed.ok) return invalidPublishedData("scene", SCENE_INDEX, indexed.error);
     }
-    const validated = await validateCandidate(staged, unavailable, scenePaths);
+    const validationUnavailable = startupOnly ? new Map(unavailable) : unavailable;
+    if (startupOnly) {
+      for (const path of scenePaths) {
+        if (!startupPaths.has(path)) validationUnavailable.set(path, null);
+      }
+      for (const path of indexed.value.values()) {
+        if (!startupPaths.has(path)) validationUnavailable.set(path, null);
+      }
+    }
+    const validated = await validateCandidate(staged, validationUnavailable, scenePaths);
     signal?.throwIfAborted();
     if (!validated.ok) {
       if (!reuseActive && unavailable.size === 0 && validated.kind === "invalid_published_data") {
@@ -142,7 +154,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       if (verified.value.manifestCacheFailure) distribution.publicationFailures.push(verified.value.manifestCacheFailure);
       const manifestEntry = {path:manifestPath, size_bytes:manifestBytes.byteLength, sha256:manifestHash};
       const publicationEntries = [manifestEntry, ...manifest.files];
-      distribution.publication = {stored:publicationEntries.length - distribution.publicationFailures.length,
+      if (!startupOnly) distribution.publication = {stored:publicationEntries.length - distribution.publicationFailures.length,
         total:publicationEntries.length};
       distribution.verifyPublication = (checkSignal, onVerificationProgress) =>
         verifyActiveDistribution(activeBuild, publicationEntries, cache, baseUrl, checkSignal,

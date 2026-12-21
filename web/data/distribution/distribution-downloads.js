@@ -47,15 +47,18 @@ export async function verifyActiveDistribution(build, entries, cache, baseUrl, s
 
 export async function collectDistributionFiles({
   files, baseUrl, cache, stagingCache, priorCache, reuseActive, networkOnly, stageRevision,
-  signal, onProgress, scenePaths, unavailable, fixedBuild = false, activeBuild = null, plannedFiles = [], initial = false,
+  signal, onProgress, scenePaths, unavailable, fixedBuild = false, activeBuild = null, plannedFiles = [], initial = false, selectedPaths,
 }) {
   const staged = new Map();
   const cacheFailures = [];
   const task = reuseActive ? "保存済み配布ファイルを検証中" : "配布ファイルを取得・検証中";
-  const {totalBytes:bytesTotal, order} = distributionDownloadPlan(files, initial);
+  const {totalBytes, order} = distributionDownloadPlan(files, initial);
+  const indexes = selectedPaths ? [...order].filter(index => selectedPaths.has(files[index].path)) : order;
+  const fileTotal = selectedPaths ? indexes.length : files.length;
+  const bytesTotal = selectedPaths ? indexes.reduce((sum, index) => sum + files[index].size_bytes, 0) : totalBytes;
   let receivedBytes = 0;
-  onProgress(task, 0, files.length);
-  for (const index of order) {
+  onProgress(task, 0, fileTotal);
+  for (const index of indexes) {
     const entry = files[index];
     signal?.throwIfAborted();
     let currentBytes = 0;
@@ -64,7 +67,7 @@ export async function collectDistributionFiles({
       activeBuild, contentType:plannedFiles[index]?.content_type,
       onBytes(count) {
         currentBytes = count;
-        onProgress(task, staged.size, files.length,
+        onProgress(task, staged.size, fileTotal,
           {received: receivedBytes + currentBytes, total: bytesTotal});
       },
     });
@@ -91,7 +94,7 @@ export async function collectDistributionFiles({
       cacheFailures.push({...failure, exception:failure.exception, path:entry.path});
     }
     staged.set(entry.path, acquired.value);
-    onProgress(task, staged.size, files.length);
+    onProgress(task, staged.size, fileTotal);
   }
   return {...ok(staged), cacheFailures};
 }

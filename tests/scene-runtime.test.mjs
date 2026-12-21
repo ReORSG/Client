@@ -901,7 +901,8 @@ test("fixed Build Scene repair requires the durable Active reference and request
     return {
       getDirectoryHandle:async part => directory([...parts, part]),
       getFileHandle:async name => {
-        assert.deepEqual(parts.slice(0, 3), ["game", "versions", String(id)]);
+        assert.ok(["game/versions", "assets/.versions"].includes(parts.slice(0, 2).join("/")));
+        assert.equal(parts[2], String(id));
         if (parts.length !== 3 || name !== "static_manifest.json")
           throw new DOMException("Fixture file absent", "NotFoundError");
         return {getFile:async () => new Blob([fixedManifest])};
@@ -1203,6 +1204,9 @@ test("initial distribution requests the index and progress Scene before other Sc
   requested.length = 0;
   assert.equal((await collectDistributionFiles(source)).ok,true);
   assert.deepEqual(requested, paths);
+  requested.length = 0;
+  assert.equal((await collectDistributionFiles({...source, selectedPaths:new Set([paths[0], paths[3]])})).ok,true);
+  assert.deepEqual(requested, [paths[0], paths[3]]);
   const controller = new AbortController();
   const progress = [];
   const unavailable = new Map();

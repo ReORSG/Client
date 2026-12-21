@@ -39,6 +39,8 @@ export class GameAssets {
   #clientBuild;
   #initialResourceEvidence = null;
   #fixedPreparation = Promise.resolve();
+  #verifiedCatalogFiles = {};
+  #verifiedCatalogPaths = new Set();
   #unreadableFixedFeatures = new Map();
   static #rejectedRevision = null;
   constructor(wasm, source, build, playerId = () => null, metadata = null, clientBuild = null,
@@ -463,13 +465,18 @@ export class GameAssets {
     return this.#characterFallback.readImage(options);
   }
 
-  async prepare({redownload = false, onProgress = () => {}, signal, repairKinds} = {}) {
-    if (this.#questSession.activeWave) return redownload ? deferredGameAssetsSwitch() : this.status;
+  async prepare({redownload = false, onProgress = () => {}, signal, repairKinds, featureKinds} = {}) {
+    const activeWaveStatus = () => {
+      if (redownload) return deferredGameAssetsSwitch();
+      const status = this.status;
+      return featureKinds ? {...status, featurePrepared:Boolean(this.#published)} : status;
+    };
+    if (this.#questSession.activeWave) return activeWaveStatus();
     if (this.#clientBuild) {
       // A later scan must see any repairs completed by the preceding preparation.
       const prepared = this.#fixedPreparation.then(() => this.#questSession.activeWave
-        ? (redownload ? deferredGameAssetsSwitch() : this.status)
-        : this.#prepareBuildData(redownload, onProgress, signal, repairKinds));
+        ? activeWaveStatus()
+        : this.#prepareBuildData(redownload, onProgress, signal, repairKinds, featureKinds));
       this.#fixedPreparation = prepared;
       return prepared;
     }
@@ -482,7 +489,7 @@ export class GameAssets {
     });
     return result.ok ? result.value : result;
   }
-  async #prepareBuildData(redownload, onProgress, signal, repairKinds) {
+  async #prepareBuildData(redownload, onProgress, signal, repairKinds, featureKinds) {
     const marker = {source:this.#source, build:this.#build, revision:this.#clientBuild.gameAssetsHash,
       clientBuildId:this.#clientBuild.id, materialized:true, unavailable:[]};
     const attempt = await boundary(async () => {
@@ -494,12 +501,36 @@ export class GameAssets {
       const {text} = parsed.value;
       // Fixed Build Scene files are verified and repaired through the Scene loader.
       const entries = parsed.value.files.filter(entry => entry.kind !== "scene_json");
+      if (!redownload && featureKinds) {
+        const required = entries.filter(entry => entry.kind.endsWith("_csv") || featureKinds.includes(entry.kind));
+        const pending = required.filter(entry => !this.#verifiedCatalogPaths.has(entry.path));
+        if (!pending.length && this.#published) return {...this.status, featurePrepared:true};
+        const saved = await collectSavedEntries(this.#wasm, null, pending, marker, onProgress, signal);
+        if (!saved.ok) return saved;
+        const files = {...this.#verifiedCatalogFiles, ...saved.value.files};
+        const featureManifest = JSON.parse(text);
+        // Quest display inputs are mandatory only when the Quest feature is requested.
+        const displayKinds = ["character_quest_display_json", "skill_quest_display_json"];
+        featureManifest.files = featureManifest.files.filter(entry => !displayKinds.includes(entry.kind) ||
+          featureKinds.includes(entry.kind) || Object.hasOwn(files, entry.path));
+        const result = this.#validate(JSON.stringify(featureManifest), files, saved.value.failures,
+          {...marker, materialized:false}, pending.length);
+        if (result.kind !== "corrupt") {
+          this.#verifiedCatalogFiles = files;
+          const failed = new Set(saved.value.failures.map(failure => failure.path));
+          for (const entry of pending) if (!failed.has(entry.path)) this.#verifiedCatalogPaths.add(entry.path);
+          result.featurePrepared = true;
+        }
+        return result;
+      }
       const saved = await collectSavedEntries(this.#wasm, null, entries, marker, onProgress, signal);
       if (!saved.ok) return saved;
       const {files} = saved.value;
       const failures = saved.value.failures.map(failure => this.#unreadableFixedFeatures.get(failure.path) ?? failure);
       signal?.throwIfAborted();
       if (redownload && failures.length) {
+        this.#verifiedCatalogFiles = {};
+        this.#verifiedCatalogPaths.clear();
         const repairs = await withGameAssetsWriter(async () => {
           if (this.#questSession.activeWave) return deferredGameAssetsSwitch();
           const outcomes = await repairFixedFeatureFiles(this.#wasm, this.#clientBuild,
@@ -519,7 +550,12 @@ export class GameAssets {
         });
         return repairs.ok ? repairs.value : repairs;
       }
-      return this.#validate(text, files, failures, marker, entries.length);
+      const result = this.#validate(text, files, failures, marker, entries.length);
+      if (result.kind !== "corrupt") {
+        this.#verifiedCatalogFiles = files;
+        this.#verifiedCatalogPaths = new Set(Object.keys(files));
+      }
+      return result;
     });
     return attempt.ok ? attempt.value : attempt;
   }

@@ -3210,6 +3210,12 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(invalidFallback.exception, imageDecodeFailure);
     imageDecodeFailure = null;
     assert.equal((await installed.prepareCharacterFallback(fallbackEntry)).ok, true);
+    const common = await installed.prepare({featureKinds:[]});
+    assert.equal(common.featurePrepared, true, JSON.stringify(common));
+    assert.equal(installed.gachaReady("normal", 0).ok, false);
+    const gacha = await installed.prepare({featureKinds:["gacha_json"]});
+    assert.equal(gacha.featurePrepared, true, JSON.stringify(gacha));
+    assert.equal(installed.gachaReady("normal", 0).ok, true);
     const prepared = await installed.prepare();
     assert.equal(installed.hasPublishedCandidate, true, JSON.stringify(prepared));
     assert.equal(installed.gachaReady("normal", 0).ok, true);
