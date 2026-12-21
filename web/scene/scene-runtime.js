@@ -208,6 +208,10 @@ export class SceneRuntime {
     if (result.ok && !enteringBattle)
       this.#questLoadingOrigin = questAuthorized && name === "loading" ? previous?.scene : undefined;
     this.#adapters.setLoading(false);
+    if (result.ok && this.operationAdmission) {
+      const renewed = await boundary(() => this.operationAdmission());
+      if (!renewed.ok) return renewed;
+    }
     return result;
   }
   async #prepareResult(ticket, stage, signal, beforeDeadline) {
