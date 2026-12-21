@@ -52,8 +52,8 @@ export function installLocalOperationSession(dialog, onLost) {
   function confirm(signal, invalid = false) {
     description.textContent = invalid
       ? "操作セッションの保存形式が現行仕様と一致しません。以前の操作権と未保存の編集を失効させ、操作権を再作成します。保存済みの進行と素材は保持します。"
-      : "別の操作セッションが残っています。引き継ぐと以前の操作権と未保存の編集が失効します。保存済みの進行を確認してから操作を続けます。";
-    accept.textContent = invalid ? "操作権を再作成" : "操作権を引き継ぐ";
+      : "前回の操作権が残っています。ページを再読み込みした場合にも表示されます。この画面で続ける場合は「ここで続ける」を選んでください。別のタブやウィンドウで操作中の場合、その画面の操作権と未保存の編集は失効します。保存済みの進行は保持されます。";
+    accept.textContent = invalid ? "操作権を再作成" : "ここで続ける";
     cancel.hidden = false;
     return new Promise(resolve => {
       const finish = confirmed => {
