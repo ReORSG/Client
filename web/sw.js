@@ -149,7 +149,10 @@ async function verifiedCachedBootResponse(response, entry) {
   const verified = new Response(response.body === null ? null : bytes, {
     headers:response.headers, status:response.status, statusText:response.statusText,
   });
-  if (contentType) verified.headers.set("Content-Type", contentType);
+  if (contentType) {
+    verified.headers.set("Content-Type", contentType);
+    verified.headers.set("Cache-Control", "no-store");
+  }
   return verified;
 }
 
@@ -203,6 +206,7 @@ async function restoreFixedEntry(cache, id, entry, persist = true, options) {
     wasm:"application/wasm", json:"application/json", webmanifest:"application/manifest+json", png:"image/png"};
   const type = FIXED_BUILD_VERIFIED_TYPES.get(entry.kind) ?? types[path.split(".").at(-1)] ?? "application/octet-stream";
   const response = new Response(bytes, {headers:{"Content-Type":type}});
+  if (FIXED_BUILD_VERIFIED_TYPES.has(entry.kind)) response.headers.set("Cache-Control", "no-store");
   if (!persist) return response;
   await cache.put(url.href, response);
   return verifiedBootEntry(cache, entry);
