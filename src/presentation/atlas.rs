@@ -1,12 +1,12 @@
 use super::Outcome;
 use crate::serialization::value::number;
-use scene_logic::asset::AssetPath;
 use scene_logic::atlas::{
-    AnimationFrameGeometry, Frame, FrameError, Rotation, Trim, animation_plist_frame_geometry,
-    frame_geometry,
+    AnimationFrameGeometry, Frame, FrameError, Rotation, Trim, frame_geometry,
 };
 use scene_logic::plist::Value as Plist;
 use scene_logic::uv::{PixelRect, TextureSize, UvRect};
+#[cfg(target_arch = "wasm32")]
+use scene_logic::{asset::AssetPath, atlas::animation_plist_frame_geometry};
 use serde_json::{Value, json};
 use std::rc::Rc;
 
@@ -88,6 +88,7 @@ pub(crate) fn frame_plan(frames: &Plist) -> Result<FramePlan, &'static str> {
     })))
 }
 
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn animation_frame_plan(
     plist: &Plist,
     export: AssetPath<'_>,

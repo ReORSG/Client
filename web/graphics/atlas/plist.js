@@ -9,10 +9,6 @@ function decoded(text) {
   if (!result.ok) throw new Error(result.error);
   return result.value;
 }
-export function base64(text) {
-  try { return rustCore().decode_plist_base64(text); }
-  catch (error) { throw new Error(String(error)); }
-}
 export function parsePlist(bytes) {
   try { return JSON.parse(rustCore().parse_plist(byteView(bytes))); }
   catch (error) { throw new Error(String(error)); }

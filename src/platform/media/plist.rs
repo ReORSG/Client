@@ -256,7 +256,3 @@ fn atlas_buffers(plan: Result<(Value, Option<js_sys::Uint8Array>), String>) -> j
     }
     result
 }
-#[wasm_bindgen]
-pub fn decode_plist_base64(text: &str) -> Result<Vec<u8>, JsValue> {
-    crate::assets::plist::base64(text).map_err(JsValue::from_str)
-}

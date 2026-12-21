@@ -57,7 +57,8 @@ fn xml_dictionary_and_base64_preserve_binary_data() {
     );
     assert!(plist::parse(b"<plist><string>value<true/></string></plist>").is_err());
     for invalid in ["A", "AA=", "====", "AA!A"] {
-        assert!(plist::base64(invalid).is_err());
+        let document = format!("<plist><data>{invalid}</data></plist>");
+        assert!(plist::parse(document.as_bytes()).is_err());
     }
 }
 #[test]

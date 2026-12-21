@@ -1,8 +1,8 @@
-import {base64} from "./plist.js";
 import {rustCore} from "../../shared/rust-core.js";
 
 export async function embeddedImage(value) {
-  const raw=typeof value==="string"?base64(value):value instanceof Uint8Array?value:Uint8Array.from(value??[]);
+  if (!(value instanceof Uint8Array)) throw new Error("Invalid embedded texture bytes");
+  const raw=value;
   let bytes;
   try { bytes=rustCore().inflate_embedded_texture(raw)??raw; }
   catch (error) { throw new Error(String(error)); }

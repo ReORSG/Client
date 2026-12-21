@@ -5,7 +5,7 @@ import {gzipSync} from "node:zlib";
 import test from "node:test";
 import {parseExportJson, pose, prepareArmaturePose, easing, hitTiming, multiply, multiplyBatch} from "../web/graphics/animation/sprite-animation.js";
 import {parseWidgets, prepareWidgetPose, widgetPose} from "../web/graphics/animation/widget-animation.js";
-import {base64, parsePlist} from "../web/graphics/atlas/plist.js";
+import {parsePlist} from "../web/graphics/atlas/plist.js";
 import {restoreSprite} from "../web/graphics/atlas/bitmap.js";
 import {dictionaryPaths} from "../web/scene/scene-assets.js";
 import {AnimationDependencies, confirmAnimationFiles, decodeAnimation, describeDisplayModel} from "../web/graphics/animation-assets.js";
@@ -477,7 +477,6 @@ test("Rust plist adapters decode binary and XML values and atlas geometry", () =
   bytes.set(new TextEncoder().encode("bplist00")); bytes.set([0x51,97,8],8);
   bytes[17] = 1; bytes[18] = 1; view.setBigUint64(19,1n); view.setBigUint64(35,10n);
   assert.equal(parsePlist(bytes.buffer), "a");
-  assert.deepEqual(base64("AAEC/w=="), Uint8Array.of(0,1,2,255));
   const xml = {tag:"dict",children:[
     {tag:"key",text:"image",children:[]},
     {tag:"data",text:"AAEC/w==",children:[]},
