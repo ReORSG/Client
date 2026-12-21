@@ -7,14 +7,25 @@ export async function runIsolatedSaveProbe(url, input) {
   // The probe response supplies CSP sandbox before its script runs.
   frame.src = url;
   const channel = new MessageChannel();
+  let finish;
   function deliver(event) {
     if (event.source !== frame.contentWindow || event.origin !== "null" || event.data?.type !== "isolated-save-probe-ready") return;
     window.removeEventListener("message", deliver);
-    frame.contentWindow?.postMessage(input, "*", [channel.port2, input.wasm, input.moduleBytes]);
+    try {
+      frame.contentWindow?.postMessage(input, "*", [channel.port2, input.wasm, input.moduleBytes]);
+    } catch {
+      finish({ok:false, diagnostic:"save_probe_message_failed"});
+    } finally {
+      // The isolated frame owns the copied catalog once the message has been sent.
+      input.files = null;
+      input.saved = null;
+      input = null;
+    }
   }
   let timer;
   try {
     return await new Promise(resolve => {
+      finish = resolve;
       timer = setTimeout(() => resolve({ok:false, diagnostic:"save_probe_timeout"}), SAVE_PROBE_TIMEOUT_MS);
       channel.port1.onmessage = event => resolve(event.data);
       window.addEventListener("message", deliver);

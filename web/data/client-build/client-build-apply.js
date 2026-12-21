@@ -35,7 +35,7 @@ function saveProbeFailure(diagnostic, path = "static_manifest.json") {
     path, logContext:{stage:"verify_save_compatibility", candidate_diagnostic:diagnostic}};
 }
 
-async function probeSaveReader(scope, active, candidate, staged) {
+async function probeSaveReader(scope, active, candidate, staged, releaseFiles) {
   const cacheName = active.cacheName ?? staticPrefix + active.manifestHash;
   if (!await caches.has(cacheName))
     return saveProbeFailure("save_probe_active_cache_missing");
@@ -65,9 +65,11 @@ async function probeSaveReader(scope, active, candidate, staged) {
   const runnerEntry = inventory.files.get("data/client-build/client-build-save-probe.js");
   const runner = await cacheFile(stagedCache, runnerEntry, scope);
   const url = new URL(`__build_probe/${candidate.manifestHash}/frame.html`, scope).href;
-  const result = await runIsolatedSaveProbe(url, {
+  const input = {
     runner:decoder.decode(runner), moduleBytes, wasm, saved, manifest:staged.managed.manifest, files:staged.managed.files,
-  });
+  };
+  if (releaseFiles) delete staged.managed.files;
+  const result = await runIsolatedSaveProbe(url, input);
   if (result?.ok) return ok(null);
   const diagnostic = typeof result?.diagnostic === "string" && /^save_probe_[a-z_]+$/.test(result.diagnostic)
     ? result.diagnostic : "save_probe_result_unavailable";
@@ -177,18 +179,26 @@ export async function applyClientBuild({candidate, staged, active, scope, canApp
       if (!saved.ok) return saved;
       if (saved.value?.id !== candidate.id || saved.value.manifestHash !== candidate.manifestHash)
         return defer("取得済みの更新候補が変わりました。もう一度確認してください。", "prepared_build_changed");
-      let verified = await stageClientBuild(saved.value, scope, onProgress, {localOnly:true});
+      let verified = await stageClientBuild(saved.value, scope, onProgress, {localOnly:true, includeSaveProbeFiles:true});
       if (!verified.ok && navigator.onLine !== false && ["missing", "corrupt"].includes(verified.kind))
-        verified = await stageClientBuild(saved.value, scope, onProgress);
+        verified = await stageClientBuild(saved.value, scope, onProgress, {includeSaveProbeFiles:true});
+      if (!verified.ok) return verified;
+      staged = verified.value;
+    } else if (!staged?.managed?.files) {
+      const verified = await stageClientBuild(candidate, scope, onProgress, {localOnly:true, includeSaveProbeFiles:true});
       if (!verified.ok) return verified;
       staged = verified.value;
     }
-    const compatible = await probeSaveReader(scope, active, candidate, staged);
+    onProgress("保存データとの互換性を確認中", 0, 1);
+    const compatible = await probeSaveReader(scope, active, candidate, staged, localOnly);
     if (!compatible.ok) return compatible;
+    onProgress("保存データとの互換性を確認中", 1, 1);
     const safe = await validateManagedDestinations(staged.managed.entries);
     if (!safe.ok) return safe;
+    onProgress("素材辞書との互換性を確認中", 0, 1);
     const dictionary = await resolveDictionary(candidate, staged, scope, current, localOnly);
     if (!dictionary.ok) return dictionary;
+    onProgress("素材辞書との互換性を確認中", 1, 1);
     if (!localOnly) {
       const latest = await checkPublishedClientBuild(candidate);
       if (!latest.ok) return latest;
@@ -224,6 +234,7 @@ export async function applyClientBuild({candidate, staged, active, scope, canApp
       }
       if (!canApply())
         return defer("現在の画面から更新を適用できません。", "game_operation_active");
+      onProgress("試験起動を準備中", 0, 1);
       const result = await requestBuildWorker("client-build-begin", {
         candidate:{id:candidate.id, manifestHash:candidate.manifestHash, cacheName:staged.cacheName,
           gameAssetsHash:staged.managed.revision, dictionary:dictionary.value.record},

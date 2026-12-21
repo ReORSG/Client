@@ -1,6 +1,6 @@
 import {rustCore} from "../../shared/rust-core.js";
 
-const CHUNK_BYTES = 1 << 20;
+export const CHUNK_BYTES = 1 << 20;
 
 async function readChunks(file, signal, use) {
   for (let offset = 0; offset < file.size; offset += CHUNK_BYTES) {

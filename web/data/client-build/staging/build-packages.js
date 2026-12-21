@@ -98,7 +98,7 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
   }
 
   async function cachedEntryVerified(entry) {
-    const cached = await boundary(() => verifyCachedStaticFile(cache, new URL(entry.path, scope), entry, "static", {signal}));
+    const cached = await boundary(() => verifyCachedStaticFile(cache, new URL(entry.path, scope), entry, "static", {signal, verifyOnly:true}));
     signal?.throwIfAborted();
     if (cached.kind === "storage_full") throw cached.exception;
     return cached.ok && cached.value.ok;

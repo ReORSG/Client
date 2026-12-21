@@ -35,11 +35,11 @@ async function retainOrCacheManifest(cache, url, candidate, entry, repairActive,
   return verifyCachedStaticFile(cache, url, entry, "manifest", {signal});
 }
 
-function validateBuildMarkers(candidate, contents) {
+async function validateBuildMarkers(candidate, contents) {
   const decoder = new TextDecoder("utf-8", {fatal:true});
-  const page = decoder.decode(contents.get("index.html"));
+  const page = decoder.decode(await contents.get("index.html").arrayBuffer());
   const html = new DOMParser().parseFromString(page, "text/html");
-  const worker = decoder.decode(contents.get("sw.js"));
+  const worker = decoder.decode(await contents.get("sw.js").arrayBuffer());
   if (html.querySelector('meta[name="client-build-id"]')?.content !== String(candidate.id) ||
       !worker.split(/\r?\n/).includes(`const CLIENT_BUILD_ID = ${candidate.id};`))
     return {...fail("起動ページまたはService WorkerのBuild IDが配布目録と一致しません。"),
@@ -73,7 +73,7 @@ function initialSceneAssetSource(acquire) {
 
 export async function stageClientBuild(candidate, scope, onProgress, {
   readSource = null, repairActive = false, allowUnavailableFeatures = false, initial = false, localOnly = false,
-  onInitialScene, signal, expectedActive,
+  onInitialScene, signal, expectedActive, includeSaveProbeFiles = false,
 } = {}) {
   signal?.throwIfAborted();
   let cacheName = buildCandidatePrefix + candidate.manifestHash;
@@ -164,14 +164,14 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     if (index === undefined) throw new Error("初回準備用の素材が配布目録にありません: " + path);
     const saved = await collect(index);
     if (!saved.ok) throw new Error(saved.error);
-    return {blob:new Blob([saved.value]), hash:manifest.files[index].sha256};
+    return {blob:saved.value, hash:manifest.files[index].sha256};
   }
   const sceneIndex = entryIndexes.get(SCENE_INDEX);
   if (sceneIndex === undefined) return invalidPublishedData("scene", SCENE_INDEX, "missing_scene_index");
   const savedIndex = await collect(sceneIndex);
   if (!savedIndex.ok) return savedIndex;
-  const indexed = await boundary(() => indexedScenePaths(
-    new TextDecoder("utf-8", {fatal:true}).decode(savedIndex.value), manifest.files));
+  const indexed = await boundary(async () => indexedScenePaths(
+    new TextDecoder("utf-8", {fatal:true}).decode(await savedIndex.value.arrayBuffer()), manifest.files));
   if (!indexed.ok) return invalidPublishedData("scene", SCENE_INDEX, indexed.error);
   const initialProgressPath = indexed.value.get("scene_downloading");
   const validationProgressPath = indexed.value.get("loading_assets");
@@ -182,7 +182,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     if (!saved.ok) return;
     const preview = initialSceneAssetSource(collectBuildAsset);
     try {
-      await onInitialScene({path, sceneName:name, indexBytes:contents.get(SCENE_INDEX), sceneBytes:saved.value,
+      await onInitialScene({path, sceneName:name, indexBytes:await contents.get(SCENE_INDEX).arrayBuffer(), sceneBytes:await saved.value.arrayBuffer(),
         progress:{complete:contents.size, total:manifest.files.length},
         readBuildAsset:preview.read, closeBuildAssets:preview.close});
     } finally {
@@ -208,15 +208,17 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   }
   if (!contents.has("index.html") || !contents.has("sw.js"))
     return fail("起動ページまたはService Workerが配布目録にありません。");
-  const marks = validateBuildMarkers(candidate, contents);
+  const marks = await validateBuildMarkers(candidate, contents);
   if (!marks.ok) return marks;
   if (repairMetadata) {
     for (const [path, bytes] of repairMetadata) contents.set(path, bytes);
   } else if (candidate.generation) projectBuildMetadata(candidate.generation, contents);
-  const validated = await validateStaticSources(rustCore(), contents, unavailable, new Set(unavailable.keys()));
+  const validated = await validateStaticSources(rustCore(), contents, unavailable, new Set(unavailable.keys()), signal);
   signal?.throwIfAborted();
   if (!validated.ok) return validated;
-  const managed = await prepareManagedAssets(cache, candidate, scope, contents, onProgress, sourceOptions, unavailable);
+  const managed = await prepareManagedAssets(cache, candidate, scope, contents, onProgress, sourceOptions, unavailable,
+    includeSaveProbeFiles || !candidate.generation);
+  contents.clear();
   signal?.throwIfAborted();
   if (!managed.ok) return managed;
   if (readSource || repairActive) return ok({cacheName, managed:managed.value});

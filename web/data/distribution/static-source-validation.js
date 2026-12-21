@@ -8,10 +8,15 @@ function staticInventoryFailure({dataType, path, error}, unavailable) {
     : invalidPublishedData(dataType, path, error);
 }
 
-export async function validateStaticSources(wasm, files, unavailable = new Map(), scenePaths = new Set()) {
+export async function validateStaticSources(wasm, files, unavailable = new Map(), scenePaths = new Set(), signal) {
   const core = new wasm.StaticSourcesCore();
   try {
-    for (const [path, bytes] of files) {
+    for (const [path, source] of files) {
+      signal?.throwIfAborted();
+      const json = path.endsWith(".json") || path.endsWith(".webmanifest");
+      if (!json && !path.startsWith("assets/scene/")) continue;
+      const bytes = !json ? new Uint8Array() : source instanceof Blob ? await source.arrayBuffer() : source;
+      signal?.throwIfAborted();
       const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
       const result = JSON.parse(core.insert(path, input));
       if (!result.ok) {

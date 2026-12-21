@@ -5,9 +5,10 @@ import {decodeFile, parseGameAssetsManifest} from "../../game-assets/game-assets
 import {validateCatalog} from "../../game-assets/game-assets-catalog-validation.js";
 import {prepareFile} from "./build-file.js";
 
-export async function prepareManagedAssets(cache, candidate, scope, contents, onProgress, sourceOptions, unavailable) {
-  const raw = contents.get(GAME_ASSETS_MANIFEST_PATH);
-  if (!raw) return fail("GameAssets全量目録がありません。");
+export async function prepareManagedAssets(cache, candidate, scope, contents, onProgress, sourceOptions, unavailable, includeSaveProbeFiles) {
+  const manifest = contents.get(GAME_ASSETS_MANIFEST_PATH);
+  if (!manifest) return fail("GameAssets全量目録がありません。");
+  const raw = manifest instanceof Blob ? await manifest.arrayBuffer() : manifest;
   const wasm = rustCore();
   const parsed = parseGameAssetsManifest(wasm, raw, candidate.files);
   if (!parsed.ok) return parsed;
@@ -35,7 +36,16 @@ export async function prepareManagedAssets(cache, candidate, scope, contents, on
         },
       });
     if (!saved.ok) return saved;
-    const decoded = await decodeFile(wasm, entry, saved.value, files, false);
+    // Fixed Build Scene files already passed static validation. The catalog and save probe
+    // need game data, while Scene content is resolved by the verified Build at runtime.
+    if (entry.kind === "repository_data" || entry.kind === "asset_dictionary" ||
+        candidate.generation && entry.kind === "scene_json") {
+      prepared++;
+      progress();
+      continue;
+    }
+    const bytes = saved.value instanceof Blob ? await saved.value.arrayBuffer() : saved.value;
+    const decoded = await decodeFile(wasm, entry, bytes, files, false);
     if (!decoded.ok) return decoded;
     prepared++;
     progress();
@@ -51,7 +61,7 @@ export async function prepareManagedAssets(cache, candidate, scope, contents, on
     if (!result.ok && !onlyQuestMissing) return result;
     const features = JSON.parse(core.revision_feature_status(deferredQuest));
     if (!features.ok) return features;
-    return ok({revision:await digest(raw), entries, manifest:parsed.value.text, files});
+    return ok({revision:await digest(raw), entries, ...(includeSaveProbeFiles && {manifest:parsed.value.text, files})});
   } finally {
     core.free();
   }

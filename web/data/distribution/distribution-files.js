@@ -1,5 +1,6 @@
 import {assetPolicy, boundary, digest, ok, opfsDirectory, readBoundedBody} from "../../shared/io.js";
-import {assetHash, writeAssetBlob, writeAssetBuffer} from "../storage/asset-blob.js";
+import {assetHash, CHUNK_BYTES, writeAssetBlob, writeAssetBuffer} from "../storage/asset-blob.js";
+import {rustCore} from "../../shared/rust-core.js";
 import {corruptData, missingData} from "./distribution-errors.js";
 import {staticManifestPath} from "./distribution-cache-names.js";
 
@@ -85,13 +86,13 @@ export async function cacheFile(cache, entry, baseUrl) {
   return result.value;
 }
 
-export async function storeStaticFile(parts, bytes, entry, kind, signal) {
+export async function storeStaticFile(parts, bytes, entry, kind, signal, {returnFile = false} = {}) {
   signal?.throwIfAborted();
   const parent = await opfsDirectory(parts.slice(0, -1), true);
   signal?.throwIfAborted();
   const {handle} = bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes)
     ? await writeAssetBuffer(parent, parts.at(-1), bytes, signal, entry.sha256)
-    : await writeAssetBlob(parent, parts.at(-1), new Blob([bytes]), signal, entry.sha256);
+    : await writeAssetBlob(parent, parts.at(-1), bytes instanceof Blob ? bytes : new Blob([bytes]), signal, entry.sha256);
   const file = await handle.getFile();
   const logContext = {stage:"verify_opfs_file", source:"opfs", expected_size:entry.size_bytes,
     actual_size:file.size, expected_sha256:entry.sha256};
@@ -100,7 +101,7 @@ export async function storeStaticFile(parts, bytes, entry, kind, signal) {
   const actual = await assetHash(file, signal);
   if (actual !== entry.sha256)
     return {...corruptData(kind, entry.path, "hash_mismatch"), logContext:{...logContext, actual_sha256:actual}};
-  return ok(bytes instanceof ArrayBuffer ? bytes : await file.arrayBuffer());
+  return ok(returnFile ? file : bytes instanceof ArrayBuffer ? bytes : await file.arrayBuffer());
 }
 
 export async function storeCachedStaticFile(cache, entry, baseUrl) {
@@ -117,26 +118,61 @@ export function indexedScenePaths(index, files) {
   return new Map(JSON.parse(text).scenes.map(entry => [entry.scene_name, entry.path.slice(2)]));
 }
 
-export async function verifyCachedStaticFile(cache, url, entry, kind, {missing = "missing_cached_file", signal} = {}) {
+export async function verifyCachedStaticFile(cache, url, entry, kind, {missing = "missing_cached_file", signal, verifyOnly = false} = {}) {
   signal?.throwIfAborted();
   const response = await cache.match(url);
   signal?.throwIfAborted();
   if (!response) return missingData(kind, entry.path, missing);
-  return verifyCachedStaticResponse(response, entry, kind, signal);
+  return verifyCachedStaticResponse(response, entry, kind, signal, verifyOnly);
 }
 
-export async function verifyCachedStaticResponse(response, entry, kind, signal) {
+export async function verifyCachedStaticResponse(response, entry, kind, signal, verifyOnly = false) {
   if (!response.ok) {
     void response.body?.cancel().catch(() => {});
     return {...corruptData(kind, entry.path, "cached_http_error"),
       logContext:{stage:"read_cached_file", source:"cache", http_status:response.status}};
   }
+  if (verifyOnly) return verifyCachedStream(response, entry, kind, signal);
   const read = await readBoundedBody(response, entry.size_bytes, undefined, signal);
   if (!read.ok) return {...corruptData(kind, entry.path, read.diagnostic),
     logContext:{stage:"read_cached_file", source:"cache", expected_size:entry.size_bytes, actual_size:read.actualSize}};
   const verified = await verifiedBytes(read.value.buffer, entry, kind);
   signal?.throwIfAborted();
   return verified;
+}
+
+async function verifyCachedStream(response, entry, kind, signal) {
+  const hash = new (rustCore().AssetSha256)();
+  const reader = response.body?.getReader();
+  const cancel = () => { void reader?.cancel(signal?.reason).catch(() => {}); };
+  signal?.addEventListener("abort", cancel, {once:true});
+  let size = 0;
+  let complete = !reader;
+  try {
+    while (reader) {
+      signal?.throwIfAborted();
+      const {done, value} = await reader.read();
+      signal?.throwIfAborted();
+      if (done) { complete = true; break; }
+      size += value.byteLength;
+      if (size > entry.size_bytes) break;
+      for (let offset = 0; offset < value.byteLength; offset += CHUNK_BYTES) {
+        signal?.throwIfAborted();
+        hash.push(value.subarray(offset, offset + CHUNK_BYTES));
+      }
+    }
+    const logContext = {stage:"verify_cached_file", source:"cache", expected_size:entry.size_bytes,
+      actual_size:size, expected_sha256:entry.sha256};
+    if (size !== entry.size_bytes) return {...corruptData(kind, entry.path, "size_mismatch"), logContext};
+    const actual = hash.hex();
+    return actual === entry.sha256 ? ok(null)
+      : {...corruptData(kind, entry.path, "hash_mismatch"), logContext:{...logContext, actual_sha256:actual}};
+  } finally {
+    signal?.removeEventListener("abort", cancel);
+    if (!complete) cancel();
+    reader?.releaseLock();
+    hash.free();
+  }
 }
 
 export async function readVerifiedScene(cache, files, baseUrl, path, signal) {

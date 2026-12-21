@@ -7,7 +7,7 @@ import test from "node:test";
 import {importSelectedAsset, recoverAssetOperations, repairCommittedImportedAsset, repairCommittedImportedAssets,
   requireSettledAssetOperations, withAssetImportJob} from "../web/data/legacy-import/asset-operation-recovery.js";
 import {LocalDeletion} from "../web/data/local-deletion/local-deletion.js";
-import {storeStaticFile} from "../web/data/distribution/distribution-files.js";
+import {storeStaticFile, verifyCachedStaticFile} from "../web/data/distribution/distribution-files.js";
 import {stageClientBuild} from "../web/data/client-build/client-build-candidate.js";
 import {installDictionarySettingsUI} from "../web/data/dictionary/dictionary-settings-ui.js";
 import {checkDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary/dictionary-release.js";
@@ -718,6 +718,13 @@ test("initial distribution verifies preview dependencies and reuses staged OPFS 
   assert.match(staged.error, /Service Worker/);
   assert.equal(await entries.get(root + "index.html").clone().text(), html);
   assert.equal(env.writes.includes("game/versions/7/index.html"), false);
+  const candidateCache = await caches.open();
+  const shellEntry = {...candidate.files[0], path:"index.html"};
+  assert.deepEqual(await verifyCachedStaticFile(candidateCache, root + "index.html", shellEntry, "static", {verifyOnly:true}), {ok:true,value:null});
+  const badHash = {...shellEntry, sha256:hash("other")};
+  assert.equal((await verifyCachedStaticFile(candidateCache, root + "index.html", badHash, "static", {verifyOnly:true})).diagnostic, "hash_mismatch");
+  const badSize = {...shellEntry, size_bytes:1};
+  assert.equal((await verifyCachedStaticFile(candidateCache, root + "index.html", badSize, "static", {verifyOnly:true})).diagnostic, "size_mismatch");
 
   const optional = "./assets/scene/gacha.json";
   const optionalCandidate = {...candidate, files:[...candidate.files,

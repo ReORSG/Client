@@ -812,6 +812,9 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   assert.equal(records.length, 0);
   opfsConfig = bodies["runtime_config.json"];
   const verifiedSources = new Map(Object.entries(bodies).map(([path, body]) => [path, Buffer.from(body)]));
+  verifiedSources.set("pkg/reorsg_client_bg.wasm", new class extends Blob {
+    arrayBuffer() { assert.fail("Binary payload must not be loaded for static JSON validation"); }
+  }(["verified binary"]));
   const index = "assets/scene/scene_index.json";
   verifiedSources.delete(index);
   assert.equal((await validateStaticSources(core, verifiedSources)).kind, "missing");
@@ -820,7 +823,7 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   assert.equal(invalidIndex.kind, "invalid_published_data");
   assert.equal(invalidIndex.path, index);
   const indexBody = String(bodies[index]);
-  verifiedSources.set(index, Buffer.from(indexBody.replace(/("scene_id"\s*:\s*)(\d+)/g, "$1$2.0")));
+  verifiedSources.set(index, new Blob([indexBody.replace(/("scene_id"\s*:\s*)(\d+)/g, "$1$2.0")]));
   assert.equal((await validateStaticSources(core, verifiedSources)).ok, true);
   verifiedSources.set(index, Buffer.from(indexBody.replace(/("scene_id"\s*:\s*)\d+/, (_, key) => key + "0")));
   assert.equal((await validateStaticSources(core, verifiedSources)).diagnostic, "invalid SceneID");

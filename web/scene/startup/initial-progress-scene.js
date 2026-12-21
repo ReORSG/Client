@@ -20,8 +20,13 @@ export async function displayActiveValidationProgress(wasm, build, scope, canvas
     const path = entry.path.slice(2);
     return [path, {...entry, path}];
   }));
-  const read = path => entries.has(path) ? readVerifiedFixedDistributionFile(build, entries.get(path), "scene")
-    : {...fail("進捗画面の配布ファイルがありません。"), path};
+  const read = async path => {
+    signal?.throwIfAborted();
+    const result = entries.has(path) ? await readVerifiedFixedDistributionFile(build, entries.get(path), "scene")
+      : {...fail("進捗画面の配布ファイルがありません。"), path};
+    signal?.throwIfAborted();
+    return result;
+  };
   const index = await read("assets/scene/scene_index.json");
   if (!index.ok) return index;
   const scene = await read("assets/scene/loading_assets.json");
@@ -60,8 +65,11 @@ export async function withActiveValidationProgress({wasm, build, scope, canvas, 
   } finally {
     signal?.removeEventListener("abort", stop);
     stop();
-    preview?.();
-    void opening.then(() => activeProgressCanvases.delete(canvas));
+    try { preview?.(); }
+    finally {
+      await opening;
+      activeProgressCanvases.delete(canvas);
+    }
   }
 }
 
