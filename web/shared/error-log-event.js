@@ -25,6 +25,13 @@ const messages = {
   client_build_manifest_conflict:"The published manifest differs from the verified manifest for the same Build ID.",
   candidate_startup_interrupted:"The candidate startup was interrupted before confirmation and the previous Build was restored.",
   candidate_title_asset_missing:"The candidate Build title requires a local asset that is missing.",
+  candidate_trial_module_graph_failed:"The candidate Build module graph could not be installed in the trial frame.",
+  candidate_trial_wasm_module_failed:"The candidate Build WASM JavaScript module could not be loaded.",
+  candidate_trial_wasm_initialize_failed:"The candidate Build WASM binary could not be initialized.",
+  candidate_trial_renderer_module_failed:"The candidate Build title renderer module could not be loaded.",
+  candidate_scene_index_invalid:"The candidate Build Scene index could not be initialized.",
+  candidate_title_renderer_initialize_failed:"The candidate Build title renderer could not be initialized.",
+  candidate_title_scene_prepare_failed:"The candidate Build title Scene could not be prepared or committed.",
   raw_manifest_hash_mismatch:"The stored manifest bytes do not match the SHA-256 recorded for the active distribution.",
   invalid_active_reference:"The saved active distribution reference has an invalid format.",
   missing_published_manifest:"The server did not provide the startup distribution manifest.",
@@ -203,6 +210,8 @@ export function createErrorEvent(code, {component, operation, detail, exception,
     if (atlasDiagnostic) context.atlas_diagnostic ??= atlasDiagnostic;
     causes.push({type:name, message:atlasDiagnostic ? cause.message : `${name} reported by the runtime`});
   }
+  if (code === "CLIENT_BUILD_UPDATE_FAILED" && detail?.stage === "verify_candidate_startup")
+    localAssetPath ??= safeRuntimeAssetPath(detail.path);
   if (localAssetPath) context.path = localAssetPath;
   const rawId = document?.querySelector('meta[name="client-build-id"]')?.content;
   const buildId = Number(rawId);

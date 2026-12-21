@@ -1220,10 +1220,10 @@ function trialMessageTransition(current, clientId, message) {
       ? message.diagnostic : "candidate_startup_failed";
     const path = typeof message.path === "string" ? message.path.replace(/^\.\//, "") : "";
     const knownTrialPath = /^(?:assets\/(?:scene|fallback_assets)\/[a-zA-Z0-9_][a-zA-Z0-9_. -]{0,155}\.(?:json|png)|pkg\/reorsg_client_bg\.wasm|game_assets_manifest\.json|static_manifest\.json|index\.html)$/;
-    const missingAssetPath = diagnostic === "candidate_title_asset_missing" && path.length <= 260 &&
+    const trialAssetPath = path.length <= 260 &&
       /^assets\/[a-zA-Z0-9_./ ()-]+\.(?:png|jpg|hca|usm|plist|exportjson)$/i.test(path) &&
       path.split("/").every(part => part && !part.startsWith("."));
-    return {state:interruptedTrial(current, pending, diagnostic, knownTrialPath.test(path) || missingAssetPath ? path : undefined)};
+    return {state:interruptedTrial(current, pending, diagnostic, knownTrialPath.test(path) || trialAssetPath ? path : undefined)};
   }
 }
 
@@ -1595,6 +1595,7 @@ addEventListener("message", async function receive(event) {
   removeEventListener("message", receive);
   const [result, assets] = event.ports;
   const urls = [];
+  let diagnostic = "candidate_trial_module_graph_failed";
   try {
     const imports = Object.create(null);
     for (const [name, code] of event.data.modules) {
@@ -1607,14 +1608,22 @@ addEventListener("message", async function receive(event) {
     map.nonce = "${nonce}";
     map.textContent = JSON.stringify({imports});
     document.head.append(map);
+    diagnostic = "candidate_trial_wasm_module_failed";
     const wasm = await import("reorsg-trial/pkg/reorsg_client.js");
+    diagnostic = "candidate_trial_wasm_initialize_failed";
     await wasm.default({module_or_path:event.data.wasm});
+    diagnostic = "candidate_trial_renderer_module_failed";
     const {renderTrialTitle} = await import("reorsg-trial/scene/trial-scene-renderer.js");
+    diagnostic = "candidate_title_render_failed";
     await renderTrialTitle(wasm, event.data, assets);
     result.postMessage({ok:true});
   } catch (error) {
     result.postMessage({ok:false,
-      diagnostic:error?.diagnostic === "candidate_title_asset_missing" ? error.diagnostic : "candidate_title_render_failed",
+      diagnostic:["candidate_title_asset_missing","candidate_scene_index_invalid",
+        "candidate_title_renderer_initialize_failed","candidate_title_scene_prepare_failed",
+        "animation_atlas_invalid","animation_plist_invalid","animation_particle_invalid",
+        "animation_dependency_missing","animation_dependency_ambiguous","animation_dependency_invalid"].includes(error?.diagnostic)
+        ? error.diagnostic : diagnostic,
       path:typeof error?.path === "string" ? error.path : undefined});
   } finally {
     for (const url of urls) URL.revokeObjectURL(url);
