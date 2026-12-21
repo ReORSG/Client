@@ -5,7 +5,9 @@ import {decodeFile, parseGameAssetsManifest} from "../../game-assets/game-assets
 import {validateCatalog} from "../../game-assets/game-assets-catalog-validation.js";
 import {prepareFile} from "./build-file.js";
 
-export async function prepareManagedAssets(cache, candidate, scope, contents, onProgress, sourceOptions, unavailable, includeSaveProbeFiles) {
+export async function prepareManagedAssets(cache, candidate, scope, contents, onProgress, sourceOptions, unavailable, {
+  includeSaveProbeFiles, validateInSaveProbe,
+}) {
   const manifest = contents.get(GAME_ASSETS_MANIFEST_PATH);
   if (!manifest) return fail("GameAssets全量目録がありません。");
   const raw = manifest instanceof Blob ? await manifest.arrayBuffer() : manifest;
@@ -50,6 +52,11 @@ export async function prepareManagedAssets(cache, candidate, scope, contents, on
     prepared++;
     progress();
   }
+  const revision = await digest(raw);
+  // Application re-verifies the exact prepared files, and the isolated candidate
+  // validates the catalog together with the saved data before any Active switch.
+  // Avoid constructing the same full catalog in the host WASM during application.
+  if (validateInSaveProbe) return ok({revision, entries, manifest:parsed.value.text, files});
   const core = new wasm.GameAssetsCore();
   try {
     sourceOptions.signal?.throwIfAborted();
@@ -61,7 +68,7 @@ export async function prepareManagedAssets(cache, candidate, scope, contents, on
     if (!result.ok && !onlyQuestMissing) return result;
     const features = JSON.parse(core.revision_feature_status(deferredQuest));
     if (!features.ok) return features;
-    return ok({revision:await digest(raw), entries, ...(includeSaveProbeFiles && {manifest:parsed.value.text, files})});
+    return ok({revision, entries, ...(includeSaveProbeFiles && {manifest:parsed.value.text, files})});
   } finally {
     core.free();
   }

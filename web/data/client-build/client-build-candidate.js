@@ -216,8 +216,10 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   const validated = await validateStaticSources(rustCore(), contents, unavailable, new Set(unavailable.keys()), signal);
   signal?.throwIfAborted();
   if (!validated.ok) return validated;
-  const managed = await prepareManagedAssets(cache, candidate, scope, contents, onProgress, sourceOptions, unavailable,
-    includeSaveProbeFiles || !candidate.generation);
+  const managed = await prepareManagedAssets(cache, candidate, scope, contents, onProgress, sourceOptions, unavailable, {
+    includeSaveProbeFiles:includeSaveProbeFiles || !candidate.generation,
+    validateInSaveProbe:includeSaveProbeFiles && Boolean(candidate.generation),
+  });
   contents.clear();
   signal?.throwIfAborted();
   if (!managed.ok) return managed;
