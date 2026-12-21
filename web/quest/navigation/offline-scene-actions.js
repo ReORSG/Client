@@ -21,7 +21,7 @@ export function installHomeRewardGate(view, runtime) {
   view.checkEntry = async (name, signal) => {
     signal?.throwIfAborted();
     if (runtime.active?.scene === "user/home" && !["user/home", "title", "quest/quest_result"].includes(name)) {
-      const recovery = await readQuestRecovery();
+      const recovery = await readQuestRecovery({signal});
       signal?.throwIfAborted();
       if (!recovery.ok) return recovery;
       if (recovery.value.kind === "reward") return fail("先にクエストの確定報酬を確認してください。");

@@ -2518,7 +2518,14 @@ test("committed economy survives a failed OPFS copy and refuses a missing princi
     assert.deepEqual(env.records.get("state"),beforeLookup);
     assert.deepEqual(replayed.value,env.records.get("state").gacha_receipts["2"]);
     assert.deepEqual(JSON.parse(env.files.get(copy))[1],{owned_instance_id:2,character_id:1001,level:1,limit_break:0});
-    assert.equal(await readOfflineHomeProgress(state => state.balances["3"]), 100);
+    env.held.add("offline-economy-write");
+    env.held.add("asset-storage-io");
+    try {
+      assert.equal(await readOfflineHomeProgress(state => state.balances["3"]), 100);
+    } finally {
+      env.held.delete("asset-storage-io");
+      env.held.delete("offline-economy-write");
+    }
     env.records.delete("state");
     env.files.delete(copy);
     await assert.rejects(readOfflineDrawHistory(), /正本が見つかりません/);
@@ -2799,7 +2806,8 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
   const state = {initialized:true,story_read_flags:{},quest_clear_flags:{},balances:{2:Number.MAX_SAFE_INTEGER - 20},applied_runs:[],offline_balance_revision:0,
     next_run_id:3,results:{1:result}};
   try {
-    assert.deepEqual((await readQuestRecovery()).value,{kind:"home"});
+    const concurrentRecovery = await Promise.all([readQuestRecovery(), readQuestRecovery()]);
+    for (const recovery of concurrentRecovery) assert.deepEqual(recovery.value,{kind:"home"});
     env.files.set(path,'{"quest_run_id":1,"quest_id":9,"schema_version":5}');
     assert.equal((await readQuestRecovery()).ok,false);
     assert.equal(env.files.has(path),true);

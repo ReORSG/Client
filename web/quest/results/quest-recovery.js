@@ -2,21 +2,26 @@ import {boundary} from "../../shared/io.js";
 import {readQuestContinueQuote, readQuestRecovery} from "../storage/quest-storage.js";
 
 export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRecovery, showError,
-  readRecovery = () => readQuestRecovery({includeStory:true})}) {
+  readRecovery = signal => readQuestRecovery({includeStory:true, signal})}) {
   let resumeCandidate = null;
   let restoreRequest = 0;
   let verifyRequest = 0;
+  let restoreController;
 
   const restoreQuest = async () => {
     const visit = getHomeVisit();
     if (!visit) return false;
+    restoreController?.abort();
+    const controller = new AbortController();
+    restoreController = controller;
     const request = ++restoreRequest;
     ++verifyRequest;
     resumeCandidate = null;
     const stillCurrent = () => current() && getHomeVisit() === visit && restoreRequest === request;
-    const attempt = await boundary(readRecovery);
+    const attempt = await boundary(() => readRecovery(controller.signal));
+    if (restoreController === controller) restoreController = undefined;
     const recovery = attempt.ok ? attempt.value : attempt;
-    if (!stillCurrent()) return false;
+    if (controller.signal.aborted || !stillCurrent()) return false;
     resumeCandidate = recovery.ok && ["resume_confirmation", "defeat_confirmation"].includes(recovery.value.kind) ? recovery : null;
     if (!recovery.ok) {
       showQuestRecovery(recovery);
@@ -89,6 +94,8 @@ export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRe
     restoreQuest,
     verifyQuestResume,
     clearCandidate() {
+      restoreController?.abort();
+      restoreController = undefined;
       resumeCandidate = null;
       ++restoreRequest;
       ++verifyRequest;

@@ -22,9 +22,10 @@ export async function prepareSceneRuntime(wasm, distribution, {
       ? "ゲーム素材を追加すると続けられます。" + sceneDataMessages.ASSET_LOCAL_MISSING
       : text;
     error.textContent = userError(code, message, detail, {
-      record:failure?.record ?? (code === "SCENE_TRANSITION_TIMEOUT" || failure?.reason === "writer_stop_unconfirmed" ? true : undefined),
+      record:failure?.record ?? (code === "STORAGE_BUSY" || code === "SCENE_TRANSITION_TIMEOUT" || failure?.reason === "writer_stop_unconfirmed" ? true : undefined),
       component:"scene", operation:"display", exception:failure?.exception, occurrence:failure?.exception,
       detail:failure ? {...failure.logContext, error:detail, path:failure.path,
+        storage_lock:failure.logContext?.storage_lock ?? failure.exception?.storageLock,
         diagnostic:failure.diagnostic ?? failure.reason ?? failure.logContext?.diagnostic,
         scene:failure.scene ?? failure.retryScene ?? failure.logContext?.scene,
         reference:failure.reference, http_status:failure.httpStatus ?? failure.logContext?.http_status} : detail,
@@ -41,7 +42,7 @@ export async function prepareSceneRuntime(wasm, distribution, {
     CHARACTER_FALLBACK_LOAD_FAILED: "キャラクターの代替画像を確認できませんでした。設定から配布データを再取得してください。",
     ...onlineFormationEntryMessages,
     STORAGE_LOCK_UNAVAILABLE: "このブラウザーでは素材データを安全に確認できません。",
-    STORAGE_BUSY: "素材データを更新しています。処理が終わってから、もう一度お試しください。",
+    STORAGE_BUSY: "別の保存または復旧処理が実行中です。処理が終わってから、もう一度お試しください。",
     SCENE_ENTRY_STORAGE_FAILED: "保存済みの素材データを確認できませんでした。",
     ASSET_IMPORT_RECOVERY_REQUIRED: "素材データの処理が終わってから、もう一度お試しください。",
     AUDIO_PLAYBACK_FAILED: "音声を再生できませんでした。",

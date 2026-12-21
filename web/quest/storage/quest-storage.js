@@ -5,7 +5,7 @@ import {rustCore} from "../../shared/rust-core.js";
 import {assetHash} from "../../data/storage/asset-blob.js";
 import {cancelStoryViewing, clearAcknowledgedStoryRecovery, readKuuClocks, renewStoryViewing, saveStoryViewing} from "../../economy/offline-economy.js";
 
-import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, offlineTransaction, deletionPolicy, generation,
+import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, QUEST_RUN_LOCK, offlineTransaction, deletionPolicy, generation,
   guardedWrite} from "../../data/storage/offline-store.js";
 
 import {hasActiveQuestCheckpoint as hasQuestCheckpoint, requireCheckpointSize, checkpointDecoder, checkpointName, checkpointWriteJournal, checkpointRecoveryFailure, expiredCheckpointWrite,
@@ -145,8 +145,8 @@ export async function questBlocksDataSwitch() {
   });
 }
 
-export function acquireQuestLease() {
-  return acquireQuestRunLock(async lease => new QuestStorage(lease, await generation()));
+export function acquireQuestLease(signal) {
+  return acquireQuestRunLock(async lease => new QuestStorage(lease, await generation()), QUEST_RUN_LOCK, signal);
 }
 
 export function acquireQuestSelectionLease() {
@@ -179,11 +179,37 @@ export function readQuestContinueQuote(expectedGeneration = null, questId) {
   }, false, {existingOnly:true});
 }
 
-export async function readQuestRecovery({includeStory = false} = {}) {
-  const acquired = await acquireQuestLease();
+let recoveryReadInFlight;
+
+export async function readQuestRecovery({includeStory = false, signal} = {}) {
+  // Home's recovery read and its navigation gate must not compete for the same lease.
+  while (recoveryReadInFlight) {
+    signal?.throwIfAborted();
+    let cancel;
+    try {
+      if (!signal) await recoveryReadInFlight;
+      else await Promise.race([recoveryReadInFlight, new Promise((_, reject) => {
+        cancel = () => reject(signal.reason);
+        signal.addEventListener("abort", cancel, {once:true});
+        if (signal.aborted) cancel();
+      })]);
+    } finally {
+      if (cancel) signal.removeEventListener("abort", cancel);
+    }
+  }
+  signal?.throwIfAborted();
+  const work = readQuestRecoveryLocked(includeStory, signal);
+  recoveryReadInFlight = work;
+  try { return await work; }
+  finally { if (recoveryReadInFlight === work) recoveryReadInFlight = undefined; }
+}
+
+async function readQuestRecoveryLocked(includeStory, signal) {
+  const acquired = await acquireQuestLease(signal);
   if (!acquired.ok) return acquired;
   const storage = acquired.value;
   const attempt = await boundary(async () => {
+    signal?.throwIfAborted();
     // A concurrent sortie can create both the economy state and the checkpoint.
     const existing = await offlineTransaction((state, _control, initialized) => {
       if (state === undefined && initialized !== undefined)
@@ -192,7 +218,7 @@ export async function readQuestRecovery({includeStory = false} = {}) {
       return {answer:state !== undefined};
     });
     if (!existing && !await hasQuestCheckpoint()) return ok({kind:"home"});
-    return storage.recoveryState({includeStory});
+    return storage.recoveryState({includeStory, signal});
   });
   return closeQuestRecoveryLease(storage, attempt.ok ? attempt.value : attempt);
 }
@@ -280,11 +306,11 @@ class QuestStorage {
       }
     }
   }
-  async #exclusive(work) {
+  async #exclusive(work, lockOptions) {
     if (this.#closing || this.#pending) return fail("Questの保存処理中です");
     const locks = this.#economy ? ASSET_STORAGE_WRITE_LOCKS : ["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS];
     this.#pending = boundary(() => this.#lease.perform(() =>
-      guardedWrite(this.#generation, work, locks)));
+      guardedWrite(this.#generation, work, locks, lockOptions)));
     try {
       const result = await this.#pending;
       return result.ok ? result.value : result;
@@ -489,7 +515,7 @@ class QuestStorage {
       return readSavedCheckpoint();
     });
   }
-  recoveryState({continueFromDigest, expectedGeneration, rewardRunId, includeStory = false} = {}) {
+  recoveryState({continueFromDigest, expectedGeneration, rewardRunId, includeStory = false, signal} = {}) {
     return this.#exclusive(async () => {
       if (expectedGeneration !== undefined && expectedGeneration !== this.#generation)
         return fail("保存状態が変更されました。再開データを確認し直してください。");
@@ -610,7 +636,7 @@ class QuestStorage {
       if (!cleanup.ok) return Object.assign(cleanup, {kind:"checkpoint_cleanup_pending",
         code:"QUEST_REWARD_CHECKPOINT_CLEANUP_FAILED", path:"./.cache/" + checkpointName});
       return this.#homeRecovery(includeStory);
-    });
+    }, {wait:Boolean(signal), signal});
   }
   async #homeRecovery(includeStory) {
     if (!includeStory) return ok({kind:"home"});

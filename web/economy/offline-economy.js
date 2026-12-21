@@ -249,7 +249,13 @@ export async function normalizeInitialInventory(prepare) {
   });
 }
 
-export function readOfflineHomeProgress(project) {
+export async function readOfflineHomeProgress(project) {
+  const saved = await offlineTransaction((state, control) => {
+    deletionPolicy("guard", control, null);
+    return {answer:state === undefined ? {present:false} : {present:true, value:project(state)}};
+  });
+  // The initialized economy in IndexedDB is authoritative, so ordinary Home reads need no asset writer locks.
+  if (saved.present) return saved.value;
   return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const copy = await inventoryCopy();
     return offlineTransaction((state, control, initialized) => {

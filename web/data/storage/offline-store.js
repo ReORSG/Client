@@ -471,12 +471,12 @@ export async function withLocks(names, work, {wait = false, signal} = {}) {
   };
   return next(0);
 }
-export async function guardedWrite(expected,work,names=ASSET_STORAGE_WRITE_LOCKS) {
+export async function guardedWrite(expected,work,names=ASSET_STORAGE_WRITE_LOCKS,lockOptions) {
   const result=await boundary(()=>withLocks(names,async()=>{
     await requireBuildWritesAllowed();
     await verifyLocalOperationSession();
     await offlineTransaction((_state,control)=>({answer:deletionPolicy("guard",control,expected)}));
     return work();
-  }));
+  }, lockOptions));
   return result.ok?result.value:result;
 }

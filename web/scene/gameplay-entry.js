@@ -30,7 +30,8 @@ export async function checkGameplayEntry(name, sceneAssets, gameAssets, session,
   const lockOptions = signal ? {mode:"shared", signal} : {mode:"shared", ifAvailable:true};
   const checked = await boundary(() => navigator.locks.request("asset-storage-io", lockOptions, async lock => {
     signal?.throwIfAborted();
-    if (!lock) return {...fail("素材データを更新しています。"), code:"STORAGE_BUSY"};
+    if (!lock) return {...fail("素材データを使用する別の処理が実行中です。"), code:"STORAGE_BUSY",
+      logContext:{stage:"check_scene_entry", storage_lock:"asset-storage-io"}};
     await requireSettledAssetOperations();
     signal?.throwIfAborted();
     const dictionaries = await boundary(() => sceneAssets.prepareDictionaries());

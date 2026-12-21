@@ -1,15 +1,16 @@
 import {fail, ok} from "../../shared/io.js";
 import {QUEST_RUN_LOCK} from "../../data/storage/offline-store.js";
 
-export async function acquireQuestRunLock(createStorage, name = QUEST_RUN_LOCK) {
+export async function acquireQuestRunLock(createStorage, name = QUEST_RUN_LOCK, signal) {
   if (typeof navigator.locks?.request !== "function")
     return {...fail("このブラウザーではQuestの排他保存を利用できません"), code:"STORAGE_LOCK_UNAVAILABLE"};
   return new Promise(resolve => {
-    const request = Promise.resolve().then(() => navigator.locks.request(name, {mode: "exclusive", ifAvailable: true},
+    const options = signal ? {mode:"exclusive", signal} : {mode:"exclusive", ifAvailable:true};
+    const request = Promise.resolve().then(() => navigator.locks.request(name, options,
       async lock => {
         if (!lock) {
           resolve({...fail(name === QUEST_RUN_LOCK ? "別のタブでQuestを実行中です" :
-            "別の画面で所持または編成を更新しています。"), code:"STORAGE_BUSY"});
+            "別の画面で所持または編成を更新しています。"), code:"STORAGE_BUSY", logContext:{storage_lock:name}});
           return;
         }
         let release;
