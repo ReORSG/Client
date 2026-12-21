@@ -3,16 +3,24 @@ import {SceneAssets} from "./scene-assets.js";
 export class TrialSceneAssets extends SceneAssets {
   #request;
   #generation;
+  #paths = new Map();
 
   constructor(options, request, generation) {
-    super(options);
+    super({...options, localAssetSource:true, readBuildAsset:async path => {
+      const {bytes, hash} = await request("bytes", "./" + path);
+      return {blob:new Blob([bytes]), hash};
+    }});
     this.#request = request;
     this.#generation = generation;
   }
 
   get dictionaryGenerationId() { return this.#generation; }
   async prepareDictionaries() {}
-  async paths(extension) { return new Set(await this.#request("paths", extension)); }
-  file(path) { return this.#request("file", path); }
-  bytes(path) { return this.#request("bytes", path); }
+  async paths(extension) {
+    if (!this.#paths.has(extension)) {
+      const paths = this.#request("paths", extension).then(values => new Set(values));
+      this.#paths.set(extension, paths);
+    }
+    return this.#paths.get(extension);
+  }
 }
