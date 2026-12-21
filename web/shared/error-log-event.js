@@ -51,6 +51,22 @@ const messages = {
   voice_decode_failed:"The Quest voice could not be decoded and will be silent.",
 };
 
+const atlasValidationErrors = new Map([
+  ["Invalid image source arguments", "invalid_atlas_arguments"],
+  ["Invalid plist source", "invalid_atlas_source"],
+  ["Unsafe external atlas reference", "invalid_atlas_texture_reference"],
+  ["Invalid atlas texture", "invalid_atlas_texture"],
+  ["Invalid embedded atlas image", "invalid_embedded_atlas_image"],
+  ["External atlas reference is unresolved or ambiguous", "unresolved_atlas_texture"],
+  ["Plist is not a sprite atlas", "missing_atlas_frames"],
+  ["Empty atlas", "empty_atlas"],
+  ["Duplicate or unnamed atlas frame", "duplicate_or_unnamed_atlas_frame"],
+  ["Invalid atlas frame bounds", "invalid_atlas_frame_bounds"],
+  ["Atlas frame limit exceeded", "atlas_frame_limit_exceeded"],
+  ["Unsafe external atlas page reference", "invalid_atlas_page_reference"],
+  ["Empty gzip embedded texture", "empty_gzip_atlas_texture"],
+  ["Invalid gzip embedded texture", "invalid_gzip_atlas_texture"],
+]);
 function safePath(value) {
   if (typeof value !== "string") return undefined;
   const relative = value.replace(/^\.\//, "");
@@ -183,7 +199,9 @@ export function createErrorEvent(code, {component, operation, detail, exception,
         if (dependency[key]) context[key] ??= dependency[key];
       localAssetPath ??= safeRuntimeAssetPath(cause.assetPath) ?? dependency.animation_path;
     }
-    causes.push({type:name, message:`${name} reported by the runtime`});
+    const atlasDiagnostic = atlasValidationErrors.get(cause.message);
+    if (atlasDiagnostic) context.atlas_diagnostic ??= atlasDiagnostic;
+    causes.push({type:name, message:atlasDiagnostic ? cause.message : `${name} reported by the runtime`});
   }
   if (localAssetPath) context.path = localAssetPath;
   const rawId = document?.querySelector('meta[name="client-build-id"]')?.content;
