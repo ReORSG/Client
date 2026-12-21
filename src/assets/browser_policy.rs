@@ -193,6 +193,23 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             a[0].as_str()
                 .and_then(super::character_source::collection_rarity)
         )),
+        "homeLeaderImage" => {
+            const HOME_LEADER_X: f64 = 231.0;
+            const HOME_LEADER_Y: f64 = -101.5;
+            const MAX_CARD_NUMBER: u64 = 9999;
+            let collection: Value = crate::serialization::json::parse(
+                a[0].as_str().ok_or("Missing leader collection")?,
+            )
+            .map_err(|_| "Invalid leader collection JSON")?;
+            let number = collection["charaNo"]
+                .as_u64()
+                .filter(|number| *number <= MAX_CARD_NUMBER)
+                .ok_or("Invalid leader collection charaNo")?;
+            Ok(json!({
+                "filename": format!("card_n_{number:04}_m.png"),
+                "placement": {"px": HOME_LEADER_X, "py": HOME_LEADER_Y, "sx": 1, "sy": 1, "rotate": 0}
+            }))
+        }
         "characterRarityPath" => {
             let id = a[0]
                 .as_u64()

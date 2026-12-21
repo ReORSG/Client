@@ -77,7 +77,12 @@ export class SceneInput {
       return [{ref:"overlay_outside",interactive:true}];
     const hits = renderer.hitButtons ? renderer.hitButtons(event.clientX, event.clientY)
       : renderer.nodes.filter(node => (node.button || node.interactive) && renderer.hit(node, event.clientX, event.clientY));
-    return top?.layerIndex ? hits.filter(node => node.ref?.startsWith(top.layerIndex + "/")) : hits;
+    if (top?.layerIndex) return hits.filter(node => node.ref?.startsWith(top.layerIndex + "/"));
+    if (hits.some(node => node.ref !== "home_leader" && node.ref !== "background.main"))
+      return hits.filter(node => node.ref !== "home_leader");
+    if (hits.some(node => node.ref === "home_leader"))
+      return hits.filter(node => node.ref !== "background.main");
+    return hits;
   }
 
   overlayOutside(event) {
@@ -97,6 +102,8 @@ export class SceneInput {
 
   isInside(event, reference) {
     if (reference === "overlay_outside") return this.overlayOutside(event);
+    if (reference === "home_leader")
+      return this.buttonHits(event).some(node => node.ref === reference && node.interactive);
     if (reference === "start_game")
       return this.onTitleBackground(event) && this.buttonHits(event).length === 0;
     if (/^(?:[1-9]\d*\/)?background\.main$/.test(reference)) {
@@ -123,7 +130,7 @@ export class SceneInput {
     const renderer = this.view.renderer;
     if (this.pressedLayout !== renderer.pointerLayoutRevision ||
         renderer.pointerLayoutCurrent?.() === false) return false;
-    if (reference !== "start_game" && reference !== "overlay_outside" && !/^(?:[1-9]\d*\/)?background\.main$/.test(reference) && renderer.hitPath) {
+    if (reference !== "start_game" && reference !== "overlay_outside" && reference !== "home_leader" && !/^(?:[1-9]\d*\/)?background\.main$/.test(reference) && renderer.hitPath) {
       const node = renderer.nodes.find(node => node.ref === reference);
       return Boolean(node?.interactive && renderer.hitPath(node, [event, ...(event.getCoalescedEvents?.() ?? [])]));
     }

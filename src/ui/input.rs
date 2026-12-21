@@ -87,7 +87,7 @@ impl Input {
                         (hit, true)
                     };
                 let wire = reference.as_str().ok_or("Invalid pointer reference")?;
-                if wire == "overlay_outside" {
+                if matches!(wire, "overlay_outside" | "home_leader") {
                     return Ok((
                         0,
                         Hit {

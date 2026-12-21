@@ -461,6 +461,9 @@ export class SceneRuntime {
         ? this.#adapters.closeOverlay() : fail("Overlay outside tap is unavailable");
     if (top?.layerIndex && !reference.startsWith(top.layerIndex + "/"))
       return fail("Overlay blocks background input");
+    if (reference === "home_leader")
+      return scene.scene === "user/home" && this.homeLeaderTap
+        ? this.homeLeaderTap() : fail("Home leader input is unavailable");
     const control = this.#call("activationControl", reference);
     if (!control.ok) return control;
     const {kind, name, layer} = control.value;

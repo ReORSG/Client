@@ -1,7 +1,9 @@
 import {readOfflineHomeProgress} from "../economy/offline-economy.js";
 import {rustCore} from "../shared/rust-core.js";
 import {reportError} from "../shared/error-log.js";
-import {ok} from "../shared/io.js";
+import {assetPolicy, fail, ok} from "../shared/io.js";
+import {readInitialOwnershipCollections} from "../data/game-assets/character-name-collections.js";
+import {imageGeometry, transform} from "../graphics/scene-geometry.js";
 
 export function installHomeVoice(runtime, view, audio) {
   const core = new (rustCore().HomeVoiceCore)(crypto.getRandomValues(new BigUint64Array(1))[0]);
@@ -40,18 +42,55 @@ export function installHomeVoice(runtime, view, audio) {
     }
   };
 
-  runtime.homeLeaderTap = async characterId => {
+  const disposeVisit = () => {
     const state = visit;
-    if (!state || !current(state) || characterId !== state.leader?.character_id) return;
-    await play(state, core.tap(characterId));
+    visit = null;
+    stop();
+    if (!state) return;
+    state.imageAbort.abort();
+    if (state.image) {
+      view.dynamic.delete("home_leader");
+      view.renderer.release(state.image);
+      state.image.close();
+    }
+  };
+  const loadLeaderImage = async state => {
+    const signal = state.imageAbort.signal;
+    let image;
+    try {
+      const id = state.leader.character_id;
+      const collections = await readInitialOwnershipCollections(view.assets,[id],{signal});
+      const policy = assetPolicy("homeLeaderImage", collections[id]);
+      if (!policy.ok) throw new Error(policy.error);
+      const {filename, placement} = policy.value;
+      image = await view.assets.imageByOriginalName(filename,{signal});
+      if (!current(state) || signal.aborted) return;
+      if (!image) throw new Error("Missing home leader image: " + filename);
+      const layer = view.renderer.nodes.findIndex(node => node.ref === "background.main") + 1;
+      const node = {image, geometry:imageGeometry(image,{}), matrix:transform(placement), interactive:true};
+      view.dynamic.set("home_leader",{layer,node});
+      state.image = image;
+      image = null;
+      view.refresh();
+    } catch (exception) {
+      if (current(state) && !signal.aborted) reportError("HOME_LEADER_IMAGE_FAILED", {
+        component:"scene", operation:"prepare_home_leader_image", exception,
+        detail:{scene:"user/home"},
+      });
+    } finally { image?.close(); }
+  };
+  runtime.homeLeaderTap = () => {
+    const state = visit;
+    if (!state?.image || !current(state)) return fail("Home leader image is unavailable");
+    void play(state, core.tap(state.leader.character_id));
+    return ok(null);
   };
   const onCommit = view.onCommit;
   view.onCommit = name => {
     onCommit(name);
-    stop();
-    visit = null;
+    disposeVisit();
     if (name !== "user/home") return;
-    const state = {scene:view.current, leader:null};
+    const state = {scene:view.current, leader:null, imageAbort:new AbortController()};
     visit = state;
     void readOfflineHomeProgress(saved => {
       const validated = JSON.parse(rustCore().validate_offline_progress(JSON.stringify(saved)));
@@ -61,6 +100,7 @@ export function installHomeVoice(runtime, view, audio) {
       if (!result.ok) throw new Error(result.error);
       if (!result.value) return;
       state.leader = result.value;
+      void loadLeaderImage(state);
       // The offline Client has no synchronized AP or Guild Battle status.
       // A positive condition may be supplied by the online controller when available.
       const conditions = runtime.homeVoiceConditions?.() ?? {};
@@ -74,8 +114,7 @@ export function installHomeVoice(runtime, view, audio) {
     });
   };
   return () => {
-    visit = null;
-    stop();
+    disposeVisit();
     core.free();
   };
 }
