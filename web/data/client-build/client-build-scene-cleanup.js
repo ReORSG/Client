@@ -181,11 +181,13 @@ async function updateJob(revision, job, paths) {
 
 async function reconcilePreviousBuilds(state, active, scope, signal) {
   const jobs = {};
+  let complete = true;
   const {id:activeId, manifestHash:activeHash, cacheName:activeCache} = active.build;
   for (const [idText, manifestHash] of Object.entries(state.committed ?? {})) {
     signal?.throwIfAborted();
     const id = Number(idText);
-    if (id === activeId || state.sceneCleanup?.[manifestHash] || unreadableInventories.has(manifestHash)) continue;
+    if (id === activeId || state.sceneCleanup?.[manifestHash]) continue;
+    if (unreadableInventories.has(manifestHash)) { complete = false; continue; }
     const previous = {id, manifestHash, cacheName:buildCandidatePrefix + manifestHash};
     if (!validBuild(previous)) continue;
     if (!await caches.has(previous.cacheName) && await caches.has(staticPrefix + manifestHash))
@@ -199,12 +201,15 @@ async function reconcilePreviousBuilds(state, active, scope, signal) {
         references:[], referencesIncomplete:true};
     } catch (exception) {
       signal?.throwIfAborted();
+      complete = false;
       reportUnreadableInventory(previous, exception, "reconcile_retired_scenes");
     }
   }
-  if (Object.keys(jobs).length) await reorsgClientBuildState(current => ({
-    ...current, sceneCleanup:{...jobs, ...current.sceneCleanup},
-  }));
+  await reorsgClientBuildState(current => {
+    if (current.active?.manifestHash !== activeHash) return;
+    return {...current, sceneCleanup:{...jobs, ...current.sceneCleanup},
+      ...(complete && {sceneCleanupReconciledRevision:activeHash})};
+  });
 }
 
 function reportUnreadableInventory(build, exception, operation) {
@@ -224,7 +229,7 @@ export async function cleanupRetiredScenes(signal) {
     const scope = (await navigator.serviceWorker.getRegistration())?.scope;
     if (!scope) return true;
     if (state.pending || state.preparing || state.dictionaryJournal || state.interrupted) return true;
-    if (state.active) {
+    if (state.active && reconciledRevision !== state.active.manifestHash) {
       if (unreadableInventories.has(state.active.manifestHash)) return false;
       let active;
       try { active = await readInventory(state.active, scope); }
@@ -233,11 +238,12 @@ export async function cleanupRetiredScenes(signal) {
         return false;
       }
       await pruneUnlistedScenes(state.active, [...active.files.values()], scope, signal);
-      if (reconciledRevision !== active.build.manifestHash) {
+      // Historic generations are immutable; once enumerated, their outstanding jobs are durable.
+      if (state.sceneCleanupReconciledRevision !== active.build.manifestHash) {
         await reconcilePreviousBuilds(state, active, scope, signal);
-        signal.throwIfAborted();
-        reconciledRevision = active.build.manifestHash;
       }
+      signal.throwIfAborted();
+      reconciledRevision = active.build.manifestHash;
     }
     const jobs = Object.entries((await reorsgClientBuildState()).sceneCleanup ?? {});
     for (const [revision, job] of jobs) {

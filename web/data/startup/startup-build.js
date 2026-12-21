@@ -8,12 +8,20 @@ import {ACTIVE_DICTIONARY_PATH} from "../dictionary/dictionary-pointer.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
 
 let validateDistributionSources;
+let initializedBuildWasm;
 const WASM_PATH = "pkg/reorsg_client_bg.wasm";
 const MANIFEST_PATH = "static_manifest.json";
 
 // Use the activated Build's verified OPFS bytes for initialization. The wasm-bindgen
 // default URL would otherwise leave binary selection to the browser's fetch cache.
 async function initializeBuildWasm(build) {
+  // The same document can return from settings or replace only its dictionary.
+  // Reuse the already verified immutable Build module while the identity matches.
+  if (initializedBuildWasm) {
+    if (initializedBuildWasm.id !== build.id || initializedBuildWasm.hash !== build.manifestHash)
+      throw Object.assign(new Error("The initialized WASM belongs to a different Client Build"), {path:WASM_PATH});
+    return initializedBuildWasm.module;
+  }
   const manifestBytes = await (await openBuildFile(build.id, MANIFEST_PATH)).arrayBuffer();
   if (await digest(manifestBytes) !== build.manifestHash)
     throw Object.assign(new Error("Active Client Build manifest hash mismatch"), {path:MANIFEST_PATH});
@@ -32,6 +40,7 @@ async function initializeBuildWasm(build) {
       expected_sha256:entry.sha256, actual_sha256:hash});
   const module = await import("../../pkg/reorsg_client.js");
   await module.default({module_or_path:bytes});
+  initializedBuildWasm = {id:build.id, hash:build.manifestHash, module};
   return module;
 }
 
