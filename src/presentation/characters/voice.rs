@@ -23,6 +23,59 @@ pub(crate) fn reference(character_id: u32, voice: i64, prologue: bool) -> String
     format!("voice/{prefix}_{character_id:04}_{voice:03}_hca.hca")
 }
 
+#[cfg(target_arch = "wasm32")]
+const HOME_TAP_VOICES: [i64; 6] = [3, 4, 5, 8, 9, 10];
+#[cfg(target_arch = "wasm32")]
+const HOME_FIFTH_TAP: u64 = 5;
+#[cfg(target_arch = "wasm32")]
+const HOME_TENTH_TAP: u64 = 10;
+#[cfg(target_arch = "wasm32")]
+const HOME_FIFTH_VOICE: i64 = 6;
+#[cfg(target_arch = "wasm32")]
+const HOME_TENTH_VOICE: i64 = 7;
+#[cfg(target_arch = "wasm32")]
+const HOME_FULL_AP_VOICE: i64 = 11;
+#[cfg(target_arch = "wasm32")]
+const HOME_GUILD_BATTLE_VOICE: i64 = 12;
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) struct HomeVoice {
+    random: game_logic::pseudorandom::Random,
+    taps: u64,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl HomeVoice {
+    pub(crate) fn new(seed: u64) -> Self {
+        Self {
+            random: game_logic::pseudorandom::Random::new(seed),
+            taps: 0,
+        }
+    }
+    pub(crate) fn enter(&mut self, id: u32, guild_active: bool, ap_full: bool) -> String {
+        self.taps = 0;
+        let voice = if guild_active {
+            HOME_GUILD_BATTLE_VOICE
+        } else if ap_full {
+            HOME_FULL_AP_VOICE
+        } else {
+            self.random_voice()
+        };
+        reference(id, voice, false)
+    }
+    pub(crate) fn tap(&mut self, id: u32) -> String {
+        self.taps = self.taps.saturating_add(1);
+        let voice = match self.taps {
+            HOME_FIFTH_TAP => HOME_FIFTH_VOICE,
+            HOME_TENTH_TAP => HOME_TENTH_VOICE,
+            _ => self.random_voice(),
+        };
+        reference(id, voice, false)
+    }
+    fn random_voice(&mut self) -> i64 {
+        HOME_TAP_VOICES[self.random.next_bounded(HOME_TAP_VOICES.len() as u32) as usize]
+    }
+}
 impl Characters {
     pub fn reset_voices(&mut self) {
         for character in self.values.values_mut() {

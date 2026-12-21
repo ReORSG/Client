@@ -1,6 +1,23 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub struct HomeVoiceCore(crate::presentation::characters::voice::HomeVoice);
+
+#[wasm_bindgen]
+impl HomeVoiceCore {
+    #[wasm_bindgen(constructor)]
+    pub fn new(seed: u64) -> Self {
+        Self(crate::presentation::characters::voice::HomeVoice::new(seed))
+    }
+    pub fn enter(&mut self, character_id: u32, guild_active: bool, ap_full: bool) -> String {
+        self.0.enter(character_id, guild_active, ap_full)
+    }
+    pub fn tap(&mut self, character_id: u32) -> String {
+        self.0.tap(character_id)
+    }
+}
+
+#[wasm_bindgen]
 pub fn structure_model_preimage(
     adapter: &str,
     labels: &js_sys::Array,

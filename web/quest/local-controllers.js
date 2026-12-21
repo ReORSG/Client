@@ -1,3 +1,4 @@
+import {installHomeVoice} from "../scene/home-voice.js";
 import {audioErrorMessages} from "../data/game-assets/game-data-diagnostics.js";
 import {QuestPresentation} from "./battle/quest-presentation.js";
 import {QuestBattleHud} from "./battle/quest-battle-hud.js";
@@ -73,6 +74,7 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
     openSettings.hidden = name !== "title";
     if (name !== "title" && assetSettings.open) assetSettings.close();
   };
+  const disposeHomeVoice = installHomeVoice(runtime, view, audio);
   let frame = null;
   let disposeForeground = null;
   const battleLifecycle = installQuestBattleLifecycle(runtime, showError, {repairResultScene});
@@ -99,6 +101,7 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
     }
   };
   runtime.disposeLocalControllers = () => {
+    disposeHomeVoice();
     disposeForeground?.();
     if (frame !== null) cancelAnimationFrame(frame);
     runtime.questResults?.waveTransition(false);
