@@ -327,7 +327,7 @@ self.addEventListener("message", event => {
   if (["client-build-status", "client-build-owner", "client-build-release", "client-build-begin",
     "dictionary-update-owner", "dictionary-update-commit",
     "client-build-confirm", "client-build-rollback",
-    "client-build-adopt-fixed"].includes(event.data?.type)) {
+    "client-build-adopt-fixed", "client-build-scene-cleanup-ready"].includes(event.data?.type)) {
     event.waitUntil(handleBuildMessage(event)
       .then(result => {
         event.ports[0]?.postMessage(result);
@@ -1179,6 +1179,7 @@ async function handleBuildMessage(event) {
     return {ok:true, active:trial?.candidate ?? state.active, pending:Boolean(trial), trialId:trial?.id,
       baseRevision:trial?.previousRevision};
   }
+  if (type === "client-build-scene-cleanup-ready") return retiredSceneCleanupReady(event.data);
   if (type === "client-build-adopt-fixed") return adoptFixedBuild(candidate, clientId, deadline);
   if (type === "client-build-release") {
     await releaseBuildPeers(clientId);
@@ -1191,7 +1192,7 @@ async function handleBuildMessage(event) {
   return settleClientBuildTrial(clientId, event.data);
 }
 
-function trialMessageTransition(current, clientId, message) {
+function trialMessageTransition(current, clientId, message, liveClients = []) {
   const {type, buildId} = message;
   const pending = current.pending;
   if (!pending || pending.id !== message.trialId || pending.candidate?.id !== buildId) return;
@@ -1213,7 +1214,8 @@ function trialMessageTransition(current, clientId, message) {
     return {state:{...current, active:{...pending.candidate, active_revision:pending.baseActiveRevision + 1},
       pending:null, dictionaryJournal:null, preparing:null,
       committed:{...current.committed, [buildId]:pending.candidate.manifestHash},
-      retired:pinRetiredClients(current.retired, peers, pending.previous?.cacheName ?? pending.previousCache)}};
+      retired:pinRetiredClients(current.retired, peers, pending.previous?.cacheName ?? pending.previousCache),
+      sceneCleanup:queueRetiredSceneCleanup(current, pending, liveClients)}};
   }
   if (type === "client-build-rollback" && [pending.bootClient, pending.owner].includes(clientId)) {
     const diagnostic = /^[a-z0-9_]{1,80}$/.test(message.diagnostic ?? "")
@@ -1229,8 +1231,10 @@ function trialMessageTransition(current, clientId, message) {
 
 async function settleClientBuildTrial(clientId, message) {
   let outcome;
+  const liveClients = message.type === "client-build-confirm"
+    ? await self.clients.matchAll({type:"all", includeUncontrolled:true}).catch(() => null) : [];
   await self.reorsgClientBuildState(current => {
-    const transition = trialMessageTransition(current, clientId, message);
+    const transition = trialMessageTransition(current, clientId, message, liveClients?.map(client => client.id) ?? null);
     if (!transition) return;
     outcome = {...transition, peers:current.preparing?.peers};
     return transition.state;
@@ -1243,6 +1247,35 @@ async function settleClientBuildTrial(clientId, message) {
   return {ok:true};
 }
 
+function queueRetiredSceneCleanup(current, pending, liveClients) {
+  const previous = pending.previous;
+  const next = pending.candidate;
+  const jobs = current.sceneCleanup ?? {};
+  if (!previous?.id || previous.id === next.id ||
+      !VERSION.test(previous.manifestHash) || !VERSION.test(next.manifestHash)) return jobs;
+  return {...jobs, [previous.manifestHash]:{
+    previous:{id:previous.id, manifestHash:previous.manifestHash, cacheName:previous.cacheName},
+    successor:{id:next.id, manifestHash:next.manifestHash, cacheName:next.cacheName},
+    references:[...new Set([...(liveClients ?? []), ...(current.preparing?.peers ?? []), pending.bootClient, pending.owner].filter(Boolean))],
+    referencesIncomplete:liveClients === null,
+  }};
+}
+
+async function retiredSceneCleanupReady({revision}) {
+  const state = await self.reorsgClientBuildState();
+  const job = state.sceneCleanup?.[revision];
+  if (!job || !state.active || state.pending || state.preparing || state.dictionaryJournal ||
+      state.interrupted || state.active.id === job.previous.id ||
+      state.active.cacheName === job.previous.cacheName ||
+      state.committed?.[job.previous.id] !== job.previous.manifestHash) return {ok:false};
+  const prefix = new URL(`builds/${job.previous.id}/`, self.registration.scope).href;
+  const references = new Set([...job.references, ...Object.entries(state.retired ?? {})
+    .filter(([, cache]) => cache === job.previous.cacheName).map(([id]) => id)]);
+  const clients = await self.clients.matchAll({type:"all", includeUncontrolled:true});
+  const activePrefix = new URL(`builds/${state.active.id}/`, self.registration.scope).href;
+  return {ok:!clients.some(client => references.has(client.id) || client.url?.startsWith(prefix) ||
+    job.referencesIncomplete && client.type !== "window" && !client.url?.startsWith(activePrefix))};
+}
 function trialClock() {
   return performance.timeOrigin + performance.now();
 }

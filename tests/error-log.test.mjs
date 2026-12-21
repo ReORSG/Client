@@ -681,8 +681,8 @@ test("starting a Build trial requires the Active revision that was verified", as
 });
 
 test("Build trials commit the Build and dictionary together only on a matching startup confirmation", async () => {
-  const old = {id:7, manifestHash:"a".repeat(64), dictionary:{generation_id:2}, active_revision:5};
-  const candidate = {id:8, manifestHash:"b".repeat(64), dictionary:{generation_id:3, manifest_sha256:"c".repeat(64)}};
+  const old = {id:7, manifestHash:"a".repeat(64), cacheName:"reorsg-build-candidate-"+"a".repeat(64), dictionary:{generation_id:2}, active_revision:5};
+  const candidate = {id:8, manifestHash:"b".repeat(64), cacheName:"reorsg-build-candidate-"+"b".repeat(64), dictionary:{generation_id:3, manifest_sha256:"c".repeat(64)}};
   const pending = {id:"trial", bootClient:"candidate", owner:"old", candidate, previous:old,
     previousRevision:old.manifestHash, baseActiveRevision:5, expiresAt:30_000};
   const journal = {id:9, plan:{next:candidate.dictionary}};
@@ -690,11 +690,13 @@ test("Build trials commit the Build and dictionary together only on a matching s
   const notifications = [];
   const warnings = [];
   let now = 1000;
+  let liveClients = [{id:"candidate"}, {id:"old-worker"}];
   const context = createContext({
+    URL,
     performance:{timeOrigin:0, now:() => now},
     console:{warn:code => warnings.push(code)},
-    self:{addEventListener(){}, reorsgClientBuildState:async change => (state = change(state) ?? state),
-      clients:{async get(id) {
+    self:{addEventListener(){}, registration:{scope:"https://client.test/"}, reorsgClientBuildState:async change => (state = change?.(state) ?? state),
+      clients:{async matchAll() { return liveClients; }, async get(id) {
         return {postMessage(message) {
           if (id === "closed") throw new Error("The tab closed while notifying it");
           notifications.push([id,message.type]);
@@ -725,13 +727,19 @@ test("Build trials commit the Build and dictionary together only on a matching s
   assert.equal(state.interrupted.trialId, pending.id);
   assert.equal(state.interrupted.path, "assets/scene/title.json");
   assert.equal(state.interrupted.diagnostic, "missing_cached_file");
-  state = {active:old, pending, dictionaryJournal:journal,preparing:{owner:"old",peers:["closed","open"]}};
+  assert.equal(state.sceneCleanup, undefined);
+  state = {active:old, committed:{[old.id]:old.manifestHash}, pending, dictionaryJournal:journal,preparing:{owner:"old",peers:["closed","open"]}};
   context.event.data.type = "client-build-confirm";
   context.event.data.dictionaryHash = candidate.dictionary.manifest_sha256;
   assert.equal((await handle()).ok, true);
   assert.equal(state.active.id, candidate.id);
   assert.equal(state.active.dictionary, candidate.dictionary);
   assert.equal(state.active.active_revision, 6);
+  assert.ok(state.sceneCleanup[old.manifestHash].references.includes("old-worker"));
+  context.cleanupRevision = old.manifestHash;
+  assert.equal((await runInContext("retiredSceneCleanupReady({revision:cleanupRevision})",context)).ok,false);
+  liveClients = [{id:"new",url:"https://client.test/builds/8/index.html"}];
+  assert.equal((await runInContext("retiredSceneCleanupReady({revision:cleanupRevision})",context)).ok,true);
   assert.equal(state.dictionaryJournal, null);
   assert.deepEqual(notifications,[["open","client-build-reload"]]);
   assert.deepEqual(warnings,["CLIENT_BUILD_PEER_NOTIFICATION_FAILED"]);
