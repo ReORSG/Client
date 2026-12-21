@@ -9,11 +9,11 @@ impl HomeVoiceCore {
     pub fn new(seed: u64) -> Self {
         Self(crate::presentation::characters::voice::HomeVoice::new(seed))
     }
-    pub fn enter(&mut self, character_id: u32, guild_active: bool, ap_full: bool) -> String {
-        self.0.enter(character_id, guild_active, ap_full)
+    pub fn enter(&mut self, character_number: u32, guild_active: bool, ap_full: bool) -> String {
+        self.0.enter(character_number, guild_active, ap_full)
     }
-    pub fn tap(&mut self, character_id: u32) -> String {
-        self.0.tap(character_id)
+    pub fn tap(&mut self, character_number: u32) -> String {
+        self.0.tap(character_number)
     }
 }
 

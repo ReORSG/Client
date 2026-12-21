@@ -52,7 +52,12 @@ impl HomeVoice {
             taps: 0,
         }
     }
-    pub(crate) fn enter(&mut self, id: u32, guild_active: bool, ap_full: bool) -> String {
+    pub(crate) fn enter(
+        &mut self,
+        character_number: u32,
+        guild_active: bool,
+        ap_full: bool,
+    ) -> String {
         self.taps = 0;
         let voice = if guild_active {
             HOME_GUILD_BATTLE_VOICE
@@ -61,16 +66,16 @@ impl HomeVoice {
         } else {
             self.random_voice()
         };
-        reference(id, voice, false)
+        reference(character_number, voice, false)
     }
-    pub(crate) fn tap(&mut self, id: u32) -> String {
+    pub(crate) fn tap(&mut self, character_number: u32) -> String {
         self.taps = self.taps.saturating_add(1);
         let voice = match self.taps {
             HOME_FIFTH_TAP => HOME_FIFTH_VOICE,
             HOME_TENTH_TAP => HOME_TENTH_VOICE,
             _ => self.random_voice(),
         };
-        reference(id, voice, false)
+        reference(character_number, voice, false)
     }
     fn random_voice(&mut self) -> i64 {
         HOME_TAP_VOICES[self.random.next_bounded(HOME_TAP_VOICES.len() as u32) as usize]

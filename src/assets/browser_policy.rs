@@ -196,19 +196,27 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "homeLeaderImage" => {
             const HOME_LEADER_X: f64 = 231.0;
             const HOME_LEADER_Y: f64 = -101.5;
-            const MAX_CARD_NUMBER: u64 = 9999;
+            let id = a[0]
+                .as_u64()
+                .and_then(|id| u32::try_from(id).ok())
+                .filter(|id| *id != 0 && *id != u32::MAX)
+                .ok_or("Invalid Character ID")?;
+            let number = super::character_source::base_character_id(id);
+            Ok(json!({
+                "filename": format!("card_n_{number:04}_m.png"),
+                "placement": {"px": HOME_LEADER_X, "py": HOME_LEADER_Y, "sx": 1, "sy": 1, "rotate": 0}
+            }))
+        }
+        "homeLeaderVoiceNumber" => {
             let collection: Value = crate::serialization::json::parse(
                 a[0].as_str().ok_or("Missing leader collection")?,
             )
             .map_err(|_| "Invalid leader collection JSON")?;
             let number = collection["charaNo"]
                 .as_u64()
-                .filter(|number| *number <= MAX_CARD_NUMBER)
+                .and_then(|number| u32::try_from(number).ok())
                 .ok_or("Invalid leader collection charaNo")?;
-            Ok(json!({
-                "filename": format!("card_n_{number:04}_m.png"),
-                "placement": {"px": HOME_LEADER_X, "py": HOME_LEADER_Y, "sx": 1, "sy": 1, "rotate": 0}
-            }))
+            Ok(json!(number))
         }
         "characterRarityPath" => {
             let id = a[0]

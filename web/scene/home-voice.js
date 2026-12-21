@@ -57,7 +57,7 @@ export function installHomeVoice(runtime, view, audio) {
     visit = null;
     stop();
     if (!state) return;
-    state.imageAbort.abort();
+    state.assetAbort.abort();
     if (state.image) {
       view.dynamic.delete("home_leader");
       view.renderer.release(state.image);
@@ -65,12 +65,10 @@ export function installHomeVoice(runtime, view, audio) {
     }
   };
   const loadLeaderImage = async state => {
-    const signal = state.imageAbort.signal;
+    const signal = state.assetAbort.signal;
     let image;
     try {
-      const id = state.leader.character_id;
-      const collections = await readInitialOwnershipCollections(view.assets,[id],{signal});
-      const policy = assetPolicy("homeLeaderImage", collections[id]);
+      const policy = assetPolicy("homeLeaderImage", state.leader.character_id);
       if (!policy.ok) throw new Error(policy.error);
       const {filename, placement} = policy.value;
       image = await view.assets.imageByOriginalName(filename,{signal});
@@ -89,10 +87,33 @@ export function installHomeVoice(runtime, view, audio) {
       });
     } finally { image?.close(); }
   };
+  const loadLeaderVoice = async state => {
+    const signal = state.assetAbort.signal;
+    try {
+      const id = state.leader.character_id;
+      const collections = await readInitialOwnershipCollections(view.assets,[id],{signal});
+      if (!current(state) || signal.aborted) return null;
+      const policy = assetPolicy("homeLeaderVoiceNumber", collections[id]);
+      if (!policy.ok) throw new Error(policy.error);
+      // Positive AP and Guild Battle conditions require synchronized state.
+      const conditions = runtime.homeVoiceConditions?.() ?? {};
+      void play(state, core.enter(policy.value,
+        conditions.guildBattleActive === true, conditions.apFull === true));
+      return policy.value;
+    } catch (exception) {
+      if (current(state) && !signal.aborted) reportError("HOME_VOICE_FAILED", {
+        component:"scene", operation:"read_home_leader_voice_number", exception,
+        detail:{scene:"user/home",stage:"read_home_leader_collection"},
+      });
+      return null;
+    }
+  };
   runtime.homeLeaderTap = () => {
     const state = visit;
     if (!state?.image || !current(state)) return fail("Home leader image is unavailable");
-    void play(state, core.tap(state.leader.character_id));
+    void state.voiceReady.then(number => {
+      if (number !== null && current(state)) void play(state, core.tap(number));
+    });
     return ok(null);
   };
   const onCommit = view.onCommit;
@@ -100,7 +121,7 @@ export function installHomeVoice(runtime, view, audio) {
     onCommit(name);
     disposeVisit();
     if (name !== "user/home") return;
-    const state = {scene:view.current, leader:null, imageAbort:new AbortController()};
+    const state = {scene:view.current, leader:null, assetAbort:new AbortController()};
     visit = state;
     void readOfflineHomeProgress(saved => {
       const validated = JSON.parse(rustCore().validate_offline_progress(JSON.stringify(saved)));
@@ -110,12 +131,8 @@ export function installHomeVoice(runtime, view, audio) {
       if (!result.ok) throw new Error(result.error);
       if (!result.value) return;
       state.leader = result.value;
+      state.voiceReady = loadLeaderVoice(state);
       void loadLeaderImage(state);
-      // The offline Client has no synchronized AP or Guild Battle status.
-      // A positive condition may be supplied by the online controller when available.
-      const conditions = runtime.homeVoiceConditions?.() ?? {};
-      return play(state, core.enter(state.leader.character_id,
-        conditions.guildBattleActive === true, conditions.apFull === true));
     }).catch(exception => {
       if (current(state)) reportError("HOME_VOICE_FAILED", {
         component:"scene", operation:"read_home_leader", exception,
