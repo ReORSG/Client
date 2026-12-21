@@ -267,12 +267,12 @@ export class GameAssets {
       JSON.stringify(Object.fromEntries(ranks.value)), JSON.stringify(expectedRevisions)));
   }
   initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
-  async randomQuestHelpers(signal) {
+  async randomQuestHelpers(signal, questId) {
     const seed = crypto.getRandomValues(new BigUint64Array(1))[0].toString();
     const names = await readCharacterNameCollections(this.#characterAssets);
     signal?.throwIfAborted();
     return this.#withOwnershipCollections("ur_ssr_complete", false, (core, _mode, collections) =>
-      core.random_quest_helpers(collections, names, seed), signal);
+      core.random_quest_helpers(collections, names, seed, questId), signal);
   }
   prepareInitialOwnership(mode, {storageLocked = false, resetState = null} = {}) {
     return this.#withOwnershipCollections(mode, storageLocked, (core, modeJson, collections) =>

@@ -108,14 +108,19 @@ impl GameAssetsCore {
         collections: &str,
         names: Vec<String>,
         seed: &str,
+        quest_id: Option<u32>,
     ) -> String {
         let result = (|| {
             let collections = crate::serialization::json::parse(collections)?;
             let seed: crate::quest::data::U64Decimal =
                 serde_json::from_value(serde_json::Value::String(seed.into()))
                     .map_err(|error| error.to_string())?;
-            self.0
-                .random_quest_helpers(&collections, &Self::name_collections(names), seed.0)
+            self.0.random_quest_helpers(
+                &collections,
+                &Self::name_collections(names),
+                seed.0,
+                quest_id,
+            )
         })();
         crate::platform::response(result)
     }

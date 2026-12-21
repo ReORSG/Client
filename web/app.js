@@ -469,7 +469,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
       if (!opened.ok) return opened;
       if (!isAssistCurrent(selection) || runtime.active?.scene !== "quest/assist_select")
         return fail("助っ人選択画面が変更されました。");
-      const candidates = await gameAssets.randomQuestHelpers(signal);
+      const candidates = await gameAssets.randomQuestHelpers(signal, questId);
       if (!isAssistCurrent(selection) || runtime.active?.scene !== "quest/assist_select")
         return fail("助っ人候補の準備中にゲームデータが変更されました。");
       if (!candidates.ok) return candidates;

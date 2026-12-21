@@ -342,6 +342,7 @@ impl Catalog {
         collections: &BTreeMap<u32, String>,
         names: &Value,
         seed: u64,
+        quest_id: Option<u32>,
     ) -> Result<Value, String> {
         use crate::quest::character_growth::{MAX_AWAKENINGS, maximum_level};
         use crate::quest::progress::OwnershipMode;
@@ -358,6 +359,16 @@ impl Catalog {
             .keys()
             .copied()
             .filter(|id| {
+                if let Some(quest_id) = quest_id
+                    && crate::quest::party::validate_quest_character_attributes(
+                        quest_id,
+                        std::iter::once(*id),
+                        sources,
+                    )
+                    .is_err()
+                {
+                    return false;
+                }
                 ranks
                     .get(&character_source::base_character_id(*id))
                     .and_then(|&rank| Rarity::try_from(u32::from(rank)).ok())
