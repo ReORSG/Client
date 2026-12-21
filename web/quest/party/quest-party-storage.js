@@ -155,6 +155,7 @@ export class QuestPartyStorage {
   }
 
   async read() {
+    if (this.#projectPlacement) return this.readPlacementAvailability();
     const result=await boundary(async()=>this.#locked(()=>this.#read(), await generation()));
     return result.ok?result.value:result;
   }

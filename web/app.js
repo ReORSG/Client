@@ -649,9 +649,11 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     if (!progress.ok) return progress;
     const saved = await (runtime.readSortieReturnPlacement?.() ?? runtime.questParty.readPlacementAvailability());
     signal?.throwIfAborted();
-    if (!saved.ok) return saved;
+    if (!saved.ok) return {...saved, userMessage:questPartyMessages[saved.code],
+      logContext:{...saved.logContext, stage:"verify_saved_quest_party"}};
     return saved.value?.available_ids.length ? ready :
-      {...fail("使用できる保存パーティがありません。編成を確認してください。"), code:"QUEST_PARTY_NOT_CONFIGURED"};
+      {...fail("使用できる保存パーティがありません。編成を確認してください。"), code:"QUEST_PARTY_NOT_CONFIGURED",
+        userMessage:questPartyMessages.QUEST_PARTY_NOT_CONFIGURED, logContext:{stage:"verify_saved_quest_party"}};
   };
   const repairResultScene = () => distribution.value.repairScene("quest/quest_result", (bytes, name) =>
     decodeScene(wasm, bytes, name, {fatal:true}));
