@@ -22,7 +22,11 @@ export class AudioSystem {
     data.signal?.throwIfAborted();
     return assets.decodeForUse(data.file, data.useKind, data.signal, async ({bytes, hash, assetPath, isCurrentAsset}) => {
       const decoded = await this.prepareBytes(bytes, hash, data.file.split("/").at(-1), "hca",
-        {persistKey:data.persistKey, signal:data.signal});
+        {persistKey:data.persistKey, signal:data.signal}).catch(error => {
+          const exception = error instanceof Error ? error : new Error(String(error));
+          throw Object.assign(exception, {assetPath, logContext:{stage:"prepare_audio", data_type:data.useKind,
+            actual_sha256:hash, actual_size:bytes.byteLength, diagnostic:exception.supportCode}});
+        });
       return {...decoded, assetPath, isCurrentAsset};
     }, resource => resource.dispose());
   }
@@ -88,8 +92,18 @@ export class AudioSystem {
   transition(nextBgm = null, silence = false) {
     for (const id of this.#policy("transition", nextBgm, silence))
       [...this.playbacks].find(playback => playback.id === id)?.stop();
-    if (silence || this.pendingBgm?.resource.hash !== nextBgm)
+    if (silence || nextBgm !== null && this.pendingBgm?.resource.hash !== nextBgm)
       this.#discardPendingBgm();
+    if (!silence && nextBgm === null) this.retainBgm();
+  }
+  retainBgm() {
+    // A committed Scene may inherit a track without registering the same audio name.
+    // Continue checking the verified content even after the originating Scene is disposed.
+    if (this.bgm) this.bgm.isCurrent = this.bgm.assetCurrent;
+    if (this.pendingBgm) {
+      const pending = this.pendingBgm;
+      pending.isCurrent = () => pending.resource.isCurrentAsset?.() ?? true;
+    }
   }
   #discardPendingBgm() {
     const pending = this.pendingBgm;
@@ -137,7 +151,8 @@ export class AudioSystem {
   }
   async play(resource,kind,prepared = null,isCurrent = () => true) {
     const sceneCurrent = isCurrent;
-    isCurrent = () => sceneCurrent() && (resource.isCurrentAsset?.() ?? true);
+    const assetCurrent = () => resource.isCurrentAsset?.() ?? true;
+    isCurrent = () => sceneCurrent() && assetCurrent();
     if (!isCurrent()) {
       prepared?.dispose();
       return {ok:false,error:"stale_audio",state:"not_requested"};
@@ -150,6 +165,7 @@ export class AudioSystem {
         this.pendingBgm.isCurrent = isCurrent;
       } else if (kind === "bgm" && this.bgm?.hash === resource.hash) {
         this.bgm.assetPath = resource.assetPath;
+        this.bgm.assetCurrent = assetCurrent;
         this.bgm.isCurrent = isCurrent;
       }
       prepared?.dispose();
@@ -176,7 +192,7 @@ export class AudioSystem {
     catch(error){prepared?.dispose();this.#policy("stop",decision.id);gain?.disconnect();throw error;}
     const playback={id:decision.id,kind,hash:resource.hash,assetPath:resource.assetPath,gain,nodes:new Set(),stopped:false,started:false,worker:null,timer:null,clock:null,
       cancellation:new AbortController(),
-      isCurrent,
+      isCurrent, assetCurrent,
       state:prepared ? "ready" : "preparing",
       stop: () => this.#stopPlayback(playback, gain)};
     this.playbacks.add(playback);if(kind==="bgm")this.bgm=playback;
@@ -259,7 +275,8 @@ export class AudioSystem {
         if (!playback.stopped && (playback.started || isCurrent())) {
           playback.state = "failed";
           playback.failureCode = error.supportCode ?? "audio_output_failed";
-          this.onError(error.message, playback.failureCode);
+          this.onError(error.message, playback.failureCode, {exception:error, path:playback.assetPath,
+            logContext:{stage:"play_audio", data_type:kind, diagnostic:playback.failureCode, actual_sha256:playback.hash}});
         }
         playback.stop();
       }

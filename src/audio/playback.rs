@@ -152,7 +152,7 @@ impl Mixer {
             .map_err(|_| "Audio effect generation exhausted")?;
         let changes_bgm =
             |hash: Option<&Value>| silence || (!next_bgm.is_null() && hash != Some(next_bgm));
-        if next_bgm.is_null() || changes_bgm(self.pending.as_ref()) {
+        if changes_bgm(self.pending.as_ref()) {
             self.clear_pending_music();
         }
         Ok(self

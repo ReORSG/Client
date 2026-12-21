@@ -118,8 +118,8 @@ export class SceneView {
         const desiredBgm = state.pendingBgmReference ?? state.bgmReference;
         if (invalidatedAudio.includes(desiredBgm)) {
           void this.switchBgm(desiredBgm.slice("bgm.".length)).then(result => {
-            if (!result.ok && this.current === state && result.error !== "permission_pending")
-              this.onError(result.error, "AUDIO_PLAYBACK_FAILED");
+            if (!result.ok && this.current === state && !["permission_pending", "Scene BGM request is stale"].includes(result.error))
+              this.onError(result.error, result.code ?? "AUDIO_PLAYBACK_FAILED", result);
           }).catch(error => {
             if (this.current === state) this.onError(error.message, "AUDIO_PLAYBACK_FAILED");
           });
@@ -350,6 +350,7 @@ export class SceneView {
         return {...fail(ref + ": " + detail), scene:scene.scene, reference:ref,
           path:failure?.path ?? audioError?.assetPath ?? readiness.missingPath ?? audioPath,
           exception:failure?.exception ?? audioError,
+          logContext:audioError ? {stage:"prepare_audio", data_type:kind, diagnostic:audioError.supportCode, ...audioError.logContext} : failure?.logContext,
           code:failure?.supportCode ?? audioError?.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
       }
       if (!criticalOnly && selected.value !== null) {

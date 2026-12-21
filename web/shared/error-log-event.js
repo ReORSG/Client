@@ -80,6 +80,13 @@ const atlasValidationErrors = new Map([
   ["Empty gzip embedded texture", "empty_gzip_atlas_texture"],
   ["Invalid gzip embedded texture", "invalid_gzip_atlas_texture"],
 ]);
+const hcaHeaderErrors = new Map([
+  ["header_invalid: Invalid HCA header", "invalid_hca_header"],
+  ["header_invalid: HCA sample rate is not 22050 Hz", "unsupported_hca_sample_rate"],
+  ["header_invalid: HCA channel count is not one or two", "unsupported_hca_channel_count"],
+  ["header_invalid: HCA has no frames", "empty_hca_frames"],
+  ["header_invalid: Truncated HCA", "truncated_hca"],
+]);
 function safePath(value) {
   if (typeof value !== "string") return undefined;
   const relative = value.replace(/^\.\//, "");
@@ -109,7 +116,7 @@ function safeRuntimeAssetPath(value) {
 function contextOf(detail) {
   const context = {};
   const path = safePath(detail?.path) ?? (detail?.diagnostic === "candidate_title_asset_missing" ||
-      ["resolve_animation_dependency", "classify_animation_plist", "prepare_animation_plist"].includes(detail?.stage)
+      ["resolve_animation_dependency", "classify_animation_plist", "prepare_animation_plist", "prepare_audio", "play_audio"].includes(detail?.stage)
     ? safeRuntimeAssetPath(detail.path) : undefined);
   if (path) context.path = path;
   for (const key of ["scene_reference", "animation_path"]) {
@@ -217,7 +224,9 @@ export function createErrorEvent(code, {component, operation, detail, exception,
     }
     const atlasDiagnostic = atlasValidationErrors.get(cause.message);
     if (atlasDiagnostic) context.atlas_diagnostic ??= atlasDiagnostic;
-    causes.push({type:name, message:atlasDiagnostic ? cause.message : `${name} reported by the runtime`});
+    const hcaDiagnostic = hcaHeaderErrors.get(cause.message);
+    if (hcaDiagnostic) context.audio_diagnostic ??= hcaDiagnostic;
+    causes.push({type:name, message:atlasDiagnostic || hcaDiagnostic ? cause.message : `${name} reported by the runtime`});
   }
   if (code === "CLIENT_BUILD_UPDATE_FAILED" && detail?.stage === "verify_candidate_startup")
     localAssetPath ??= safeRuntimeAssetPath(detail.path);

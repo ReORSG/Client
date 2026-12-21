@@ -16,11 +16,14 @@ fn playback_error(code: &str, detail: &str) -> JsValue {
 fn checked_info(bytes: &[u8]) -> Result<HcaInfo, &'static str> {
     let probe = HcaDecoder::from_reader(Cursor::new(bytes)).map_err(|_| "Invalid HCA header")?;
     let info = probe.info();
-    if info.sampling_rate != SAMPLE_RATE
-        || !(1..=2).contains(&info.channel_count)
-        || info.block_count == 0
-    {
-        return Err("HCA requires 22050 Hz and one or two channels");
+    if info.sampling_rate != SAMPLE_RATE {
+        return Err("HCA sample rate is not 22050 Hz");
+    }
+    if !(1..=2).contains(&info.channel_count) {
+        return Err("HCA channel count is not one or two");
+    }
+    if info.block_count == 0 {
+        return Err("HCA has no frames");
     }
     // The final frame ends at header size plus frame size times frame count.
     let end =

@@ -1,6 +1,13 @@
 import {fail, ok} from "../shared/io.js";
 import {reportError} from "../shared/error-log.js";
 
+function audioFailure(state, reference, error, stage = "prepare_audio") {
+  const kind = reference.split(".")[0];
+  return {exception:error, scene:state.scene.scene, reference,
+    path:error.assetPath ?? state.scene.assets[kind]?.[reference.slice(kind.length + 1)]?.file,
+    logContext:{stage, data_type:kind, diagnostic:error.supportCode, ...error.logContext}};
+}
+
 export async function prepareSceneBgm(state, reference, required, audio, signal) {
   state.bgmReference = reference;
   state.selectedBgm = await state.audio.get(reference);
@@ -12,9 +19,7 @@ export async function prepareSceneBgm(state, reference, required, audio, signal)
     } catch (error) {
       signal?.throwIfAborted();
       if (required) return {...fail(reference + ": " + error.message),
-        scene:state.scene.scene, reference,
-        path:error.assetPath ?? state.scene.assets.bgm[reference.slice("bgm.".length)]?.file,
-        exception:error, code:error.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
+        ...audioFailure(state, reference, error), code:error.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
       state.selectedBgm = null;
       state.bgmError = error;
     }
@@ -32,10 +37,12 @@ export function activateSceneAudio(view, state, pendingEffects) {
     const isCurrent = () => view.current === state && !state.disposed &&
       state.bgmReference === reference && state.audio.get(reference) === pending;
     view.audio?.play(state.selectedBgm, "bgm", prepared, isCurrent).catch(error => {
-      if (isCurrent()) view.onError(error.message, error.supportCode ?? "AUDIO_PLAYBACK_FAILED");
+      if (isCurrent()) view.onError(error.message, error.supportCode ?? "AUDIO_PLAYBACK_FAILED",
+        audioFailure(state, reference, error, "play_audio"));
     });
   } else if (state.bgmError) {
-    view.onError(state.bgmError.message, state.bgmError.supportCode ?? "AUDIO_PLAYBACK_FAILED");
+    view.onError(state.bgmError.message, state.bgmError.supportCode ?? "AUDIO_PLAYBACK_FAILED",
+      audioFailure(state, state.bgmReference, state.bgmError));
   }
   for (const reference of pendingEffects) view.playAudio(state, reference, "se");
 }
@@ -46,6 +53,7 @@ export async function switchSceneBgm(view, name, signal) {
     return fail("Scene BGM request is unavailable");
   const selected = view.selectBgm(state.scene, name);
   if (!selected.ok) return selected;
+  view.audio?.retainBgm?.();
   state.bgmRequest?.abort();
   const request = state.bgmRequest = new AbortController();
   const cancel = () => request.abort(signal.reason);
@@ -59,7 +67,11 @@ export async function switchSceneBgm(view, name, signal) {
     pending = prepareSceneAudio(state, selected.value);
     const resource = await pending;
     if (!isCurrent()) return fail("Scene BGM request is stale");
-    if (!resource) return fail(state.audioErrors?.get(selected.value)?.message ?? "Scene BGM is unavailable");
+    if (!resource) {
+      const error = state.audioErrors?.get(selected.value);
+      if (error) return {...fail(error.message), ...audioFailure(state, selected.value, error), code:error.supportCode};
+      return fail("Scene BGM is unavailable");
+    }
     const prepared = await view.audio?.prepareBgmPlayback?.(resource, request.signal);
     if (!isCurrent()) {
       prepared?.dispose();
@@ -70,7 +82,8 @@ export async function switchSceneBgm(view, name, signal) {
     if (playing.ok || playing.error === "permission_pending") state.bgmReference = selected.value;
     return playing;
   } catch (error) {
-    return fail(isCurrent() ? error.message ?? error : "Scene BGM request is stale");
+    return isCurrent() ? {...fail(error.message ?? error), ...audioFailure(state, selected.value, error), code:error.supportCode}
+      : fail("Scene BGM request is stale");
   } finally {
     signal?.removeEventListener("abort", cancel);
     if (state.bgmRequest === request) state.pendingBgmReference = null;
@@ -87,11 +100,14 @@ export function playSceneAudio(view, state, reference, kind) {
     if (error && error.name !== "NotFoundError" && error.cause?.name !== "NotFoundError") {
       reportError(error.supportCode ?? "SCENE_AUDIO_PREPARATION_FAILED", {
         component:"scene", operation:"prepare_audio", exception:error, occurrence:error,
-        detail:{stage:"prepare_audio", data_type:kind, diagnostic:"scene_audio_preparation_failed"},
+        detail:{...audioFailure(state, reference, error).logContext, scene:state.scene.scene, reference,
+          path:error.assetPath ?? state.scene.assets[kind]?.[reference.slice(kind.length + 1)]?.file,
+          diagnostic:error.supportCode ?? "scene_audio_preparation_failed"},
       });
     }
   }).catch(error => {
-    if (isCurrent()) view.onError(error.message, error.supportCode ?? "AUDIO_PLAYBACK_FAILED");
+    if (isCurrent()) view.onError(error.message, error.supportCode ?? "AUDIO_PLAYBACK_FAILED",
+      audioFailure(state, reference, error, "play_audio"));
   });
 }
 

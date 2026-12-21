@@ -163,10 +163,18 @@ test("matching BGM can finish its in-flight initial decode for the new Scene", a
     audio.transition(resource.hash);
     original.abort();
     const same = {...resource, assetPath:"./assets/new.hca", open:() => assert.fail("Same BGM must not reopen")};
-    assert.equal((await audio.play(same,"bgm")).ok,true);
+    const nextScene = new AbortController();
+    assert.equal((await audio.play(same,"bgm",null,() => !nextScene.signal.aborted)).ok,true);
     finishOpen({request:async () => ({pcm:Float32Array.of(0.25,0.25),eof:false}),close(){}});
     assert.equal((await first).state,"playing");
     assert.equal(audio.bgm.assetPath,same.assetPath);
+    assert.equal(started,1);
+    const inherited = audio.bgm;
+    audio.transition(null);
+    nextScene.abort();
+    audio.context.resume = async () => {};
+    await audio.unlock();
+    assert.equal(audio.bgm,inherited);
     assert.equal(started,1);
   } finally { audio.destroy(); }
 });
@@ -271,10 +279,13 @@ test("permission-pending BGM keeps its prepared PCM until unlock or replacement"
     assert.equal(active.state, "not_requested");
     audio.context.state = "suspended";
     const pending = await audio.prepareBgmPlayback(resource);
-    await audio.play(resource, "bgm", pending);
+    const inheritedScene = new AbortController();
+    await audio.play(resource, "bgm", pending, () => !inheritedScene.signal.aborted);
     audio.transition(null);
+    inheritedScene.abort();
     await audio.unlock();
-    assert.deepEqual(calls, ["open","pull","start","close","open","pull","close"]);
+    assert.deepEqual(calls, ["open","pull","start","close","open","pull","start"]);
+    audio.transition(null, true);
     calls.length = 0;
     audio.context.state = "suspended";
     const cancelled = new AbortController();

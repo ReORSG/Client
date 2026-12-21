@@ -66,6 +66,7 @@ fn stopped_effect_releases_capacity_and_pending_music_can_resume() {
         .unwrap();
     assert_eq!(waiting["pending"], true);
     assert_eq!(waiting["stop"], previous["id"]);
+    mixer.call("transition", &json!([null])).unwrap();
     assert_eq!(
         mixer
             .call("begin", &json!(["bgm", "music", false]))

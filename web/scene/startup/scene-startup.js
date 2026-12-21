@@ -22,13 +22,14 @@ export async function prepareSceneRuntime(wasm, distribution, {
       ? "ゲーム素材を追加すると続けられます。" + sceneDataMessages.ASSET_LOCAL_MISSING
       : text;
     error.textContent = userError(code, message, detail, {
-      record:failure?.record ?? (code === "STORAGE_BUSY" || code === "SCENE_TRANSITION_TIMEOUT" || failure?.reason === "writer_stop_unconfirmed" ? true : undefined),
+      record:failure?.record ?? (Object.hasOwn(audioErrorMessages, code) || code === "STORAGE_BUSY" || code === "SCENE_TRANSITION_TIMEOUT" || failure?.reason === "writer_stop_unconfirmed" ? true : undefined),
       component:"scene", operation:"display", exception:failure?.exception, occurrence:failure?.exception,
       detail:failure ? {...failure.logContext, error:detail, path:failure.path,
         storage_lock:failure.logContext?.storage_lock ?? failure.exception?.storageLock,
-        diagnostic:failure.diagnostic ?? failure.reason ?? failure.logContext?.diagnostic,
+        diagnostic:failure.diagnostic ?? failure.reason ?? failure.logContext?.diagnostic ?? (Object.hasOwn(audioErrorMessages, code) ? code : undefined),
         scene:failure.scene ?? failure.retryScene ?? failure.logContext?.scene,
-        reference:failure.reference, http_status:failure.httpStatus ?? failure.logContext?.http_status} : detail,
+        reference:failure.reference, http_status:failure.httpStatus ?? failure.logContext?.http_status} :
+        Object.hasOwn(audioErrorMessages, code) ? {diagnostic:code} : detail,
     });
     error.hidden = false;
     if (code === "STORAGE_BUSY" || failure?.code === "STORAGE_BUSY" || failure?.exception?.supportCode === "STORAGE_BUSY" ||
@@ -76,8 +77,8 @@ export async function prepareSceneRuntime(wasm, distribution, {
     renderer.destroy();
     signal.throwIfAborted();
   }
-  const audio = trial ? null : new AudioSystem((detail, code) =>
-    showError(detail, audioErrorMessages[code] ?? "音声を再生できませんでした。", code ?? "AUDIO_PLAYBACK_FAILED"));
+  const audio = trial ? null : new AudioSystem((detail, code, failure) =>
+    showError(detail, audioErrorMessages[code] ?? "音声を再生できませんでした。", code ?? "AUDIO_PLAYBACK_FAILED", failure));
   onAudio(audio);
   const audioDecoder = trial ? verifyTrialAudio : (data, assets) => audio.prepare(data, assets);
   const sceneAssets = createAssets({audioDecoder});

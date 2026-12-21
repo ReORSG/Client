@@ -1784,10 +1784,12 @@ test("OPFS log preserves committed bytes, serializes appends and exports a stabl
   failClose = false;
   assert.equal(await reportError("CLIENT_BUILD_UPDATE_FAILED"),true);
   assert.match(stored,/CLIENT_BUILD_UPDATE_FAILED/);
-  const state = {scene:{assets:{se:{broken:{file:"broken"},absent:{file:"absent"}}}},
+  const state = {scene:{scene:"gacha",assets:{se:{broken:{file:"broken"},absent:{file:"absent"},
+    header:{file:"./assets/audio/effect.hca"}}}},
     audio:new Map(),ready:new Set(),
     assets:{async audio({file}) {
       if (file === "absent") throw new DOMException("Optional file missing", "NotFoundError");
+      if (file.endsWith(".hca")) throw Object.assign(new Error("header_invalid: Truncated HCA"), {supportCode:"header_invalid", assetPath:file});
       throw new Error("Decoder rejected input");
     }}};
   const view = Object.assign(Object.create(SceneView.prototype), {current:state,
@@ -1795,8 +1797,14 @@ test("OPFS log preserves committed bytes, serializes appends and exports a stabl
   await view.playAudio(state,"se.broken","se");
   await view.playAudio(state,"se.broken","se");
   await view.playAudio(state,"se.absent","se");
+  await view.playAudio(state,"se.header","se");
   await reportError("CLIENT_BUILD_UPDATE_FAILED");
   const diagnostics = stored.split("\n").filter(line => line.includes('"diagnostic":"scene_audio_preparation_failed"'));
   assert.equal(diagnostics.length,1);
   assert.equal(JSON.parse(diagnostics[0]).context.data_type,"se");
+  const header = stored.split("\n").map(line => { try { return JSON.parse(line); } catch { return null; } })
+    .find(event => event?.error_code === "header_invalid");
+  assert.equal(header.context.audio_diagnostic,"truncated_hca");
+  assert.equal(header.context.path,"assets/audio/effect.hca");
+  assert.equal(header.context.scene,"gacha");
 });
