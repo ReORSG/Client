@@ -217,6 +217,15 @@ pub(super) fn distributed_build_manifest(text: &str) -> Result<Value, &'static s
     }
 }
 
+pub(super) fn distributed_inventory_manifest(text: &str) -> Result<Value, &'static str> {
+    let value: Value = strict_json::parse(text).map_err(|_| "invalid_json")?;
+    if value["schema_version"] == 4 {
+        super::package_manifests::validate_build_inventory(text)
+    } else {
+        static_manifest_inventory(text)
+    }
+}
+
 fn build_id(version: &str) -> u64 {
     let digest = Sha256::digest(version.as_bytes());
     // Build ID is the big-endian integer encoded by the first six SHA-256 bytes.
@@ -277,6 +286,18 @@ fn program_kind(path: &str) -> Option<&'static str> {
 }
 
 pub(super) fn static_manifest(text: &str) -> Result<Value, &'static str> {
+    validate_static_manifest(text, true)
+}
+
+pub(super) fn static_manifest_inventory(text: &str) -> Result<Value, &'static str> {
+    // An inventory of a committed Build identifies existing files before the new loading Scene was required.
+    validate_static_manifest(text, false)
+}
+
+fn validate_static_manifest(
+    text: &str,
+    require_loading_assets: bool,
+) -> Result<Value, &'static str> {
     let manifest: BuildManifest = strict_json::parse(text).map_err(|_| "invalid_json")?;
     let schemas = &manifest.supported_dictionary_schema_versions;
     if manifest.schema_version != 3
@@ -355,6 +376,9 @@ pub(super) fn static_manifest(text: &str) -> Result<Value, &'static str> {
         return Err("missing_required_static_manifest_entry");
     }
     for name in ["title", "scene_downloading", "loading_assets"] {
+        if name == "loading_assets" && !require_loading_assets {
+            continue;
+        }
         if !manifest.files.iter().any(|entry| {
             entry.kind == "scene_json"
                 && scene_logic::index::scene_path_name(&entry.path)

@@ -40,7 +40,7 @@ async function probeSaveReader(scope, active, candidate, staged) {
   if (!await caches.has(cacheName))
     return saveProbeFailure("save_probe_active_cache_missing");
   const cache = await caches.open(cacheName);
-  const previous = await staticInventory(cache, active.manifestHash, scope);
+  const previous = await staticInventory(cache, active.manifestHash, scope, {recorded:true});
   const stagedCache = await caches.open(staged.cacheName);
   const inventory = await staticInventory(stagedCache, candidate.manifestHash, scope);
   const storageEntry = files => files.get("data/storage/offline-store.js");

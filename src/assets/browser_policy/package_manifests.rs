@@ -40,6 +40,18 @@ fn build_package_parts(package: &str) -> Option<(&str, u64)> {
 }
 
 pub(super) fn validate(text: &str, dictionary: bool) -> Result<Value, &'static str> {
+    validate_manifest(text, dictionary, true)
+}
+
+pub(super) fn validate_build_inventory(text: &str) -> Result<Value, &'static str> {
+    validate_manifest(text, false, false)
+}
+
+fn validate_manifest(
+    text: &str,
+    dictionary: bool,
+    require_loading_assets: bool,
+) -> Result<Value, &'static str> {
     let manifest: Value = crate::serialization::json::parse(text).map_err(|_| "invalid_json")?;
     if manifest["schema_version"].as_u64() != Some(if dictionary { 2 } else { 4 }) {
         return Err("invalid_package_manifest_schema");
@@ -87,8 +99,10 @@ pub(super) fn validate(text: &str, dictionary: bool) -> Result<Value, &'static s
     logical["schema_version"] = (if dictionary { 1 } else { 3 }).into();
     if dictionary {
         release_manifests::dictionary_manifest(&logical.to_string())?;
-    } else {
+    } else if require_loading_assets {
         release_manifests::static_manifest(&logical.to_string())?;
+    } else {
+        release_manifests::static_manifest_inventory(&logical.to_string())?;
     }
     Ok(manifest)
 }

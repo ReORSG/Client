@@ -67,9 +67,11 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "clientBuildStagingPlan" => {
             distribution::build_staging_plan(&a[0], a[1] == true, a[2] == true)
         }
-        "staticDistributionInventory" => {
-            distribution::static_inventory(a[0].as_str().ok_or("invalid_json")?, &a[1])
-        }
+        "staticDistributionInventory" => distribution::static_inventory(
+            a[0].as_str().ok_or("invalid_json")?,
+            &a[1],
+            a[2] == true,
+        ),
         "optionalDistributionScene" => Ok(Value::Bool(
             a[0].as_str().is_some_and(distribution::is_optional_scene),
         )),

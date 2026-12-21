@@ -241,6 +241,12 @@ test("a fixed Build is read from its verified Active cache and projects only man
     manifestPath:"static_manifest.json", limit:4096, clientBuildId:String(buildId)};
   const verified = await readDistributionManifest({...options, activeBuild:{id:buildId, manifestHash:hash}});
   assert.equal(verified.ok, true, JSON.stringify(verified));
+  const retired = JSON.stringify({...JSON.parse(raw), files:entries.filter(entry => entry.path !== "./assets/scene/loading_assets.json")});
+  const retiredHash = createHash("sha256").update(retired).digest("hex");
+  const retiredInventory = await staticInventory({match:async () => new Response(retired)}, retiredHash, "https://client.test/", {recorded:true});
+  assert.equal(retiredInventory.buildId, buildId);
+  assert.equal(retiredInventory.files.has("assets/scene/loading_assets.json"), false);
+  assert.equal(JSON.parse(core.asset_policy("distributedBuildManifest", JSON.stringify([retired]))).ok, false);
   const rejected = await readDistributionManifest(options);
   assert.equal(rejected.diagnostic, "missing_verified_build_reference");
   const conflicting = await readDistributionManifest({...options, activeBuild:{id:buildId, manifestHash:"c".repeat(64)}});
