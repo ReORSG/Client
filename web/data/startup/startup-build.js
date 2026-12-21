@@ -2,7 +2,6 @@ import {boundary, digest, fail, ok} from "../../shared/io.js";
 import {setRustCore} from "../../shared/rust-core.js";
 import {resolveStartupBuild, syncActiveBuildDictionary} from "../client-build/client-build-startup.js";
 import {openBuildFile, selectClientBuild} from "../client-build/client-build-storage.js";
-import {scheduleRetiredSceneCleanup} from "../client-build/client-build-scene-cleanup.js";
 import {recoverBuildDictionary} from "../client-build/client-build-dictionary-journal.js";
 import {validateStaticSources} from "../distribution/static-source-validation.js";
 import {ACTIVE_DICTIONARY_PATH} from "../dictionary/dictionary-pointer.js";
@@ -41,7 +40,7 @@ function changedServiceWorker() {
     startupCode:"CLIENT_BUILD_MISMATCH", diagnostic:"service_worker_controller_changed"};
 }
 
-export async function prepareStartupBuild(initializeLocalSettings, signal) {
+export async function prepareStartupBuild(initializeLocalSettings, signal, waitForStorage = false) {
   if (!window.isSecureContext || !navigator.storage?.getDirectory || !navigator.serviceWorker)
     return {...fail("Missing secure context, local file storage or Service Worker support"),
       startupCode: "BROWSER_UNSUPPORTED",
@@ -74,7 +73,7 @@ export async function prepareStartupBuild(initializeLocalSettings, signal) {
     await recoverBuildDictionary({locked:true});
     signal?.throwIfAborted();
     return boundary(() => syncActiveBuildDictionary(versioned, signal));
-  }));
+  }, {wait:waitForStorage, signal}));
   signal?.throwIfAborted();
   if (!dictionaryRecovery.ok) return {...dictionaryRecovery,
     exception:dictionaryRecovery.exception,
@@ -92,6 +91,5 @@ export async function prepareStartupBuild(initializeLocalSettings, signal) {
   };
   if (startupBuild.value.controller !== navigator.serviceWorker.controller)
     return changedServiceWorker();
-  scheduleRetiredSceneCleanup();
   return ok({wasm, pageId, versioned, interrupted:startupBuild.value.interrupted, validateDistributionSources});
 }

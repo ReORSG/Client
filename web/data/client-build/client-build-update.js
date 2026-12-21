@@ -18,7 +18,7 @@ function suspendUpdateInput() {
   return () => elements.forEach((element, index) => { element.inert = previous[index]; });
 }
 
-export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRelease) {
+export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRelease, startupBusy = () => false) {
   if (!window.isSecureContext || !navigator.serviceWorker || !navigator.locks) return () => {};
   const buttons = [...document.querySelectorAll("[data-client-build-check]")];
   const status = [...document.querySelectorAll("[data-client-build-status]")];
@@ -214,6 +214,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
 
   async function check(manual = false, startup = null) {
     if (applying || peerStopped || peerStopFailed ||
+        (!manual && !startup && startupBusy()) ||
         (!manual && (!activeBuild || !await automaticUpdatesEnabled()))) {
       abandonStartupCheck(startup);
       return;
@@ -368,7 +369,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") void check();
   });
-  return (build, request, interrupted) => {
+  const setBuild = (build, request, interrupted) => {
     if (!activeBuild || activeBuild.manifestHash !== build.manifestHash || activeBuild.active_revision !== build.active_revision) {
       startupRequest?.cancel();
       startupRequest = undefined;
@@ -392,4 +393,13 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       void check(false, request);
     }
   };
+  setBuild.pauseAutomatic = () => {
+    startupRequest?.cancel();
+    startupRequest = undefined;
+    automaticRequest?.abort();
+    if (deferredStartupCheck) deferredStartupCheck.request.cancel();
+    deferredStartupCheck = null;
+    foregroundCheckPending = false;
+  };
+  return setBuild;
 }

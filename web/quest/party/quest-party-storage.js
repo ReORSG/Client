@@ -41,7 +41,7 @@ async function synchronizePartyEdit(journal) {
   }, true, PARTY_EDIT_RECOVERY);
 }
 
-export function recoverQuestPartyEdit() {
+export function recoverQuestPartyEdit(signal) {
   const read = () => offlineTransaction((state, control) => ({answer:state?.quest_party_edit_pending == null ? null
     : checkedEditJournal(state, deletionPolicy("guard", control, null))}), false, {initialOwnershipRecovery:true});
   return boundary(async () => {
@@ -49,7 +49,7 @@ export function recoverQuestPartyEdit() {
     await withLocks(PARTY_EDIT_LOCKS, async () => {
       const journal = await read();
       if (journal) await synchronizePartyEdit(journal);
-    });
+    }, {wait:Boolean(signal), signal});
   });
 }
 

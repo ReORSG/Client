@@ -456,13 +456,19 @@ export async function enableOfflineStoryUnlock(expectedGeneration, current = () 
   });
 }
 
-export async function withLocks(names,work,{wait=false}={}) {
-  if(!navigator.locks)throw Object.assign(new Error("排他保存に対応したブラウザーが必要です。"), {supportCode:"STORAGE_LOCK_UNAVAILABLE"});
-  const next=index=>index===names.length?work():navigator.locks.request(names[index],
-    wait ? {mode:"exclusive"} : {mode:"exclusive",ifAvailable:true},lock=>{
-    if(!lock)throw Object.assign(new Error("他の操作が実行中です。完了後に再試行してください。"), {supportCode:"STORAGE_BUSY"});
-    return next(index+1);
-  });
+export async function withLocks(names, work, {wait = false, signal} = {}) {
+  if (!navigator.locks) throw Object.assign(new Error("排他保存に対応したブラウザーが必要です。"), {supportCode:"STORAGE_LOCK_UNAVAILABLE"});
+  const options = wait ? {mode:"exclusive", ...(signal ? {signal} : {})} : {mode:"exclusive", ifAvailable:true};
+  const next = index => {
+    signal?.throwIfAborted();
+    if (index === names.length) return work();
+    return navigator.locks.request(names[index], options, lock => {
+      if (!lock) throw Object.assign(new Error("他の操作が実行中です。完了後に再試行してください。"), {
+        supportCode:"STORAGE_BUSY", storageLock:names[index],
+      });
+      return next(index + 1);
+    });
+  };
   return next(0);
 }
 export async function guardedWrite(expected,work,names=ASSET_STORAGE_WRITE_LOCKS) {

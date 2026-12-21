@@ -18,24 +18,24 @@ function observeKuuAccessOnForeground() {
   if (document.visibilityState === "visible") void observeKuuAccess();
 }
 
-export async function prepareStartupLocalAssets() {
+export async function prepareStartupLocalAssets(signal, waitForStorage = false) {
   const checked = await boundary(async () => {
     await navigator.storage.getDirectory();
     if (!(await pendingRecoveryImports()).length) return;
     await withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
       await beginAssetWriterRecovery();
       await recoverInterruptedImports(await pendingRecoveryImports());
-    });
+    }, {wait:waitForStorage, signal});
   });
   if (!checked.ok) return {...checked,
     exception:checked.exception,
     startupCode:"LOCAL_ASSET_RECOVERY_FAILED",
     startupMessage:"ブラウザーの保存領域を開けませんでした。ページを再読み込みしてください。"};
-  const party = await recoverQuestPartyEdit();
+  const party = await recoverQuestPartyEdit(waitForStorage ? signal : undefined);
   if (!party.ok) return {...party, startupCode:"QUEST_PARTY_EDIT_RECOVERY_FAILED",
     exception:party.exception,
     startupMessage:"クエスト編成の保存を復旧できませんでした。"};
-  const economy = await recoverInitialOwnership();
+  const economy = await recoverInitialOwnership(waitForStorage ? signal : undefined);
   if (["OFFLINE_PROGRESS_INCOMPATIBLE", "OFFLINE_ECONOMY_STATE_MISSING"].includes(economy.code)) return {...economy,
     exception:economy.exception,
     startupCode:economy.code,

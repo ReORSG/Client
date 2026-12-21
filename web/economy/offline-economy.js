@@ -548,7 +548,7 @@ export async function persistInitialOwnership(mode, expectedGeneration, isPrepar
   return outcome.ok ? outcome.value : outcome;
 }
 
-export async function recoverInitialOwnership() {
+export async function recoverInitialOwnership(signal) {
   const readStatus = () => offlineTransaction((state, control, initialized) => {
     if (state === undefined) return {answer:control.pending == null ? {absent:true, initialized} : null};
     validateOfflineProgress(state);
@@ -567,7 +567,7 @@ export async function recoverInitialOwnership() {
           throw Object.assign(new Error("保存済みデータがありますが、オフライン経済の正本が見つかりません。"),
             {supportCode:"OFFLINE_ECONOMY_STATE_MISSING"});
         return null;
-      });
+      }, {wait:Boolean(signal), signal});
   });
   if (!pending.ok || pending.value === null) return pending;
   return persistInitialOwnership(null, pending.value.generation);

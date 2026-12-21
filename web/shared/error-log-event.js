@@ -127,6 +127,8 @@ function contextOf(detail) {
   for (const key of ["diagnostic", "candidate_diagnostic", "stage", "data_type", "source", "ready", "api", "master_kind", "sw_state"]) {
     if (typeof detail?.[key] === "string" && diagnosticToken.test(detail[key])) context[key] = detail[key];
   }
+  if (["asset-storage-owner", "asset-storage-io", "offline-economy-write", "reorsg-quest-run", "reorsg-quest-party",
+    "reorsg-client-build-check"].includes(detail?.storage_lock)) context.storage_lock = detail.storage_lock;
   for (const key of ["origin_scene", "scene"]) {
     const name = detail?.[key];
     if (typeof name === "string" && name.length <= 120 && /^(?:[a-z0-9_]+\/)*[a-z][a-z0-9_]*$/.test(name) && name.split("/").at(-1) !== "scene_index") context[key] = name;

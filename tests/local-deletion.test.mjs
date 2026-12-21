@@ -895,6 +895,25 @@ test("gameplay entry accepts a verified empty dictionary and checks the fallback
   assert.equal((await checkGameplayEntry("user/home", assets, gameAssets)).code, "STORAGE_BUSY");
   env.held.delete("asset-storage-io");
   const locks = navigator.locks;
+  const request = locks.request;
+  const controller = new AbortController();
+  let release;
+  locks.request = (name, options, work) => {
+    assert.equal(name, "asset-storage-io");
+    assert.equal(options.mode, "shared");
+    assert.equal(options.signal, controller.signal);
+    assert.equal(options.ifAvailable, undefined);
+    return new Promise(resolve => { release = () => resolve(work({name})); });
+  };
+  try {
+    const pending = checkGameplayEntry("user/home", assets, gameAssets, null, controller.signal);
+    assert.deepEqual(events, []);
+    release();
+    assert.equal((await pending).ok, true);
+    assert.deepEqual(events.splice(0), ["dictionary","fallback","closed"]);
+  } finally {
+    locks.request = request;
+  }
   navigator.locks = undefined;
   try {
     assert.equal((await checkGameplayEntry("title", assets, gameAssets)).ok, true);

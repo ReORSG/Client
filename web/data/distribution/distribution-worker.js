@@ -4,16 +4,19 @@ import {readActiveCacheName} from "./distribution-files.js";
 const ACTIVATION_TIMEOUT_MS = 10000;
 const BUILD_SWITCH_TIMEOUT_MS = 60000;
 
-export async function requestBuildWorker(type, fields = {}, worker = navigator.serviceWorker?.controller) {
-  if (!worker) return null;
+export async function requestBuildWorker(type, fields = {}, worker = navigator.serviceWorker?.controller, signal) {
+  if (!worker || signal?.aborted) return null;
   return new Promise((resolve, reject) => {
     const channel = new MessageChannel();
     const interval = ["client-build-begin", "client-build-adopt-fixed"].includes(type)
       ? BUILD_SWITCH_TIMEOUT_MS : ACTIVATION_TIMEOUT_MS;
     const deadline = Date.now() + interval;
     const timeout = setTimeout(() => finish(null), interval);
+    const abort = () => finish(null);
+    signal?.addEventListener("abort", abort, {once:true});
     function finish(result) {
       clearTimeout(timeout);
+      signal?.removeEventListener("abort", abort);
       channel.port1.close();
       resolve(result);
     }
@@ -22,6 +25,7 @@ export async function requestBuildWorker(type, fields = {}, worker = navigator.s
       worker.postMessage({type, ...fields, deadline}, [channel.port2]);
     } catch (error) {
       clearTimeout(timeout);
+      signal?.removeEventListener("abort", abort);
       channel.port1.close();
       channel.port2.close();
       reject(error);

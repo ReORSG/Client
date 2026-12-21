@@ -246,6 +246,8 @@ test("a fixed Build is read from its verified Active cache and projects only man
   const retiredInventory = await staticInventory({match:async () => new Response(retired)}, retiredHash, "https://client.test/", {recorded:true});
   assert.equal(retiredInventory.buildId, buildId);
   assert.equal(retiredInventory.files.has("assets/scene/loading_assets.json"), false);
+  await assert.rejects(staticInventory({match:async () => new Response(retired)}, retiredHash, "https://client.test/"),
+    {diagnostic:"missing_required_static_manifest_entry"});
   assert.equal(JSON.parse(core.asset_policy("distributedBuildManifest", JSON.stringify([retired]))).ok, false);
   const rejected = await readDistributionManifest(options);
   assert.equal(rejected.diagnostic, "missing_verified_build_reference");

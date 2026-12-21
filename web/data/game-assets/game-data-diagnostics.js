@@ -51,6 +51,9 @@ export function gameDataError(failure, fallbackCode, fallbackMessage) {
     return userError(failure.code ?? "ASSET_IMPORT_RECOVERY_REQUIRED", writerStopMessage, detail);
   }
   const sceneCode = failure.code ?? failure.startupCode;
+  if (sceneCode === "STORAGE_BUSY") {
+    return userError(sceneCode, "素材や保存データを別の処理で使用しています。処理終了後にもう一度お試しください。", detail);
+  }
   if (Object.hasOwn(sceneDataMessages, sceneCode)) {
     const startupMessage = failure.startupCode === "ASSET_DICTIONARY_UNAVAILABLE" ? failure.startupMessage : undefined;
     return userError(sceneCode, startupMessage ?? sceneDataMessages[sceneCode], detail);

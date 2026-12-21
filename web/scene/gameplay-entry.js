@@ -27,7 +27,8 @@ export async function checkGameplayEntry(name, sceneAssets, gameAssets, session,
   if (!online.ok) return online;
   if (typeof navigator.locks?.request !== "function")
     return {...fail("このブラウザーでは素材データの排他確認を利用できません。"), code:"STORAGE_LOCK_UNAVAILABLE"};
-  const checked = await boundary(() => navigator.locks.request("asset-storage-io", {mode:"shared", ifAvailable:true}, async lock => {
+  const lockOptions = signal ? {mode:"shared", signal} : {mode:"shared", ifAvailable:true};
+  const checked = await boundary(() => navigator.locks.request("asset-storage-io", lockOptions, async lock => {
     signal?.throwIfAborted();
     if (!lock) return {...fail("素材データを更新しています。"), code:"STORAGE_BUSY"};
     await requireSettledAssetOperations();

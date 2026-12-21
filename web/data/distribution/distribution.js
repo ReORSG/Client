@@ -41,7 +41,8 @@ export {checkDistributionRevision} from "./distribution-metadata.js";
 
 export async function prepareDistribution({networkOnly = false, clientBuildId = null, validateCandidate,
   onProgress = () => {}, onInitial = () => {}, signal, expectedRevision = null, activeBuild = null, fullValidation = false} = {}) {
-  const result=await boundary(()=>withLocks(ASSET_STORAGE_WRITE_LOCKS,()=>prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal,expectedRevision,activeBuild,fullValidation})));
+  const result=await boundary(()=>withLocks(ASSET_STORAGE_WRITE_LOCKS,()=>prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal,expectedRevision,activeBuild,fullValidation}),
+    {wait:Boolean(activeBuild && !networkOnly && !fullValidation), signal}));
   return result.ok?result.value:result;
 }
 async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal,expectedRevision,activeBuild,fullValidation}) {

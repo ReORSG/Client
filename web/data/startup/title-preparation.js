@@ -39,6 +39,7 @@ export function titlePreparation(controller, onStart) {
   stage.beforeDrawDeadline = () => !check();
   return {
     timeout, stop, check, stage,
+    get currentStage() { return preparationStage; },
     setStage(value) { preparationStage = value; },
     setPath(path) { if (path) scenePath = path; },
     start(at = performance.now()) {

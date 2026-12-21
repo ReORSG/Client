@@ -64,7 +64,7 @@ function installStorySettings(dialog, readState) {
   };
 }
 
-export function installSettingsPanel({assetSettings, openSettings, recovery, redownload, readState, loadDictionarySettings}) {
+export function installSettingsPanel({assetSettings, openSettings, recovery, redownload, readState, loadDictionarySettings, beforeOpen}) {
   const storySettings = installStorySettings(assetSettings, readState);
   const loadingSettings = installLoadingSpriteSettings(assetSettings);
   let audioSettings;
@@ -161,6 +161,8 @@ export function installSettingsPanel({assetSettings, openSettings, recovery, red
       const admitted = await boundary(() => verifyLocalOperationSession(true));
       if (!admitted.ok || readState().runtime !== runtime) return;
     }
+    await beforeOpen?.();
+    if (readState().runtime !== runtime || readState().starting || runtime.loading || runtime.active?.scene !== "title") return;
     showSettings();
   });
   document.querySelector("#recovery-open-settings").addEventListener("click", showSettings);

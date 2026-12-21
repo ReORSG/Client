@@ -10,6 +10,7 @@ import {prepareDistribution} from "./data/distribution/distribution.js";
 import {createStartupManifestRequest} from "./data/client-build/client-build-discovery.js";
 import {automaticUpdatesEnabled} from "./data/dictionary/dictionary-update-policy.js";
 import {titlePreparation} from "./data/startup/title-preparation.js";
+import {pauseRetiredSceneCleanup, scheduleRetiredSceneCleanup} from "./data/client-build/client-build-scene-cleanup.js";
 import {displayActiveValidationProgress} from "./scene/startup/initial-progress-scene.js";
 import {installClientBuildUpdate} from "./data/client-build/client-build-update.js";
 import {recordActiveClientVersion} from "./data/client-build/client-build-startup.js";
@@ -99,6 +100,7 @@ const questPartyMessages = {
 async function initialize(networkOnly = false, titleRetry = false) {
   if (starting || drainingStartup || assetImportDialog?.busy) return;
   starting = true;
+  setActiveClientBuild.pauseAutomatic?.();
   reopenStartupPage = false;
   setErrorLogClientIdentity(null);
   document.querySelector("#active-client-version").textContent = "Client バージョン未確定";
@@ -128,9 +130,19 @@ async function initialize(networkOnly = false, titleRetry = false) {
     if (!normal && !titlePreparing) startupTask(controller.signal, task, completed, total, bytes);
   };
   let closeValidationPreview;
-  const work = boundary(() => start(networkOnly, controller.signal, normal, title, reportProgress, titleRetry,
-    close => { closeValidationPreview = close; }))
-    .then(result => title.check() ?? (result.ok ? result.value : result));
+  const work = boundary(async () => {
+    title.setStage("wait_retired_scene_cleanup");
+    await pauseRetiredSceneCleanup();
+    controller.signal.throwIfAborted();
+    return start(networkOnly, controller.signal, normal, title, reportProgress, titleRetry,
+      close => { closeValidationPreview = close; });
+  })
+    .then(result => {
+      const outcome = title.check() ?? (result.ok ? result.value : result);
+      if (outcome.ok) return outcome;
+      return {...outcome, exception:outcome.exception, logContext:{stage:title.currentStage, ...outcome.logContext,
+        storage_lock:outcome.exception?.storageLock ?? outcome.logContext?.storage_lock}};
+    });
   const outcome = await Promise.race([work, title.timeout]);
   closeValidationPreview?.();
   title.stop();
@@ -169,7 +181,16 @@ async function initialize(networkOnly = false, titleRetry = false) {
     }
   }
   starting = false;
-  if (outcome.ok) dictionaryMaintenance.applyPending();
+  if (outcome.ok) {
+    dictionaryMaintenance.applyPending();
+    scheduleRetiredSceneCleanup(canCleanRetiredScenes);
+  }
+}
+
+function canCleanRetiredScenes() {
+  return !starting && !drainingStartup && !settingsBusy() && !dictionaryMaintenance.applying &&
+    ["title", "user/home"].includes(activeRuntime?.active?.scene) && !activeRuntime.loading && !assetSettings.open &&
+    !document.querySelector("#initial-ownership").open;
 }
 
 const operationSession = installLocalOperationSession(document.querySelector("#local-operation-session"), () => {
@@ -222,6 +243,7 @@ function requestInitialOwnership(gameAssets, current, onCommitted, prepareEviden
     setSaving(true);
     status.textContent = "初回配布を準備しています…";
     const attempt = await boundary(async () => {
+      await pauseRetiredSceneCleanup();
       if (prepareEvidence) {
         const prepared = await prepareEvidence(signal);
         if (!prepared.ok) return prepared;
@@ -260,23 +282,26 @@ const setActiveClientBuild = installClientBuildUpdate(
     (!activeRuntime.loading && ["title", "user/home"].includes(activeRuntime.active?.scene) &&
       activeRuntime.server?.session.state.kind === "guest")),
   stopActiveRuntime,
-  release => dictionaryMaintenance.offerRelease(release));
+  release => dictionaryMaintenance.offerRelease(release),
+  () => starting || Boolean(drainingStartup));
 
 async function start(networkOnly, signal, normal, title, reportProgress, titleRetry, registerPreview) {
   // Returning from settings must stop the old Scene before storage or network reads yield.
   stopActiveRuntime();
+  const waitForStorage = titleRetry && !initialAcquisition;
+  title.setStage("prepare_startup_build");
   const preparedBuild = await prepareStartupBuild(() => {
     signal.throwIfAborted();
     if (navigator.locks && navigator.storage?.getDirectory)
       questStartSettings ??= new QuestStartSettings(document.querySelector("#quest-start-settings"));
-  }, signal);
+  }, signal, waitForStorage);
   signal.throwIfAborted();
   if (!preparedBuild.ok) return preparedBuild;
   const {wasm, pageId, versioned, interrupted, validateDistributionSources} = preparedBuild.value;
   setActiveClientBuild(versioned, null, interrupted);
   if (interrupted) recordActiveClientVersion(versioned.id, "", interrupted);
   const acquiredOperation = await operationSession.acquire(signal, async () => {
-    const local = await prepareStartupLocalAssets();
+    const local = await prepareStartupLocalAssets(signal, waitForStorage);
     if (!local.ok) return local;
     const interruptedQuest = await offlineTransaction(state => ({answer:state?.quest_entry_pending != null || state?.story_defeat_decline_pending != null}), false);
     if (interruptedQuest) {
@@ -305,7 +330,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   } else if (normal && !fullInitialPreparation) title.start();
   setActiveClientBuild(versioned, request);
   title.setStage("prepare_local_recovery");
-  const localRecovery = acquiredOperation.value ? ok(acquiredOperation.value) : await prepareStartupLocalAssets();
+  const localRecovery = acquiredOperation.value ? ok(acquiredOperation.value) : await prepareStartupLocalAssets(signal, waitForStorage);
   signal.throwIfAborted();
   if (!localRecovery.ok) return localRecovery;
   recoveryAssets = localRecovery.value;
@@ -331,7 +356,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
       registerPreview(validationPreview);
     }
   }
-  title.setStage("prepare_distribution");
+  title.setStage("wait_distribution_storage");
   const distribution = await prepareDistribution({networkOnly,
     fullValidation:fullInitialPreparation,
     signal,
@@ -339,6 +364,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     clientBuildId: document.querySelector('meta[name="client-build-id"]')?.content || null,
     validateCandidate: validateDistributionSources,
     onProgress:(task, complete, total, bytes) => {
+      title.setStage("prepare_distribution");
       reportProgress(task, complete, total, bytes);
       validationPreview?.updateProgress?.(complete, total);
     },
@@ -441,8 +467,14 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   signal.throwIfAborted();
   if (!sceneSetup.ok) return sceneSetup;
   const {runtime, view, audio, sceneAssets, questSceneTransition, sceneErrors, showError, showSceneError} = sceneSetup.value;
-  runtime.operationAdmission = () => verifyLocalOperationSession(true);
-  runtime.operationCheck = () => verifyLocalOperationSession();
+  const verifySceneOperation = async activity => {
+    await pauseRetiredSceneCleanup();
+    const result = await verifyLocalOperationSession(activity);
+    if (!starting) scheduleRetiredSceneCleanup(canCleanRetiredScenes);
+    return result;
+  };
+  runtime.operationAdmission = () => verifySceneOperation(true);
+  runtime.operationCheck = () => verifySceneOperation(false);
   initializedSceneRuntime = runtime;
   title.setStage("prepare_title_settings");
   await settingsPanel.loadAudio(audio);
@@ -985,6 +1017,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const commitEconomyScene = view.onCommit;
   view.onCommit = name => {
     commitEconomyScene(name);
+    if (["title", "user/home"].includes(name) && !starting) scheduleRetiredSceneCleanup(canCleanRetiredScenes);
     document.querySelector("#open-initial-ownership").hidden = !initialModePending || name !== "title";
     economyUI.setScene(name);
     itemView.setScene(name);
@@ -1129,6 +1162,7 @@ startupDownloadCancel.addEventListener("click", () => {
 });
 const settingsPanel = installSettingsPanel({
   assetSettings, openSettings, recovery, redownload,
+  beforeOpen:pauseRetiredSceneCleanup,
   readState:() => ({runtime:activeRuntime, view:activeView, audio:activeAudio, starting, questStartSettings}),
   loadDictionarySettings:() => assetSettingsUI.load(),
 });
