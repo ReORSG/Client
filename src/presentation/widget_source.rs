@@ -54,9 +54,8 @@ fn action_error(error: WidgetSourceError) -> &'static str {
 }
 
 pub fn parse(root: &Value) -> Outcome {
-    let encoded = serde_json::to_vec(root).map_err(|_| "Invalid widget document")?;
     let document =
-        ExportDocument::parse(&encoded, encoded.len()).map_err(|_| "Invalid widget document")?;
+        ExportDocument::from_value(root.clone()).map_err(|_| "Invalid widget document")?;
     let model = document.widget_model().map_err(|error| match error {
         WidgetSourceError::Field("classname") => "Unsupported widget",
         WidgetSourceError::Field("design size") => "Invalid widget design size",

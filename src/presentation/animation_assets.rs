@@ -41,9 +41,8 @@ fn references(value: &Value) -> Result<Vec<String>, &'static str> {
 }
 
 fn dependencies(kind: &Value, raw: &Value, file: &Value) -> Outcome {
-    let source = raw.to_string();
-    let document = ExportDocument::parse(source.as_bytes(), source.len())
-        .map_err(|_| "Invalid animation dependency")?;
+    let document =
+        ExportDocument::from_value(raw.clone()).map_err(|_| "Invalid animation dependency")?;
     if !matches!(
         (kind.as_str(), document.kind()),
         (Some("armature"), Kind::Armature) | (Some("widget"), Kind::Widget)
