@@ -288,7 +288,7 @@ self.addEventListener("message", event => {
       error => event.ports[0]?.postMessage({ok:false, reason:error.name})));
     return;
   }
-  if (["bootstrap-prepare", "bootstrap-refresh-prepare", "bootstrap-repair-prepare", "bootstrap-replacement-prepare"].includes(event.data?.type) &&
+  if (["bootstrap-prepare", "bootstrap-refresh-prepare", "bootstrap-repair-prepare", "bootstrap-replacement-prepare", "bootstrap-prepared-update"].includes(event.data?.type) &&
       event.data.protocol === BOOTSTRAP_PROTOCOL) {
     const port = event.ports[0];
     const controller = new AbortController();
@@ -317,7 +317,7 @@ self.addEventListener("message", event => {
     return;
   }
   if (event.data?.type === "distribution-build") {
-    event.ports[0]?.postMessage({clientBuildId: CLIENT_BUILD_ID, protocol:BUILD_PROTOCOL});
+    event.ports[0]?.postMessage({clientBuildId: CLIENT_BUILD_ID, protocol:BUILD_PROTOCOL, preparedBuilds:true});
     return;
   }
   if (event.data?.type === "client-build-use-worker" && event.data.buildId === CLIENT_BUILD_ID) {
@@ -361,6 +361,10 @@ async function readBootstrapState() {
       if (peers) await notifyBuildPeers(peers, "client-build-reload");
     }
   }
+  if (!state.pending && state.preparing?.owner && !await self.clients.get(state.preparing.owner)) {
+    await releaseBuildPeers(state.preparing.owner);
+    state = await self.reorsgClientBuildState();
+  }
   const {active, pending} = state;
   if (!active || pending) return {ok:true, ready:false, hasActive:Boolean(active), pending:Boolean(pending),
     initialInterrupted:!active && Boolean(state.initialStage)};
@@ -403,8 +407,31 @@ async function readBootstrapState() {
   if (await bootstrapUpdateOwnerActive(latest))
     return {ok:false, reason:"active_build_update_in_progress"};
   const ready = failure === null;
+  const prepared = await readPreparedBootstrapBuild(latest).catch(() => null);
+  void prepared?.verified.response.body?.cancel().catch(() => {});
   return {ok:true, ready, hasActive:true, pending:Boolean(pending),
-    fixedBuildId:ready ? active.id : null, ...failure};
+    fixedBuildId:ready ? active.id : null, ...failure,
+    ...(prepared ? {preparedBuild:{id:prepared.record.id, hash:prepared.record.manifestHash,
+      previousId:active.id, previousHash:active.manifestHash}} : {})};
+}
+
+function preparedBuildRecord(state) {
+  const record = state.preparedBuild;
+  const active = state.active;
+  if (!active || !validBootstrapBuildId(record?.id) || record.id === active.id ||
+      !VERSION.test(record.manifestHash) || record.baseId !== active.id || record.baseHash !== active.manifestHash ||
+      Object.hasOwn(state.committed ?? {}, record.id)) return null;
+  return {...record, cacheName:UPDATE_PREFIX + record.manifestHash};
+}
+
+async function readPreparedBootstrapBuild(state) {
+  const record = preparedBuildRecord(state);
+  if (!record || state.pending || state.preparing || state.dictionaryJournal) return null;
+  const cache = await caches.has(record.cacheName) ? await caches.open(record.cacheName) : null;
+  const verified = (cache && await readCachedManifest(cache, record.manifestHash)) ??
+    await readFixedManifest(record);
+  if (!isFixedManifest(verified?.manifest) || verified.manifest.client_build_id !== record.id) return null;
+  return {record, verified};
 }
 
 async function bootstrapUpdateOwnerActive({preparing, dictionaryJournal}) {
@@ -657,6 +684,22 @@ async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare", 
   const state = await self.reorsgClientBuildState();
   if (!clientId || Boolean(state.active) !== repair || state.pending || state.preparing || state.dictionaryJournal)
     return {ok:false, reason:"initial_install_unavailable"};
+  if (request === "bootstrap-prepared-update") {
+    const prepared = await readPreparedBootstrapBuild(state);
+    if (!prepared) return {ok:false, reason:"prepared_build_unavailable"};
+    const {record, verified} = prepared;
+    const cache = await caches.open(record.cacheName);
+    await cache.put(manifestUrl().href, verified.response);
+    signal?.throwIfAborted();
+    const latest = await self.reorsgClientBuildState();
+    if (!matchesBootstrapRecoveryBuild(latest, state.active) ||
+        preparedBuildRecord(latest)?.manifestHash !== record.manifestHash)
+      return {ok:false, reason:"prepared_build_changed"};
+    bootstrapRecoveryReaders.delete(clientId);
+    bootstrapInstallers.set(clientId, {hash:record.manifestHash, base:state.active, localOnly:true});
+    return {ok:true, id:record.id, hash:record.manifestHash, previousId:state.active.id,
+      previousHash:state.active.manifestHash, activeRevision:state.active.active_revision};
+  }
   if (refreshInitial) {
     if (!self.navigator.locks) return {ok:false, reason:"storage_unavailable"};
     return self.navigator.locks.request("reorsg-bootstrap-install", {mode:"exclusive", ifAvailable:true}, lock =>
@@ -836,6 +879,7 @@ async function serveBootstrapInstallFile(clientId, hash, request) {
     return response ?? Response.error();
   }
   if (verified) return await bootstrapInstallerCurrent(clientId, session) ? verified : Response.error();
+  if (session.localOnly && self.navigator?.onLine === false) return Response.error();
   const state = await self.reorsgClientBuildState();
   const active = state.active;
   if (active?.id === manifest.client_build_id && active.manifestHash === hash &&
@@ -1102,7 +1146,10 @@ async function beginClientBuildTrial(clientId, {type, candidate, deadline, expec
   const baseActiveRevision = readiness.active?.active_revision ?? 0;
   if (expectedActiveRevision !== undefined && expectedActiveRevision !== baseActiveRevision)
     return {ok:false, reason:"active_build_changed"};
-  if (candidate?.id !== CLIENT_BUILD_ID || !VERSION.test(candidate?.manifestHash) ||
+  const prepared = preparedBuildRecord(readiness);
+  const sharedWorker = candidate?.id !== CLIENT_BUILD_ID;
+  if (!validBootstrapBuildId(candidate?.id) || !VERSION.test(candidate?.manifestHash) ||
+      sharedWorker && (prepared?.id !== candidate.id || prepared.manifestHash !== candidate.manifestHash) ||
       candidate.cacheName !== UPDATE_PREFIX + candidate.manifestHash ||
       !Number.isSafeInteger(deadline) || Date.now() >= deadline)
     return {ok:false, reason:"worker_build_mismatch"};
@@ -1111,6 +1158,15 @@ async function beginClientBuildTrial(clientId, {type, candidate, deadline, expec
   if (manifest?.client_build_id !== candidate.id ||
       (isFixedManifest(manifest) && !hasFixedBuildShell(manifest)))
     return {ok:false, reason:"invalid_candidate_cache"};
+  if (sharedWorker) {
+    const workerEntry = manifest.files.find(entry => entry.path === "./sw.js" && entry.kind === "service_worker");
+    const worker = workerEntry && await verifiedBootEntry(cache, workerEntry);
+    const lines = worker && (await worker.text()).split(/\r?\n/);
+    if (!isFixedManifest(manifest) || !lines ||
+        !lines.includes(`const BUILD_PROTOCOL = ${BUILD_PROTOCOL};`) ||
+        !lines.includes(`const BOOTSTRAP_PROTOCOL = ${BOOTSTRAP_PROTOCOL};`))
+      return {ok:false, reason:"worker_protocol_incompatible"};
+  }
   if (isFixedManifest(manifest) && (!VERSION.test(candidate.dictionary?.manifest_sha256) ||
       !Number.isSafeInteger(candidate.dictionary.dictionary_version) || candidate.dictionary.dictionary_version < 1 ||
       !manifest.supported_dictionary_schema_versions?.includes(candidate.dictionary.dictionary_schema_version)))
@@ -1135,6 +1191,7 @@ async function beginClientBuildTrial(clientId, {type, candidate, deadline, expec
     const nextDictionary = candidate.dictionary;
     const currentVersion = oldDictionary?.dictionary_version;
     if (Date.now() >= deadline || current.pending || current.preparing?.owner !== clientId ||
+        sharedWorker && preparedBuildRecord(current)?.manifestHash !== candidate.manifestHash ||
         (current.active?.manifestHash ?? cacheRevision(legacy ?? "")) !== expectedRevision ||
         (current.active?.active_revision ?? 0) !== baseActiveRevision ||
         (currentVersion && isFixedManifest(manifest) &&
@@ -1213,6 +1270,7 @@ function trialMessageTransition(current, clientId, message, liveClients = []) {
     const peers = current.preparing?.peers;
     return {state:{...current, active:{...pending.candidate, active_revision:pending.baseActiveRevision + 1},
       pending:null, dictionaryJournal:null, preparing:null,
+      preparedBuild:current.preparedBuild?.manifestHash === pending.candidate.manifestHash ? null : current.preparedBuild,
       committed:{...current.committed, [buildId]:pending.candidate.manifestHash},
       retired:pinRetiredClients(current.retired, peers, pending.previous?.cacheName ?? pending.previousCache),
       sceneCleanup:queueRetiredSceneCleanup(current, pending, liveClients)}};

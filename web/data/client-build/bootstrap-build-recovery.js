@@ -1,11 +1,28 @@
 import init, * as wasm from "../../pkg/reorsg_client.js";
 import {setRustCore} from "../../shared/rust-core.js";
 import {fail, ok} from "../../shared/io.js";
-import {readFixedClientBuild, readRepairClientBuild} from "./client-build-manifests.js";
+import {readFixedClientBuild, readPreparedClientBuild, readRepairClientBuild} from "./client-build-manifests.js";
 import {stageClientBuild} from "./client-build-candidate.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {applyClientBuild} from "./client-build-apply.js";
+
+export async function applyStoredUpdate({id, hash, previousId, previousHash, activeRevision, onProgress}) {
+  await init();
+  setRustCore(wasm);
+  const {active} = await reorsgClientBuildState();
+  if (active?.id !== previousId || active.manifestHash !== previousHash ||
+      active.active_revision !== activeRevision)
+    return fail("使用中のBuildが変更されました。");
+  const scope = (await navigator.serviceWorker.getRegistration())?.scope;
+  if (!scope) return fail("取得済み更新の配信範囲を確認できません。");
+  const prepared = await readPreparedClientBuild(active, scope);
+  if (!prepared.ok) return prepared;
+  if (prepared.value?.id !== id || prepared.value.manifestHash !== hash)
+    return fail("取得済み更新が変更されました。もう一度確認してください。");
+  return applyClientBuild({candidate:prepared.value, active, scope, localOnly:true,
+    canApply:() => true, onProgress});
+}
 
 export async function repairInstalledBuild({id, hash, activeRevision, onProgress, signal}) {
   signal?.throwIfAborted();
@@ -60,7 +77,7 @@ export async function prepareReplacementBuild({id, hash, previousId, previousHas
       if (!expected(state.active) || state.active.active_revision !== checked.value.active.active_revision ||
           state.pending || state.preparing || state.dictionaryJournal)
         return fail("使用中の配布データが変更されました。候補Buildを再確認してください。");
-      return applyClientBuild({...checked.value, canApply:() => !signal?.aborted});
+      return applyClientBuild({...checked.value, localOnly:true, onProgress, canApply:() => !signal?.aborted});
     },
   });
 }

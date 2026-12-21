@@ -3,7 +3,7 @@ import {corruptData} from "../../distribution/distribution-errors.js";
 import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "../../distribution/distribution-files.js";
 import {buildStorageParts} from "../client-build-storage.js";
 
-export async function prepareFile(cache, candidate, entry, scope, contentType, {readSource, reuseStored, priorId, signal, onBytes}) {
+export async function prepareFile(cache, candidate, entry, scope, contentType, {readSource, reuseStored, localOnly = false, priorId, signal, onBytes}) {
   signal?.throwIfAborted();
   const url = new URL(entry.path, scope);
   const parts = buildStorageParts(candidate.id, entry.path);
@@ -21,7 +21,7 @@ export async function prepareFile(cache, candidate, entry, scope, contentType, {
   if (!collected.ok) {
     if (verifiedStored?.ok) collected = verifiedStored;
     else {
-      if (!entry.package && !readSource && priorId && priorId !== candidate.id) {
+      if (!entry.package && (!readSource || localOnly) && priorId && priorId !== candidate.id) {
         const reusable = await boundary(async () => {
           const old = await readOpfsFileIfPresent(buildStorageParts(priorId, entry.path));
           return old && await verifiedBytes(old, entry, "static");

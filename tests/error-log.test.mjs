@@ -623,6 +623,7 @@ test("starting a Build trial requires the Active revision that was verified", as
   const previousManifest = JSON.stringify({schema_version:3,client_build_id:7,files:[
     {path:"./"+supervisorPath,size_bytes:supervisor.length,sha256:sha256(supervisor)},
   ]});
+  let workerSource = "const BUILD_PROTOCOL = 1;\nconst BOOTSTRAP_PROTOCOL = 1;";
   const shell = [["./index.html","html"], ["./build-state.js","javascript"],
     ["./data/bootstrap-quest-recovery.js","javascript"],
     ["./pkg/reorsg_client.js","javascript"], ["./pkg/reorsg_client_bg.wasm","wasm"]]
@@ -654,7 +655,8 @@ test("starting a Build trial requires the Active revision that was verified", as
       if (name === "previous")
         return new Response(url.endsWith("/"+supervisorPath) ? supervisor : previousManifest);
       if (name === candidate.cacheName)
-        return new Response(url.endsWith("/static_manifest.json") ? candidateManifest : supervisor);
+        return new Response(url.endsWith("/static_manifest.json") ? candidateManifest :
+          url.endsWith("/sw.js") ? workerSource : supervisor);
     }})},
     event:{source:{id:"owner"},data:{type:"client-build-begin",candidate,expectedRevision:old.manifestHash,
       expectedBuildId:7,expectedActiveRevision:4,dictionaryOperation:null,deadline:Date.now()+30_000}},
@@ -678,6 +680,28 @@ test("starting a Build trial requires the Active revision that was verified", as
   assert.equal((await handle()).ok,true);
   assert.equal(state.pending.baseActiveRevision,6);
   assert.equal(state.pending.previous.dictionary.dictionary_version,3);
+  // A prepared candidate may use the existing compatible worker without a new network registration.
+  const bindWorker = () => {
+    candidateManifest = JSON.stringify({...JSON.parse(makeCandidateManifest(shell)),client_build_id:9,
+      files:[...shell,{path:"./sw.js",kind:"service_worker",size_bytes:workerSource.length,sha256:sha256(workerSource)}]});
+    candidate.id = 9;
+    candidate.manifestHash = sha256(candidateManifest);
+    candidate.cacheName = "reorsg-build-candidate-" + candidate.manifestHash;
+  };
+  state = {active:old,preparing:{owner:"owner",peers:[]}};
+  context.event.data.expectedActiveRevision = 5;
+  bindWorker();
+  assert.equal((await handle()).reason,"worker_build_mismatch");
+  workerSource = "const BUILD_PROTOCOL = 2;\nconst BOOTSTRAP_PROTOCOL = 1;";
+  bindWorker();
+  state.preparedBuild = {id:9,manifestHash:candidate.manifestHash,baseId:7,baseHash:old.manifestHash};
+  assert.equal((await handle()).reason,"worker_protocol_incompatible");
+  workerSource = "const BUILD_PROTOCOL = 1;\nconst BOOTSTRAP_PROTOCOL = 1;";
+  bindWorker();
+  state.preparedBuild = {id:9,manifestHash:candidate.manifestHash,baseId:7,baseHash:old.manifestHash};
+  assert.equal((await handle()).ok,true);
+  assert.equal(state.pending.candidate.id,9);
+  assert.equal(state.pending.previous.id,7);
 });
 
 test("Build trials commit the Build and dictionary together only on a matching startup confirmation", async () => {
@@ -832,6 +856,14 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
   }]});
   const hash = createHash("sha256").update(raw).digest("hex");
   const cacheName = "reorsg-build-candidate-" + hash;
+  const updatedApp = "updated application";
+  const updatedWasm = new Uint8Array([0,97,115,109,1,0,0,0]);
+  const updatedRaw = JSON.stringify({schema_version:3,client_build_id:43,files:[
+    {path:"./app.js",kind:"javascript",size_bytes:updatedApp.length,sha256:createHash("sha256").update(updatedApp).digest("hex")},
+    {path:"./pkg/reorsg_client_bg.wasm",kind:"wasm",size_bytes:updatedWasm.length,sha256:createHash("sha256").update(updatedWasm).digest("hex")},
+  ]});
+  const updatedCache = "reorsg-build-candidate-" + createHash("sha256").update(updatedRaw).digest("hex");
+  let activeCacheName = cacheName;
   let cachedManifestBytes = raw;
   let unreadableManifest = false;
   let unreadableApp = false;
@@ -841,9 +873,15 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
   const context = createContext({
     URL, Response, TextDecoder, crypto:globalThis.crypto, indexedDB:{},
     self:{location:new URL("sw.js", scope), addEventListener(){},
-      registration:{scope}, reorsgClientBuildState:async () => ({active:{cacheName}})},
+      registration:{scope}, reorsgClientBuildState:async () => ({active:{cacheName:activeCacheName}})},
     caches:{has:async () => false, open:async name => ({
       match:async url => {
+        if (name === updatedCache) {
+          if (url === scope + "static_manifest.json") return new Response(updatedRaw);
+          if (url === scope + "app.js") return new Response(updatedApp);
+          if (url === scope + "pkg/reorsg_client_bg.wasm") return new Response(updatedWasm);
+          return;
+        }
         assert.equal(name, cacheName);
         if (url === scope + "static_manifest.json")
           return unreadableManifest ? unreadableResponse()
@@ -892,6 +930,10 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
   assert.equal(cachedManifestBytes, null);
   const pwa = await fetchFixed("builds/42/manifest.webmanifest");
   assert.equal(pwa.headers.get("Location"), scope+"manifest.webmanifest");
+  activeCacheName = updatedCache;
+  assert.equal(await (await fetchFixed("builds/43/app.js")).text(), updatedApp);
+  assert.deepEqual(new Uint8Array(await (await fetchFixed("builds/43/pkg/reorsg_client_bg.wasm")).arrayBuffer()), updatedWasm);
+  assert.equal((await fetchFixed("builds/42/app.js")).type, "error");
 });
 
 test("Bootstrap repair prepares only the persisted fixed Build with its recorded manifest hash", async () => {
@@ -1075,9 +1117,13 @@ test("Bootstrap opens the verified local Build without putting local state behin
   };
   const navigations = [];
   const url = "https://client.test/play/";
+  let recovery = false;
   const registration = {scope:url, active:{postMessage(_message, [port]) {
-    assert.equal(querySelector("#boot-status").textContent, "保存済みデータを確認中です。");
-    port.postMessage({ok:true,ready:true,fixedBuildId:7});
+    assert.equal(querySelector("#boot-status").textContent, recovery
+      ? "修復する配布データを確認しています…" : "保存済みデータを確認中です。");
+    port.postMessage(recovery ? {ok:true,ready:true,hasActive:true,fixedBuildId:7,
+      preparedBuild:{id:8,hash:"a".repeat(64),previousId:7,previousHash:"b".repeat(64)}} :
+      {ok:true,ready:true,fixedBuildId:7});
     port.close();
   }}};
   const context = createContext({
@@ -1090,6 +1136,11 @@ test("Bootstrap opens the verified local Build without putting local state behin
   await runInContext("boot(false)", context);
   assert.deepEqual(navigations, [url + "builds/7/index.html"]);
   assert.equal(querySelector("#boot-retry").hidden, true);
+  recovery = true;
+  await runInContext("boot(true)", context);
+  assert.equal(querySelector("#boot-replacement-apply").hidden, false);
+  assert.equal(querySelector("#boot-replacement-apply").textContent, "取得済み更新を適用");
+  assert.deepEqual(navigations, [url + "builds/7/index.html"]);
 
   let now = 0;
   const timers = [];

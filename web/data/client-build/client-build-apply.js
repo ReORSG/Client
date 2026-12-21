@@ -10,7 +10,8 @@ import {openBuildFile} from "./client-build-storage.js";
 import {DICTIONARY_DIGESTS_PATH, GAME_ASSETS_SOURCE_PATH} from "../game-assets/asset-source.js";
 import {fetchDictionaryPolicy, readDictionaryPolicy, saveOperatorPolicy} from "../dictionary/dictionary-update-policy.js";
 import {controlCandidateBuild, requestBuildWorker} from "../distribution/distribution-worker.js";
-import {checkPublishedClientBuild} from "./client-build-manifests.js";
+import {checkPublishedClientBuild, readPreparedClientBuild} from "./client-build-manifests.js";
+import {stageClientBuild} from "./client-build-candidate.js";
 import {cacheFile, staticInventory} from "../distribution/distribution-files.js";
 import {staticPrefix} from "../distribution/distribution-cache-names.js";
 import {verifyBuildDictionaryCompatibility} from "../dictionary/build-dictionary-compatibility.js";
@@ -58,12 +59,12 @@ async function probeSaveReader(scope, active, candidate, staged) {
     : defer("候補Buildで既存の保存データを安全に読み込めることを確認できませんでした。", "save_compatibility_unverified");
 }
 
-async function resolveDictionary(candidate, staged, scope, active) {
+async function resolveDictionary(candidate, staged, scope, active, localOnly) {
   const {entries} = staged.managed;
   if (candidate.generation) {
     const checked = assetPolicy("dictionaryGeneration", JSON.stringify(active.dictionary ?? null));
     if (!checked.ok) return defer("使用中の素材辞書を確認できません。", "active_dictionary_missing");
-    return resolveFixedDictionary({...candidate, cacheName:staged.cacheName}, scope, checked.value, entries);
+    return resolveFixedDictionary({...candidate, cacheName:staged.cacheName}, scope, checked.value, entries, localOnly);
   }
   const current = await readActiveRecord(await opfsDirectory(["assets", "dict"]));
   if (!current) return defer("使用中の素材辞書を確認できません。", "active_dictionary_missing");
@@ -90,10 +91,10 @@ async function resolveDictionary(candidate, staged, scope, active) {
   return planDictionary(dictionary, source.value, entries);
 }
 
-async function resolveFixedDictionary(candidate, scope, current, entries) {
+async function resolveFixedDictionary(candidate, scope, current, entries, localOnly) {
   const compatible = await verifyBuildDictionaryCompatibility(candidate, scope, current);
   if (compatible.ok) return ok({record:current, plan:null});
-  if (compatible.kind !== "deferred") return compatible;
+  if (compatible.kind !== "deferred" || localOnly && navigator.onLine === false) return compatible;
   const operator = await fetchDictionaryPolicy();
   if (!operator.ok) return defer("運営の辞書更新設定を確認できません。", "operator_policy_unavailable");
   await saveOperatorPolicy(operator.value.text, {locked:true});
@@ -141,7 +142,7 @@ async function validateManagedDestinations(entries) {
   return ok(null);
 }
 
-export async function applyClientBuild({candidate, staged, active, scope, canApply}) {
+export async function applyClientBuild({candidate, staged, active, scope, canApply, localOnly = false, onProgress = () => {}}) {
   const names = ["reorsg-client-build-check", QUEST_RUN_LOCK,
     "offline-economy-write", "reorsg-quest-party", ...ASSET_STORAGE_WRITE_LOCKS];
   const applied = await boundary(() => withLocks(names, async () => {
@@ -155,16 +156,29 @@ export async function applyClientBuild({candidate, staged, active, scope, canApp
     if (!current || current.id !== active.id || current.manifestHash !== active.manifestHash ||
         (active.active_revision !== undefined && current.active_revision !== active.active_revision))
       return defer("使用中の配布世代が変わりました。候補Buildを再確認してください。", "active_build_changed");
+    if (localOnly) {
+      const saved = await readPreparedClientBuild(current, scope);
+      if (!saved.ok) return saved;
+      if (saved.value?.id !== candidate.id || saved.value.manifestHash !== candidate.manifestHash)
+        return defer("取得済みの更新候補が変わりました。もう一度確認してください。", "prepared_build_changed");
+      let verified = await stageClientBuild(saved.value, scope, onProgress, {localOnly:true});
+      if (!verified.ok && navigator.onLine !== false && ["missing", "corrupt"].includes(verified.kind))
+        verified = await stageClientBuild(saved.value, scope, onProgress);
+      if (!verified.ok) return verified;
+      staged = verified.value;
+    }
     const compatible = await probeSaveReader(scope, active, candidate, staged);
     if (!compatible.ok) return compatible;
     const safe = await validateManagedDestinations(staged.managed.entries);
     if (!safe.ok) return safe;
-    const dictionary = await resolveDictionary(candidate, staged, scope, current);
+    const dictionary = await resolveDictionary(candidate, staged, scope, current, localOnly);
     if (!dictionary.ok) return dictionary;
-    const latest = await checkPublishedClientBuild(candidate);
-    if (!latest.ok) return latest;
-    if (latest.value.changed) return defer("公開Buildが変わりました。もう一度更新を確認してください。", "published_build_changed");
-    if (!await controlCandidateBuild(candidate.id))
+    if (!localOnly) {
+      const latest = await checkPublishedClientBuild(candidate);
+      if (!latest.ok) return latest;
+      if (latest.value.changed) return defer("公開Buildが変わりました。もう一度更新を確認してください。", "published_build_changed");
+    }
+    if (!await controlCandidateBuild(candidate.id, {prepared:localOnly}))
       return defer("候補のService Workerをまだ使用できません。しばらく待って再試行してください。", "worker_control_unavailable");
     if (!canApply())
       return defer("現在の画面から更新を適用できません。", "game_operation_active");

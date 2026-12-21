@@ -1,4 +1,4 @@
-import {checkPublishedClientBuild} from "./client-build-manifests.js";
+import {checkPublishedClientBuild, readPreparedClientBuild} from "./client-build-manifests.js";
 import {reportError} from "../../shared/error-log.js";
 import {boundary} from "../../shared/io.js";
 import {stageClientBuild} from "./client-build-candidate.js";
@@ -44,6 +44,25 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     for (const element of discard) element.hidden = !attempted;
   }
 
+  async function restorePrepared(expected, manual = false) {
+    const scope = (await navigator.serviceWorker.getRegistration())?.scope;
+    if (!scope || activeBuild !== expected || prepared || applying) return;
+    const read = await boundary(() => readPreparedClientBuild(expected, scope));
+    if (activeBuild !== expected || prepared || applying) return;
+    const result = read.ok ? read.value : read;
+    if (!result.ok) {
+      show("取得済み更新の配布目録を検証できませんでした。更新確認から修復してください。");
+      logFailure(result, "read_prepared_build", expected);
+      return;
+    }
+    const candidate = result.value;
+    if (!candidate || (!manual && candidate.manifestHash === postponed)) return;
+    attempted = candidate;
+    prepared = {candidate, active:expected, scope, localOnly:true};
+    showActions();
+    show(`取得済み更新があります。現在のBuild ${expected.id}、候補Build ${candidate.id}。`);
+  }
+
   function logFailure(failure, stage, expected, candidate) {
     reportError("CLIENT_BUILD_UPDATE_FAILED", {
       component:"distribution", operation:"check_client_build", exception:failure.exception,
@@ -75,25 +94,26 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
         if (activeBuild === expected) show(`${task} ${complete}/${total}（Build ${candidate.id}）`);
       }, {signal}));
       const stage = result.ok ? result.value : result;
-      if (!manual && !await automaticUpdatesEnabled() || activeBuild !== expected || signal.aborted) return;
+      if (activeBuild !== expected) return;
+      if (stage.ok) {
+        prepared = {candidate, staged:stage.value, active:expected, scope, localOnly:Boolean(candidate.generation)};
+        show(`取得と検証が完了しました。現在のBuild ${expected.id}、候補Build ${candidate.id}。`);
+        showActions();
+        return;
+      }
+      if ((!manual && !await automaticUpdatesEnabled()) || signal.aborted) return;
       if (stage.nextCandidate) {
         candidate = stage.nextCandidate;
         continue;
       }
-      if (!stage.ok) {
-        const published = await boundary(() => checkPublishedClientBuild(candidate, signal));
-        if (activeBuild !== expected) return;
-        if (published.ok && published.value.ok && published.value.value.changed) {
-          candidate = published.value.value;
-          continue;
-        }
-        show(`更新候補を準備できませんでした。現在のBuild ${expected.id} を保持しました。`);
-        logFailure(stage, "stage_candidate", expected, candidate);
-        return;
+      const published = await boundary(() => checkPublishedClientBuild(candidate, signal));
+      if (activeBuild !== expected) return;
+      if (published.ok && published.value.ok && published.value.value.changed) {
+        candidate = published.value.value;
+        continue;
       }
-      prepared = {candidate, staged:stage.value, active:expected, scope};
-      show(`取得と検証が完了しました。現在のBuild ${expected.id}、候補Build ${candidate.id}。`);
-      showActions();
+      show(`更新候補を準備できませんでした。現在のBuild ${expected.id} を保持しました。`);
+      logFailure(stage, "stage_candidate", expected, candidate);
       return;
     }
   }
@@ -139,7 +159,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
         show("更新確認を有効にするには、Clientのウィンドウとタブをすべて閉じてから開き直してください。");
         return;
       }
-      show("Clientの更新を確認できませんでした。");
+      show(prepared ? "公開情報を確認できませんでした。取得済み更新を適用できます。" : "Clientの更新を確認できませんでした。");
       if (result.httpStatus || result.dataType || (result.kind !== "network" && navigator.onLine))
         logFailure(result, "check_manifest", expected);
       return;
@@ -153,11 +173,13 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
         show(`取得済み。現在のBuild ${expected.id}、候補Build ${candidate.id}。`);
         return;
       }
-      prepared = null;
-      showActions();
       await prepareCandidate(candidate, expected, manual, signal);
     }
     else {
+      if (prepared?.localOnly) {
+        show(`取得済み更新があります。候補Build ${prepared.candidate.id}。`);
+        return;
+      }
       prepared = null;
       showActions();
       if (!expected) show(`公開Build ${candidate.id}。保存済みBuildの確認が必要です。`);
@@ -173,6 +195,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     if (!await automaticUpdatesEnabled()) {
       startupRequest?.cancel();
       automaticRequest?.abort();
+      if (activeBuild) void restorePrepared(activeBuild).catch(exception => logFailure({exception}, "read_prepared_build", activeBuild));
     }
   });
 
@@ -201,6 +224,10 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     for (const button of buttons) button.disabled = true;
     if (manual) show("Clientの更新を確認中…");
     try {
+      if (manual && expected) {
+        await restorePrepared(expected, true);
+        if (prepared?.localOnly && navigator.onLine === false) return;
+      }
       await navigator.locks.request("reorsg-client-build-check", {ifAvailable:!manual}, async lock => {
         if (!lock || activeBuild !== expected || startup?.signal.aborted) return;
         if (startup) {
@@ -243,7 +270,8 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   }
 
   async function applyPrepared() {
-    if (!prepared || checking || applying || peerStopped || peerStopFailed) return;
+    if (!prepared || applying || peerStopped || peerStopFailed) return;
+    if (checking) { show("更新候補の確認が完了してから適用してください。"); return; }
     const selection = prepared;
     applying = true;
     const restoreInput = suspendUpdateInput();
@@ -251,9 +279,10 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     try {
       show("Clientの更新を適用しています…");
       const result = await applyClientBuild({...selection,
+        onProgress:(task, complete, total) => show(`${task} ${complete}/${total}`),
         canApply:() => prepared === selection && activeBuild === selection.active && canApply()});
       if (!result.ok) {
-        if (prepared === selection && ["active_build_changed", "published_build_changed"].includes(result.diagnostic)) {
+        if (prepared === selection && ["active_build_changed", "published_build_changed", "prepared_build_changed"].includes(result.diagnostic)) {
           prepared = null;
           showActions();
         }
@@ -284,12 +313,12 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   for (const button of discard) button.addEventListener("click", async () => {
     if (!attempted || checking || applying || peerStopped || peerStopFailed ||
         !window.confirm("取得した更新候補を削除しますか？")) return;
-    const candidate = attempted;
+    const candidate = prepared?.candidate ?? attempted;
     applying = true;
     try {
       await navigator.locks.request("reorsg-client-build-check", () => discardUncommittedBuild(candidate));
       if (prepared?.candidate === candidate) prepared = null;
-      attempted = null;
+      if (attempted === candidate) attempted = null;
       postponed = candidate.manifestHash;
       showActions();
       show("更新候補を削除しました。");
@@ -334,6 +363,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       activeBuild = build;
       prepared = null;
       showActions();
+      void restorePrepared(build).catch(exception => logFailure({exception}, "read_prepared_build", build));
     }
     if (interrupted) {
       show(`候補Build ${interrupted.newId} の更新を確定できませんでした。現在のBuild ${build.id}。\n原因：${interrupted.diagnostic ?? "candidate_startup_interrupted"}`);

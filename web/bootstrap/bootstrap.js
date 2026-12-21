@@ -157,6 +157,7 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
   usePrepared.hidden = true;
   repair.hidden = true;
   replacementApply.hidden = true;
+  replacementApply.textContent = "検証した Build を適用";
   replacement = null;
   questRecovery.hidden = true;
   questRetry.hidden = true;
@@ -215,6 +216,7 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
         refreshInstall.hidden = false;
         questRecovery.hidden = false;
         retry.hidden = false;
+        if (state.preparedBuild) offerPreparedUpdate(state.preparedBuild, worker);
         return;
       }
       if (state.initialInterrupted) {
@@ -243,6 +245,19 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
     }
     retry.hidden = false;
   }
+}
+
+function offerPreparedUpdate(record, worker) {
+  replacement = {...record, async apply() {
+    const prepared = await requestBootstrap(worker, "bootstrap-prepared-update", BOOTSTRAP_RECOVERY_TIMEOUT_MS);
+    if (!prepared?.ok || prepared.id !== record.id || prepared.hash !== record.hash)
+      return {ok:false, error:"取得済み更新を確認できませんでした。", diagnostic:prepared?.reason};
+    const module = await import(`./__bootstrap_install/${prepared.hash}/data/client-build/bootstrap-build-recovery.js`);
+    return module.applyStoredUpdate({...prepared,
+      onProgress:(task, done, total, bytes) => showAcquisitionProgress(null, task, done, total, bytes)});
+  }};
+  replacementApply.textContent = "取得済み更新を適用";
+  replacementApply.hidden = false;
 }
 
 function startInitialAcquisition() {
@@ -322,6 +337,7 @@ async function acquire(repairing, allowPartial = false, startupCheck = false, re
     }
     if (prepared.replacing) {
       replacement = result.value;
+      replacementApply.textContent = "取得済み更新を適用";
       replacementApply.hidden = false;
       status.textContent = `使用中の Build ${replacement.previousId} を保持しています。候補 Build ${replacement.id} の配布データを検証しました。`;
       return;

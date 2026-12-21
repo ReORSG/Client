@@ -9,14 +9,14 @@ import {cacheDistributionManifest, indexedScenePaths, manifestHashHeader, manife
 import {restoreActiveManifestFile} from "../distribution/distribution-downloads.js";
 import {checkPublishedClientBuild} from "./client-build-manifests.js";
 import {buildCandidatePrefix, staticManifestPath} from "../distribution/distribution-cache-names.js";
-import {buildStorageParts, matchesClientBuild, selectedClientBuild} from "./client-build-storage.js";
+import {buildStorageParts, matchesClientBuild, rememberPreparedBuild, selectedClientBuild} from "./client-build-storage.js";
 import {SCENE_INDEX, isOptionalScene} from "../distribution/distribution-plan.js";
 import {prepareFile} from "./staging/build-file.js";
 import {prepareManagedAssets} from "./staging/managed-assets.js";
 import {buildPackageStaging} from "./staging/build-packages.js";
 import {assetMatches} from "../storage/asset-blob.js";
 import {pruneUnlistedScenes} from "./client-build-scene-cleanup.js";
-import {invalidPublishedData} from "../distribution/distribution-errors.js";
+import {invalidPublishedData, missingData} from "../distribution/distribution-errors.js";
 
 async function retainOrCacheManifest(cache, url, candidate, entry, repairActive, signal) {
   if (repairActive) {
@@ -72,7 +72,7 @@ function initialSceneAssetSource(acquire) {
 }
 
 export async function stageClientBuild(candidate, scope, onProgress, {
-  readSource = null, repairActive = false, allowUnavailableFeatures = false, initial = false,
+  readSource = null, repairActive = false, allowUnavailableFeatures = false, initial = false, localOnly = false,
   onInitialScene, signal, expectedActive,
 } = {}) {
   signal?.throwIfAborted();
@@ -97,7 +97,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
         path:GAME_ASSETS_MANIFEST_PATH, diagnostic:"game_assets_manifest_mismatch"};
     cacheName = active.cacheName;
     prior = active;
-  } else if (!initial && candidate.generation?.schema_version === 4) {
+  } else if (!initial && candidate.generation) {
     prior = selectedClientBuild() ?? (await reorsgClientBuildState()).active;
   }
   const cache = await caches.open(cacheName);
@@ -110,7 +110,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   const manifestEntry = {path:staticManifestPath, size_bytes:candidate.bytes.byteLength, sha256:candidate.manifestHash};
   const existing = !repairActive && await readOpfsFileIfPresent(manifestParts);
   const manifestMatches = existing && await assetMatches(existing, manifestEntry.size_bytes, manifestEntry.sha256, signal);
-  if (existing && !manifestMatches)
+  if (existing && !manifestMatches && !localOnly)
     return {...fail("同じBuild IDに異なる配布目録が保存されています。"), diagnostic:"client_build_manifest_conflict"};
   signal?.throwIfAborted();
   const cachedManifest = await retainOrCacheManifest(cache, manifestUrl, candidate, manifestEntry, repairActive, signal);
@@ -124,14 +124,15 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   }
   const contents = new Map();
   const unavailable = new Map();
-  const sourceOptions = {readSource, reuseStored:repairActive || (initial && manifestMatches), signal,
+  const sourceOptions = {readSource:localOnly ? entry => missingData("static", entry.path, "prepared_file_missing") : readSource,
+    reuseStored:localOnly || repairActive || Boolean(manifestMatches), localOnly, signal,
     priorId:prior?.id ?? selectedClientBuild()?.id};
   const {order} = plan.value;
   let received = 0;
   const receivedByFile = new Map();
-  const packages = buildPackageStaging(candidate, scope, cache, plan.value, {signal, onProgress, onBytes:recordBytes, prior, repairActive});
-  const totalBytes = packages.totalBytes;
-  const progress = () => onProgress("Clientを取得・検証中", contents.size, manifest.files.length,
+  const packages = buildPackageStaging(candidate, scope, cache, plan.value, {signal, onProgress, onBytes:recordBytes, prior, repairActive, localOnly});
+  const totalBytes = localOnly ? 0 : packages.totalBytes;
+  const progress = () => onProgress(localOnly ? "取得済みClientを検証中" : "Clientを取得・検証中", contents.size, manifest.files.length,
     {received, total:Number.isSafeInteger(totalBytes) ? totalBytes : null});
   function recordBytes(key, bytes) {
     const previous = receivedByFile.get(key) ?? 0;
@@ -210,6 +211,11 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   if (!managed.ok) return managed;
   if (readSource || repairActive) return ok({cacheName, managed:managed.value});
   if (initial) return ok({cacheName, managed:managed.value, unavailable});
+  if (localOnly) return ok({cacheName, managed:managed.value, unavailable});
+  if (candidate.generation && prior && !unavailable.size) {
+    await rememberPreparedBuild(candidate, prior);
+    return ok({cacheName, managed:managed.value, unavailable});
+  }
   const published = await checkPublishedClientBuild(candidate, signal);
   signal?.throwIfAborted();
   if (!published.ok) return published;

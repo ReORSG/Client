@@ -29,25 +29,29 @@ export async function requestBuildWorker(type, fields = {}, worker = navigator.s
   });
 }
 
-export async function controlCandidateBuild(buildId) {
+export async function controlCandidateBuild(buildId, {prepared = false} = {}) {
   const serviceWorkers = navigator.serviceWorker;
   const registration = await serviceWorkers.getRegistration();
   const current = await requestBuildWorker("distribution-build");
   if (current?.protocol !== 1) return false;
   if (current.clientBuildId === buildId) return true;
+  const canUsePrepared = prepared && current.preparedBuilds === true;
   const waiting = registration?.waiting;
+  if (!waiting) return canUsePrepared;
   const candidate = await requestBuildWorker("distribution-build", {}, waiting);
-  if (candidate?.protocol !== current.protocol || candidate.clientBuildId !== buildId) return false;
+  if (candidate?.protocol !== current.protocol || candidate.clientBuildId !== buildId) return canUsePrepared;
   let controllerChanged;
   const changed = new Promise(resolve => { controllerChanged = resolve; });
   serviceWorkers.addEventListener("controllerchange", controllerChanged, {once:true});
   let timeout;
   try {
-    if (!(await requestBuildWorker("client-build-use-worker", {buildId}, waiting))?.ok) return false;
+    if (!(await requestBuildWorker("client-build-use-worker", {buildId}, waiting))?.ok) return canUsePrepared;
     if (serviceWorkers.controller !== waiting) {
       await Promise.race([changed, new Promise(resolve => { timeout = setTimeout(resolve, ACTIVATION_TIMEOUT_MS); })]);
     }
-    return (await requestBuildWorker("distribution-build"))?.clientBuildId === buildId;
+    const controlled = await requestBuildWorker("distribution-build");
+    return controlled?.clientBuildId === buildId ||
+      (prepared && controlled?.protocol === 1 && controlled.preparedBuilds === true);
   } finally {
     clearTimeout(timeout);
     serviceWorkers.removeEventListener("controllerchange", controllerChanged);

@@ -1,7 +1,7 @@
 import {assetPolicy, boundary, digest, fetchBytes, ok, readBoundedBody, readOpfsFileIfPresent} from "../../shared/io.js";
 import {corruptData, missingData} from "../distribution/distribution-errors.js";
 import {buildCandidatePrefix, staticManifestPath} from "../distribution/distribution-cache-names.js";
-import {buildStorageParts} from "./client-build-storage.js";
+import {buildStorageParts, preparedBuildFor} from "./client-build-storage.js";
 
 export async function checkPublishedClientBuild(activeBuild, signal, pendingResponse) {
   const path = staticManifestPath;
@@ -69,6 +69,19 @@ export async function readRepairClientBuild(activeBuild, scope, signal) {
     return readBoundedBody(new Response(file), limit, undefined, signal);
   });
   return stored.ok || stored.kind === "storage_full" ? stored : readFixedClientBuild(activeBuild, signal);
+}
+
+export async function readPreparedClientBuild(active, scope, signal) {
+  const record = preparedBuildFor(await reorsgClientBuildState(), active);
+  if (!record) return ok(null);
+  const cached = await verifiedFixedClientBuild(record, signal, "cache", (_path, limit) =>
+    readCachedFixedManifest(record.cacheName, scope, limit, signal, "prepared_manifest_missing"));
+  if (cached.ok || cached.kind === "storage_full") return cached;
+  return verifiedFixedClientBuild(record, signal, "opfs", async (_path, limit) => {
+    const file = await readOpfsFileIfPresent(buildStorageParts(record.id, staticManifestPath));
+    return file ? readBoundedBody(new Response(file), limit, undefined, signal)
+      : missingData("manifest", staticManifestPath, "prepared_manifest_missing");
+  });
 }
 
 async function verifiedFixedClientBuild(activeBuild, signal, source, readManifest) {

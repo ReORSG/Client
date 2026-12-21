@@ -2,10 +2,11 @@ import {assetPolicy, boundary, digest, fail, fetchBytes, ok, readOpfsFileIfPrese
 import {assetMatches} from "../../storage/asset-blob.js";
 import {matchingPackage, readPackageEntry, withFixedPackage} from "../../distribution/packages/fixed-package-source.js";
 import {verifyCachedStaticFile} from "../../distribution/distribution-files.js";
+import {missingData} from "../../distribution/distribution-errors.js";
 import {readCachedRepairClientBuild} from "../client-build-manifests.js";
 import {buildStorageParts, selectedClientBuild} from "../client-build-storage.js";
 
-export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBytes, onProgress, prior, repairActive}) {
+export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBytes, onProgress, prior, repairActive, localOnly = false}) {
   const descriptors = new Map((candidate.generation?.packages ?? []).map(entry => [entry.path, entry]));
   const members = new Map();
   const paths = new Map();
@@ -34,7 +35,7 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
 
   async function prepareGroup(descriptor, entries) {
     signal?.throwIfAborted();
-    if (repairActive && await copyVerified(entries, candidate.id, true)) return ok(null);
+    if ((repairActive || localOnly) && await copyVerified(entries, candidate.id, true)) return ok(null);
     const marker = new URL(`__verified_package/${descriptor.path}`, scope);
     const reference = await boundary(async () => (await cache.match(marker))?.text());
     signal?.throwIfAborted();
@@ -53,6 +54,7 @@ export function buildPackageStaging(candidate, scope, cache, plan, {signal, onBy
         return ok(null);
       }
     }
+    if (localOnly) return missingData("static", entries[0].path.slice(2), "prepared_package_incomplete");
     const result = await withFixedPackage({
       scope, prefix:`builds/${candidate.id}/`, descriptor, files:entries, revision:candidate.manifestHash, signal,
       onBytes:bytes => onBytes(descriptor.path, bytes),
