@@ -31,11 +31,18 @@ export class WebGLRenderer {
     canvas.addEventListener("webglcontextlost",this.onLost);
     canvas.addEventListener("webglcontextrestored",this.onRestored);
     this.initialize();
-    this.onViewportChange = () => this.draw();
-    this.observer = new ResizeObserver(this.onViewportChange);
+    this.onViewportChange = () => {
+      if (this.viewportFrame !== undefined) return;
+      this.viewportFrame = requestAnimationFrame(() => {
+        this.viewportFrame = undefined;
+        this.draw();
+      });
+    };
+    this.observer = new ResizeObserver(() => this.draw());
     this.observer.observe(canvas);
     // Insets can move between edges without changing the observed Canvas dimensions.
-    this.viewportEvents = [[window.visualViewport, "resize"], [window.screen?.orientation, "change"]];
+    this.viewportEvents = [[window, "resize"], [window.visualViewport, "resize"],
+      [window.visualViewport, "scroll"], [window.screen?.orientation, "change"], [document, "fullscreenchange"]];
     for (const [target, event] of this.viewportEvents)
       target?.addEventListener?.(event, this.onViewportChange);
   }
@@ -208,6 +215,7 @@ export class WebGLRenderer {
       .every(([side, value]) => value === this.insets[side]));
   }
   destroy() {
+    if (this.viewportFrame !== undefined) cancelAnimationFrame(this.viewportFrame);
     for (const [target, event] of this.viewportEvents)
       target?.removeEventListener?.(event, this.onViewportChange);
     this.observer.disconnect();this.canvas.removeEventListener("webglcontextlost",this.onLost);this.canvas.removeEventListener("webglcontextrestored",this.onRestored);
