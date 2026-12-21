@@ -19,6 +19,19 @@ export async function initializeLogFile() {
   await withLogLock(() => logFile(true));
 }
 
+export async function clearLogFile() {
+  await withLogLock(async () => {
+    const handle = await logFile(true);
+    const writer = await handle.createWritable({keepExistingData:false});
+    try {
+      await writer.close();
+    } catch (error) {
+      try { await writer.abort(); } catch { /* The stream may already be closed. */ }
+      throw error;
+    }
+  });
+}
+
 async function endsWithNewline(file) {
   return file.size === 0 || await file.slice(-1).text() === "\n";
 }

@@ -1,6 +1,6 @@
 import {installErrorLogExport} from "./error-log-export.js";
 import {createErrorEvent} from "./error-log-event.js";
-import {appendLogLine, initializeLogFile, snapshotLog} from "./error-log-storage.js";
+import {appendLogLine, clearLogFile, initializeLogFile, snapshotLog} from "./error-log-storage.js";
 
 const queueLimit = 64;
 const recorded = new WeakSet();
@@ -90,6 +90,15 @@ export function startErrorLog() {
       snapshot:async () => {
         await pending;
         return snapshotLog();
+      },
+      clear:() => {
+        const operation = pending.then(clearLogFile);
+        pending = operation.then(() => {
+          unavailable = false;
+          dropped = 0;
+          notify();
+        }, () => { unavailable = true; notify(); });
+        return operation;
       },
       onError:exception => reportError("ERROR_LOG_EXPORT_FAILED", {
         component:"error_log", operation:"export", exception,

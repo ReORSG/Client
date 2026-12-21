@@ -14,10 +14,11 @@ function exportError(exception) {
 }
 
 export function installErrorLogExport(button, {
-  snapshot, onError, share = globalThis.navigator, urls = URL, page = globalThis,
+  snapshot, clear, onError, share = globalThis.navigator, urls = URL, page = globalThis,
 }) {
   const container = button.parentElement;
   const result = container.querySelector("[data-error-log-result]");
+  const clearButton = container.querySelector("[data-error-log-clear]");
   const save = container.querySelector("[data-error-log-save]");
   const shareButton = container.querySelector("[data-error-log-share]");
   let url;
@@ -77,6 +78,22 @@ export function installErrorLogExport(button, {
       if (generation === pageGeneration) button.disabled = false;
     }
   });
+  clearButton?.addEventListener("click", async () => {
+    if (button.disabled || !page.confirm("保存済みのエラーログを削除しますか？")) return;
+    const generation = ++pageGeneration;
+    clearPrepared();
+    clearButton.disabled = button.disabled = true;
+    try {
+      await clear();
+      if (generation === pageGeneration) result.textContent = "エラーログを削除しました。";
+    } catch {
+      if (generation === pageGeneration) result.textContent = "エラーログを削除できませんでした。";
+    } finally {
+      clearButton.disabled = false;
+      if (generation === pageGeneration) button.disabled = false;
+    }
+  });
+  if (clearButton && clear) clearButton.hidden = false;
   save.addEventListener("click", () => {
     result.textContent = "error.log の保存を要求しました。" + snapshotNotice;
   });
