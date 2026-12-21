@@ -456,6 +456,9 @@ test("the isolated title module graph resolves all static Scene dependencies fro
     assert.doesNotMatch(source, /(^[ \t]*import[ \t]*|\bfrom[ \t]+)["']\.\.?\//m);
   assert.throws(() => rewriteTrialImports("scene/trial-scene-renderer.js", 'import "https://example.test/remote.js";'),
     /Unsupported import/);
+  const dynamic = rewriteTrialImports("scene/trial-scene-renderer.js", 'const module = await import("./next.js");', {includeDynamic:true});
+  assert.deepEqual([...dynamic.imports], ["scene/next.js"]);
+  assert.match(dynamic.code, /import\("reorsg-trial\/scene\/next\.js"\)/);
 });
 
 test("published Client entry points resolve static dependencies without retired import modules", async () => {
