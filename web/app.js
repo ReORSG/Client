@@ -295,6 +295,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     if (wasInitialized) void request.ready.then(({at}) => { if (!signal.aborted) title.start(at); });
   } else if (normal && wasInitialized) title.start();
   setActiveClientBuild(versioned, request);
+  title.setStage("prepare_local_recovery");
   const localRecovery = acquiredOperation.value ? ok(acquiredOperation.value) : await prepareStartupLocalAssets();
   signal.throwIfAborted();
   if (!localRecovery.ok) return localRecovery;
@@ -305,6 +306,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     startupCode:"STARTUP_SAVE_READ_FAILED",
     startupMessage:"保存済みの進行を確認できませんでした。起動を再試行してください。"};
   const {firstConnection, control:{pending:pendingDeletion}} = savedDeletion.value;
+  title.setStage("prepare_distribution");
   const distribution = await prepareDistribution({networkOnly,
     signal,
     activeBuild:versioned,
@@ -327,6 +329,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   title.setPath(sceneIndex.scenes.find(entry => entry.scene_name === "title")?.path);
   signal.throwIfAborted();
   if (!pendingDeletion) {
+    title.setStage("prepare_startup_dictionaries");
     const prepared = await prepareStartupDictionaries({
       sceneAssets: recoveryAssets, source, metadata: distribution.value.gameAssetsMetadata,
       activeBuild:versioned, networkOnly, signal,
@@ -343,6 +346,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
       startupMessage: "起動用の画面設定に問題があります。ゲームデータを再ダウンロードしてください。"};
   const gameAssets = new GameAssets(wasm, source, distribution.value.version,
     () => activeRuntime?.server?.session.state.player_id ?? null, distribution.value.gameAssetsMetadata, versioned, recoveryAssets);
+  title.setStage("prepare_startup_game_data");
   const preparedGameData = await prepareStartupGameData({
     gameAssets, files: distribution.value.files, readScene: (name, readSignal) => distribution.value.readScene(name, readSignal),
     sceneIndex, activeBuild:versioned, wasm, recoveryAssets, hasSource: source !== null, networkOnly, pendingDeletion, firstConnection,
@@ -377,6 +381,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   signal.throwIfAborted();
   title.start();
   signal.throwIfAborted();
+  title.setStage("prepare_scene_runtime");
   const sceneSetup = await prepareSceneRuntime(wasm, distribution.value, {
     signal,
     onMissingAsset:path => assetImportDialog?.offer(path),
@@ -394,9 +399,11 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   runtime.operationAdmission = () => verifyLocalOperationSession(true);
   runtime.operationCheck = () => verifyLocalOperationSession();
   initializedSceneRuntime = runtime;
+  title.setStage("prepare_title_settings");
   await settingsPanel.loadAudio(audio);
   signal.throwIfAborted();
   if (!pendingDeletion) {
+    title.setStage("prepare_title_dictionaries");
     const dictionaries = await boundary(() => requireStartupDictionarySnapshot(sceneAssets, signal, versioned));
     signal.throwIfAborted();
     if (!dictionaries.ok) return Object.assign(describeStartupDictionaryFailure(dictionaries), {
@@ -997,6 +1004,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const bound = await runtime.registerOfflineSceneActions({});
   signal.throwIfAborted();
   if (!bound.ok) return {...bound, code:"SCENE_ACTION_BINDINGS_INVALID"};
+  title.setStage("draw_title");
   const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId ?? 0, undefined, title.stage);
   if (!entered.ok) return {...entered,
     startupCode: entered.code ?? "TITLE_DISPLAY_FAILED",

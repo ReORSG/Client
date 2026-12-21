@@ -123,7 +123,10 @@ export async function readVerifiedFixedDistributionFile(build, entry, kind) {
 
 async function reconcileActiveFile(build, entry, cache, url, contentType, requireCache, signal) {
   const parts = buildStorageParts(build.id, entry.path);
-  const read = await boundary(() => readVerifiedFixedDistributionFile(build, entry, "static"));
+  const [read, checked] = await Promise.all([
+    boundary(() => readVerifiedFixedDistributionFile(build, entry, "static")),
+    cache ? boundary(() => verifyCachedStaticFile(cache, url, entry, "static", {signal})) : null,
+  ]);
   signal?.throwIfAborted();
   const stored = read.ok ? read.value : read;
   if (!cache) {
@@ -131,8 +134,6 @@ async function reconcileActiveFile(build, entry, cache, url, contentType, requir
     const cacheFailure = missingData("static", entry.path, "missing_cached_file");
     return requireCache ? cacheFailure : {...stored, cacheFailure};
   }
-  const checked = await boundary(() => verifyCachedStaticFile(cache, url, entry, "static", {signal}));
-  signal?.throwIfAborted();
   const cached = checked.ok ? checked.value : checked;
   if (cached.ok) return stored.ok ? cached : storeStaticFile(parts, cached.value, entry, "static", signal);
   if (!stored.ok) return cached.kind === "missing" && stored.kind !== "missing" ? stored : cached;
