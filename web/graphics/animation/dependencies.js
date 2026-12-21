@@ -1,7 +1,7 @@
 import {inspectPlistAtlas, loadPlistAtlas} from "../atlas/plist-sprite.js";
 import {assetPolicy} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
-import {readPlan} from "./asset-policy.js";
+import {plan, readPlan} from "./asset-policy.js";
 
 export function animationDependencyError(file, reference, message, cause) {
   const diagnostic = cause?.message === "Ambiguous animation dependency"
@@ -70,7 +70,7 @@ export class AnimationDependencies {
     const loader = this.inspect ? inspectPlistAtlas : loadPlistAtlas;
     let atlas;
     try {
-      atlas = await loader({plist:path}, this.assets, this.signal, this.inspect ? loaded : this.pool);
+      atlas = await loader({plist:path, animation:this.file}, this.assets, this.signal, this.inspect ? loaded : this.pool);
     } catch (cause) {
       const error = cause instanceof Error ? cause : new Error(String(cause));
       throw Object.assign(error, {assetPath:error.assetPath ?? path,
@@ -92,7 +92,7 @@ export class AnimationDependencies {
     this.#atlases.set(path,atlas);
     return true;
   }
-  async sprite(name,plist=null) {
+  async sprite(name,plist=null,bone=null) {
     this.signal?.throwIfAborted();
     if(typeof name!=="string"||!name)throw new Error("Missing display image");
     const scope=plist?this.resolve(plist):null;
@@ -102,11 +102,20 @@ export class AnimationDependencies {
     this.#spriteIndex ??= new (rustCore().AnimationSpriteCore)();
     const selected=readPlan(this.#spriteIndex.select(name,scope ?? undefined));
     if (selected.atlas) {
-      if (this.inspect) return;
       const {path, frame} = selected.atlas;
       const key = path + "#" + frame;
       const atlas = this.#atlases.get(path);
+      if (atlas.frames.get(frame)?.dynamic) {
+        const dynamic = plan("dynamicSlot", this.file, path, frame, bone);
+        if (!dynamic) throw new Error("Invalid dynamic animation frame");
+        return {dynamic};
+      }
+      if (this.inspect) return;
       return this.loadImage(key, () => this.pool ? atlas.spriteLease(frame) : atlas.sprite(frame));
+    }
+    for (const path of this.#atlases.keys()) {
+      if ((!scope || scope === path) && plan("dynamicFrame", this.file, path, name))
+        throw animationDependencyError(this.file, name, "Missing dynamic animation frame");
     }
     for (const candidate of selected.candidates) {
       const file = this.resolve(candidate);

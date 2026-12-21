@@ -80,11 +80,11 @@ async function prepareAtlas(source, assets, signal, loaded, pool) {
     plan("check_extent",extent,image.width,image.height);
     return {frames, structureBytes, embeddedTexture:Object.hasOwn(texture, "embedded"), embedded_reference, async sprite(name) {
       const geometry = frames.get(name);
-      if (!geometry) throw new Error("Unknown atlas sprite");
+      if (!geometry || geometry.dynamic) throw new Error("Unknown atlas sprite");
       return restoreSprite(image, geometry);
     }, async spriteLease(name) {
       const geometry = frames.get(name);
-      if (!geometry) throw new Error("Unknown atlas sprite");
+      if (!geometry || geometry.dynamic) throw new Error("Unknown atlas sprite");
       const key = JSON.stringify([atlasKey, lease.key, name]);
       return pool.acquire(key, async () => {
         const textureLease = lease.retain();

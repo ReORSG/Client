@@ -28,16 +28,17 @@ async function loadParticleFile(file, deps, loaded, embedded = false, source) {
         }
       } else {
         const {external, bytes:embeddedBytes, emitter, embeddedReference} = prepareParticleAsset(bytes, canonical, embedded);
-        if (emitter) deps.particleEmitters.add(emitter);
-        else console.warn("Unsupported particle emitter mode:", canonical);
-        const key = external ?? "particle:" + canonical;
-        const image = external ? await deps.loadFileImage(external)
-          : await deps.loadImage(key, () => deps.pool
-            ? deps.pool.acquire(JSON.stringify(["particle", canonical, hash, deps.assets.dictionaryGenerationId]),
-              async () => ({image:await embeddedImage(embeddedBytes)}))
-            : embeddedImage(embeddedBytes));
         if (!external) deps.rememberEmbeddedTexture(canonical, embeddedReference);
-        Object.assign(particle, {emitter, image});
+        if (emitter) {
+          deps.particleEmitters.add(emitter);
+          const key = external ?? "particle:" + canonical;
+          const image = external ? await deps.loadFileImage(external)
+            : await deps.loadImage(key, () => deps.pool
+              ? deps.pool.acquire(JSON.stringify(["particle", canonical, hash, deps.assets.dictionaryGenerationId]),
+                async () => ({image:await embeddedImage(embeddedBytes)}))
+              : embeddedImage(embeddedBytes));
+          Object.assign(particle, {emitter, image});
+        } else console.warn("Unsupported particle emitter mode:", canonical);
       }
       loaded.set(canonical, particle);
     }
@@ -81,23 +82,27 @@ function geometryInput(matrix, image, px, py, fraction = 1) {
 }
 function* armatureDisplays(model) {
   for (const armature of model.armatures.values()) {
-    for (const bone of armature.bones.values()) yield* bone.displays;
+    for (const bone of armature.bones.values()) for (const display of bone.displays) yield {bone:bone.name, display};
   }
 }
 async function loadArmatureImages(model,deps,particles) {
   const displays = [];
-  for (const display of armatureDisplays(model)) {
-    if (display.type === 0) displays.push(display);
+  for (const {bone, display} of armatureDisplays(model)) {
+    if (display.type === 0) displays.push({bone, display});
     if (display.type === 2 && !deps.inspect) {
       const {emitter, image} = particles.get(deps.resolve(display.plist ?? display.name));
       display.particle = {emitter, image};
     }
   }
   if (!displays.length) return;
-  const textures = plan("textureBatch", displays.map(display => display.name), [...model.textures.values()]);
-  for (const [index, d] of displays.entries()) {
+  const textures = plan("textureBatch", displays.map(({display}) => display.name), [...model.textures.values()]);
+  for (const [index, {bone, display:d}] of displays.entries()) {
     const t=planValue(textures[index]);
-    const image=await deps.sprite(d.name,d.plist??t?.plist);
+    const image=await deps.sprite(d.name,d.plist??t?.plist,bone);
+    if (image?.dynamic) {
+      d.dynamic = image.dynamic;
+      continue;
+    }
     if (!deps.inspect) {
       d.image = image;
       Object.assign(d,plan("dimensions",t,image.width,image.height));
@@ -176,7 +181,7 @@ async function prepareAnimationModel(data, model, deps) {
 
 function armatureParts(draw) {
   const {display, matrix, tint, blend, particle:interval} = draw;
-  if (display.type === 0) return [{matrix, tint, blend, ...display}];
+  if (display.type === 0) return display.dynamic ? [] : [{matrix, tint, blend, ...display}];
   const {emitter, image} = display.particle ?? {};
   if (!emitter || !interval) return [];
   const samples = emitter.sample(JSON.stringify([interval, matrix, tint]), image.width, image.height);

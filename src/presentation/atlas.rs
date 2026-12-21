@@ -1,6 +1,10 @@
 use super::Outcome;
 use crate::serialization::value::number;
-use scene_logic::atlas::{Frame, FrameError, Rotation, Trim, frame_geometry};
+use scene_logic::asset::AssetPath;
+use scene_logic::atlas::{
+    AnimationFrameGeometry, Frame, FrameError, Rotation, Trim, animation_plist_frame_geometry,
+    frame_geometry,
+};
 use scene_logic::plist::Value as Plist;
 use scene_logic::uv::{PixelRect, TextureSize, UvRect};
 use serde_json::{Value, json};
@@ -78,16 +82,40 @@ pub fn frames(value: &Value) -> Outcome {
 type FramePlan = ([u32; 2], Vec<(String, Value)>);
 
 pub(crate) fn frame_plan(frames: &Plist) -> Result<FramePlan, &'static str> {
-    let geometry = frame_geometry(frames).map_err(|error| match error {
+    let geometry = frame_geometry(frames).map_err(frame_error)?;
+    Ok(geometry_plan(geometry.into_iter().map(|(name, frame)| {
+        (name, AnimationFrameGeometry::Static(frame))
+    })))
+}
+
+pub(crate) fn animation_frame_plan(
+    plist: &Plist,
+    export: AssetPath<'_>,
+    atlas: AssetPath<'_>,
+) -> Result<FramePlan, &'static str> {
+    let geometry = animation_plist_frame_geometry(plist, export, atlas).map_err(frame_error)?;
+    Ok(geometry_plan(geometry))
+}
+
+fn frame_error(error: FrameError) -> &'static str {
+    match error {
         FrameError::MissingFrames => "Empty atlas",
         FrameError::DuplicateFrame(_) => "Duplicate or unnamed atlas frame",
         FrameError::InvalidFrame(_) => "Invalid atlas frame bounds",
         FrameError::Limit => "Atlas frame limit exceeded",
-    })?;
+    }
+}
+
+fn geometry_plan(
+    geometry: impl IntoIterator<Item = (String, AnimationFrameGeometry)>,
+) -> FramePlan {
     let mut extent = [0; 2];
     let entries = geometry
         .into_iter()
         .map(|(name, frame)| {
+            let AnimationFrameGeometry::Static(frame) = frame else {
+                return (name, json!({"dynamic":true}));
+            };
             let [x, y] = frame.packed_origin();
             let [sw, sh] = frame.packed_size();
             let [width, height] = frame.original().extent();
@@ -106,5 +134,5 @@ pub(crate) fn frame_plan(frames: &Plist) -> Result<FramePlan, &'static str> {
             )
         })
         .collect();
-    Ok((extent, entries))
+    (extent, entries)
 }

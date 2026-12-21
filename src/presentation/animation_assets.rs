@@ -2,7 +2,10 @@ use super::{Outcome, animation_geometry};
 use crate::serialization::value::number;
 use scene_logic::{
     asset::{AssetPath, PathUse},
-    export::{Catalog, ExportDocument, ExportError, Kind, MotionIndex, Sprite, SpriteIndex},
+    export::{
+        Catalog, DynamicDisplayKind, ExportDocument, ExportError, Kind, MotionIndex, Sprite,
+        SpriteIndex, dynamic_frame_kind, dynamic_slot,
+    },
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -89,6 +92,25 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
         }
         "dependencies" => dependencies(&a[0], &a[1], &a[2]),
         "sprite" => sprite(a),
+        "dynamicSlot" => {
+            let export = atlas_path(a[0].as_str().ok_or("Invalid animation file")?)?;
+            let atlas = atlas_path(a[1].as_str().ok_or("Invalid animation dependency")?)?;
+            let frame = a[2].as_str().ok_or("Missing display image")?;
+            let bone = a[3].as_str().ok_or("Missing animation bone")?;
+            let slot = dynamic_slot(export, Sprite { atlas, frame }, bone)
+                .map_err(|_| "Invalid dynamic animation bone")?;
+            Ok(json!(slot.map(|slot| match slot.kind {
+                DynamicDisplayKind::CharacterImage => "character_image",
+                DynamicDisplayKind::ChainCount => "chain_count",
+                DynamicDisplayKind::PlayerName => "player_name",
+            })))
+        }
+        "dynamicFrame" => {
+            let export = atlas_path(a[0].as_str().ok_or("Invalid animation file")?)?;
+            let atlas = atlas_path(a[1].as_str().ok_or("Invalid animation dependency")?)?;
+            let frame = a[2].as_str().ok_or("Missing display image")?;
+            Ok(json!(dynamic_frame_kind(export, atlas, frame).is_some()))
+        }
         "texture" => {
             let name = a[0].as_str().ok_or("Missing display image")?;
             let textures = a[1].as_array().ok_or("Invalid animation textures")?;

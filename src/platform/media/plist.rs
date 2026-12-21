@@ -200,7 +200,15 @@ fn read_atlas(
         return Err("Plist is not a sprite atlas");
     };
     let frames = fields.get("frames").ok_or("Plist is not a sprite atlas")?;
-    let (extent, frame_plan) = crate::presentation::atlas::frame_plan(frames)?;
+    let (extent, frame_plan) = if let Some(export) = source.get("animation") {
+        let export = export
+            .as_str()
+            .and_then(|path| AssetPath::new(path, PathUse::Runtime).ok())
+            .ok_or("Invalid animation file")?;
+        crate::presentation::atlas::animation_frame_plan(&plist, export, file)?
+    } else {
+        crate::presentation::atlas::frame_plan(frames)?
+    };
     let mut embedded_reference = None;
     let (texture, bytes) = match texture {
         AtlasTexture::Embedded(bytes) => {
