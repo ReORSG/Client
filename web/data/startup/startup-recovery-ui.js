@@ -1,4 +1,5 @@
 import {gameDataError, showMasterDiagnostics} from "../game-assets/game-data-diagnostics.js";
+import {isStorageWaitFailure} from "../storage/storage-wait-ui.js";
 
 export function createStartupProgress({message, progress, count, byteCount}) {
   let phase = "";
@@ -86,12 +87,14 @@ export function showStartupRecovery(outcome, {
   const reference = typeof outcome.reference === "string" ? `参照：${outcome.reference}` : "";
   const dependency = typeof outcome.logContext?.dependency_reference === "string"
     ? `依存素材：${outcome.logContext.dependency_reference}` : "";
-  startupErrorContext.hidden = cancelled || (typeof path !== "string" && !scene && !reference && !oldData && !cause);
+  const storageLock = typeof outcome.logContext?.storage_lock === "string"
+    ? `ロック：${outcome.logContext.storage_lock}` : "";
+  startupErrorContext.hidden = cancelled || (typeof path !== "string" && !scene && !reference && !oldData && !cause && !storageLock);
   if (!startupErrorContext.hidden) {
     const phase = outcome.logContext?.stage ?? startupPhase;
     const target = typeof path === "string" && path !== outcome.reference ? `対象：${path}` : "";
     startupErrorContext.querySelector("p").textContent =
-      [`処理：${phase}`, scene, reference, dependency, target, oldData].filter(Boolean).join("\n") + cause;
+      [`処理：${phase}`, scene, reference, dependency, target, storageLock, oldData].filter(Boolean).join("\n") + cause;
     if (scene && outcome.startupCode === "INITIAL_SCENE_RESOURCE_UNAVAILABLE") startupErrorContext.open = true;
   }
   redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
@@ -104,4 +107,5 @@ export function showStartupRecovery(outcome, {
     retry.textContent = "復旧を再試行";
     redownload.hidden = true;
   }
+  if (isStorageWaitFailure(outcome) && outcome.startupCode !== "TITLE_PREPARE_TIMEOUT") redownload.hidden = true;
 }

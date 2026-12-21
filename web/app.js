@@ -11,6 +11,7 @@ import {createStartupManifestRequest} from "./data/client-build/client-build-dis
 import {automaticUpdatesEnabled} from "./data/dictionary/dictionary-update-policy.js";
 import {titlePreparation} from "./data/startup/title-preparation.js";
 import {pauseRetiredSceneCleanup, scheduleRetiredSceneCleanup} from "./data/client-build/client-build-scene-cleanup.js";
+import {installStorageWaitUI} from "./data/storage/storage-wait-ui.js";
 import {displayActiveValidationProgress} from "./scene/startup/initial-progress-scene.js";
 import {installClientBuildUpdate} from "./data/client-build/client-build-update.js";
 import {recordActiveClientVersion} from "./data/client-build/client-build-startup.js";
@@ -87,6 +88,28 @@ if (initialAcquisition) {
 let startupDownload = null;
 let drainingStartup = null;
 
+function stopBackgroundStorageWork() {
+  setActiveClientBuild.pauseAutomatic?.();
+  return pauseRetiredSceneCleanup();
+}
+
+const startupStorageWait = installStorageWaitUI({
+  button:document.querySelector("#startup-storage-wait"), cancel:document.querySelector("#startup-storage-wait-cancel"),
+  status:document.querySelector("#startup-storage-wait-status"), startup:true,
+  beforeWait:stopBackgroundStorageWork, previousWork:() => drainingStartup,
+  onWaiting:waiting => {
+    retry.disabled = waiting || Boolean(drainingStartup);
+    redownload.disabled = waiting || Boolean(drainingStartup) || !window.isSecureContext || !navigator.storage?.getDirectory;
+    document.querySelector("#recovery-open-settings").disabled = waiting;
+  },
+  readyMessage:"保存領域の確認が終わりました。再試行ボタンを押してください。",
+});
+const sceneStorageWait = installStorageWaitUI({
+  button:document.querySelector("#scene-storage-wait"), cancel:document.querySelector("#scene-storage-wait-cancel"),
+  status:document.querySelector("#scene-storage-wait-status"), beforeWait:stopBackgroundStorageWork,
+  readyMessage:"保存領域の確認が終わりました。元の操作をもう一度行ってください。",
+});
+
 export function currentRuntime() { return activeRuntime; }
 
 const questPartyMessages = {
@@ -98,8 +121,9 @@ const questPartyMessages = {
 };
 
 async function initialize(networkOnly = false, titleRetry = false) {
-  if (starting || drainingStartup || assetImportDialog?.busy) return;
+  if (starting || drainingStartup || startupStorageWait.waiting || assetImportDialog?.busy) return;
   starting = true;
+  startupStorageWait.reset();
   setActiveClientBuild.pauseAutomatic?.();
   reopenStartupPage = false;
   setErrorLogClientIdentity(null);
@@ -164,6 +188,7 @@ async function initialize(networkOnly = false, titleRetry = false) {
         outcome.exception?.supportCode === "ASSET_LOCAL_MISSING")
       assetImportDialog?.offerStartup(outcome.path ?? outcome.exception?.assetPath ?? null, outcome.verifyImportedAssets);
     recovery.hidden = false;
+    startupStorageWait.offer(outcome);
     if (outcome.startupCode === "TITLE_PREPARE_TIMEOUT") {
       drainingStartup = work;
       retry.disabled = true;
@@ -174,8 +199,8 @@ async function initialize(networkOnly = false, titleRetry = false) {
       void work.then(() => {
         if (drainingStartup !== work) return;
         drainingStartup = null;
-        retry.disabled = false;
-        redownload.disabled = redownloadWasDisabled;
+        retry.disabled = startupStorageWait.waiting;
+        redownload.disabled = startupStorageWait.waiting || redownloadWasDisabled;
         recoveryDescription.textContent = description;
       });
     }
@@ -189,6 +214,7 @@ async function initialize(networkOnly = false, titleRetry = false) {
 
 function canCleanRetiredScenes() {
   return !starting && !drainingStartup && !settingsBusy() && !dictionaryMaintenance.applying &&
+    !startupStorageWait.waiting && !sceneStorageWait.waiting &&
     ["title", "user/home"].includes(activeRuntime?.active?.scene) && !activeRuntime.loading && !assetSettings.open &&
     !document.querySelector("#initial-ownership").open;
 }
@@ -201,6 +227,7 @@ const operationSession = installLocalOperationSession(document.querySelector("#l
 });
 
 function stopActiveRuntime() {
+  sceneStorageWait.reset();
   assetImportDialog?.invalidate();
   disposeInitialOwnership?.();
   disposeInitialOwnership = null;
@@ -283,7 +310,7 @@ const setActiveClientBuild = installClientBuildUpdate(
       activeRuntime.server?.session.state.kind === "guest")),
   stopActiveRuntime,
   release => dictionaryMaintenance.offerRelease(release),
-  () => starting || Boolean(drainingStartup));
+  () => starting || Boolean(drainingStartup) || startupStorageWait.waiting || sceneStorageWait.waiting);
 
 async function start(networkOnly, signal, normal, title, reportProgress, titleRetry, registerPreview) {
   // Returning from settings must stop the old Scene before storage or network reads yield.
@@ -451,6 +478,8 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   title.setStage("prepare_scene_runtime");
   const sceneSetup = await prepareSceneRuntime(wasm, distribution.value, {
     signal,
+    onStorageWait:sceneStorageWait.offer,
+    closeStorageWait:sceneStorageWait.reset,
     createAssets:({audioDecoder}) => {
       recoveryAssets.audioDecoder = audioDecoder;
       return recoveryAssets;
@@ -1016,6 +1045,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   let initialModePending = false;
   const commitEconomyScene = view.onCommit;
   view.onCommit = name => {
+    sceneStorageWait.reset();
     commitEconomyScene(name);
     if (["title", "user/home"].includes(name) && !starting) scheduleRetiredSceneCleanup(canCleanRetiredScenes);
     document.querySelector("#open-initial-ownership").hidden = !initialModePending || name !== "title";
@@ -1162,7 +1192,10 @@ startupDownloadCancel.addEventListener("click", () => {
 });
 const settingsPanel = installSettingsPanel({
   assetSettings, openSettings, recovery, redownload,
-  beforeOpen:pauseRetiredSceneCleanup,
+  beforeOpen:async () => {
+    sceneStorageWait.reset();
+    await pauseRetiredSceneCleanup();
+  },
   readState:() => ({runtime:activeRuntime, view:activeView, audio:activeAudio, starting, questStartSettings}),
   loadDictionarySettings:() => assetSettingsUI.load(),
 });
@@ -1179,7 +1212,7 @@ resumeAudio.addEventListener("click", async () => {
   catch (error) { if (activeAudio === audio) audio.onError(error.message, "AUDIO_PLAYBACK_FAILED"); }
 });
 function settingsBusy() {
-  return settingsPanel.busy || assetImportDialog?.open || assetImportDialog?.busy ||
+  return startupStorageWait.waiting || sceneStorageWait.waiting || settingsPanel.busy || assetImportDialog?.open || assetImportDialog?.busy ||
     activeRuntime?.localSettingsBusy?.() || assetSettingsUI.busy;
 }
 document.querySelector("#return-title").addEventListener("click", () => {

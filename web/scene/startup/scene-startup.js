@@ -12,6 +12,7 @@ import {installTransitionLoading} from "./transition-loading.js";
 
 export async function prepareSceneRuntime(wasm, distribution, {
   onAudio, onView, onMissingAsset = () => {}, createAssets = options => new SceneAssets(options), trial = false, core, signal,
+  onStorageWait, closeStorageWait,
 }) {
   const showError = (detail, text = "画面を表示できませんでした。", code = "SCENE_DISPLAY_FAILED", failure) => {
     const error = document.querySelector("#error");
@@ -29,6 +30,9 @@ export async function prepareSceneRuntime(wasm, distribution, {
         reference:failure.reference, http_status:failure.httpStatus ?? failure.logContext?.http_status} : detail,
     });
     error.hidden = false;
+    if (code === "STORAGE_BUSY" || failure?.code === "STORAGE_BUSY" || failure?.exception?.supportCode === "STORAGE_BUSY" ||
+        failure?.reason === "writer_stop_unconfirmed" || failure?.exception?.reason === "writer_stop_unconfirmed")
+      onStorageWait?.({...failure, exception:failure?.exception, code});
   };
   const sceneErrors = {
     ...sceneDataMessages,
@@ -58,6 +62,7 @@ export async function prepareSceneRuntime(wasm, distribution, {
   const dismissError = document.querySelector("#dismiss-scene-error");
   if (dismissError) dismissError.onclick = () => {
     document.querySelector("#error").hidden = true;
+    closeStorageWait?.();
   };
   const rendering = await boundary(() => new WebGLRenderer(document.querySelector("#scene"), showSceneError));
   if (!rendering.ok) return {...rendering,
