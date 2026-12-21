@@ -7,13 +7,9 @@ import {buildCandidatePrefix, revisionPattern, staticPrefix, staticManifestPath}
 import {buildStorageParts} from "./client-build-storage.js";
 import {SCENE_INDEX} from "../distribution/distribution-plan.js";
 
-const RETRY_INTERVAL_MS = 30_000;
 const SCENE_PATH = /^assets\/scene\/(?:[a-z0-9_]+\/)*[a-z][a-z0-9_]*\.json$/;
 const ASSET_PATH = /^assets\/[a-zA-Z0-9_./ ()-]+\.(?:png|jpg|hca|usm|plist|exportjson)$/i;
 const decoder = new TextDecoder("utf-8", {fatal:true});
-let cleanupTimer;
-let cleanupRequest;
-let cleanupWork;
 let reconciledRevision;
 const unreadableInventories = new Set();
 
@@ -221,7 +217,7 @@ function reportUnreadableInventory(build, exception, operation) {
   });
 }
 
-async function cleanupRetiredScenes(signal) {
+export async function cleanupRetiredScenes(signal) {
   return withLocks(["reorsg-client-build-check", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     signal.throwIfAborted();
     const state = await reorsgClientBuildState();
@@ -286,39 +282,4 @@ async function cleanupRetiredScenes(signal) {
       Object.entries((await reorsgClientBuildState()).sceneCleanup ?? {}).some(([revision, job]) =>
         !unreadableInventories.has(revision) && !unreadableInventories.has(job.successor.manifestHash));
   }, {signal});
-}
-
-export function pauseRetiredSceneCleanup() {
-  clearTimeout(cleanupTimer);
-  cleanupTimer = undefined;
-  cleanupRequest?.abort();
-  return cleanupWork?.catch(() => {});
-}
-
-export function scheduleRetiredSceneCleanup(canRun) {
-  if (cleanupTimer !== undefined || cleanupWork) return;
-  const controller = new AbortController();
-  cleanupRequest = controller;
-  const retry = async () => {
-    cleanupTimer = undefined;
-    if (controller.signal.aborted) return;
-    if (!canRun()) {
-      cleanupTimer = setTimeout(retry, RETRY_INTERVAL_MS);
-      return;
-    }
-    let pending = true;
-    cleanupWork = cleanupRetiredScenes(controller.signal);
-    try { pending = await cleanupWork; }
-    catch (exception) {
-      pending = true;
-      if (!controller.signal.aborted && exception.supportCode !== "STORAGE_BUSY") reportError("RETIRED_SCENE_CLEANUP_FAILED", {
-        component:"distribution", operation:"cleanup_retired_scenes", exception,
-        detail:{path:exception.assetPath, stage:"cleanup_retired_scenes"},
-      });
-    } finally {
-      cleanupWork = undefined;
-    }
-    if (pending && !controller.signal.aborted) cleanupTimer = setTimeout(retry, RETRY_INTERVAL_MS);
-  };
-  cleanupTimer = setTimeout(retry, RETRY_INTERVAL_MS);
 }

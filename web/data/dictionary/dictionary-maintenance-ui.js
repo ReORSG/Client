@@ -42,31 +42,11 @@ export async function showDictionaryRepair(status) {
   }
 }
 
-export async function showDictionaryUpdate(status, options) {
-  status.textContent = "素材辞書の更新を確認しています…";
-  const attempt = await boundary(() => withDictionaryProgress(status, onProgress => applyPublishedDictionary({...options, onProgress})));
-  const result = attempt.ok ? attempt.value : attempt;
-  if (options.signal?.aborted) {
-    status.textContent = "画面操作を優先して素材辞書の更新を中断しました。";
-    return;
-  }
-  status.textContent = result.ok
-    ? result.value.changed ? "素材辞書を更新しました。" : "適用できる新しい素材辞書はありません。"
-    : [result.error, result.path].filter(Boolean).join("\n");
-  if (!result.ok && (result.kind !== "deferred" || result.logContext?.stage === "verify_build_dictionary_compatibility"))
-    reportError("ASSET_DICTIONARY_UPDATE_FAILED", {
-      component:"distribution", operation:"apply_dictionary_generation", exception:result.exception,
-      detail:{...result.logContext, path:result.path, diagnostic:result.diagnostic, http_status:result.httpStatus},
-    });
-}
-
 export function installDictionaryMaintenance({
-  assetSettings, recovery, readRuntime, isStarting, setStarting, settingsBusy, stopClientRuntime, restart,
+  assetSettings, recovery, readRuntime, isStarting, setStarting, settingsBusy, restart,
 }) {
   let applyingDictionary = false;
   let pendingDictionaryRelease = null;
-  let automaticUpdate;
-  let automaticPaused = false;
 
   async function repairCurrentDictionary() {
     const runtime = readRuntime();
@@ -83,64 +63,33 @@ export function installDictionaryMaintenance({
     }
   }
   document.querySelector("#settings-dictionary-repair").addEventListener("click", repairCurrentDictionary);
-  async function applyDictionaryUpdate(release = null) {
-    const manual = release === null;
-    const runtime = readRuntime();
-    if ((!manual && automaticPaused) || isStarting() || applyingDictionary || settingsBusy() || assetSettings.open !== manual ||
-        runtime?.active?.scene !== "title" || runtime.loading) return;
-    if (!manual) pendingDictionaryRelease = null;
-    const status = document.querySelector("#dictionary-apply-status");
-    let stopped = false;
-    const controller = manual ? null : new AbortController();
-    let resolveStopped;
-    if (controller) automaticUpdate = {controller, stopped: new Promise(resolve => { resolveStopped = resolve; })};
-    applyingDictionary = true;
-    if (manual) assetSettings.inert = true;
-    try {
-      await showDictionaryUpdate(status, {
-        manual, release, signal:controller?.signal,
-        canApply:() => runtime === readRuntime() && runtime.active?.scene === "title" &&
-          !controller?.signal.aborted && !runtime.loading && !isStarting() && !settingsBusy() && assetSettings.open === manual,
-        stopRuntime() {
-          stopped = true;
-          if (controller) automaticUpdate = undefined;
-          setStarting(true);
-          document.body.inert = true;
-          stopClientRuntime();
-        },
-      });
-    } finally {
-      if (manual) assetSettings.inert = false;
-      applyingDictionary = false;
-      if (controller?.signal.aborted && !stopped) pendingDictionaryRelease ??= release;
-      if (controller) {
-        if (automaticUpdate?.controller === controller) automaticUpdate = undefined;
-        resolveStopped();
-      }
-      if (stopped) {
-        document.body.inert = false;
-        setStarting(false);
-        await restart();
-      }
-    }
-  }
-  document.querySelector("#settings-dictionary-update").addEventListener("click", () => void applyDictionaryUpdate());
+  document.querySelector("#settings-dictionary-update").addEventListener("click", () => {
+    if (isStarting() || applyingDictionary || settingsBusy() || !assetSettings.open || readRuntime()?.loading) return;
+    assetSettings.close();
+    void restart(false, false, "dictionary");
+  });
 
   return {
     get applying() { return applyingDictionary; },
+    get hasPending() { return pendingDictionaryRelease !== null; },
+    clearPending() { pendingDictionaryRelease = null; },
     offerRelease(release) {
+      const current = selectedClientBuild()?.dictionary;
+      if (current && (release.manifest.dictionary_version < current.dictionary_version ||
+          release.manifest.dictionary_version === current.dictionary_version && release.hash === current.manifest_sha256)) return;
       pendingDictionaryRelease = release;
-      void applyDictionaryUpdate(release);
     },
-    applyPending() {
-      automaticPaused = false;
-      if (pendingDictionaryRelease) void applyDictionaryUpdate(pendingDictionaryRelease);
-    },
-    pauseAutomatic() {
-      automaticPaused = true;
-      const request = automaticUpdate;
-      request?.controller.abort();
-      return request?.stopped;
+    async prepareStartup({manual, signal, onProgress}) {
+      const release = pendingDictionaryRelease;
+      pendingDictionaryRelease = null;
+      if (!manual && !release) return;
+      applyingDictionary = true;
+      try {
+        return await applyPublishedDictionary({manual, release:manual ? undefined : release, signal, onProgress,
+          canApply:() => isStarting() && !readRuntime() && !signal.aborted, stopRuntime() {}});
+      } finally {
+        applyingDictionary = false;
+      }
     },
   };
 }

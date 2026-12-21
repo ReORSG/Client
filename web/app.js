@@ -10,9 +10,9 @@ import {prepareDistribution} from "./data/distribution/distribution.js";
 import {createStartupManifestRequest} from "./data/client-build/client-build-discovery.js";
 import {automaticUpdatesEnabled} from "./data/dictionary/dictionary-update-policy.js";
 import {titlePreparation} from "./data/startup/title-preparation.js";
-import {pauseRetiredSceneCleanup, scheduleRetiredSceneCleanup} from "./data/client-build/client-build-scene-cleanup.js";
+import {cleanupRetiredScenes} from "./data/client-build/client-build-scene-cleanup.js";
 import {installStorageWaitUI} from "./data/storage/storage-wait-ui.js";
-import {displayActiveValidationProgress} from "./scene/startup/initial-progress-scene.js";
+import {displayActiveValidationProgress, withActiveValidationProgress} from "./scene/startup/initial-progress-scene.js";
 import {installClientBuildUpdate} from "./data/client-build/client-build-update.js";
 import {recordActiveClientVersion} from "./data/client-build/client-build-startup.js";
 import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
@@ -86,11 +86,11 @@ if (initialAcquisition) {
   history.replaceState(history.state, "", initialPreparationUrl);
 }
 let startupDownload = null;
+let startupUpdate = null;
 let drainingStartup = null;
 
 function stopBackgroundStorageWork() {
   setActiveClientBuild.pauseAutomatic?.();
-  return Promise.all([pauseRetiredSceneCleanup(), dictionaryMaintenance.pauseAutomatic()]);
 }
 
 const startupStorageWait = installStorageWaitUI({
@@ -120,7 +120,7 @@ const questPartyMessages = {
   QUEST_PARTY_INVALID: "保存したクエストの編成の内容を確認できませんでした。",
 };
 
-async function initialize(networkOnly = false, titleRetry = false) {
+async function initialize(networkOnly = false, titleRetry = false, manualUpdate = null) {
   if (starting || drainingStartup || startupStorageWait.waiting || assetImportDialog?.busy) return;
   starting = true;
   startupStorageWait.reset();
@@ -151,17 +151,13 @@ async function initialize(networkOnly = false, titleRetry = false) {
   });
   if (titleRetry && !initialAcquisition) title.start();
   const reportProgress = (task, completed, total, bytes) => {
-    if (!normal && !titlePreparing) startupTask(controller.signal, task, completed, total, bytes);
+    if (!titlePreparing) startupTask(controller.signal, task, completed, total, bytes);
   };
   let closeValidationPreview;
   const work = boundary(async () => {
-    title.setStage("wait_retired_scene_cleanup");
-    await pauseRetiredSceneCleanup();
-    title.setStage("wait_dictionary_update_stop");
-    await dictionaryMaintenance.pauseAutomatic();
     controller.signal.throwIfAborted();
     return start(networkOnly, controller.signal, normal, title, reportProgress, titleRetry,
-      close => { closeValidationPreview = close; });
+      close => { closeValidationPreview = close; }, manualUpdate);
   })
     .then(result => {
       const outcome = title.check() ?? (result.ok ? result.value : result);
@@ -208,17 +204,6 @@ async function initialize(networkOnly = false, titleRetry = false) {
     }
   }
   starting = false;
-  if (outcome.ok) {
-    dictionaryMaintenance.applyPending();
-    scheduleRetiredSceneCleanup(canCleanRetiredScenes);
-  }
-}
-
-function canCleanRetiredScenes() {
-  return !starting && !drainingStartup && !settingsBusy() && !dictionaryMaintenance.applying &&
-    !startupStorageWait.waiting && !sceneStorageWait.waiting &&
-    ["title", "user/home"].includes(activeRuntime?.active?.scene) && !activeRuntime.loading && !assetSettings.open &&
-    !document.querySelector("#initial-ownership").open;
 }
 
 const operationSession = installLocalOperationSession(document.querySelector("#local-operation-session"), () => {
@@ -272,8 +257,6 @@ function requestInitialOwnership(gameAssets, current, onCommitted, prepareEviden
     setSaving(true);
     status.textContent = "初回配布を準備しています…";
     const attempt = await boundary(async () => {
-      await pauseRetiredSceneCleanup();
-      await dictionaryMaintenance.pauseAutomatic();
       if (prepareEvidence) {
         const prepared = await prepareEvidence(signal);
         if (!prepared.ok) return prepared;
@@ -313,9 +296,29 @@ const setActiveClientBuild = installClientBuildUpdate(
       activeRuntime.server?.session.state.kind === "guest")),
   stopActiveRuntime,
   release => dictionaryMaintenance.offerRelease(release),
-  () => starting || Boolean(drainingStartup) || startupStorageWait.waiting || sceneStorageWait.waiting);
+  () => starting || Boolean(drainingStartup) || startupStorageWait.waiting || sceneStorageWait.waiting,
+  {check() {
+    if (starting || settingsBusy()) return;
+    if (assetSettings.open) assetSettings.close();
+    void initialize(false, false, "build");
+  }, beginApply() {
+    if (starting || settingsBusy()) return null;
+    if (assetSettings.open) assetSettings.close();
+    starting = true;
+    stopActiveRuntime();
+    document.querySelector("#startup").hidden = false;
+    recovery.hidden = true;
+    startupProgressUI.reset();
+    const controller = new AbortController();
+    startupTask(controller.signal, "Clientの更新を適用しています…", 0, null);
+    return {
+      progress:(task, complete, total) => startupTask(controller.signal, task, complete, total),
+      canApply:() => starting && !activeRuntime && !settingsBusy(),
+      finish() { starting = false; return initialize(false, false, "resume"); },
+    };
+  }});
 
-async function start(networkOnly, signal, normal, title, reportProgress, titleRetry, registerPreview) {
+async function start(networkOnly, signal, normal, title, reportProgress, titleRetry, registerPreview, manualUpdate) {
   // Returning from settings must stop the old Scene before storage or network reads yield.
   stopActiveRuntime();
   const waitForStorage = titleRetry && !initialAcquisition;
@@ -327,7 +330,8 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   }, signal, waitForStorage);
   signal.throwIfAborted();
   if (!preparedBuild.ok) return preparedBuild;
-  const {wasm, pageId, versioned, interrupted, validateDistributionSources} = preparedBuild.value;
+  const {wasm, pageId, interrupted, validateDistributionSources} = preparedBuild.value;
+  let {versioned} = preparedBuild.value;
   setActiveClientBuild(versioned, null, interrupted);
   if (interrupted) recordActiveClientVersion(versioned.id, "", interrupted);
   const acquiredOperation = await operationSession.acquire(signal, async () => {
@@ -350,15 +354,61 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   signal.throwIfAborted();
   const fullInitialPreparation = initialAcquisition && beforeRecovery.ok && beforeRecovery.value.firstConnection;
   if (!fullInitialPreparation && titleRetry) title.start();
-  const checkAtStartup = normal && await automaticUpdatesEnabled();
+  const checkAtStartup = normal && !manualUpdate && await automaticUpdatesEnabled();
   signal.throwIfAborted();
   const request = checkAtStartup ? createStartupManifestRequest() : null;
-  if (request) {
-    signal.addEventListener("abort", () => request.cancel(), {once:true});
-    startupTask(signal, "ダウンロードチェック中", 0, null);
-    if (!fullInitialPreparation) void request.ready.then(({at}) => { if (!signal.aborted) title.start(at); });
-  } else if (normal && !fullInitialPreparation) title.start();
-  setActiveClientBuild(versioned, request);
+  if (request || manualUpdate === "build" || manualUpdate === "dictionary") {
+    dictionaryMaintenance.clearPending();
+    const update = new AbortController();
+    startupUpdate = update;
+    const abortUpdate = () => update.abort(signal.reason);
+    signal.addEventListener("abort", abortUpdate, {once:true});
+    update.signal.addEventListener("abort", () => request?.cancel(), {once:true});
+    startupDownloadCancel.hidden = false;
+    reportProgress("ダウンロードチェック中", 0, null);
+    try {
+      if (request || manualUpdate === "build") {
+        if (request) void request.ready.then(() => {
+          if (!update.signal.aborted) reportProgress("更新候補を確認中", 0, null);
+        });
+        await setActiveClientBuild.prepareStartup(request, manualUpdate === "build", reportProgress, update.signal);
+      }
+      if (!update.signal.aborted && (manualUpdate === "dictionary" ||
+          manualUpdate !== "build" && dictionaryMaintenance.hasPending)) {
+        const attempt = await boundary(() => withActiveValidationProgress({wasm, build:versioned,
+          canvas:document.querySelector("#startup-validation-scene"), signal:update.signal, onProgress:reportProgress,
+        }, onProgress => dictionaryMaintenance.prepareStartup({
+          manual:manualUpdate === "dictionary", signal:update.signal, onProgress,
+        })));
+        const result = attempt.ok ? attempt.value : attempt;
+        if (result && !result.ok && !update.signal.aborted) reportError("ASSET_DICTIONARY_UPDATE_FAILED", {
+          component:"distribution", operation:"prepare_startup_dictionary", exception:result.exception,
+          detail:{...result.logContext, path:result.path, diagnostic:result.diagnostic},
+        });
+        if (result) {
+          const refreshed = await prepareStartupBuild(() => {}, signal, true);
+          if (!refreshed.ok) return refreshed;
+          versioned = refreshed.value.versioned;
+          setActiveClientBuild(versioned);
+        }
+      }
+    } finally {
+      request?.cancel();
+      signal.removeEventListener("abort", abortUpdate);
+      startupUpdate = null;
+      startupDownloadCancel.hidden = true;
+      startupDownloadCancel.disabled = false;
+    }
+  }
+  signal.throwIfAborted();
+  if (!titleRetry) {
+    reportProgress("旧配布データを確認中", 0, null);
+    const cleanup = await boundary(() => cleanupRetiredScenes(signal));
+    if (!cleanup.ok && !signal.aborted && cleanup.exception?.supportCode !== "STORAGE_BUSY")
+      reportError("RETIRED_SCENE_CLEANUP_FAILED", {component:"distribution", operation:"cleanup_retired_scenes", exception:cleanup.exception});
+  }
+  signal.throwIfAborted();
+  if (!fullInitialPreparation && !networkOnly) title.start();
   title.setStage("prepare_local_recovery");
   const localRecovery = acquiredOperation.value ? ok(acquiredOperation.value) : await prepareStartupLocalAssets(signal, waitForStorage);
   signal.throwIfAborted();
@@ -500,11 +550,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   if (!sceneSetup.ok) return sceneSetup;
   const {runtime, view, audio, sceneAssets, questSceneTransition, sceneErrors, showError, showSceneError} = sceneSetup.value;
   const verifySceneOperation = async activity => {
-    await pauseRetiredSceneCleanup();
-    await dictionaryMaintenance.pauseAutomatic();
-    const result = await verifyLocalOperationSession(activity);
-    if (!starting) scheduleRetiredSceneCleanup(canCleanRetiredScenes);
-    return result;
+    return verifyLocalOperationSession(activity);
   };
   runtime.operationAdmission = () => verifySceneOperation(true);
   runtime.operationCheck = () => verifySceneOperation(false);
@@ -1052,7 +1098,6 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   view.onCommit = name => {
     sceneStorageWait.reset();
     commitEconomyScene(name);
-    if (["title", "user/home"].includes(name) && !starting) scheduleRetiredSceneCleanup(canCleanRetiredScenes);
     document.querySelector("#open-initial-ownership").hidden = !initialModePending || name !== "title";
     economyUI.setScene(name);
     itemView.setScene(name);
@@ -1192,14 +1237,13 @@ retry.addEventListener("click", () => {
 startupDownloadCancel.addEventListener("click", () => {
   if (!startupDownload || startupDownloadCancel.disabled) return;
   startupDownloadCancel.disabled = true;
-  startupDownload.abort();
+  (startupUpdate ?? startupDownload).abort();
   message.textContent = "中止処理中…";
 });
 const settingsPanel = installSettingsPanel({
   assetSettings, openSettings, recovery, redownload,
   beforeOpen:async () => {
     sceneStorageWait.reset();
-    await Promise.all([pauseRetiredSceneCleanup(), dictionaryMaintenance.pauseAutomatic()]);
   },
   readState:() => ({runtime:activeRuntime, view:activeView, audio:activeAudio, starting, questStartSettings}),
   loadDictionarySettings:() => assetSettingsUI.load(),
@@ -1235,7 +1279,7 @@ document.querySelector("#settings-distribution-repair").addEventListener("click"
 const dictionaryMaintenance = installDictionaryMaintenance({
   assetSettings, recovery, readRuntime:() => activeRuntime,
   isStarting:() => starting, setStarting:value => { starting = value; },
-  settingsBusy, stopClientRuntime:stopActiveRuntime, restart:initialize,
+  settingsBusy, restart:initialize,
 });
 const assetSettingsUI = installDictionarySettingsUI({
   autoUpdate: document.querySelector("#allow-auto-update"),

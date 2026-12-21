@@ -18,7 +18,7 @@ function suspendUpdateInput() {
   return () => elements.forEach((element, index) => { element.inert = previous[index]; });
 }
 
-export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRelease, startupBusy = () => false) {
+export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRelease, startupBusy = () => false, startupActions = {}) {
   if (!window.isSecureContext || !navigator.serviceWorker || !navigator.locks) return () => {};
   const buttons = [...document.querySelectorAll("[data-client-build-check]")];
   const status = [...document.querySelectorAll("[data-client-build-status]")];
@@ -28,6 +28,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   const dictionaryStatus = document.querySelector("#dictionary-release-status");
   let activeBuild = null;
   let checking = false;
+  let checkCompletion;
   let foregroundCheckPending = false;
   let deferredStartupCheck = null;
   let applying = false;
@@ -42,7 +43,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   }
 
   function withBuildProgress(build, scope, signal, onProgress, run) {
-    const canvas = status.find(element => element.getClientRects?.().length)?.parentElement
+    const canvas = document.querySelector("#startup:not([hidden]) #startup-validation-scene") ?? status.find(element => element.getClientRects?.().length)?.parentElement
       ?.querySelector("[data-build-progress-scene]") ?? document.querySelector("#background-build-progress-scene");
     if (!canvas) return run(onProgress);
     return withActiveValidationProgress({wasm:rustCore(), build, scope, canvas, signal, onProgress,
@@ -88,7 +89,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     });
   }
 
-  async function prepareCandidate(candidate, expected, manual, signal) {
+  async function prepareCandidate(candidate, expected, manual, signal, progress) {
     if (!manual && candidate.manifestHash === postponed) return;
     const worker = await requestBuildWorker("distribution-build");
     if (activeBuild !== expected) return;
@@ -103,8 +104,9 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       attempted = candidate;
       showActions();
       show(`更新あり。現在のBuild ${expected.id}、公開Build ${candidate.id}。`);
-      const result = await boundary(() => withBuildProgress(expected, scope, signal, (task, complete, total) => {
+      const result = await boundary(() => withBuildProgress(expected, scope, signal, (task, complete, total, bytes) => {
         if (activeBuild === expected) show(`${task} ${complete}/${total}（Build ${candidate.id}）`);
+        progress?.(task, complete, total, bytes);
       }, progress => stageClientBuild(candidate, scope, progress, {signal})));
       const stage = result.ok ? result.value : result;
       if (activeBuild !== expected) return;
@@ -131,20 +133,20 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     }
   }
 
-  async function inspect(manual, expected, startupChecks, acceptDictionary, signal) {
+  async function inspect(manual, expected, startupChecks, acceptDictionary, signal, prepare, progress) {
     if (!manual && !await automaticUpdatesEnabled() || activeBuild !== expected || signal.aborted) return;
     const checked = startupChecks ?? await Promise.all(updateManifestChecks(expected, manual, signal));
     if (!manual && !await automaticUpdatesEnabled() || activeBuild !== expected || signal.aborted) return;
     const [revision, policy, dictionary] = checked;
     const workerCheck = boundary(async () => {
       const registration = await navigator.serviceWorker?.getRegistration();
-      if (registration && (manual || await automaticUpdatesEnabled()) &&
+      if (prepare && registration && (manual || await automaticUpdatesEnabled()) &&
           activeBuild === expected && !signal.aborted) await registration.update();
     });
-    if (!manual && dictionary?.ok && dictionary.value.release) acceptDictionary(dictionary.value.release);
-    if (policy?.ok && policy.value.ok) {
+    if (dictionary?.ok && dictionary.value.release) acceptDictionary(dictionary.value.release);
+    if (prepare && policy?.ok && policy.value.ok) {
       const save = boundary(() => saveOperatorPolicy(policy.value.value.text));
-      void save.then(result => {
+      await save.then(result => {
         if (!result.ok) reportError("ASSET_DICTIONARY_UPDATE_CHECK_FAILED", {
           component:"distribution", operation:"save_operator_policy", exception:result.exception,
           detail:{path:"settings/operator_config.yaml", diagnostic:result.code},
@@ -165,6 +167,8 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
         detail:{...dictionaryFailure.logContext, path:dictionaryFailure.path ?? "asset_dictionary_manifest.json",
           diagnostic:dictionaryFailure.diagnostic, http_status:dictionaryFailure.httpStatus},
       });
+    const worker = await workerCheck;
+    if (!worker.ok && activeBuild === expected) logFailure(worker, "check_service_worker", expected);
     if (!revision) return;
     const result = revision.ok ? revision.value : revision;
     if (!result.ok) {
@@ -178,15 +182,13 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       return;
     }
     const candidate = result.value;
-    void workerCheck.then(worker => {
-      if (!worker.ok && activeBuild === expected) logFailure(worker, "check_service_worker", expected, candidate);
-    });
     if (expected && candidate.changed) {
       if (prepared?.candidate.manifestHash === candidate.manifestHash) {
         show(`取得済み。現在のBuild ${expected.id}、候補Build ${candidate.id}。`);
         return;
       }
-      await prepareCandidate(candidate, expected, manual, signal);
+      if (prepare) await prepareCandidate(candidate, expected, manual, signal, progress);
+      else show(`更新があります。次回起動時に取得します（Build ${candidate.id}）。`);
     }
     else {
       if (prepared?.localOnly) {
@@ -212,7 +214,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     }
   });
 
-  async function check(manual = false, startup = null) {
+  async function check(manual = false, startup = null, progress, parentSignal) {
     if (applying || peerStopped || peerStopFailed ||
         (!manual && !startup && startupBusy()) ||
         (!manual && (!activeBuild || !await automaticUpdatesEnabled()))) {
@@ -229,8 +231,13 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       return;
     }
     checking = true;
+    let finishCheck;
+    checkCompletion = new Promise(resolve => { finishCheck = resolve; });
     const controller = new AbortController();
     const abortStartupCheck = () => controller.abort(startup.signal.reason);
+    const abortParent = () => controller.abort(parentSignal.reason);
+    parentSignal?.addEventListener("abort", abortParent, {once:true});
+    if (parentSignal?.aborted) abortParent();
     startup?.signal.addEventListener("abort", abortStartupCheck, {once:true});
     if (!manual) automaticRequest = controller;
     const expected = activeBuild;
@@ -242,7 +249,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
         await restorePrepared(expected, true);
         if (prepared?.localOnly && navigator.onLine === false) return;
       }
-      await navigator.locks.request("reorsg-client-build-check", {ifAvailable:!manual}, async lock => {
+      await navigator.locks.request("reorsg-client-build-check", manual ? {signal:controller.signal} : {ifAvailable:true}, async lock => {
         if (!lock || activeBuild !== expected || startup?.signal.aborted) return;
         if (startup) {
           if (!await automaticUpdatesEnabled() || activeBuild !== expected || startup.signal.aborted)
@@ -251,7 +258,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
         }
         const startupChecks = startup ? await discoverStartupUpdates(expected, startup) : null;
         if (controller.signal.aborted || activeBuild !== expected || startupChecks?.every(result => result === null)) return;
-        await inspect(manual, expected, startupChecks, candidate => { release = candidate; }, controller.signal);
+        await inspect(manual, expected, startupChecks, candidate => { release = candidate; }, controller.signal, Boolean(startup) || manual, progress);
       });
     } catch (exception) {
       if (activeBuild === expected && !controller.signal.aborted) {
@@ -260,14 +267,16 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       }
     } finally {
       startup?.signal.removeEventListener("abort", abortStartupCheck);
+      parentSignal?.removeEventListener("abort", abortParent);
       abandonStartupCheck(startup);
       checking = false;
       if (automaticRequest === controller) automaticRequest = undefined;
       for (const button of buttons) button.disabled = false;
-      if (release && await automaticUpdatesEnabled() && activeBuild === expected && !controller.signal.aborted)
+      if ((startup || manual) && release && (manual || await automaticUpdatesEnabled()) && activeBuild === expected && !controller.signal.aborted)
         onDictionaryRelease?.(release);
       const deferred = deferredStartupCheck;
       deferredStartupCheck = null;
+      finishCheck();
       if (deferred?.build === activeBuild) {
         void check(false, deferred.request);
       } else if (foregroundCheckPending) {
@@ -287,14 +296,21 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     if (!prepared || applying || peerStopped || peerStopFailed) return;
     if (checking) { show("更新候補の確認が完了してから適用してください。"); return; }
     const selection = prepared;
+    if (!canApply()) return;
     applying = true;
+    const startupWork = startupActions.beginApply?.();
+    if (startupActions.beginApply && !startupWork) { applying = false; return; }
     const restoreInput = suspendUpdateInput();
     let reloading = false;
     try {
       show("Clientの更新を適用しています…");
       const result = await withBuildProgress(selection.active, selection.scope, undefined,
-        (task, complete, total) => show(`${task} ${complete}/${total}`), onProgress => applyClientBuild({...selection,
-          onProgress, canApply:() => prepared === selection && activeBuild === selection.active && canApply()}));
+        (task, complete, total) => {
+          show(`${task} ${complete}/${total}`);
+          startupWork?.progress(task, complete, total);
+        }, onProgress => applyClientBuild({...selection,
+          onProgress, canApply:() => prepared === selection && activeBuild === selection.active &&
+            (startupWork ? startupWork.canApply() : canApply())}));
       if (!result.ok) {
         if (prepared === selection && ["active_build_changed", "published_build_changed", "prepared_build_changed"].includes(result.diagnostic)) {
           prepared = null;
@@ -313,6 +329,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     } finally {
       if (!reloading) restoreInput();
       applying = false;
+      if (!reloading) await startupWork?.finish();
     }
   }
 
@@ -363,7 +380,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   });
   for (const button of buttons) {
     button.disabled = false;
-    button.addEventListener("click", () => void check(true));
+    button.addEventListener("click", () => startupActions.check ? startupActions.check() : void check(true));
   }
   window.addEventListener("online", () => void check());
   document.addEventListener("visibilitychange", () => {
@@ -392,6 +409,13 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       });
       void check(false, request);
     }
+  };
+  setBuild.prepareStartup = async (request, manual, progress, signal) => {
+    if (checking) {
+      await (request ? Promise.race([checkCompletion, request.ready]) : checkCompletion);
+      if (checking || signal?.aborted || request?.signal.aborted) return;
+    }
+    await check(manual, request, progress, signal);
   };
   setBuild.pauseAutomatic = () => {
     startupRequest?.cancel();
