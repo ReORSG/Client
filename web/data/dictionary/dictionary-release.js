@@ -91,7 +91,7 @@ export async function stageDictionaryRelease(release, {
     ? initialGenerationId : null;
   if (pinnedGeneration !== null) {
     const read = () => readInitialDictionaryGeneration(pinnedGeneration, release, runtimePaths, signal);
-    const generation = locked ? await read() : await withLocks(ASSET_STORAGE_WRITE_LOCKS, read);
+    const generation = locked ? await read() : await withLocks(ASSET_STORAGE_WRITE_LOCKS, read, {signal});
     if (generation) {
       onProgress("保存済みの素材辞書を検証済み", manifest.files.length, manifest.files.length);
       return savedRelease(generation);
@@ -137,7 +137,7 @@ export async function stageDictionaryRelease(release, {
       return fail("保存した辞書目録の読戻しに失敗しました。");
     return savedRelease(generation);
   };
-  return locked ? save() : withLocks(ASSET_STORAGE_WRITE_LOCKS, save);
+  return locked ? save() : withLocks(ASSET_STORAGE_WRITE_LOCKS, save, {signal});
 }
 
 async function readInitialDictionaryGeneration(generationId, release, runtimePaths, signal) {

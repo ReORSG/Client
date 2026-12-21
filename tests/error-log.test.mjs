@@ -1697,6 +1697,15 @@ test("automatic dictionary application stops before contacting the operator when
   const canceled = await applyPublishedDictionary({stopRuntime:() => assert.fail("unexpected stop")});
   assert.deepEqual(canceled.value, {changed:false});
   assert.equal(network.mock.callCount(), 1);
+  automatic = true;
+  const controller = new AbortController();
+  network.mock.mockImplementation(async (_path, options) => {
+    assert.equal(options.signal, controller.signal);
+    controller.abort();
+    return new Response(null, {status:503});
+  });
+  await assert.rejects(applyPublishedDictionary({signal:controller.signal, stopRuntime:() => assert.fail("unexpected stop")}),
+    {name:"AbortError"});
 });
 
 test("OPFS log preserves committed bytes, serializes appends and exports a stable snapshot", async t => {

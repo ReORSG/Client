@@ -16,8 +16,9 @@ function deferred(error, diagnostic) {
   return {...fail(error), kind:"deferred", diagnostic};
 }
 
-async function currentPolicy(locked) {
-  const operator = await fetchDictionaryPolicy();
+async function currentPolicy(locked, signal) {
+  const operator = await fetchDictionaryPolicy(signal);
+  signal?.throwIfAborted();
   if (!operator.ok) return deferred("運営の更新設定を確認できません。", "operator_policy_unavailable");
   await saveOperatorPolicy(operator.value.text, {locked});
   return operator.value.enabled ? ok(null)
@@ -25,7 +26,7 @@ async function currentPolicy(locked) {
 }
 
 export async function applyPublishedDictionary({
-  canApply, stopRuntime, onProgress, manual = false, release,
+  canApply, stopRuntime, onProgress, manual = false, release, signal,
 }) {
   const allowedLocally = async () =>
     manual || await automaticUpdatesEnabled() && await readDictionaryUpdatePreference();
@@ -33,10 +34,10 @@ export async function applyPublishedDictionary({
   if (!build?.dictionary?.dictionary_version)
     return deferred("使用中の辞書の配布世代を確認できません。", "active_dictionary_missing");
   if (!await allowedLocally()) return ok({changed:false});
-  const policy = await currentPolicy(false);
+  const policy = await currentPolicy(false, signal);
   if (!await allowedLocally()) return ok({changed:false});
   if (!policy.ok) return policy;
-  const published = release ? ok(release) : await checkDictionaryRelease();
+  const published = release ? ok(release) : await checkDictionaryRelease(signal);
   if (!await allowedLocally()) return ok({changed:false});
   if (!published.ok) return published;
   const next = published.value.manifest.dictionary_version;
@@ -45,11 +46,15 @@ export async function applyPublishedDictionary({
     return ok({changed:false});
   if (next === current)
     return {...fail("同じ辞書世代に異なる配布目録が公開されています。"), diagnostic:"dictionary_manifest_conflict"};
-  const acquired = await stageDictionaryRelease(published.value, {onProgress, expectedActive:build});
+  signal?.throwIfAborted();
+  if (!canApply()) return deferred("画面の状態が変わりました。", "game_operation_active");
+  const acquired = await stageDictionaryRelease(published.value, {onProgress, expectedActive:build, signal});
   if (!acquired.ok) return acquired;
   const scope = (await navigator.serviceWorker.getRegistration())?.scope;
   if (!scope) return deferred("配布範囲を確認できません。", "worker_control_unavailable");
 
+  signal?.throwIfAborted();
+  if (!canApply()) return deferred("画面の状態が変わりました。", "game_operation_active");
   return withLocks(["reorsg-client-build-check", QUEST_RUN_LOCK, "offline-economy-write",
     "reorsg-quest-party", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     if (!canApply() || selectedClientBuild() !== build || await questBlocksDataSwitch())
@@ -60,6 +65,7 @@ export async function applyPublishedDictionary({
     if (!ownership?.ok)
       return deferred("ほかのClientを閉じてから素材辞書を更新してください。", ownership?.reason);
     try {
+      signal?.throwIfAborted();
       const {active} = await reorsgClientBuildState();
       if (active?.manifestHash !== build.manifestHash || active.dictionary?.generation_id !== build.dictionary.generation_id ||
           active.active_revision !== build.active_revision)
@@ -70,18 +76,20 @@ export async function applyPublishedDictionary({
       }, [], {
         release:staged, activeDictionary:active.dictionary,
       });
+      signal?.throwIfAborted();
       const cache = await caches.open(build.cacheName);
       const saved = await staticInventory(cache, build.manifestHash, scope);
       const identity = assetPolicy("distributedBuildManifest", new TextDecoder("utf-8", {fatal:true}).decode(saved.bytes));
       if (!identity.ok) return identity;
       const target = {...build, generation:identity.value};
       const compatible = await verifyBuildDictionaryCompatibility(target, scope, plan.next, {
-        previous:plan.previous, fetchMissingOptionalScenes:true,
+        previous:plan.previous, fetchMissingOptionalScenes:true, signal,
       });
       if (!compatible.ok) return compatible;
-      const allowed = await currentPolicy(true);
+      const allowed = await currentPolicy(true, signal);
       if (!await allowedLocally()) return ok({changed:false});
       if (!allowed.ok) return allowed;
+      signal?.throwIfAborted();
       if (!canApply()) return deferred("画面の状態が変わりました。", "game_operation_active");
       stopRuntime();
       const committed = await requestBuildWorker("dictionary-update-commit", {
@@ -99,5 +107,5 @@ export async function applyPublishedDictionary({
       try { await recoverBuildDictionary({locked:true}); }
       finally { await requestBuildWorker("client-build-release"); }
     }
-  });
+  }, {signal});
 }

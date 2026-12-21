@@ -90,7 +90,7 @@ let drainingStartup = null;
 
 function stopBackgroundStorageWork() {
   setActiveClientBuild.pauseAutomatic?.();
-  return pauseRetiredSceneCleanup();
+  return Promise.all([pauseRetiredSceneCleanup(), dictionaryMaintenance.pauseAutomatic()]);
 }
 
 const startupStorageWait = installStorageWaitUI({
@@ -157,6 +157,8 @@ async function initialize(networkOnly = false, titleRetry = false) {
   const work = boundary(async () => {
     title.setStage("wait_retired_scene_cleanup");
     await pauseRetiredSceneCleanup();
+    title.setStage("wait_dictionary_update_stop");
+    await dictionaryMaintenance.pauseAutomatic();
     controller.signal.throwIfAborted();
     return start(networkOnly, controller.signal, normal, title, reportProgress, titleRetry,
       close => { closeValidationPreview = close; });
@@ -271,6 +273,7 @@ function requestInitialOwnership(gameAssets, current, onCommitted, prepareEviden
     status.textContent = "初回配布を準備しています…";
     const attempt = await boundary(async () => {
       await pauseRetiredSceneCleanup();
+      await dictionaryMaintenance.pauseAutomatic();
       if (prepareEvidence) {
         const prepared = await prepareEvidence(signal);
         if (!prepared.ok) return prepared;
@@ -498,6 +501,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const {runtime, view, audio, sceneAssets, questSceneTransition, sceneErrors, showError, showSceneError} = sceneSetup.value;
   const verifySceneOperation = async activity => {
     await pauseRetiredSceneCleanup();
+    await dictionaryMaintenance.pauseAutomatic();
     const result = await verifyLocalOperationSession(activity);
     if (!starting) scheduleRetiredSceneCleanup(canCleanRetiredScenes);
     return result;
@@ -1028,6 +1032,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   });
   const disposeLocal = runtime.disposeLocalControllers;
   runtime.disposeLocalControllers = () => {
+    clearCandidate();
     void boundary(() => runtime.disposeOfflineQuestSortie()).then(result => {
       if (!result.ok) reportError("QUEST_SORTIE_LEASE_RELEASE_FAILED", {component:"quest", operation:"dispose_sortie",
         exception:result.exception});
@@ -1194,7 +1199,7 @@ const settingsPanel = installSettingsPanel({
   assetSettings, openSettings, recovery, redownload,
   beforeOpen:async () => {
     sceneStorageWait.reset();
-    await pauseRetiredSceneCleanup();
+    await Promise.all([pauseRetiredSceneCleanup(), dictionaryMaintenance.pauseAutomatic()]);
   },
   readState:() => ({runtime:activeRuntime, view:activeView, audio:activeAudio, starting, questStartSettings}),
   loadDictionarySettings:() => assetSettingsUI.load(),
@@ -1213,7 +1218,7 @@ resumeAudio.addEventListener("click", async () => {
 });
 function settingsBusy() {
   return startupStorageWait.waiting || sceneStorageWait.waiting || settingsPanel.busy || assetImportDialog?.open || assetImportDialog?.busy ||
-    activeRuntime?.localSettingsBusy?.() || assetSettingsUI.busy;
+    activeRuntime?.localSettingsBusy?.() || assetSettingsUI.busy || document.querySelector("#initial-ownership").open;
 }
 document.querySelector("#return-title").addEventListener("click", () => {
   if (starting || settingsBusy()) return;

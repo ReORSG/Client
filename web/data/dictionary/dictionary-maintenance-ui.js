@@ -46,6 +46,10 @@ export async function showDictionaryUpdate(status, options) {
   status.textContent = "素材辞書の更新を確認しています…";
   const attempt = await boundary(() => withDictionaryProgress(status, onProgress => applyPublishedDictionary({...options, onProgress})));
   const result = attempt.ok ? attempt.value : attempt;
+  if (options.signal?.aborted) {
+    status.textContent = "画面操作を優先して素材辞書の更新を中断しました。";
+    return;
+  }
   status.textContent = result.ok
     ? result.value.changed ? "素材辞書を更新しました。" : "適用できる新しい素材辞書はありません。"
     : [result.error, result.path].filter(Boolean).join("\n");
@@ -61,6 +65,8 @@ export function installDictionaryMaintenance({
 }) {
   let applyingDictionary = false;
   let pendingDictionaryRelease = null;
+  let automaticUpdate;
+  let automaticPaused = false;
 
   async function repairCurrentDictionary() {
     const runtime = readRuntime();
@@ -80,20 +86,24 @@ export function installDictionaryMaintenance({
   async function applyDictionaryUpdate(release = null) {
     const manual = release === null;
     const runtime = readRuntime();
-    if (isStarting() || applyingDictionary || settingsBusy() || assetSettings.open !== manual ||
+    if ((!manual && automaticPaused) || isStarting() || applyingDictionary || settingsBusy() || assetSettings.open !== manual ||
         runtime?.active?.scene !== "title" || runtime.loading) return;
     if (!manual) pendingDictionaryRelease = null;
     const status = document.querySelector("#dictionary-apply-status");
     let stopped = false;
+    const controller = manual ? null : new AbortController();
+    let resolveStopped;
+    if (controller) automaticUpdate = {controller, stopped: new Promise(resolve => { resolveStopped = resolve; })};
     applyingDictionary = true;
     if (manual) assetSettings.inert = true;
     try {
       await showDictionaryUpdate(status, {
-        manual, release,
+        manual, release, signal:controller?.signal,
         canApply:() => runtime === readRuntime() && runtime.active?.scene === "title" &&
-          !runtime.loading && !isStarting() && !settingsBusy() && assetSettings.open === manual,
+          !controller?.signal.aborted && !runtime.loading && !isStarting() && !settingsBusy() && assetSettings.open === manual,
         stopRuntime() {
           stopped = true;
+          if (controller) automaticUpdate = undefined;
           setStarting(true);
           document.body.inert = true;
           stopClientRuntime();
@@ -102,6 +112,11 @@ export function installDictionaryMaintenance({
     } finally {
       if (manual) assetSettings.inert = false;
       applyingDictionary = false;
+      if (controller?.signal.aborted && !stopped) pendingDictionaryRelease ??= release;
+      if (controller) {
+        if (automaticUpdate?.controller === controller) automaticUpdate = undefined;
+        resolveStopped();
+      }
       if (stopped) {
         document.body.inert = false;
         setStarting(false);
@@ -118,7 +133,14 @@ export function installDictionaryMaintenance({
       void applyDictionaryUpdate(release);
     },
     applyPending() {
+      automaticPaused = false;
       if (pendingDictionaryRelease) void applyDictionaryUpdate(pendingDictionaryRelease);
+    },
+    pauseAutomatic() {
+      automaticPaused = true;
+      const request = automaticUpdate;
+      request?.controller.abort();
+      return request?.stopped;
     },
   };
 }

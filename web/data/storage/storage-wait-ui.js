@@ -8,7 +8,7 @@ export function isStorageWaitFailure(failure) {
     failure?.exception?.supportCode === "STORAGE_BUSY" || failure?.reason === "writer_stop_unconfirmed" ||
     failure?.exception?.reason === "writer_stop_unconfirmed" ||
     (failure?.startupCode === "TITLE_PREPARE_TIMEOUT" &&
-      ["wait_retired_scene_cleanup", "wait_distribution_storage", "prepare_startup_build", "prepare_local_recovery",
+      ["wait_retired_scene_cleanup", "wait_dictionary_update_stop", "wait_distribution_storage", "prepare_startup_build", "prepare_local_recovery",
         "prepare_startup_dictionaries", "prepare_title_dictionaries"]
         .includes(failure.logContext?.stage));
 }
