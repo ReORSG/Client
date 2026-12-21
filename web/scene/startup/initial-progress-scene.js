@@ -4,15 +4,71 @@ import {boundary, fail, ok} from "../../shared/io.js";
 import {SceneAssets} from "../scene-assets.js";
 import {SceneRuntime} from "../scene-runtime.js";
 import {SceneView} from "../scene-view.js";
+import {rasterizeSceneLabel} from "../scene-text.js";
+import {readCachedRepairClientBuild} from "../../data/client-build/client-build-manifests.js";
+import {readVerifiedFixedDistributionFile} from "../../data/distribution/distribution-downloads.js";
 
 const PREVIEW_RENDER_FAILURES = new Set([
   "GRAPHICS_INTERRUPTED", "GRAPHICS_RESTORE_FAILED", "GRAPHICS_DRAW_FAILED", "SCENE_ANIMATION_FAILED",
 ]);
+const activeProgressCanvases = new WeakSet();
+
+export async function displayActiveValidationProgress(wasm, build, scope, canvas, signal, onError) {
+  const fixed = await readCachedRepairClientBuild(build, scope, signal);
+  if (!fixed.ok) return fixed;
+  const entries = new Map(fixed.value.files.map(entry => {
+    const path = entry.path.slice(2);
+    return [path, {...entry, path}];
+  }));
+  const read = path => entries.has(path) ? readVerifiedFixedDistributionFile(build, entries.get(path), "scene")
+    : {...fail("進捗画面の配布ファイルがありません。"), path};
+  const index = await read("assets/scene/scene_index.json");
+  if (!index.ok) return index;
+  const scene = await read("assets/scene/loading_assets.json");
+  if (!scene.ok) return scene;
+  const parsed = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(index.value));
+  return displayInitialProgressScene(wasm, {canvas, index:parsed, sceneName:"loading_assets",
+    sceneBytes:scene.value, version:build.manifestHash, dictionary:build.dictionary, signal,
+    readScene:name => read(parsed.scenes.find(entry => entry.scene_name === name)?.path.slice(2)), onError,
+  });
+}
+
+export async function withActiveValidationProgress({wasm, build, scope, canvas, signal, onProgress, onError}, run) {
+  if (!canvas || !build || activeProgressCanvases.has(canvas)) return run(onProgress);
+  activeProgressCanvases.add(canvas);
+  let preview;
+  let latest;
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  signal?.addEventListener("abort", stop, {once:true});
+  if (signal?.aborted) stop();
+  const opening = boundary(async () => {
+    const activeScope = scope ?? (await navigator.serviceWorker.getRegistration())?.scope;
+    if (!activeScope) return;
+    const result = await displayActiveValidationProgress(wasm, build, activeScope, canvas, controller.signal, onError);
+    if (!result.ok) return;
+    if (controller.signal.aborted) { result.value(); return; }
+    preview = result.value;
+    if (latest) preview.updateProgress(...latest);
+  });
+  try {
+    return await run((task, complete, total, bytes) => {
+      onProgress?.(task, complete, total, bytes);
+      latest = [complete, total];
+      preview?.updateProgress(...latest);
+    });
+  } finally {
+    signal?.removeEventListener("abort", stop);
+    stop();
+    preview?.();
+    void opening.then(() => activeProgressCanvases.delete(canvas));
+  }
+}
 
 export async function displayInitialProgressScene(wasm, {
   canvas, indexBytes, index, sceneBytes, version, dictionary, readBuildAsset, closeBuildAssets, onError, signal,
+  sceneName = "scene_downloading", progress, readScene,
 }) {
-  const sceneName = "scene_downloading";
   let audio, renderer, view, assets;
   let displaying = false;
   let disposed = false;
@@ -50,7 +106,7 @@ export async function displayInitialProgressScene(wasm, {
     const attempted = await boundary(async () => {
       signal?.throwIfAborted();
       const sceneIndex = index ?? JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(indexBytes));
-      if (!dictionary || !readBuildAsset) return fail("初回準備画面の検証済み配布元がありません。");
+      if (!dictionary || (!readBuildAsset && !readScene)) return fail("初回準備画面の検証済み配布元がありません。");
       audio = new AudioSystem(onError);
       const source = new SceneAssets({
         audioDecoder:(data, assets) => audio.prepare({...data,persistKey:false}, assets),
@@ -61,10 +117,12 @@ export async function displayInitialProgressScene(wasm, {
       signal?.throwIfAborted();
       canvas.hidden = false;
       renderer = new WebGLRenderer(canvas, reportPreviewError);
+      if (sceneName === "loading_assets") installFileProgress(renderer, () => progress);
       view = new SceneView(renderer, assets, {audio, onError:reportPreviewError, requireVisibleAssets:true});
       const runtime = new SceneRuntime(wasm, view, async (name, readSignal) => {
         if (name === sceneName) return ok(sceneBytes);
         readSignal?.throwIfAborted();
+        if (readScene) return readScene(name, readSignal);
         const entry = sceneIndex.scenes.find(entry => entry.scene_name === name);
         if (!entry) return fail("SceneがIndexに登録されていません。");
         const asset = await readBuildAsset(entry.path.slice(2));
@@ -86,8 +144,48 @@ export async function displayInitialProgressScene(wasm, {
     if (signal?.aborted) return {...fail("初回準備を中止しました。"), missingPaths};
     signal?.addEventListener("abort", stopPreview, {once:true});
     displaying = true;
+    dispose.updateProgress = (complete, total) => {
+      if (sceneName !== "loading_assets" || disposed) return;
+      progress = {complete, total};
+      try { view.refresh(); }
+      catch (error) { reportPreviewError(error.message, "GRAPHICS_DRAW_FAILED"); }
+    };
     return ok(dispose);
   } finally {
     if (!displaying) stopPreview();
   }
+}
+
+function installFileProgress(renderer, readProgress) {
+  const setNodes = renderer.setNodes.bind(renderer);
+  let label;
+  let previousText;
+  renderer.setNodes = nodes => {
+    const {complete, total} = readProgress() ?? {};
+    if (!Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(complete))
+      return setNodes(nodes.filter(node => node.ref !== "ui.image.gage"));
+    const count = Math.max(0, Math.min(complete, total));
+    const fraction = total === 0 ? 0 : count / total;
+    const frame = nodes.find(node => node.ref === "ui.image.loading");
+    const text = `${count} / ${total}`;
+    const scaled = nodes.map(node => {
+      if (node.ref !== "ui.image.gage") return node;
+      const [a, b, c, d, x, y] = node.matrix;
+      // Keep the left edge at -width/2 while scaling only the horizontal axis.
+      const shift = (fraction - 1) * node.geometry.width / 2;
+      return {...node, matrix:[a * fraction, b * fraction, c, d, x + a * shift, y + b * shift],
+        visible:fraction > 0};
+    });
+    if (frame) {
+      if (text !== previousText) {
+        if (label) renderer.release(label.image);
+        label = rasterizeSceneLabel({text, font_size:frame.geometry.height, color:"#ffffff"}, 0);
+        previousText = text;
+      }
+      const [a, b, c, d, x, y] = frame.matrix;
+      const offset = (frame.geometry.width + label.geometry.width) / 2;
+      scaled.push({...label, ref:"file_progress_count", matrix:[a, b, c, d, x + a * offset, y + b * offset], interactive:false});
+    }
+    return setNodes(scaled);
+  };
 }

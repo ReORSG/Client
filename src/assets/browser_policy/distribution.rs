@@ -57,13 +57,17 @@ fn initial_scene_order(files: &[Value], path: impl Fn(&Value) -> &Value) -> Vec<
         files
             .iter()
             .position(|file| path(file).as_str().and_then(scene_name) == Some("scene_downloading")),
+        files
+            .iter()
+            .position(|file| path(file).as_str().and_then(scene_name) == Some("loading_assets")),
     ];
     let remaining = (0..files.len()).filter(|index| !priority.contains(&Some(*index)));
     priority.into_iter().flatten().chain(remaining).collect()
 }
 
 pub(super) fn is_optional_scene(path: &str) -> bool {
-    scene_name(path).is_some_and(|name| !matches!(name, "title" | "scene_downloading"))
+    scene_name(path)
+        .is_some_and(|name| !matches!(name, "title" | "scene_downloading" | "loading_assets"))
 }
 
 pub(super) fn scene_inventory(files: &Value, active_build: bool) -> Result<Value, &'static str> {

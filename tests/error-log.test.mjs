@@ -211,6 +211,7 @@ test("a fixed Build is read from its verified Active cache and projects only man
   const entries = [
     ["LICENSE", "license"], ["assets/data/character/character_master.csv", "character_csv"],
     ["assets/fallback_assets/character.png", "fallback_asset"],
+    ["assets/scene/loading_assets.json", "scene_json"],
     ["assets/scene/scene_downloading.json", "scene_json"],
     ["assets/scene/scene_index.json", "scene_index"], ["assets/scene/title.json", "scene_json"],
     ["bootstrap/bootstrap.js", "javascript"], ["bootstrap/index.html", "html"],

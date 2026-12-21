@@ -354,7 +354,7 @@ pub(super) fn static_manifest(text: &str) -> Result<Value, &'static str> {
     }) {
         return Err("missing_required_static_manifest_entry");
     }
-    for name in ["title", "scene_downloading"] {
+    for name in ["title", "scene_downloading", "loading_assets"] {
         if !manifest.files.iter().any(|entry| {
             entry.kind == "scene_json"
                 && scene_logic::index::scene_path_name(&entry.path)

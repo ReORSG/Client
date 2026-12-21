@@ -7,6 +7,8 @@ import {requestBuildWorker} from "../distribution/distribution-worker.js";
 import {discardUncommittedBuild} from "./client-build-storage.js";
 import {automaticUpdatesEnabled, saveOperatorPolicy} from "../dictionary/dictionary-update-policy.js";
 import {discoverStartupUpdates, updateManifestChecks} from "./client-build-discovery.js";
+import {rustCore} from "../../shared/rust-core.js";
+import {withActiveValidationProgress} from "../../scene/startup/initial-progress-scene.js";
 
 function suspendUpdateInput() {
   // A modal dialog in the top layer can escape inertness inherited from the document body.
@@ -37,6 +39,17 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
 
   function show(message) {
     for (const element of status) element.textContent = message;
+  }
+
+  function withBuildProgress(build, scope, signal, onProgress, run) {
+    const canvas = status.find(element => element.getClientRects?.().length)?.parentElement
+      ?.querySelector("[data-build-progress-scene]") ?? document.querySelector("#background-build-progress-scene");
+    if (!canvas) return run(onProgress);
+    return withActiveValidationProgress({wasm:rustCore(), build, scope, canvas, signal, onProgress,
+      onError:(detail, code) => reportError(code ?? "UPDATE_PROGRESS_SCENE_UNAVAILABLE", {
+        component:"distribution", operation:"display_update_progress", detail,
+      }),
+    }, run);
   }
 
   function showActions() {
@@ -90,9 +103,9 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       attempted = candidate;
       showActions();
       show(`更新あり。現在のBuild ${expected.id}、公開Build ${candidate.id}。`);
-      const result = await boundary(() => stageClientBuild(candidate, scope, (task, complete, total) => {
+      const result = await boundary(() => withBuildProgress(expected, scope, signal, (task, complete, total) => {
         if (activeBuild === expected) show(`${task} ${complete}/${total}（Build ${candidate.id}）`);
-      }, {signal}));
+      }, progress => stageClientBuild(candidate, scope, progress, {signal})));
       const stage = result.ok ? result.value : result;
       if (activeBuild !== expected) return;
       if (stage.ok) {
@@ -278,9 +291,9 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     let reloading = false;
     try {
       show("Clientの更新を適用しています…");
-      const result = await applyClientBuild({...selection,
-        onProgress:(task, complete, total) => show(`${task} ${complete}/${total}`),
-        canApply:() => prepared === selection && activeBuild === selection.active && canApply()});
+      const result = await withBuildProgress(selection.active, selection.scope, undefined,
+        (task, complete, total) => show(`${task} ${complete}/${total}`), onProgress => applyClientBuild({...selection,
+          onProgress, canApply:() => prepared === selection && activeBuild === selection.active && canApply()}));
       if (!result.ok) {
         if (prepared === selection && ["active_build_changed", "published_build_changed", "prepared_build_changed"].includes(result.diagnostic)) {
           prepared = null;

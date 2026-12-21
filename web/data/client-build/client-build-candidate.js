@@ -174,7 +174,26 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     new TextDecoder("utf-8", {fatal:true}).decode(savedIndex.value), manifest.files));
   if (!indexed.ok) return invalidPublishedData("scene", SCENE_INDEX, indexed.error);
   const initialProgressPath = indexed.value.get("scene_downloading");
+  const validationProgressPath = indexed.value.get("loading_assets");
+  async function showProgressScene(path, name) {
+    const index = entryIndexes.get(path);
+    if (index === undefined || !onInitialScene) return;
+    const saved = await collect(index);
+    if (!saved.ok) return;
+    const preview = initialSceneAssetSource(collectBuildAsset);
+    try {
+      await onInitialScene({path, sceneName:name, indexBytes:contents.get(SCENE_INDEX), sceneBytes:saved.value,
+        progress:{complete:contents.size, total:manifest.files.length},
+        readBuildAsset:preview.read, closeBuildAssets:preview.close});
+    } finally {
+      await preview.freeze();
+    }
+  }
   await pruneUnlistedScenes({id:candidate.id, cacheName}, manifest.files, scope, signal);
+  if (initial && onInitialScene) {
+    await showProgressScene(initialProgressPath, "scene_downloading");
+    await showProgressScene(validationProgressPath, "loading_assets");
+  }
   for (const index of order ?? manifest.files.keys()) {
     const entry = manifest.files[index];
     const saved = await collect(index);
@@ -185,15 +204,6 @@ export async function stageClientBuild(candidate, scope, onProgress, {
       await cache.delete(new URL(entry.path, scope));
       unavailable.set(entry.path, saved);
       continue;
-    }
-    if (initial && entry.path === initialProgressPath && contents.has(SCENE_INDEX) && onInitialScene) {
-      const preview = initialSceneAssetSource(collectBuildAsset);
-      try {
-        await onInitialScene({path:entry.path, indexBytes:contents.get(SCENE_INDEX), sceneBytes:saved.value,
-          readBuildAsset:preview.read, closeBuildAssets:preview.close});
-      } finally {
-        await preview.freeze();
-      }
     }
   }
   if (!contents.has("index.html") || !contents.has("sw.js"))

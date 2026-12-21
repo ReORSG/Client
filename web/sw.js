@@ -242,8 +242,9 @@ async function startupSceneEntries(cache, manifest) {
     ids.add(id);
     names.set(scene.scene_name, scene.path);
   }
-  if (listed.size || !names.has("title") || !names.has("scene_downloading")) return null;
-  return [[SCENE_INDEX_PATH, "scene_index"], [names.get("title"), "scene_json"], [names.get("scene_downloading"), "scene_json"]];
+  if (listed.size || !names.has("title") || !names.has("scene_downloading") || !names.has("loading_assets")) return null;
+  return [[SCENE_INDEX_PATH, "scene_index"], [names.get("title"), "scene_json"],
+    [names.get("scene_downloading"), "scene_json"], [names.get("loading_assets"), "scene_json"]];
 }
 
 async function fixedBuildShellFailure(cache, manifest) {
@@ -252,9 +253,14 @@ async function fixedBuildShellFailure(cache, manifest) {
   const required = [...FIXED_BUILD_SHELL, ...startupScenes, FIXED_BUILD_CHARACTER_FALLBACK];
   const missing = missingFixedEntry(manifest, required);
   if (missing) return {reason:"required_shell_entry_missing", path:missing[0]};
-  const requiredPaths = new Set(required.map(([path]) => path));
+  // Initial progress Scenes and other modules are verified when they are used.
+  const titleScenes = startupScenes.filter(([path]) => path === SCENE_INDEX_PATH || path === "./assets/scene/title.json");
+  const requiredPaths = new Set([...FIXED_BUILD_SHELL, ...titleScenes, FIXED_BUILD_CHARACTER_FALLBACK]
+    .map(([path]) => path));
+  requiredPaths.add("./app.js");
+  requiredPaths.add("./startup.js");
   for (const entry of manifest.files) {
-    if (!FIXED_BUILD_VERIFIED_TYPES.has(entry.kind) && !requiredPaths.has(entry.path)) continue;
+    if (!requiredPaths.has(entry.path)) continue;
     const cached = await bootEntryVerified(cache, entry);
     const stored = await restoreFixedEntry(null, manifest.client_build_id, entry, false, {reportStorageFailure:true});
     if (!stored) return {reason:cached ? "opfs_shell_file_unverified" : "download_required", path:entry.path};

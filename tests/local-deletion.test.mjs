@@ -3145,7 +3145,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const id = createHash("sha256").update(clientVersion).digest().readUIntBE(0, 6);
     const packaged = [
       ["LICENSE", "license"], ["assets/scene/scene_index.json", "scene_index"], ["assets/scene/title.json", "scene_json"],
-      ["assets/scene/scene_downloading.json", "scene_json"],
+      ["assets/scene/loading_assets.json", "scene_json"], ["assets/scene/scene_downloading.json", "scene_json"],
       ["bootstrap/bootstrap.js", "javascript"], ["bootstrap/index.html", "html"],
       ["build-state.js", "javascript"],
       ["data/bootstrap-install.js", "javascript"], ["data/bootstrap-quest-recovery.js", "javascript"], ["index.html", "html"],

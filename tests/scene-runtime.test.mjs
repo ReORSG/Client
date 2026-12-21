@@ -873,6 +873,7 @@ test("fixed Build Scene repair requires the durable Active reference and request
   const files = [
     file("LICENSE", "license"),
     file("assets/fallback_assets/character.png", "fallback_asset"),
+    file("assets/scene/loading_assets.json", "scene_json"),
     file(path, "scene_json", 256),
     file("assets/scene/scene_downloading.json", "scene_json"),
     file("assets/scene/scene_index.json", "scene_index"),
@@ -1066,16 +1067,17 @@ test("fixed first install adopts verified startup files with unavailable Scene a
   const titlePath = "./assets/scene/title.json";
   const homePath = "./assets/scene/menu/home.json";
   const progressPath = "./assets/scene/scene_downloading.json";
+  const assetsProgressPath = "./assets/scene/loading_assets.json";
   const indexPath = "./assets/scene/scene_index.json";
   const title = '{"scene":"title"}';
-  const indexBody = JSON.stringify({scenes:[["menu/home", homePath], ["scene_downloading", progressPath], ["title", titlePath]].map(([scene_name, path]) => ({scene_name, path, scene_id:createHash("sha256").update(scene_name).digest().readUIntBE(0, 6)}))});
+  const indexBody = JSON.stringify({scenes:[["loading_assets", assetsProgressPath], ["menu/home", homePath], ["scene_downloading", progressPath], ["title", titlePath]].map(([scene_name, path]) => ({scene_name, path, scene_id:createHash("sha256").update(scene_name).digest().readUIntBE(0, 6)}))});
   const shell = [["./index.html","html"], ["./build-state.js","javascript"],
     ["./data/bootstrap-quest-recovery.js","javascript"],
     ["./pkg/reorsg_client.js","javascript"], ["./pkg/reorsg_client_bg.wasm","wasm"]];
   const version = "bootstrap-adoption-fixture";
   const id = createHash("sha256").update(version).digest().readUIntBE(0, 6);
   const makeManifest = startup => JSON.stringify({schema_version:3, client_version:version, client_build_id:id, supported_dictionary_schema_versions:[1],
-    files:[...startup, [titlePath,"scene_json"], [progressPath,"scene_json"], [indexPath,"scene_index"],
+    files:[...startup, [titlePath,"scene_json"], [progressPath,"scene_json"], [assetsProgressPath,"scene_json"], [indexPath,"scene_index"],
       [homePath,"scene_json"], ["./assets/quest/1.json","quest_json"],
       ["./assets/gacha/gacha_rare_0.json","gacha_json"]].map(([path, kind]) => ({
       path, kind, size_bytes:(path === indexPath ? indexBody : title).length, sha256:createHash("sha256").update(path === indexPath ? indexBody : title).digest("hex"),
@@ -1163,6 +1165,7 @@ test("fixed first install adopts verified startup files with unavailable Scene a
   assert.equal(missingProgress.logContext.diagnostic,"missing_or_invalid_cached_file");
   assert.equal(state.active,undefined);
   await cache.put(new URL(progressPath, scope), new Response(title));
+  await cache.put(new URL(assetsProgressPath, scope), new Response(title));
   assert.equal((await adopt()).ok,true);
   assert.equal(state.active.id,id);
   assert.equal(state.initialStage,null);
@@ -1388,8 +1391,9 @@ test("Bootstrap restores a fixed Build shell from verified OPFS without network 
     ["build-state.js", "javascript", script], ["pkg/reorsg_client.js", "javascript", script],
     ["pkg/reorsg_client_bg.wasm", "wasm", "test wasm"],
     ["assets/scene/title.json", "scene_json", "{}"],
+    ["assets/scene/loading_assets.json", "scene_json", "{}"],
     ["assets/scene/scene_downloading.json", "scene_json", "{}"],
-    ["assets/scene/scene_index.json", "scene_index", JSON.stringify({scenes:["scene_downloading", "title"].map(scene_name => ({scene_name, scene_id:createHash("sha256").update(scene_name).digest().readUIntBE(0, 6), path:scene_name === "title" ? "./assets/scene/title.json" : "./assets/scene/scene_downloading.json"}))})],
+    ["assets/scene/scene_index.json", "scene_index", JSON.stringify({scenes:["loading_assets", "scene_downloading", "title"].map(scene_name => ({scene_name, scene_id:createHash("sha256").update(scene_name).digest().readUIntBE(0, 6), path:"./assets/scene/" + scene_name + ".json"}))})],
     ["assets/fallback_assets/character.png", "fallback_asset",
       await readFile(new URL("./test_assets/client/assets/fallback_assets/character.png", import.meta.url))]];
   const files = shell.map(([path, kind, body]) =>
@@ -1973,7 +1977,7 @@ test("published dictionaries verify all ten files before exposing the runtime sn
   const files = [
     ["LICENSE","license"], ["assets/custom/options.json","repository_data"],
     ["assets/fallback_assets/character.png","fallback_asset"],
-    ["assets/scene/scene_downloading.json","scene_json"], ["assets/scene/scene_index.json","scene_index"],
+    ["assets/scene/loading_assets.json","scene_json"], ["assets/scene/scene_downloading.json","scene_json"], ["assets/scene/scene_index.json","scene_index"],
     ["assets/scene/title.json","scene_json"], ["bootstrap/bootstrap.js","javascript"],
     ["bootstrap/index.html","html"], ["build-state.js","javascript"], ["data/bootstrap-install.js","javascript"],
     ["data/bootstrap-quest-recovery.js","javascript"], ["index.html","html"],
@@ -1982,7 +1986,7 @@ test("published dictionaries verify all ten files before exposing the runtime sn
   ].map(([path, kind]) => ({path:"./" + path, kind, ...metadata("{}")}));
   const buildManifest = () => JSON.stringify({schema_version:3,client_version:version,client_build_id:id,
     game_assets_commit_sha:"a".repeat(40),supported_dictionary_schema_versions:[1],files});
-  const sceneIndex = JSON.stringify({scenes:["scene_downloading", "title"].map(scene_name => ({scene_name, scene_id:createHash("sha256").update(scene_name).digest().readUIntBE(0, 6), path:"./assets/scene/" + scene_name + ".json"}))});
+  const sceneIndex = JSON.stringify({scenes:["loading_assets", "scene_downloading", "title"].map(scene_name => ({scene_name, scene_id:createHash("sha256").update(scene_name).digest().readUIntBE(0, 6), path:"./assets/scene/" + scene_name + ".json"}))});
   Object.assign(files.find(entry => entry.path === "./assets/scene/scene_index.json"), metadata(sceneIndex));
   let titleScene;
   const originalCaches = Object.getOwnPropertyDescriptor(globalThis, "caches");
@@ -2009,7 +2013,7 @@ test("published dictionaries verify all ten files before exposing the runtime sn
   Object.assign(files.find(entry => entry.path === "./assets/scene/title.json"), metadata(titleScene));
   const invalid = await verifyBuildDictionaryCompatibility({
     id, manifestHash:sha256(buildManifest()), generation:{supported_dictionary_schema_versions:[1]},
-  }, "https://client.test/", record, {unavailableScenes:new Set(["assets/scene/scene_downloading.json"])});
+  }, "https://client.test/", record, {unavailableScenes:new Set(["assets/scene/scene_downloading.json", "assets/scene/loading_assets.json"])});
   assert.equal(invalid.kind, "deferred");
   assert.equal(invalid.path, invalidPath);
   assert.equal(invalid.diagnostic, "dictionary_scene_path_unavailable");

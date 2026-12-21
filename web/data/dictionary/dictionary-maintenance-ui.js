@@ -3,12 +3,25 @@ import {selectedClientBuild} from "../client-build/client-build-storage.js";
 import {reportError} from "../../shared/error-log.js";
 import {applyPublishedDictionary} from "./dictionary-release-apply.js";
 import {repairSavedDictionaryRelease} from "./dictionary-release-repair.js";
+import {rustCore} from "../../shared/rust-core.js";
+import {withActiveValidationProgress} from "../../scene/startup/initial-progress-scene.js";
+
+function withDictionaryProgress(status, run) {
+  const onProgress = (task, done, total) => { status.textContent = `${task} ${done}/${total}`; };
+  const canvas = status.getClientRects?.().length ? status.parentElement?.querySelector("[data-dictionary-progress-scene]")
+    : globalThis.document?.querySelector?.("#background-build-progress-scene");
+  const build = selectedClientBuild();
+  if (!canvas || !build) return run(onProgress);
+  return withActiveValidationProgress({wasm:rustCore(), build, canvas, onProgress,
+    onError:(detail, code) => reportError(code ?? "UPDATE_PROGRESS_SCENE_UNAVAILABLE", {
+      component:"distribution", operation:"display_dictionary_progress", detail,
+    }),
+  }, run);
+}
 
 export async function showDictionaryRepair(status) {
   status.textContent = "使用中の辞書を確認しています…";
-  const attempt = await boundary(() => repairSavedDictionaryRelease({
-    onProgress(task, done, total) { status.textContent = `${task} ${done}/${total}`; },
-  }));
+  const attempt = await boundary(() => withDictionaryProgress(status, onProgress => repairSavedDictionaryRelease({onProgress})));
   const result = attempt.ok ? attempt.value : attempt;
   if (result?.ok) status.textContent = "使用中の辞書を確認し、再取得しました。";
   else if (!result) status.textContent = "固定世代が記録されていないため、使用中の辞書を再取得できません。";
@@ -31,10 +44,7 @@ export async function showDictionaryRepair(status) {
 
 export async function showDictionaryUpdate(status, options) {
   status.textContent = "素材辞書の更新を確認しています…";
-  const attempt = await boundary(() => applyPublishedDictionary({
-    ...options,
-    onProgress(task, done, total) { status.textContent = `${task} ${done}/${total}`; },
-  }));
+  const attempt = await boundary(() => withDictionaryProgress(status, onProgress => applyPublishedDictionary({...options, onProgress})));
   const result = attempt.ok ? attempt.value : attempt;
   status.textContent = result.ok
     ? result.value.changed ? "素材辞書を更新しました。" : "適用できる新しい素材辞書はありません。"

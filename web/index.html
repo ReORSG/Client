@@ -12,6 +12,7 @@
 <body>
 <main>
 <canvas id="scene" aria-label="ゲーム画面"></canvas>
+<canvas id="background-build-progress-scene" aria-hidden="true" inert hidden style="position:fixed;bottom:0;right:0;width:min(100%,24rem);aspect-ratio:16/9;pointer-events:none"></canvas>
 <div id="title-fade" aria-hidden="true"></div>
 <dialog id="local-operation-session" aria-label="端末内の操作権">
 <p role="status"></p>
@@ -23,6 +24,7 @@
 <h1>ReORSG</h1>
 <p id="message">起動しています…</p>
 <progress id="startup-progress" aria-label="配布処理の進捗" hidden></progress>
+<canvas id="startup-validation-scene" aria-hidden="true" inert hidden style="width:100%;aspect-ratio:16/9"></canvas>
 <span id="startup-progress-count" hidden></span>
 <p id="startup-progress-bytes" hidden></p>
 <button id="startup-download-cancel" type="button" hidden>ダウンロードを中止</button>
@@ -40,6 +42,7 @@
 <button type="button" data-client-build-apply hidden>取得済み更新を適用</button>
 <button type="button" data-client-build-defer hidden>後で更新</button>
 <button type="button" data-client-build-discard hidden>更新候補を削除</button>
+<canvas data-build-progress-scene aria-hidden="true" inert hidden style="width:100%;aspect-ratio:16/9"></canvas>
 <p role="status" data-client-build-status></p>
 <div>
 <button type="button" data-error-log-download>エラーログをダウンロード</button>
@@ -108,6 +111,7 @@
 <label><input id="allow-dictionary-update" type="checkbox">素材辞書を自動更新する</label>
 <p id="operator-dictionary-policy" role="status"></p>
 <p id="dictionary-release-status" role="status"></p>
+<canvas data-dictionary-progress-scene aria-hidden="true" inert hidden style="width:100%;aspect-ratio:16/9"></canvas>
 <p id="dictionary-repair-status" role="status"></p>
 <p id="dictionary-apply-status" role="status"></p>
 <p id="asset-settings-status" role="status"></p>
@@ -153,6 +157,7 @@
 <button type="button" data-client-build-apply hidden>取得済み更新を適用</button>
 <button type="button" data-client-build-defer hidden>後で更新</button>
 <button type="button" data-client-build-discard hidden>更新候補を削除</button>
+<canvas data-build-progress-scene aria-hidden="true" inert hidden style="width:100%;aspect-ratio:16/9"></canvas>
 <p role="status" data-client-build-status></p>
 <div>
 <button type="button" data-error-log-download>エラーログをダウンロード</button>

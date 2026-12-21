@@ -6,8 +6,18 @@ import {stageClientBuild} from "./client-build-candidate.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {applyClientBuild} from "./client-build-apply.js";
+import {withActiveValidationProgress} from "../../scene/startup/initial-progress-scene.js";
+import {reportError} from "../../shared/error-log.js";
 
-export async function applyStoredUpdate({id, hash, previousId, previousHash, activeRevision, onProgress}) {
+function withBuildProgress(build, scope, canvas, signal, onProgress, run) {
+  return withActiveValidationProgress({wasm, build, scope, canvas, signal, onProgress,
+    onError:(detail, code) => reportError(code ?? "UPDATE_PROGRESS_SCENE_UNAVAILABLE", {
+      component:"bootstrap", operation:"display_update_progress", detail,
+    }),
+  }, run);
+}
+
+export async function applyStoredUpdate({id, hash, previousId, previousHash, activeRevision, onProgress, progressCanvas}) {
   await init();
   setRustCore(wasm);
   const {active} = await reorsgClientBuildState();
@@ -20,11 +30,11 @@ export async function applyStoredUpdate({id, hash, previousId, previousHash, act
   if (!prepared.ok) return prepared;
   if (prepared.value?.id !== id || prepared.value.manifestHash !== hash)
     return fail("取得済み更新が変更されました。もう一度確認してください。");
-  return applyClientBuild({candidate:prepared.value, active, scope, localOnly:true,
-    canApply:() => true, onProgress});
+  return withBuildProgress(active, scope, progressCanvas, undefined, onProgress, progress =>
+    applyClientBuild({candidate:prepared.value, active, scope, localOnly:true, canApply:() => true, onProgress:progress}));
 }
 
-export async function repairInstalledBuild({id, hash, activeRevision, onProgress, signal}) {
+export async function repairInstalledBuild({id, hash, activeRevision, onProgress, signal, progressCanvas}) {
   signal?.throwIfAborted();
   await init();
   signal?.throwIfAborted();
@@ -41,11 +51,12 @@ export async function repairInstalledBuild({id, hash, activeRevision, onProgress
     if (!scope) return fail("修復するBuildの配信範囲を確認できません。");
     const fixed = await readRepairClientBuild(active, scope, signal);
     if (!fixed.ok) return fixed;
-    return stageClientBuild(fixed.value, scope, onProgress, {repairActive:true, expectedActive:active, signal});
+    return withBuildProgress(active, scope, progressCanvas, signal, onProgress, progress =>
+      stageClientBuild(fixed.value, scope, progress, {repairActive:true, expectedActive:active, signal}));
   });
 }
 
-export async function prepareReplacementBuild({id, hash, previousId, previousHash, activeRevision, onProgress, signal}) {
+export async function prepareReplacementBuild({id, hash, previousId, previousHash, activeRevision, onProgress, signal, progressCanvas}) {
   signal?.throwIfAborted();
   await init();
   signal?.throwIfAborted();
@@ -63,7 +74,8 @@ export async function prepareReplacementBuild({id, hash, previousId, previousHas
       if (!published.ok) return published;
       const scope = (await navigator.serviceWorker.getRegistration())?.scope;
       if (!scope) return fail("更新候補の配信範囲を確認できません。");
-      const staged = await stageClientBuild(published.value, scope, onProgress, {signal});
+      const staged = await withBuildProgress(active, scope, progressCanvas, signal, onProgress, progress =>
+        stageClientBuild(published.value, scope, progress, {signal}));
       return staged.ok ? ok({candidate:published.value, staged:staged.value, active, scope}) : staged;
     },
   );
@@ -77,7 +89,8 @@ export async function prepareReplacementBuild({id, hash, previousId, previousHas
       if (!expected(state.active) || state.active.active_revision !== checked.value.active.active_revision ||
           state.pending || state.preparing || state.dictionaryJournal)
         return fail("使用中の配布データが変更されました。候補Buildを再確認してください。");
-      return applyClientBuild({...checked.value, localOnly:true, onProgress, canApply:() => !signal?.aborted});
+      return withBuildProgress(checked.value.active, checked.value.scope, progressCanvas, signal, onProgress, progress =>
+        applyClientBuild({...checked.value, localOnly:true, onProgress:progress, canApply:() => !signal?.aborted}));
     },
   });
 }

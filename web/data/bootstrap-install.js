@@ -77,10 +77,15 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
           ...(typeof detail === "object" ? detail : {})},
       });
       try {
-        const built = await stageClientBuild(published.value, scope, onProgress, {
+        const built = await stageClientBuild(published.value, scope, (task, complete, total, bytes) => {
+          onProgress?.(task, complete, total, bytes);
+          closePreview?.updateProgress?.(complete, total);
+        }, {
           allowUnavailableFeatures:true, initial:true, signal,
           async onInitialScene(definition) {
             if (!progressCanvas) return;
+            closePreview?.();
+            closePreview = undefined;
             progressScenePath = "./" + definition.path;
             const attempt = await boundary(() => displayInitialProgressScene(wasm, {
               ...definition, canvas:progressCanvas, version:hash, dictionary:record, onError, signal,

@@ -254,6 +254,7 @@ function offerPreparedUpdate(record, worker) {
       return {ok:false, error:"取得済み更新を確認できませんでした。", diagnostic:prepared?.reason};
     const module = await import(`./__bootstrap_install/${prepared.hash}/data/client-build/bootstrap-build-recovery.js`);
     return module.applyStoredUpdate({...prepared,
+      progressCanvas:document.querySelector("#boot-progress-scene"),
       onProgress:(task, done, total, bytes) => showAcquisitionProgress(null, task, done, total, bytes)});
   }};
   replacementApply.textContent = "取得済み更新を適用";
