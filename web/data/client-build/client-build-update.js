@@ -411,11 +411,16 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     }
   };
   setBuild.prepareStartup = async (request, manual, progress, signal) => {
-    if (checking) {
-      await (request ? Promise.race([checkCompletion, request.ready]) : checkCompletion);
-      if (checking || signal?.aborted || request?.signal.aborted) return;
+    if (request) startupRequest = request;
+    try {
+      if (checking) {
+        await (request ? Promise.race([checkCompletion, request.ready]) : checkCompletion);
+        if (checking || signal?.aborted || request?.signal.aborted) return;
+      }
+      await check(manual, request, progress, signal);
+    } finally {
+      abandonStartupCheck(request);
     }
-    await check(manual, request, progress, signal);
   };
   setBuild.pauseAutomatic = () => {
     startupRequest?.cancel();

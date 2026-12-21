@@ -1,10 +1,11 @@
-import {boundary} from "../../shared/io.js";
+import {boundary, ok} from "../../shared/io.js";
 import {selectedClientBuild} from "../client-build/client-build-storage.js";
 import {reportError} from "../../shared/error-log.js";
 import {applyPublishedDictionary} from "./dictionary-release-apply.js";
 import {repairSavedDictionaryRelease} from "./dictionary-release-repair.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {withActiveValidationProgress} from "../../scene/startup/initial-progress-scene.js";
+import {automaticUpdatesEnabled} from "./dictionary-update-policy.js";
 
 function withDictionaryProgress(status, run) {
   const onProgress = (task, done, total) => { status.textContent = `${task} ${done}/${total}`; };
@@ -83,11 +84,32 @@ export function installDictionaryMaintenance({
       const release = pendingDictionaryRelease;
       pendingDictionaryRelease = null;
       if (!manual && !release) return;
+      const controller = new AbortController();
+      const abort = () => controller.abort(signal.reason);
+      signal.addEventListener("abort", abort, {once:true});
+      if (signal.aborted) abort();
+      const settingsChanges = !manual && typeof BroadcastChannel === "function"
+        ? new BroadcastChannel("reorsg-update-settings") : null;
+      settingsChanges?.addEventListener("message", async () => {
+        if (!await automaticUpdatesEnabled()) controller.abort();
+      });
       applyingDictionary = true;
       try {
-        return await applyPublishedDictionary({manual, release:manual ? undefined : release, signal, onProgress,
-          canApply:() => isStarting() && !readRuntime() && !signal.aborted, stopRuntime() {}});
+        const attempt = await boundary(() => applyPublishedDictionary({manual, release:manual ? undefined : release,
+          signal:controller.signal, onProgress,
+          canApply:() => isStarting() && !readRuntime() && !controller.signal.aborted, stopRuntime() {}}));
+        const result = attempt.ok ? attempt.value : attempt;
+        const status = document.querySelector("#dictionary-apply-status");
+        status.textContent = controller.signal.aborted ? "素材辞書の更新を中断しました。"
+          : result.ok ? result.value.changed ? "素材辞書を更新しました。" : "適用できる新しい素材辞書はありません。"
+            : [result.error, result.path].filter(Boolean).join("\n");
+        // Cancellation still drains the writer and the caller reselects the durable Active.
+        if (controller.signal.aborted && (result.exception?.name === "AbortError" ||
+            result.diagnostic === "game_operation_active")) return ok({changed:false});
+        return result;
       } finally {
+        signal.removeEventListener("abort", abort);
+        settingsChanges?.close();
         applyingDictionary = false;
       }
     },

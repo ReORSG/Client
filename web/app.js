@@ -381,7 +381,8 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
           manual:manualUpdate === "dictionary", signal:update.signal, onProgress,
         })));
         const result = attempt.ok ? attempt.value : attempt;
-        if (result && !result.ok && !update.signal.aborted) reportError("ASSET_DICTIONARY_UPDATE_FAILED", {
+        if (result && !result.ok && (!update.signal.aborted || result.exception?.name !== "AbortError") &&
+            (result.kind !== "deferred" || result.logContext?.stage === "verify_build_dictionary_compatibility")) reportError("ASSET_DICTIONARY_UPDATE_FAILED", {
           component:"distribution", operation:"prepare_startup_dictionary", exception:result.exception,
           detail:{...result.logContext, path:result.path, diagnostic:result.diagnostic},
         });
