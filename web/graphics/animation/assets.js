@@ -6,6 +6,7 @@ import {plan, planValue} from "./asset-policy.js";
 import {AnimationDependencies, animationDependencyError} from "./dependencies.js";
 import {animationPlistKind, inspectParticleSource, prepareParticleAsset, verifyParticleTexture} from "../atlas/plist.js";
 import {embeddedImage} from "../atlas/bitmap.js";
+import {rasterizeSceneLabel} from "../../scene/scene-text.js";
 
 async function loadParticleFile(file, deps, loaded, embedded = false, source) {
   if (loaded.has(file)) return;
@@ -173,8 +174,21 @@ async function prepareAnimationModel(data, model, deps) {
   const widget = parseWidgets(model.raw);
   const action = widget.actions.get(data.key);
   if (!action) throw new Error("Unknown widget action key");
+  let labelPixels = 0;
   for (const node of widget.nodes) {
     if (node.image) node.sprite = await deps.sprite(node.image);
+    else if (node.label && !deps.inspect) {
+      const label = node.label;
+      const key = JSON.stringify(["widget-label", label]);
+      const create = async () => {
+        const raster = rasterizeSceneLabel({...label,color:`rgb(${label.color.slice(0,3).join(",")})`}, labelPixels);
+        labelPixels = raster.pixels;
+        return createImageBitmap(raster.image, {premultiplyAlpha:"none",imageOrientation:"none"});
+      };
+      node.sprite = await deps.loadImage(key, () => deps.pool
+        ? deps.pool.acquire(key, async () => ({image:await create()}))
+        : create());
+    }
   }
   return {widget, action};
 }

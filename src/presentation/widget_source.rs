@@ -75,6 +75,7 @@ pub fn parse(root: &Value) -> Outcome {
             json!({
                 "parent":parent, "options":options.cloned().unwrap_or_else(|| json!({})),
                 "kind":raw["classname"], "children":node.children, "image":node.image,
+                "label":node.label.as_ref().map(|label| json!({"text":label.text,"font_size":label.font_size,"color":label.color})),
                 "width":node.size[0], "height":node.size[1], "ax":node.anchor[0], "ay":node.anchor[1],
                 "z":raw["options"]["ZOrder"].as_f64().unwrap_or(0.0),
                 "percent":raw["options"]["percent"].as_f64().unwrap_or(100.0),

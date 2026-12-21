@@ -7,7 +7,7 @@ function configure(context, label) {
   context.fillStyle = label.color;
 }
 
-function rasterize(label, pixels) {
+export function rasterizeSceneLabel(label, pixels) {
   const image = document.createElement("canvas");
   const measure = image.getContext("2d");
   if (!measure) throw new Error("Scene text rasterization is unavailable");
@@ -43,7 +43,7 @@ export function prepareSceneLabels(view, state, model) {
     const key = JSON.stringify([label.text, label.font, label.font_size, label.color]);
     if (cache.has(key)) return cache.get(key);
     try {
-      const raster = rasterize(label, state.textRasterPixels ?? 0);
+      const raster = rasterizeSceneLabel(label, state.textRasterPixels ?? 0);
       view.renderer.prepareImages([raster.image]);
       state.textRasterPixels = raster.pixels;
       cache.set(key, raster);
