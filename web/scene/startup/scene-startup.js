@@ -21,7 +21,7 @@ export async function prepareSceneRuntime(wasm, distribution, {
       ? "ゲーム素材を追加すると続けられます。" + sceneDataMessages.ASSET_LOCAL_MISSING
       : text;
     error.textContent = userError(code, message, detail, {
-      record:code === "SCENE_TRANSITION_TIMEOUT" || failure?.reason === "writer_stop_unconfirmed" ? true : undefined,
+      record:failure?.record ?? (code === "SCENE_TRANSITION_TIMEOUT" || failure?.reason === "writer_stop_unconfirmed" ? true : undefined),
       component:"scene", operation:"display", exception:failure?.exception, occurrence:failure?.exception,
       detail:failure ? {...failure.logContext, error:detail, path:failure.path,
         diagnostic:failure.diagnostic ?? failure.reason ?? failure.logContext?.diagnostic,
@@ -54,6 +54,10 @@ export async function prepareSceneRuntime(wasm, distribution, {
       ? text + "タイトルの設定から「使用中の辞書を再取得」をお試しください。"
       : text;
     showError(detail, message, code, failure);
+  };
+  const dismissError = document.querySelector("#dismiss-scene-error");
+  if (dismissError) dismissError.onclick = () => {
+    document.querySelector("#error").hidden = true;
   };
   const rendering = await boundary(() => new WebGLRenderer(document.querySelector("#scene"), showSceneError));
   if (!rendering.ok) return {...rendering,

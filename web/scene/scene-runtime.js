@@ -601,7 +601,10 @@ export class SceneRuntime {
       return fail("Controllerが要求したSceneと遷移先が一致しません");
     if (pendingBinding) this.#call("setJsonOwnsTransition", false);
     try {
-      return await this.transition(destination.value, context.version, context.generation, authorization, stage);
+      const result = await this.transition(destination.value, context.version, context.generation, authorization, stage);
+      if (result.ok) return result;
+      return {...result, record:true, scene:destination.value,
+        logContext:{stage:"transition_scene", ...result.logContext, origin_scene:scene.scene}};
     } finally {
       if (pendingBinding?.()) this.#call("setJsonOwnsTransition", true);
     }

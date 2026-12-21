@@ -52,10 +52,16 @@ const messages = {
   display_model_selection_unreadable:"The saved display model selection could not be read or validated.",
   scene_audio_preparation_failed:"The requested Scene audio could not be prepared. The Scene action can continue.",
   character_name_collection_unreadable:"The local character name collection could not be read as UTF-8. Character IDs remain available.",
-  voice_reference_missing:"The numbered Quest voice was absent from the verified audio dictionary.",
-  voice_dictionary_unavailable:"The audio dictionary could not be used to prepare the Quest voice.",
-  voice_asset_missing:"The Quest voice was registered, but its local audio file was unavailable.",
-  voice_decode_failed:"The Quest voice could not be decoded and will be silent.",
+  voice_reference_missing:"The numbered character voice was absent from the verified audio dictionary.",
+  voice_dictionary_unavailable:"The audio dictionary could not be used to prepare the character voice.",
+  voice_asset_missing:"The character voice was registered, but its local audio file was unavailable.",
+  voice_decode_failed:"The character voice could not be decoded and will be silent.",
+  header_invalid:"The audio file header is invalid.",
+  key_not_found:"No supported decryption key could be found for the audio file.",
+  decrypt_failed:"The audio file could not be decrypted.",
+  pcm_decode_failed:"The audio file could not be decoded to PCM.",
+  overlapping_scene_controls:"More than one active Scene control matched the pointer.",
+  scene_control_unavailable:"The Scene control is visible but is not available for input.",
 };
 
 const atlasValidationErrors = new Map([

@@ -39,8 +39,9 @@ button, .recovery-action-link { font: inherit; color: inherit; background: #3048
 #scene-notice:has(~ #open-settings:not([hidden])) {
   --notice-bottom: calc(64px + var(--game-bottom, env(safe-area-inset-bottom)));
 }
-#scene-notice:has(> :not([hidden])) { pointer-events: auto; }
+#scene-notice > :not([hidden]) { pointer-events: auto; }
 #error { margin: 0; padding: 16px; background: #351f2b; overflow-wrap: anywhere; }
+#error[hidden] + #dismiss-scene-error { display: none; }
 #scene-retry { margin-top: 8px; }
 #quest-wave-status { display: inline-block; margin: 0; padding: 8px 12px; background: #151b28; }
 #game-data-status { white-space: pre-line; overflow-wrap: anywhere; }

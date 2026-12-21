@@ -1,5 +1,6 @@
 import {rustCore} from "../shared/rust-core.js";
 import {renderGeometry} from "../graphics/scene-geometry.js";
+import {reportError} from "../shared/error-log.js";
 
 export class SceneInput {
   #core = new (rustCore().SceneInputCore)();
@@ -52,7 +53,19 @@ export class SceneInput {
     }
     const hits = this.buttonHits(event);
     const background = hits.length === 0 && this.onTitleBackground(event);
-    if (!this.policy("press",event.pointerId,hits.map(node=>[node.ref,Boolean(node.interactive)]),background)) return;
+    if (!this.policy("press",event.pointerId,hits.map(node=>[node.ref,Boolean(node.interactive)]),background)) {
+      const scene = view.current?.scene?.scene;
+      const controls = hits.filter(node => node.button);
+      const enabled = controls.filter(node => node.interactive);
+      if (scene === "user/home" && controls.length && enabled.length !== 1) {
+        reportError("SCENE_INPUT_REJECTED", {
+          component:"scene", operation:"press_control",
+          detail:{scene, reference:controls[0].ref, count:controls.length,
+            diagnostic:enabled.length > 1 ? "overlapping_scene_controls" : "scene_control_unavailable"},
+        });
+      }
+      return;
+    }
     this.pressedState = view.current;
     this.pressedLayout = view.renderer.pointerLayoutRevision;
     try {
@@ -151,7 +164,10 @@ export class SceneInput {
     if (!this.releaseCapture(pointer) || !valid || !origin || view.current !== origin) return;
     const activationId = ++view.sequence;
     const report = (error, code = "SCENE_ACTION_FAILED", detail) => {
-      if (this.#core && view.current === origin) view.onError(error, code, detail);
+      if (this.#core && view.current === origin) view.onError(error, code, {
+        ...detail, reference:pointer.ref, scene:detail?.scene ?? origin.scene?.scene,
+        logContext:{stage:"activate_scene_control", origin_scene:origin.scene?.scene, ...detail?.logContext},
+      });
     };
     const playEffect = () => {
       if (view.current !== origin) return;
@@ -167,9 +183,9 @@ export class SceneInput {
       const action = view.activate?.(pointer.ref, activationId, playEffect);
       Promise.resolve(action).then(result => {
         if (result && !result.ok) report(result.error, result.code, result);
-      }, error => report(error.message));
+      }, error => report(error.message, undefined, {exception:error}));
     } catch (error) {
-      report(error.message);
+      report(error.message, undefined, {exception:error});
     }
   }
 

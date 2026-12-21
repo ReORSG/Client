@@ -512,7 +512,9 @@ export class SceneAssets {
     for(const file of resolved.value){
       signal?.throwIfAborted();
       try{return await this.audio({file,persistKey,signal,useKind:"voice"});}catch(error){
-        signal?.throwIfAborted();failure=error;
+        signal?.throwIfAborted();
+        if (error instanceof Error) error.assetPath ??= file;
+        failure=error;
       }
     }
     throw failure??new Error("Voice resource unavailable");

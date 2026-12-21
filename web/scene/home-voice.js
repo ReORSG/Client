@@ -5,6 +5,16 @@ import {assetPolicy, fail, ok} from "../shared/io.js";
 import {readInitialOwnershipCollections} from "../data/game-assets/character-name-collections.js";
 import {imageGeometry, transform} from "../graphics/scene-geometry.js";
 
+function voiceFailureDiagnostic(error) {
+  const code = error?.supportCode;
+  if (code === "VOICE_REFERENCE_MISSING") return "voice_reference_missing";
+  if (code === "VOICE_DICTIONARY_INVALID" || code?.startsWith("ASSET_DICTIONARY_"))
+    return "voice_dictionary_unavailable";
+  if (error?.name === "NotFoundError" || error?.cause?.name === "NotFoundError") return "voice_asset_missing";
+  if (["header_invalid", "key_not_found", "decrypt_failed", "pcm_decode_failed"].includes(code)) return code;
+  return "voice_decode_failed";
+}
+
 export function installHomeVoice(runtime, view, audio) {
   const core = new (rustCore().HomeVoiceCore)(crypto.getRandomValues(new BigUint64Array(1))[0]);
   let visit;
@@ -37,7 +47,7 @@ export function installHomeVoice(runtime, view, audio) {
       if (valid()) reportError("HOME_VOICE_FAILED", {
         component:"scene", operation:"play_home_voice", exception,
         detail:{scene:"user/home",voice_reference:reference,
-          diagnostic:exception.supportCode === "VOICE_REFERENCE_MISSING" ? "voice_reference_missing" : "voice_decode_failed"},
+          scene_reference:exception.assetPath, diagnostic:voiceFailureDiagnostic(exception)},
       });
     }
   };
