@@ -312,12 +312,12 @@ test("Armature particle displays resolve and draw using the authored plist textu
   const offset = unsafe.indexOf(original);
   assert.notEqual(offset, -1);
   Buffer.from("../escaped/aa.png").copy(unsafe, offset);
-  assert.throws(() => core.inspect_binary_particle_source(unsafe, plist), /Invalid particle textureFileName/);
+  assert.throws(() => core.inspect_plist_particle_source(unsafe, plist), /Invalid particle textureFileName/);
   const unsupported = Buffer.from(particle);
   Buffer.from("particles/dot.gif").copy(unsupported, offset);
-  assert.throws(() => core.inspect_binary_particle_source(unsupported, plist),
+  assert.throws(() => core.inspect_plist_particle_source(unsupported, plist),
     /Unsupported Scene particle texture format/);
-  assert.throws(() => core.prepare_binary_particle_asset(unsupported, plist, false),
+  assert.throws(() => core.prepare_plist_particle_asset(unsupported, plist, false),
     /Unsupported Scene particle texture format/);
 });
 
@@ -467,6 +467,11 @@ test("Rust widgets preserve node identity, interpolation and parent opacity", ()
   assert.throws(() => parseWidgets(root), /ambiguous/);
 });
 
+function plistBytes(tree) {
+  const xml = node => `<${node.tag}>${node.children.length ? node.children.map(xml).join("") : node.text ?? ""}</${node.tag}>`;
+  return new TextEncoder().encode(`<plist>${xml(tree)}</plist>`);
+}
+
 test("Rust plist adapters decode binary and XML values and atlas geometry", () => {
   const bytes = new Uint8Array(43), view = new DataView(bytes.buffer);
   bytes.set(new TextEncoder().encode("bplist00")); bytes.set([0x51,97,8],8);
@@ -477,7 +482,7 @@ test("Rust plist adapters decode binary and XML values and atlas geometry", () =
     {tag:"key",text:"image",children:[]},
     {tag:"data",text:"AAEC/w==",children:[]},
   ]};
-  assert.deepEqual(JSON.parse(core.parse_xml_plist_tree(JSON.stringify(xml))).value,
+  assert.deepEqual(parsePlist(plistBytes(xml)),
     {image:[0,1,2,255]});
   const parsed = JSON.parse(core.animation("atlasFrames", JSON.stringify([{hero:{frame:"{0,0,4,8}",sourceSize:"{10,12}"}}])));
   assert.equal(parsed.ok, true);
@@ -494,33 +499,33 @@ test("embedded plist textures cross WASM as raw bytes", () => {
     metadata:dict({textureImageData:element("data","AAEC/w=="), realTextureFileName:element("string","hero_page.png")}),
   });
   const source = {type:"plist_sprite",plist:"./assets/ui/hero.plist",sprite:"hero"};
-  const [metadata, bytes] = core.read_xml_plist_atlas(JSON.stringify(tree), JSON.stringify(source));
+  const [metadata, bytes] = core.read_plist_atlas(plistBytes(tree), JSON.stringify(source));
   assert.deepEqual(bytes, Uint8Array.of(0,1,2,255));
   const plan = JSON.parse(metadata).value;
   assert.deepEqual(plan.extent,[6,11]);
   assert.deepEqual(plan.texture,{embedded:null});
   assert.equal(plan.embedded_reference,"./assets/ui/hero_page.png");
-  const [mismatch] = core.read_xml_plist_atlas(JSON.stringify(tree), JSON.stringify({...source,texture:"external"}));
+  const [mismatch] = core.read_plist_atlas(plistBytes(tree), JSON.stringify({...source,texture:"external"}));
   assert.equal(JSON.parse(mismatch).error,"Invalid plist source");
   const gzip = gzipSync(bytes);
   assert.deepEqual(core.inflate_embedded_texture(gzip), bytes);
   assert.equal(core.inflate_embedded_texture(bytes), undefined);
-  const particle = payload => JSON.stringify(dict({
+  const particle = payload => plistBytes(dict({
     emitterType:element("integer","0"), maxParticles:element("integer","1"),
     particleLifespan:element("real","1"), textureImageData:element("data", payload.toString("base64")),
   }));
-  core.verify_xml_particle_texture(particle(gzip), "./assets/particle.plist");
+  core.verify_plist_particle_texture(particle(gzip), "./assets/particle.plist");
   const empty = gzipSync(Buffer.alloc(0));
   assert.throws(() => core.inflate_embedded_texture(empty), /Empty gzip embedded texture/);
-  assert.throws(() => core.verify_xml_particle_texture(particle(empty), "./assets/particle.plist"),
+  assert.throws(() => core.verify_plist_particle_texture(particle(empty), "./assets/particle.plist"),
     /Empty gzip embedded texture/);
   const multiMember = Buffer.concat([empty,gzip]);
   assert.deepEqual(core.inflate_embedded_texture(multiMember), bytes);
-  core.verify_xml_particle_texture(particle(multiMember), "./assets/particle.plist");
+  core.verify_plist_particle_texture(particle(multiMember), "./assets/particle.plist");
   const damaged = Buffer.from(gzip);
   damaged[damaged.length - 8] ^= 1;
   assert.throws(() => core.inflate_embedded_texture(damaged), /Invalid gzip embedded texture/);
-  assert.throws(() => core.verify_xml_particle_texture(particle(damaged), "./assets/particle.plist"),
+  assert.throws(() => core.verify_plist_particle_texture(particle(damaged), "./assets/particle.plist"),
     /Invalid gzip embedded texture/);
   for (const [payload, error] of [[gzip,null], [empty,"Empty gzip embedded texture"],
     [damaged,"Invalid gzip embedded texture"]]) {
@@ -528,7 +533,7 @@ test("embedded plist textures cross WASM as raw bytes", () => {
       frames:dict({hero:dict({frame:element("string","{2,3,4,8}")})}),
       metadata:dict({textureImageData:element("data",payload.toString("base64"))}),
     });
-    const [result] = core.read_xml_plist_atlas(JSON.stringify(atlas),
+    const [result] = core.read_plist_atlas(plistBytes(atlas),
       JSON.stringify({...source,verifyEmbedded:true}));
     assert.equal(JSON.parse(result).error ?? null, error);
   }

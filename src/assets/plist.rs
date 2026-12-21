@@ -39,22 +39,14 @@ pub fn base64(text: &str) -> Result<Vec<u8>, &'static str> {
     }
     Ok(output)
 }
-pub fn xml_tree(node: &Value) -> Result<Value, &'static str> {
-    let value = scene_logic::plist::xml_tree(node)?;
-    let mut remaining = usize::MAX;
-    json_value(&value, &mut remaining, 0, |integer| json!(integer as f64))
-}
-
-pub fn binary(data: &[u8]) -> Result<Value, &'static str> {
-    let value = scene_logic::plist::binary(data)?;
-    // A binary plist can share subtrees. Allow extra work up to the Client's
-    // JSON budget when expanding those references into the browser's tree.
+pub fn parse(data: &[u8]) -> Result<Value, String> {
+    let value = scene_logic::plist::parse(data)?;
+    // Binary plists can share subtrees. Bound expansion into JSON.
     let mut remaining = data
         .len()
         .saturating_add(crate::serialization::json::MAX_JSON_BYTES);
-    json_value(&value, &mut remaining, 0, |integer| json!(integer))
+    json_value(&value, &mut remaining, 0, |integer| json!(integer)).map_err(str::to_owned)
 }
-
 pub(crate) fn json_value(
     value: &scene_logic::plist::Value,
     remaining: &mut usize,

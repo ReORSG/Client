@@ -6,117 +6,59 @@ use scene_logic::{
         TextureError, atlas_page_names, particle_external_texture_path, particle_texture_source,
         plist_texture,
     },
-    plist::{Value as Plist, binary, xml_tree},
+    plist::{Kind, Value as Plist, kind, parse},
 };
 use serde_json::{Value, json};
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
-pub fn parse_binary_plist(bytes: &[u8]) -> String {
-    crate::serialization::value::response(crate::assets::plist::binary(bytes))
-}
-#[wasm_bindgen]
-pub fn parse_xml_plist_tree(input: &str) -> String {
-    crate::serialization::value::response(xml_plist(input))
+pub fn parse_plist(bytes: &[u8]) -> Result<String, JsValue> {
+    crate::assets::plist::parse(bytes)
+        .map(|value| value.to_string())
+        .map_err(|error| JsValue::from_str(&error))
 }
 
 #[wasm_bindgen]
-pub fn read_binary_plist_atlas(bytes: &[u8], source: &str) -> js_sys::Array {
-    atlas_buffers(read_atlas(binary(bytes), source))
+pub fn read_plist_atlas(bytes: &[u8], source: &str) -> js_sys::Array {
+    atlas_buffers(
+        parse(bytes).and_then(|plist| read_atlas(Ok(plist), source).map_err(str::to_owned)),
+    )
 }
-
-#[wasm_bindgen]
-pub fn read_xml_plist_atlas(input: &str, source: &str) -> js_sys::Array {
-    let plist = serde_json::from_str(input)
-        .map_err(|_| "Invalid plist XML tree")
-        .and_then(|value| xml_tree(&value));
-    atlas_buffers(read_atlas(plist, source))
-}
-
-fn xml_plist(input: &str) -> crate::serialization::value::Outcome {
-    serde_json::from_str(input)
-        .map_err(|_| "Invalid plist XML tree")
-        .and_then(|value| crate::assets::plist::xml_tree(&value))
-}
-
 fn animation_plist_kind(plist: &Plist) -> Result<String, &'static str> {
-    let Plist::Object(fields) = plist else {
-        return Err("Invalid animation plist");
-    };
-    if fields.contains_key("frames") {
-        return Ok("atlas".into());
+    match kind(plist) {
+        Kind::Atlas => Ok("atlas".into()),
+        Kind::Particle => Ok("particle".into()),
+        Kind::Unsupported => Err("Unknown animation plist kind"),
     }
-    if ["emitterType", "maxParticles", "particleLifespan"]
-        .iter()
-        .all(|key| fields.contains_key(*key))
-    {
-        return Ok("particle".into());
-    }
-    Err("Unknown animation plist kind")
+}
+#[wasm_bindgen]
+pub fn read_animation_plist_kind(bytes: &[u8]) -> Result<String, JsValue> {
+    let plist = parse(bytes).map_err(|error| JsValue::from_str(&error))?;
+    animation_plist_kind(&plist).map_err(JsValue::from_str)
 }
 
 #[wasm_bindgen]
-pub fn binary_animation_plist_kind(bytes: &[u8]) -> Result<String, JsValue> {
-    binary(bytes)
-        .and_then(|plist| animation_plist_kind(&plist))
-        .map_err(JsValue::from_str)
+pub fn verify_plist_particle_texture(bytes: &[u8], file: &str) -> Result<Option<String>, JsValue> {
+    let plist = parse(bytes).map_err(|error| JsValue::from_str(&error))?;
+    verify_particle_texture(&plist, file).map_err(JsValue::from_str)
 }
 
 #[wasm_bindgen]
-pub fn xml_animation_plist_kind(input: &str) -> Result<String, JsValue> {
-    parse_particle_xml(input)
-        .and_then(|plist| animation_plist_kind(&plist))
-        .map_err(JsValue::from_str)
+pub fn inspect_plist_particle_source(bytes: &[u8], file: &str) -> Result<String, JsValue> {
+    let plist = parse(bytes).map_err(|error| JsValue::from_str(&error))?;
+    inspect_particle_source(Ok(plist), file).map_err(JsValue::from_str)
 }
 
 #[wasm_bindgen]
-pub fn verify_binary_particle_texture(bytes: &[u8], file: &str) -> Result<Option<String>, JsValue> {
-    binary(bytes)
-        .and_then(|plist| verify_particle_texture(&plist, file))
-        .map_err(JsValue::from_str)
-}
-
-#[wasm_bindgen]
-pub fn verify_xml_particle_texture(input: &str, file: &str) -> Result<Option<String>, JsValue> {
-    parse_particle_xml(input)
-        .and_then(|plist| verify_particle_texture(&plist, file))
-        .map_err(JsValue::from_str)
-}
-
-#[wasm_bindgen]
-pub fn inspect_binary_particle_source(bytes: &[u8], file: &str) -> Result<String, JsValue> {
-    inspect_particle_source(binary(bytes), file).map_err(JsValue::from_str)
-}
-
-#[wasm_bindgen]
-pub fn inspect_xml_particle_source(input: &str, file: &str) -> Result<String, JsValue> {
-    inspect_particle_source(parse_particle_xml(input), file).map_err(JsValue::from_str)
-}
-
-fn parse_particle_xml(input: &str) -> Result<Rc<Plist>, &'static str> {
-    let tree = serde_json::from_str(input).map_err(|_| "Invalid plist XML tree")?;
-    xml_tree(&tree)
-}
-
-#[wasm_bindgen]
-pub fn prepare_binary_particle_asset(
+pub fn prepare_plist_particle_asset(
     bytes: &[u8],
     file: &str,
     embedded: bool,
 ) -> Result<ParticleAsset, JsValue> {
-    prepare_particle_asset(binary(bytes), file, embedded)
+    let plist = parse(bytes).map_err(|error| JsValue::from_str(&error))?;
+    prepare_particle_asset(Ok(plist), file, embedded)
 }
-
-#[wasm_bindgen]
-pub fn prepare_xml_particle_asset(
-    input: &str,
-    file: &str,
-    embedded: bool,
-) -> Result<ParticleAsset, JsValue> {
-    prepare_particle_asset(parse_particle_xml(input), file, embedded)
-}
-
 fn prepare_particle_asset(
     plist: Result<Rc<Plist>, &'static str>,
     file: &str,
@@ -290,15 +232,17 @@ fn external_texture(
     Ok(json!({"tiers":candidates.runtime_tiers()}))
 }
 
-fn atlas_buffers(plan: Result<(Value, Option<js_sys::Uint8Array>), &'static str>) -> js_sys::Array {
+fn atlas_buffers(plan: Result<(Value, Option<js_sys::Uint8Array>), String>) -> js_sys::Array {
     let (metadata, bytes) = match plan {
         Ok((metadata, bytes)) => (Ok(metadata), bytes),
         Err(error) => (Err(error), None),
     };
     let result = js_sys::Array::new();
-    result.push(&JsValue::from_str(&crate::serialization::value::response(
-        metadata,
-    )));
+    let response = match metadata {
+        Ok(value) => json!({"ok":true,"value":value}),
+        Err(error) => json!({"ok":false,"error":error}),
+    };
+    result.push(&JsValue::from_str(&response.to_string()));
     if let Some(bytes) = bytes {
         result.push(bytes.as_ref());
     }
