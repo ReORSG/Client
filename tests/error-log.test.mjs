@@ -740,6 +740,10 @@ test("Build trials commit the Build and dictionary together only on a matching s
   assert.equal((await runInContext("retiredSceneCleanupReady({revision:cleanupRevision})",context)).ok,false);
   liveClients = [{id:"new",url:"https://client.test/builds/8/index.html"}];
   assert.equal((await runInContext("retiredSceneCleanupReady({revision:cleanupRevision})",context)).ok,true);
+  state.retired = {...state.retired, historical:"reorsg-static-" + old.manifestHash};
+  liveClients.push({id:"historical"});
+  assert.equal((await runInContext("retiredSceneCleanupReady({revision:cleanupRevision})",context)).ok,false);
+  liveClients.pop();
   assert.equal(state.dictionaryJournal, null);
   assert.deepEqual(notifications,[["open","client-build-reload"]]);
   assert.deepEqual(warnings,["CLIENT_BUILD_PEER_NOTIFICATION_FAILED"]);

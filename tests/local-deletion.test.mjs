@@ -632,9 +632,11 @@ test("initial distribution verifies preview dependencies and reuses staged OPFS 
   const prior = Object.getOwnPropertyDescriptor(globalThis, "caches");
   t.after(() => prior ? Object.defineProperty(globalThis, "caches", prior) : delete globalThis.caches);
   const entries = new Map();
-  Object.defineProperty(globalThis, "caches", {configurable:true, value:{open:async () => ({
+  Object.defineProperty(globalThis, "caches", {configurable:true, value:{has:async () => true, open:async () => ({
     put:async (url, response) => entries.set(String(url), response),
     match:async url => entries.get(String(url))?.clone(),
+    keys:async () => [...entries.keys()].map(url => new Request(url)),
+    delete:async url => entries.delete(String(url)),
   })}});
   const root = "https://client.invalid/";
   const bytes = new TextEncoder().encode("pinned manifest");
@@ -672,6 +674,12 @@ test("initial distribution verifies preview dependencies and reuses staged OPFS 
     delete persisted[field];
   }
   const fetched = [];
+  const obsoleteScene = "assets/scene/deleted/old.json";
+  const obsoleteStorage = "assets/.versions/7/scene/deleted/old.json";
+  env.files.set(obsoleteStorage, "invalid retired JSON");
+  entries.set(root + obsoleteScene, new Response("invalid retired JSON"));
+  const otherGeneration = "assets/.versions/6/scene/deleted/old.json";
+  env.files.set(otherGeneration, "previous generation");
   let readPreviewAsset;
   let closePreviewAssets;
   const progress = [];
@@ -696,6 +704,9 @@ test("initial distribution verifies preview dependencies and reuses staged OPFS 
     },
   });
   assert.deepEqual(fetched, [...filenames.slice(1), retriedFile]);
+  assert.equal(env.files.has(obsoleteStorage), false);
+  assert.equal(entries.has(root + obsoleteScene), false);
+  assert.equal(env.files.get(otherGeneration), "previous generation");
   assert.deepEqual(progress.at(-1), {done:filenames.length, total:filenames.length,
     bytes:{received:0, total:candidate.files.reduce((sum, entry) => sum + entry.size_bytes, 0)}});
   assert.equal(await entries.get(root + retriedFile).clone().text(), retriedFile);
@@ -709,7 +720,22 @@ test("initial distribution verifies preview dependencies and reuses staged OPFS 
   assert.equal(env.writes.includes("game/versions/7/index.html"), false);
 
   const optional = "./assets/scene/gacha.json";
-  const oversized = await stageClientBuild({...candidate, files:[...candidate.files,
+  const optionalCandidate = {...candidate, files:[...candidate.files,
+    {path:optional, kind:"scene_json", size_bytes:1, sha256:hash("x")}]};
+  const mismatched = await stageClientBuild(optionalCandidate, root, () => {}, {
+    initial:true, allowUnavailableFeatures:true,
+    readSource:() => assert.fail("Scene index mismatch must precede Scene retrieval"),
+  });
+  assert.equal(mismatched.kind, "invalid_published_data");
+  assert.equal(mismatched.path, "assets/scene/scene_index.json");
+  const indexPath = "assets/scene/scene_index.json";
+  const index = JSON.parse(new TextDecoder().decode(source.get(indexPath)));
+  index.scenes.push({scene_name:"gacha", scene_id:createHash("sha256").update("gacha").digest().readUIntBE(0, 6), path:optional});
+  const indexBytes = new TextEncoder().encode(JSON.stringify(index));
+  env.files.set("assets/.versions/7/scene/scene_index.json", new Blob([indexBytes]));
+  entries.set(root + indexPath, new Response(indexBytes));
+  const oversized = await stageClientBuild({...candidate, files:[...candidate.files.map(entry =>
+    entry.path === "./" + indexPath ? {...entry, size_bytes:indexBytes.length, sha256:hash(indexBytes)} : entry),
     {path:optional, kind:"scene_json", size_bytes:1, sha256:hash("x")}]}, root, () => {}, {
     initial:true, allowUnavailableFeatures:true,
     readSource(entry) {

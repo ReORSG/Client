@@ -62,7 +62,7 @@ export async function verifyBuildDictionaryCompatibility(build, scope, dictionar
     for (const [key, path] of candidate.publishedDictionaryPaths()) {
       if (managed.has(key)) return incompatible(`./assets/${path}`, "dictionary_managed_path_conflict");
     }
-    const index = JSON.parse(decoder.decode(await cacheFile(cache, inventory.files.get("assets/scene/scene_index.json"), scope)));
+    const index = decoder.decode(await cacheFile(cache, inventory.files.get("assets/scene/scene_index.json"), scope));
     for (const [name, path] of indexedScenePaths(index, inventory.files)) {
       const entry = inventory.files.get(path);
       if (unavailableScenes?.has(entry.path)) continue;

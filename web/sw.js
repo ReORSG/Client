@@ -1269,8 +1269,9 @@ async function retiredSceneCleanupReady({revision}) {
       state.active.cacheName === job.previous.cacheName ||
       state.committed?.[job.previous.id] !== job.previous.manifestHash) return {ok:false};
   const prefix = new URL(`builds/${job.previous.id}/`, self.registration.scope).href;
+  const previousCaches = [PREFIX + job.previous.manifestHash, UPDATE_PREFIX + job.previous.manifestHash];
   const references = new Set([...job.references, ...Object.entries(state.retired ?? {})
-    .filter(([, cache]) => cache === job.previous.cacheName).map(([id]) => id)]);
+    .filter(([, cache]) => previousCaches.includes(cache)).map(([id]) => id)]);
   const clients = await self.clients.matchAll({type:"all", includeUncontrolled:true});
   const activePrefix = new URL(`builds/${state.active.id}/`, self.registration.scope).href;
   return {ok:!clients.some(client => references.has(client.id) || client.url?.startsWith(prefix) ||

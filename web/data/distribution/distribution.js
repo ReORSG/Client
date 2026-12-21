@@ -1,4 +1,5 @@
-import {corruptData} from "./distribution-errors.js";
+import {corruptData, invalidPublishedData} from "./distribution-errors.js";
+import {SCENE_INDEX} from "./distribution-plan.js";
 import {distributionBaseUrl} from "../../shared/distribution-url.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../storage/offline-store.js";
 import {boundary, fail, assetPolicy, ok} from "../../shared/io.js";
@@ -115,6 +116,14 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       for (const [path, bytes] of buildMetadata) staged.set(path, bytes);
     } else if (versioned) projectBuildMetadata(identity, staged);
     if (typeof validateCandidate !== "function") return fail("Candidate schema validator is required");
+    let indexed;
+    if (versioned || manifest.files.some(entry => entry.path.startsWith("assets/scene/"))) {
+      const sceneIndex = staged.get(SCENE_INDEX);
+      if (!sceneIndex) return corruptData("scene", SCENE_INDEX, "missing_scene_index");
+      indexed = await boundary(() => indexedScenePaths(
+        new TextDecoder("utf-8", {fatal:true}).decode(sceneIndex), manifest.files));
+      if (!indexed.ok) return invalidPublishedData("scene", SCENE_INDEX, indexed.error);
+    }
     const validated = await validateCandidate(staged, unavailable, scenePaths);
     signal?.throwIfAborted();
     if (!validated.ok) {
@@ -125,7 +134,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     }
     if (stageRevision) return completeStagedRevision(stagingCache, manifestUrl, verified.value, unavailable);
     const metadata = readStagedDistributionMetadata(staged);
-    setIndex(indexedScenePaths(metadata.sceneIndex, manifest.files));
+    setIndex(indexed?.value ?? indexedScenePaths(metadata.sceneIndex, manifest.files));
     const distribution = {...manifest, ...metadata,
       clientVersion:versioned ? identity.client_version : null, readScene, repairScene};
     if (activeBuild) {

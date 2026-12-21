@@ -47,8 +47,9 @@ async function inspectTrial(trial) {
   const {files} = await staticInventory(cache, manifestHash, scope);
   await verifyFallback(wasm, trial, files, cache, scope);
   const indexPath = "assets/scene/scene_index.json";
-  const index = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(await cacheFile(cache, files.get(indexPath), scope)));
-  const title = requireSuccess(await readVerifiedScene(cache, files, scope, indexedScenePaths(index, files).get("title")));
+  const indexText = new TextDecoder("utf-8", {fatal:true}).decode(await cacheFile(cache, files.get(indexPath), scope));
+  const title = requireSuccess(await readVerifiedScene(cache, files, scope, indexedScenePaths(indexText, files).get("title")));
+  const index = JSON.parse(indexText);
   const modules = await loadTrialModules(cache, files, scope);
   const candidateWasm = await cacheFile(cache, files.get("pkg/reorsg_client_bg.wasm"), scope);
   const channel = await openTrialAssets(trial.active.dictionary);

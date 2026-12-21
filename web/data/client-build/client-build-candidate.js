@@ -15,6 +15,8 @@ import {prepareFile} from "./staging/build-file.js";
 import {prepareManagedAssets} from "./staging/managed-assets.js";
 import {buildPackageStaging} from "./staging/build-packages.js";
 import {assetMatches} from "../storage/asset-blob.js";
+import {pruneUnlistedScenes} from "./client-build-scene-cleanup.js";
+import {invalidPublishedData} from "../distribution/distribution-errors.js";
 
 async function retainOrCacheManifest(cache, url, candidate, entry, repairActive, signal) {
   if (repairActive) {
@@ -140,7 +142,6 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   }
   progress();
   const entryIndexes = new Map(manifest.files.map((entry, index) => [entry.path, index]));
-  let initialProgressPath;
   async function collect(index) {
     const entry = manifest.files[index];
     if (contents.has(entry.path)) return ok(contents.get(entry.path));
@@ -164,6 +165,15 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     if (!saved.ok) throw new Error(saved.error);
     return {blob:new Blob([saved.value]), hash:manifest.files[index].sha256};
   }
+  const sceneIndex = entryIndexes.get(SCENE_INDEX);
+  if (sceneIndex === undefined) return invalidPublishedData("scene", SCENE_INDEX, "missing_scene_index");
+  const savedIndex = await collect(sceneIndex);
+  if (!savedIndex.ok) return savedIndex;
+  const indexed = await boundary(() => indexedScenePaths(
+    new TextDecoder("utf-8", {fatal:true}).decode(savedIndex.value), manifest.files));
+  if (!indexed.ok) return invalidPublishedData("scene", SCENE_INDEX, indexed.error);
+  const initialProgressPath = indexed.value.get("scene_downloading");
+  await pruneUnlistedScenes({id:candidate.id, cacheName}, manifest.files, scope, signal);
   for (const index of order ?? manifest.files.keys()) {
     const entry = manifest.files[index];
     const saved = await collect(index);
@@ -174,10 +184,6 @@ export async function stageClientBuild(candidate, scope, onProgress, {
       await cache.delete(new URL(entry.path, scope));
       unavailable.set(entry.path, saved);
       continue;
-    }
-    if (initial && onInitialScene && entry.path === SCENE_INDEX) {
-      const indexDocument = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(saved.value));
-      initialProgressPath = indexedScenePaths(indexDocument, manifest.files).get("scene_downloading");
     }
     if (initial && entry.path === initialProgressPath && contents.has(SCENE_INDEX) && onInitialScene) {
       const preview = initialSceneAssetSource(collectBuildAsset);

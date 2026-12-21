@@ -111,9 +111,10 @@ export async function storeCachedStaticFile(cache, entry, baseUrl) {
 
 export function indexedScenePaths(index, files) {
   const entries = files instanceof Map ? [...files.values()] : files;
-  const checked = assetPolicy("initialSceneNames", JSON.stringify(index), entries.map(entry => entry.path));
+  const text = typeof index === "string" ? index : JSON.stringify(index);
+  const checked = assetPolicy("initialSceneNames", text, entries.map(entry => entry.path));
   if (!checked.ok) throw new Error(checked.error);
-  return new Map(index.scenes.map(entry => [entry.scene_name, entry.path.slice(2)]));
+  return new Map(JSON.parse(text).scenes.map(entry => [entry.scene_name, entry.path.slice(2)]));
 }
 
 export async function verifyCachedStaticFile(cache, url, entry, kind, {missing = "missing_cached_file", signal} = {}) {

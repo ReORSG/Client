@@ -1,21 +1,31 @@
 import {assetPolicy, digest, opfsDirectory, readOpfsFileIfPresent} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
-import {withLocks} from "../storage/offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
 import {requestBuildWorker} from "../distribution/distribution-worker.js";
 import {staticInventory, verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";
 import {buildCandidatePrefix, revisionPattern, staticPrefix, staticManifestPath} from "../distribution/distribution-cache-names.js";
 import {buildStorageParts} from "./client-build-storage.js";
+import {SCENE_INDEX} from "../distribution/distribution-plan.js";
 
 const RETRY_INTERVAL_MS = 30_000;
 const SCENE_PATH = /^assets\/scene\/(?:[a-z0-9_]+\/)*[a-z][a-z0-9_]*\.json$/;
 const ASSET_PATH = /^assets\/[a-zA-Z0-9_./ ()-]+\.(?:png|jpg|hca|usm|plist|exportjson)$/i;
 const decoder = new TextDecoder("utf-8", {fatal:true});
 let cleanupRunning = false;
+let reconciledRevision;
 
 function validBuild(build) {
   return Number.isSafeInteger(build?.id) && build.id > 0 &&
     revisionPattern.test(build.manifestHash) &&
     [buildCandidatePrefix + build.manifestHash, staticPrefix + build.manifestHash].includes(build.cacheName);
+}
+
+function generationCaches(build) {
+  return [buildCandidatePrefix + build.manifestHash, staticPrefix + build.manifestHash];
+}
+
+function sceneDefinitionPath(path) {
+  return typeof path === "string" && path !== SCENE_INDEX && SCENE_PATH.test(path);
 }
 
 function eligibleDependency(entry) {
@@ -50,18 +60,18 @@ async function sceneReferences(inventory, entry, scope) {
   let result = file ? await verifiedBytes(file, entry, "scene") : null;
   if (!result?.ok && inventory.cache)
     result = await verifyCachedStaticFile(inventory.cache, new URL("./" + path, scope), entry, "scene");
-  if (!result?.ok) throw Object.assign(new Error("Retired Scene definition is unavailable"), {assetPath:path});
+  if (!result?.ok) return null;
   const name = path.slice("assets/scene/".length, -".json".length);
   const parsed = assetPolicy("initialSceneResourceReferences", decoder.decode(result.value), name);
-  if (!parsed.ok) throw Object.assign(new Error(parsed.error), {assetPath:path});
+  if (!parsed.ok) return null;
   return parsed.value.files.map(path => path.replace(/^\.\//, ""));
 }
 
 async function planCleanup(old, next, scope) {
-  const scenes = [...old.files.values()].filter(entry => entry.kind === "scene_json" && SCENE_PATH.test(entry.path));
+  const scenes = [...old.files.values()].filter(entry => entry.kind === "scene_json" && sceneDefinitionPath(entry.path));
   const removed = scenes.filter(entry => !next.files.has(entry.path));
-  if (!removed.length) return [];
   const paths = removed.map(entry => entry.path);
+  if (!removed.length) return paths;
   const candidatePaths = [...old.files.values()].filter(entry =>
     eligibleDependency(entry) && !next.files.has(entry.path)).map(entry => entry.path);
   if (!candidatePaths.length) return paths;
@@ -76,6 +86,14 @@ async function planCleanup(old, next, scope) {
   const retained = new Set();
   for (const scene of scenes) {
     const references = await sceneReferences(old, scene, scope);
+    if (!references) {
+      // A damaged retired definition cannot establish exclusive dependency ownership.
+      reportError("RETIRED_SCENE_DEPENDENCIES_UNRESOLVED", {
+        component:"distribution", operation:"cleanup_retired_scenes",
+        detail:{path:scene.path, stage:"plan_retired_scene_dependencies"},
+      });
+      return paths;
+    }
     const destination = next.files.has(scene.path) ? retained : exclusivelyRemoved;
     for (const key of keyOf(references.filter(path => path.startsWith("assets/")))) {
       if (candidates.has(key)) destination.add(candidates.get(key));
@@ -84,8 +102,8 @@ async function planCleanup(old, next, scope) {
   return [...paths, ...[...exclusivelyRemoved].filter(path => !retained.has(path))];
 }
 
-async function removeStoredPath(build, path, scope) {
-  // The durable plan contains only paths from the verified old Build inventory.
+async function removeStoredPath(build, path, scope, retired = false) {
+  // Paths are confined to the identified Build's storage.
   const parts = buildStorageParts(build.id, path);
   try {
     const directory = await opfsDirectory(parts.slice(0, -1));
@@ -93,9 +111,49 @@ async function removeStoredPath(build, path, scope) {
   } catch (error) {
     if (error.name !== "NotFoundError") throw error;
   }
-  if (await caches.has(build.cacheName)) {
-    const cache = await caches.open(build.cacheName);
+  for (const name of retired ? generationCaches(build) : [build.cacheName]) {
+    if (!await caches.has(name)) continue;
+    const cache = await caches.open(name);
     await cache.delete(new URL("./" + path, scope));
+  }
+}
+
+async function collectStoredScenes(directory, prefix, paths, signal) {
+  for await (const [name, handle] of directory.entries()) {
+    signal?.throwIfAborted();
+    const path = prefix + name;
+    if (handle.kind === "directory") await collectStoredScenes(handle, path + "/", paths, signal);
+    else if (sceneDefinitionPath(path)) paths.add(path);
+  }
+}
+
+async function storedScenePaths(build, scope, signal, retired = false) {
+  const paths = new Set();
+  try {
+    const directory = await opfsDirectory(buildStorageParts(build.id, "assets/scene"));
+    await collectStoredScenes(directory, "assets/scene/", paths, signal);
+  } catch (error) {
+    if (error.name !== "NotFoundError") throw error;
+  }
+  for (const name of retired ? generationCaches(build) : [build.cacheName]) {
+    if (!await caches.has(name)) continue;
+    const cache = await caches.open(name);
+    const base = new URL("./", scope).href;
+    for (const request of await cache.keys()) {
+      signal?.throwIfAborted();
+      if (!request.url.startsWith(base)) continue;
+      const path = request.url.slice(base.length);
+      if (sceneDefinitionPath(path)) paths.add(path);
+    }
+  }
+  return paths;
+}
+
+export async function pruneUnlistedScenes(build, files, scope, signal) {
+  const listed = new Set(files.map(entry => entry.path));
+  for (const path of await storedScenePaths(build, scope, signal)) {
+    signal?.throwIfAborted();
+    if (!listed.has(path)) await removeStoredPath(build, path, scope);
   }
 }
 
@@ -115,34 +173,79 @@ async function updateJob(revision, job, paths) {
   });
 }
 
+async function reconcilePreviousBuilds(state, active, scope) {
+  const jobs = {};
+  let complete = true;
+  const {id:activeId, manifestHash:activeHash, cacheName:activeCache} = active.build;
+  for (const [idText, manifestHash] of Object.entries(state.committed ?? {})) {
+    const id = Number(idText);
+    if (id === activeId || state.sceneCleanup?.[manifestHash]) continue;
+    const previous = {id, manifestHash, cacheName:buildCandidatePrefix + manifestHash};
+    if (!validBuild(previous)) continue;
+    if (!await caches.has(previous.cacheName) && await caches.has(staticPrefix + manifestHash))
+      previous.cacheName = staticPrefix + manifestHash;
+    try {
+      const paths = await storedScenePaths(previous, scope, undefined, true);
+      if (!paths.size) continue;
+      const old = await readInventory(previous, scope);
+      if (![...paths].some(path => !old.files.has(path) || !active.files.has(path))) continue;
+      jobs[manifestHash] = {previous, successor:{id:activeId, manifestHash:activeHash, cacheName:activeCache},
+        references:[], referencesIncomplete:true};
+    } catch (exception) {
+      complete = false;
+      reportError("RETIRED_SCENE_CLEANUP_FAILED", {
+        component:"distribution", operation:"reconcile_retired_scenes", exception,
+        detail:{stage:"read_retired_scene_inventory"},
+      });
+    }
+  }
+  if (Object.keys(jobs).length) await reorsgClientBuildState(current => ({
+    ...current, sceneCleanup:{...jobs, ...current.sceneCleanup},
+  }));
+  return complete;
+}
+
 async function cleanupRetiredScenes() {
-  return withLocks(["reorsg-client-build-check"], async () => {
+  return withLocks(["reorsg-client-build-check", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const state = await reorsgClientBuildState();
-    const jobs = Object.entries(state.sceneCleanup ?? {});
-    if (!jobs.length) return false;
     const scope = (await navigator.serviceWorker.getRegistration())?.scope;
     if (!scope) return true;
+    if (state.pending || state.preparing || state.dictionaryJournal || state.interrupted) return true;
+    if (state.active) {
+      const active = await readInventory(state.active, scope);
+      await pruneUnlistedScenes(state.active, [...active.files.values()], scope);
+      if (reconciledRevision !== active.build.manifestHash) {
+        if (await reconcilePreviousBuilds(state, active, scope))
+          reconciledRevision = active.build.manifestHash;
+      }
+    }
+    const jobs = Object.entries((await reorsgClientBuildState()).sceneCleanup ?? {});
     for (const [revision, job] of jobs) {
       if (!validBuild(job.previous) || !validBuild(job.successor) || revision !== job.previous.manifestHash)
         throw new Error("Invalid retired Scene cleanup record");
       if (!await ready(revision)) continue;
       const old = await readInventory(job.previous, scope);
       const next = await readInventory(job.successor, scope);
-      const paths = job.paths ?? await planCleanup(old, next, scope);
-      if (!Array.isArray(paths) || paths.some(path => {
+      const planned = job.paths ?? await planCleanup(old, next, scope);
+      if (!Array.isArray(planned) || planned.some(path => {
         const entry = old.files.get(path);
-        return !entry || next.files.has(path) ||
-          !(entry.kind === "scene_json" && SCENE_PATH.test(path) || eligibleDependency(entry));
+        if (!entry) return !sceneDefinitionPath(path);
+        return next.files.has(path) ||
+          !(entry.kind === "scene_json" && sceneDefinitionPath(path) || eligibleDependency(entry));
       })) throw new Error("Invalid retired Scene cleanup paths");
+      const unlisted = [...await storedScenePaths(job.previous, scope, undefined, true)]
+        .filter(path => !old.files.has(path));
+      const paths = [...new Set([...planned, ...unlisted])];
       // Record the plan before deletion so a crash cannot lose reference information.
       await updateJob(revision, job, paths);
       for (const [index, path] of paths.entries()) {
         if (!await ready(revision)) break;
-        await removeStoredPath(job.previous, path, scope);
+        await removeStoredPath(job.previous, path, scope, true);
         await updateJob(revision, job, paths.slice(index + 1));
       }
     }
-    return Object.keys((await reorsgClientBuildState()).sceneCleanup ?? {}).length !== 0;
+    return Boolean(state.active && reconciledRevision !== state.active.manifestHash) ||
+      Object.keys((await reorsgClientBuildState()).sceneCleanup ?? {}).length !== 0;
   });
 }
 
@@ -153,8 +256,8 @@ export function scheduleRetiredSceneCleanup() {
     let pending = true;
     try { pending = await cleanupRetiredScenes(); }
     catch (exception) {
-      pending = exception.supportCode === "STORAGE_BUSY";
-      if (!pending) reportError("RETIRED_SCENE_CLEANUP_FAILED", {
+      pending = true;
+      if (exception.supportCode !== "STORAGE_BUSY") reportError("RETIRED_SCENE_CLEANUP_FAILED", {
         component:"distribution", operation:"cleanup_retired_scenes", exception,
         detail:{path:exception.assetPath, stage:"cleanup_retired_scenes"},
       });
@@ -162,5 +265,5 @@ export function scheduleRetiredSceneCleanup() {
     if (pending) setTimeout(retry, RETRY_INTERVAL_MS);
     else cleanupRunning = false;
   };
-  setTimeout(retry, RETRY_INTERVAL_MS);
+  void retry();
 }
