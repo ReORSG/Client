@@ -15,10 +15,10 @@ export async function runIsolatedSaveProbe(url, input) {
   let timer;
   try {
     return await new Promise(resolve => {
-      timer = setTimeout(() => resolve(null), SAVE_PROBE_TIMEOUT_MS);
+      timer = setTimeout(() => resolve({ok:false, diagnostic:"save_probe_timeout"}), SAVE_PROBE_TIMEOUT_MS);
       channel.port1.onmessage = event => resolve(event.data);
       window.addEventListener("message", deliver);
-      frame.addEventListener("error", () => resolve(null), {once:true});
+      frame.addEventListener("error", () => resolve({ok:false, diagnostic:"save_probe_frame_failed"}), {once:true});
       document.body.append(frame);
     });
   } finally {

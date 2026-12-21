@@ -83,7 +83,8 @@ const atlasValidationErrors = new Map([
 function safePath(value) {
   if (typeof value !== "string") return undefined;
   const relative = value.replace(/^\.\//, "");
-  if (relative === ".cache/quest.json" || relative === ".cache/quest.previous.json") return relative;
+  if (relative === ".cache/quest.json" || relative === ".cache/quest.previous.json" ||
+      relative === "settings/quest_party.json") return relative;
   if (relative.length > 260 || !/^[a-zA-Z0-9_./ -]+$/.test(relative) ||
       relative.split("/").some(part => !part || part.startsWith("."))) return undefined;
   // Only distribution and validated application paths are eligible.

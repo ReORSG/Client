@@ -4,7 +4,7 @@ import {File as NodeFile} from "node:buffer";
 import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {createContext, runInContext} from "node:vm";
-import "./wasm-core.mjs";
+import core from "./wasm-core.mjs";
 import {assetPolicy} from "../web/shared/io.js";
 import {checkDistributionRevision, readDistributionManifest} from "../web/data/distribution/distribution-metadata.js";
 import {checkPublishedClientBuild, readFixedClientBuild} from "../web/data/client-build/client-build-manifests.js";
@@ -808,21 +808,32 @@ test("the save probe uses an opaque sandbox and refuses to run on the applicatio
   const incompatible = JSON.stringify({ok:false});
   const candidate = {
     default:async () => {}, local_deletion:() => ok, quest_storage:() => ok,
+    validate_saved_quest_placement:core.validate_saved_quest_placement,
     character_display_selections:text => text === "valid character settings" ? ok : incompatible,
     enemy_display_selections:text => text === "valid enemy settings" ? ok : incompatible,
     GameAssetsCore:class {
       validate_file_entries() { return ok; }
       revision_feature_status() { return ok; }
       home_progress(state) { return JSON.parse(state).validHistory ? ok : incompatible; }
+      party() { assert.fail("A saved placement is not a battle party snapshot"); }
       free() {}
     },
   };
   // Substitute only the module loader to keep the read checks under test.
-  const saved = {party:null,state:{validHistory:true},characterDisplay:"valid character settings",
+  const placement = {schema_version:core.quest_party_collection_schema_version(),revision:1,
+    parties:Array.from({length:8}, (_, index) => ({
+      party_id:index + 1, party_name:"", formation_id:1,
+      members:[{owned_instance_id:1,character_id:1012,position_no:1}],
+    }))};
+  const saved = {party:JSON.stringify(placement),state:{validHistory:true},characterDisplay:"valid character settings",
     enemyDisplay:"valid enemy settings"};
   const sandbox = createContext({self:probe, mockCandidate:candidate, URL, Blob, saved});
   runInContext(script.replace("await import(moduleUrl)", "mockCandidate"), sandbox);
   assert.equal((await runInContext("probeSavedData({saved,files:{}})", sandbox)).ok, true);
+  sandbox.obsoleteParty = JSON.stringify({...placement,schema_version:5});
+  const rejected = await runInContext("probeSavedData({saved:{...saved,party:obsoleteParty},files:{}})", sandbox);
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.diagnostic, "save_probe_quest_placement_invalid");
   assert.equal((await runInContext("probeSavedData({saved:{...saved,state:{validHistory:false}},files:{}})", sandbox)).ok, false);
   assert.equal((await runInContext('probeSavedData({saved:{...saved,enemyDisplay:"invalid"},files:{}})', sandbox)).ok, false);
 });

@@ -1651,7 +1651,7 @@ addEventListener("message", async function receive(event) {
   removeEventListener("message", receive);
   const result = event.ports[0];
   if (self.origin !== "null") {
-    result.postMessage({ok:false});
+    result.postMessage({ok:false, diagnostic:"save_probe_origin_invalid"});
     return;
   }
   const {runner, ...input} = event.data;
@@ -1660,7 +1660,7 @@ addEventListener("message", async function receive(event) {
     const {probeSavedData} = await import(program);
     result.postMessage(await probeSavedData(input));
   } catch {
-    result.postMessage({ok:false});
+    result.postMessage({ok:false, diagnostic:"save_probe_runner_failed"});
   } finally {
     URL.revokeObjectURL(program);
     result.close();
