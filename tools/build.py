@@ -186,17 +186,18 @@ def stage_scenes(managed, extra_scenes, scene_source):
                 getattr(metadata, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
         if linked(extra_scenes):
             raise ValueError("Scene input directory is a symbolic link: " + str(extra_scenes))
-        for path in extra_scenes.rglob("*"):
-            if linked(path):
-                raise ValueError("Scene input contains a symbolic link: " + str(path))
-            if not path.is_file() or path.suffix != ".json" or path == extra_scenes / "scene_index.json":
+        for target in sorted(scene_source.rglob("*.json")):
+            path = extra_scenes
+            try:
+                for part in target.relative_to(scene_source).parts:
+                    path = path / part
+                    if linked(path):
+                        raise ValueError("Scene input contains a symbolic link: " + str(path))
+            except FileNotFoundError:
                 continue
-            target = scene_source / path.relative_to(extra_scenes)
-            target.parent.mkdir(parents=True, exist_ok=True)
             raw = path.read_bytes()
-            if target.exists() and target.read_bytes() != raw:
+            if target.read_bytes() != raw:
                 raise ValueError("Scene が GameAssets の固定コミットと一致しません: " + path.name)
-            target.write_bytes(raw)
 
 
 def copy_web_files(web_root, output):
