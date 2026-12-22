@@ -132,7 +132,7 @@ function contextOf(detail) {
   }
   const candidatePath = safePath(detail?.candidate_path);
   if (candidatePath) context.candidate_path = candidatePath;
-  for (const key of ["diagnostic", "candidate_diagnostic", "stage", "data_type", "source", "ready", "api", "master_kind", "sw_state"]) {
+  for (const key of ["diagnostic", "candidate_diagnostic", "stage", "data_type", "source", "ready", "api", "master_kind", "sw_state", "validation_build_identity"]) {
     if (typeof detail?.[key] === "string" && diagnosticToken.test(detail[key])) context[key] = detail[key];
   }
   if (["asset-storage-owner", "asset-storage-io", "offline-economy-write", "reorsg-quest-run", "reorsg-quest-party",

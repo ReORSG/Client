@@ -29,6 +29,7 @@ import {titlePreparation} from "../web/data/startup/title-preparation.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {sceneFileReadQueue} from "../web/scene/assets/file-read-queue.js";
 import {verifyBuildDictionaryCompatibility} from "../web/data/dictionary/build-dictionary-compatibility.js";
+import {validateCandidateDictionary} from "../web/data/client-build/candidate-validation-probe.js";
 import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../web/data/distribution/distribution.js";
 import {createDistributionScenes} from "../web/data/distribution/distribution-scenes.js";
 import {collectDistributionFiles} from "../web/data/distribution/distribution-downloads.js";
@@ -1962,6 +1963,13 @@ test("published dictionaries verify all ten files before exposing the runtime sn
   assert.equal(invalid.kind, "deferred");
   assert.equal(invalid.path, invalidPath);
   assert.equal(invalid.diagnostic, "dictionary_scene_path_unavailable");
+  const input = {dictionary:record, dictionaryManifest:manifest,
+    dictionaryFiles:new Map([...documents].map(([extension,text]) => [extension+"/assets_dict.json",new Blob([text])])),
+    scenes:[["title","assets/scene/title.json",new Blob([titleScene])]], managedPaths:[], checkCritical:false};
+  assert.equal((await validateCandidateDictionary(core, input)).error, "dictionary_scene_path_unavailable");
+  assert.equal((await validateCandidateDictionary(core, {...input, managedPaths:["custom/options.json"]})).error,
+    "dictionary_managed_path_conflict");
+  assert.equal((await validateCandidateDictionary(core, {...input, scenes:[]})).ok, true);
 });
 
 test("initial dictionary resume fetches only the recorded immutable manifest and checks its digest", async t => {

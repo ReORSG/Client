@@ -858,12 +858,13 @@ test("candidate staging sends only copied executable bytes and validates in the 
   const runnerPath = "data/client-build/candidate-validation-probe.js";
   const source = await readFile(new URL("../web/" + runnerPath, import.meta.url));
   const script = source.toString().replaceAll("export ", "").replace("await import(moduleUrl)", "mockCandidate");
-  const wasm = new Uint8Array([1,2,3]);
+  const section = new TextEncoder().encode("reorsg.client_build_id");
+  const wasm = new Uint8Array([0,97,115,109,1,0,0,0,0,section.length+7,section.length,...section,0,0,0,0,0,2]);
   const moduleBytes = new Uint8Array([4,5,6]);
   const success = JSON.stringify({ok:true});
   let invalid = false;
   const mockCandidate = {
-    default:async ({module_or_path}) => assert.deepEqual(new Uint8Array(module_or_path), wasm),
+    default:async ({module_or_path}) => assert.deepEqual(new Uint8Array(WebAssembly.Module.customSections(module_or_path,"reorsg.client_build_id")[0]), Uint8Array.of(0,0,0,0,0,2)),
     asset_policy:method => JSON.stringify({ok:true, value:method === "distributedBuildManifest"
       ? {client_build_id:2, files:[]} : {source:"{}", inventory:"{}"}}),
     plan_managed_assets:() => JSON.stringify({ok:true, value:{files:[],plan:{firstMismatch:null}}}),
@@ -888,7 +889,7 @@ test("candidate staging sends only copied executable bytes and validates in the 
       assert.equal(transferredWasm, input.wasm);
       assert.equal(transferredModule, input.moduleBytes);
       assert.deepEqual(new Uint8Array(transferredModule), moduleBytes);
-      const sandbox = createContext({self:{origin:"null"}, URL, Blob, TextEncoder, TextDecoder, mockCandidate,
+      const sandbox = createContext({self:{origin:"null"}, URL, Blob, TextEncoder, TextDecoder, WebAssembly, mockCandidate,
         input:structuredClone(input, {transfer:[transferredWasm, transferredModule]})});
       runInContext(script, sandbox);
       void runInContext("probeSavedData(input)", sandbox).then(result => { port.postMessage(result); port.close(); });
@@ -913,7 +914,7 @@ test("candidate staging sends only copied executable bytes and validates in the 
   const validate = () => validateIsolatedCandidate(candidate,"https://client.test/",contents,{includeSaveProbeFiles:true});
   assert.equal((await validate()).ok,true);
   assert.equal(contents.has("game_assets_manifest.json"),false);
-  assert.equal(wasm.byteLength,3);
+  assert.equal(wasm.byteLength,section.length+17);
   assert.equal(moduleBytes.byteLength,3);
   invalid = true;
   const failed = await validate();
@@ -927,7 +928,11 @@ test("candidate staging sends only copied executable bytes and validates in the 
   assert.equal(logged.context.active_manifest_sha256,"b".repeat(64));
   assert.equal(logged.context.manifest_sha256,candidate.manifestHash);
   assert.equal(logged.context.reference,"ui.button.back");
-  assert.equal(removed,2);
+  const mismatch = await validateIsolatedCandidate({...candidate,id:3},"https://client.test/",contents,{});
+  assert.equal(mismatch.diagnostic,"candidate_validator_identity_mismatch");
+  assert.equal(mismatch.logContext.validation_build_id,2);
+  assert.equal(mismatch.logContext.stage,"initialize_candidate_wasm");
+  assert.equal(removed,3);
 });
 
 test("the save probe uses an opaque sandbox and refuses to run on the application origin", async () => {
@@ -979,15 +984,18 @@ test("the save probe uses an opaque sandbox and refuses to run on the applicatio
     }))};
   const saved = {party:JSON.stringify(placement),state:{validHistory:true},characterDisplay:"valid character settings",
     enemyDisplay:"valid enemy settings"};
-  const sandbox = createContext({self:probe, mockCandidate:candidate, URL, Blob, saved});
+  const section = new TextEncoder().encode("reorsg.client_build_id");
+  const wasm = new Uint8Array([0,97,115,109,1,0,0,0,0,section.length+7,section.length,...section,0,0,0,0,0,2]);
+  const sandbox = createContext({self:probe, mockCandidate:candidate, URL, Blob, saved, WebAssembly, wasm});
   runInContext(script.replace("await import(moduleUrl)", "mockCandidate"), sandbox);
-  assert.equal((await runInContext("probeSavedData({saved,files:{}})", sandbox)).ok, true);
+  assert.equal((await runInContext("probeSavedData({saved,files:{},wasm,buildId:2})", sandbox)).ok, true);
   sandbox.obsoleteParty = JSON.stringify({...placement,schema_version:5});
-  const rejected = await runInContext("probeSavedData({saved:{...saved,party:obsoleteParty},files:{}})", sandbox);
+  const rejected = await runInContext("probeSavedData({saved:{...saved,party:obsoleteParty},files:{},wasm,buildId:2})", sandbox);
   assert.equal(rejected.ok, false);
   assert.equal(rejected.diagnostic, "save_probe_quest_placement_invalid");
-  assert.equal((await runInContext("probeSavedData({saved:{...saved,state:{validHistory:false}},files:{}})", sandbox)).ok, false);
-  assert.equal((await runInContext('probeSavedData({saved:{...saved,enemyDisplay:"invalid"},files:{}})', sandbox)).ok, false);
+  assert.equal((await runInContext("probeSavedData({saved:{...saved,state:{validHistory:false}},files:{},wasm,buildId:2})", sandbox)).ok, false);
+  assert.equal((await runInContext('probeSavedData({saved:{...saved,enemyDisplay:"invalid"},files:{},wasm,buildId:2})', sandbox)).ok, false);
+  assert.equal((await runInContext("probeSavedData({saved,files:{},wasm,buildId:3})", sandbox)).diagnostic, "save_probe_validator_identity_mismatch");
 });
 
 test("a title trial serves an opaque canvas and keeps the supervisor on the previous Build", async () => {

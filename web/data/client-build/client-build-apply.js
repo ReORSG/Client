@@ -53,7 +53,7 @@ async function resolveDictionary(candidate, staged, scope, active, localOnly) {
 }
 
 async function resolveFixedDictionary(candidate, scope, current, entries, localOnly) {
-  const compatible = await verifyBuildDictionaryCompatibility(candidate, scope, current);
+  const compatible = await verifyBuildDictionaryCompatibility(candidate, scope, current, {candidateValidation:true});
   if (compatible.ok) return ok({record:current, plan:null});
   if (compatible.kind !== "deferred" || localOnly && navigator.onLine === false) return compatible;
   const operator = await fetchDictionaryPolicy();
@@ -77,7 +77,7 @@ async function resolveFixedDictionary(candidate, scope, current, entries, localO
   }, entries, release, current);
   if (!replacement.ok) return replacement;
   const verified = await verifyBuildDictionaryCompatibility(candidate, scope, replacement.value.record, {
-    previous:current,
+    previous:current, candidateValidation:true,
   });
   return verified.ok ? replacement : verified;
 }
@@ -165,7 +165,7 @@ export async function applyClientBuild({candidate, staged, active, scope, canApp
       if (dictionary.value.plan) {
         if (candidate.generation) {
           const repeated = await verifyBuildDictionaryCompatibility({...candidate, cacheName:staged.cacheName}, scope,
-            dictionary.value.record, {previous:current.dictionary});
+            dictionary.value.record, {previous:current.dictionary, candidateValidation:true});
           if (!repeated.ok) return repeated;
         }
         const permission = await fetchDictionaryPolicy();

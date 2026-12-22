@@ -78,8 +78,6 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   onInitialScene, signal, expectedActive, includeSaveProbeFiles = false,
 } = {}) {
   signal?.throwIfAborted();
-  const running = selectedClientBuild();
-  const isolated = Boolean(!initial && !repairActive && candidate.generation && running && running.id !== candidate.id);
   let cacheName = buildCandidatePrefix + candidate.manifestHash;
   let prior;
   let repairMetadata;
@@ -104,6 +102,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   } else if (!initial && candidate.generation) {
     prior = selectedClientBuild() ?? (await reorsgClientBuildState()).active;
   }
+  const isolated = Boolean(!initial && !repairActive && candidate.generation && prior && prior.id !== candidate.id);
   const cache = await caches.open(cacheName);
   const manifest = manifestPlacementInput(candidate.manifestHash, candidate.files);
   const plan = assetPolicy("clientBuildStagingPlan", manifest, Boolean(candidate.generation), initial);
@@ -240,7 +239,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   contents.clear();
   signal?.throwIfAborted();
   if (!managed.ok) return {...managed, logContext:{stage:"validate_candidate_sources",
-    validation_build_id:candidate.id, manifest_sha256:candidate.manifestHash, ...managed.logContext}};
+    ...(!isolated && {validation_build_id:candidate.id}), manifest_sha256:candidate.manifestHash, ...managed.logContext}};
   if (checkSavedData) {
     onProgress("保存データとの互換性を確認中", 0, 1);
     const compatible = await probeSaveReader(scope, prior, candidate, {cacheName, managed:managed.value}, true, signal);

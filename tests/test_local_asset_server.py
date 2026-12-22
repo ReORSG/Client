@@ -435,12 +435,17 @@ class AssetRouting(unittest.TestCase):
             root = pathlib.Path(temporary)
             (root / "index.html").write_text('<meta name="client-build-id" content="">', encoding="utf-8")
             (root / "sw.js").write_bytes(b"const CLIENT_BUILD_ID = 0;")
-            files = build.static_file_entries(root, ["index.html", "sw.js"])
+            (root / "pkg").mkdir()
+            wasm = root / "pkg/reorsg_client_bg.wasm"
+            wasm.write_bytes(b"\x00asm\x01\x00\x00\x00")
+            paths = ["index.html", "sw.js", "pkg/reorsg_client_bg.wasm"]
+            files = build.static_file_entries(root, paths)
             identifier = build.embed_build_identity("abc", files, root)
             self.assertEqual(identifier, build.client_build_id("abc"))
             self.assertIn(str(identifier), (root / "index.html").read_text(encoding="utf-8"))
             self.assertIn(str(identifier).encode("ascii"), (root / "sw.js").read_bytes())
-            self.assertEqual(files, build.static_file_entries(root, ["index.html", "sw.js"]))
+            self.assertTrue(wasm.read_bytes().endswith(b"reorsg.client_build_id" + identifier.to_bytes(6, "big")))
+            self.assertEqual(files, build.static_file_entries(root, paths))
 
     def test_scene_collection_generates_index_entries_and_preserves_source_bytes(self):
         with tempfile.TemporaryDirectory() as temporary:

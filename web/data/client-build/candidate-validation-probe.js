@@ -1,6 +1,7 @@
 // This module is loaded from the verified candidate bytes in an opaque iframe.
 // Keep it self-contained so it cannot import Active Build modules or access storage.
 const decoder = new TextDecoder("utf-8", {fatal:true});
+const BUILD_ID_BYTES = 6;
 // These CSV parsers own their BOM handling, so retain it during decoding.
 const csvDecoder = new TextDecoder("utf-8", {fatal:true, ignoreBOM:true});
 
@@ -85,18 +86,92 @@ export async function validateCandidateSources(candidate, {manifestText, buildId
   return validateCatalog(candidate, inventory, entries, files, includeSaveProbeFiles);
 }
 
+function policy(candidate, method, ...args) {
+  return JSON.parse(candidate.asset_policy(method, JSON.stringify(args)));
+}
+
+export async function validateCandidateDictionary(candidate, {dictionary, dictionaryManifest, dictionaryFiles, scenes, managedPaths, checkCritical}) {
+  const generation = policy(candidate, "dictionaryGeneration", JSON.stringify(dictionary));
+  const failure = (path, error) => ({ok:false, dataType:"dictionary", path, error});
+  if (!generation.ok) return failure("asset_dictionary_manifest.json", generation.error);
+  const manifest = policy(candidate, "storedDictionaryManifest", dictionaryManifest, generation.value);
+  if (!manifest.ok) return failure("asset_dictionary_manifest.json", manifest.error);
+  const published = policy(candidate, "distributedDictionaryManifest", dictionaryManifest);
+  if (!published.ok) return failure("asset_dictionary_manifest.json", published.error);
+  const managed = policy(candidate, "assetPathKeys", managedPaths);
+  if (!managed.ok) return failure("static_manifest.json", managed.error);
+  const knownPaths = new Set(managed.value);
+  knownPaths.delete(null);
+  const keys = new Set();
+  const runtimePaths = new Map();
+  for (const entry of published.value.files) {
+    const source = dictionaryFiles.get(entry.path);
+    if (!source) return failure(entry.path, "missing_required_file");
+    const extension = entry.path.split("/")[0];
+    let text;
+    try { text = decoder.decode(await source.arrayBuffer()); }
+    catch { return failure(entry.path, "invalid_utf8"); }
+    const paths = policy(candidate, "dictionaryReleasePathEntries", text, extension);
+    if (!paths.ok) return failure(entry.path, paths.error);
+    for (const [key, path] of paths.value) {
+      if (keys.has(key)) return failure(entry.path, "invalid_or_duplicate_dictionary_path");
+      if (knownPaths.has(key)) return failure(`./assets/${path}`, "dictionary_managed_path_conflict");
+      keys.add(key);
+    }
+    if (!["png", "jpg", "hca", "usm", "plist", "exportjson"].includes(extension)) continue;
+    let runtime;
+    if (extension === "hca") {
+      let audio;
+      try {
+        audio = new candidate.AudioDictionaryIndex(text);
+        runtime = JSON.parse(audio.runtime_paths());
+      } catch (error) {
+        return failure(entry.path, error.message ?? "invalid_audio_dictionary");
+      } finally { audio?.free(); }
+    } else {
+      const checked = policy(candidate, "runtimeDictionaryText", text, extension);
+      if (!checked.ok) return failure(entry.path, checked.error);
+      runtime = checked.value;
+    }
+    runtimePaths.set(extension, new Set(runtime.paths.map(path => runtime.canonicalOverrides?.[path] ?? path)));
+  }
+  const bindings = [];
+  for (const [name, path, source] of scenes) {
+    let text;
+    try { text = decoder.decode(await source.arrayBuffer()); }
+    catch { return {ok:false, dataType:"scene", path, error:"invalid_utf8"}; }
+    const checked = policy(candidate, "sceneDictionaryCompatibility", text, name, checkCritical);
+    if (!checked.ok) return {ok:false, dataType:"scene", path, error:checked.error};
+    for (const [asset, extension, key] of checked.value.paths) {
+      if (key === null || !runtimePaths.get(extension)?.has(key)) return failure(asset, "dictionary_scene_path_unavailable");
+    }
+    if (checked.value.criticalBindings?.length) bindings.push(checked.value.criticalBindings);
+  }
+  return {ok:true, bindings};
+}
+
 // Entry point of the existing opaque-frame message protocol.
 export async function probeSavedData({moduleBytes, wasm, ...input}) {
   if (self.origin !== "null") return {ok:false, diagnostic:"candidate_validation_origin_invalid"};
   const moduleUrl = URL.createObjectURL(new Blob([moduleBytes], {type:"text/javascript"}));
   let diagnostic = "candidate_validation_module_failed";
+  let validationBuildId;
   try {
     const candidate = await import(moduleUrl);
-    await candidate.default({module_or_path:wasm});
+    diagnostic = "candidate_validator_wasm_initialize_failed";
+    const module = await WebAssembly.compile(wasm);
+    const sections = WebAssembly.Module.customSections(module, "reorsg.client_build_id");
+    if (sections.length !== 1 || sections[0].byteLength !== BUILD_ID_BYTES)
+      return {ok:false, diagnostic:"candidate_validator_identity_missing"};
+    const id = new Uint8Array(sections[0]).reduce((value, byte) => value * 256 + byte, 0);
+    await candidate.default({module_or_path:module});
+    validationBuildId = id;
+    if (id !== input.buildId) return {ok:false, diagnostic:"candidate_validator_identity_mismatch", validationBuildId};
     diagnostic = "candidate_validation_failed";
-    return await validateCandidateSources(candidate, input);
+    const result = input.dictionary ? await validateCandidateDictionary(candidate, input) : await validateCandidateSources(candidate, input);
+    return {...result, validationBuildId};
   } catch {
-    return {ok:false, diagnostic};
+    return {ok:false, diagnostic, validationBuildId};
   } finally {
     URL.revokeObjectURL(moduleUrl);
   }

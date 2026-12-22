@@ -14,20 +14,20 @@ const saveProbeMessages = {
 function saveProbeFailure(diagnostic, path = "static_manifest.json") {
   const message = saveProbeMessages[diagnostic] ?? "候補Buildで既存の保存データを安全に読み込めることを確認できませんでした。";
   return {...fail(message), kind:"deferred", diagnostic:"save_compatibility_unverified",
-    path, logContext:{stage:"verify_save_compatibility", candidate_diagnostic:diagnostic}};
+    path, logContext:{stage:"verify_save_compatibility", candidate_diagnostic:diagnostic, validation_build_identity:"not_executed"}};
 }
 
 export async function probeSaveReader(scope, active, candidate, staged, releaseFiles, signal) {
   try {
     const result = await inspectSavedData(scope, active, candidate, staged, releaseFiles, signal);
-    return result.ok ? result : {...result, logContext:{...result.logContext, validation_build_id:candidate.id}};
+    return result;
   } catch (exception) {
     signal?.throwIfAborted();
     if (exception?.name === "QuotaExceededError") throw exception;
     const diagnostic = exception?.diagnostic ?? exception?.reason ?? "save_probe_read_failed";
     const failure = saveProbeFailure(diagnostic, exception?.path);
     return {...failure, exception, logContext:{...exception?.logContext, ...failure.logContext,
-      validation_build_id:candidate.id}};
+      validation_build_identity:"not_executed"}};
   }
 }
 
@@ -58,17 +58,18 @@ async function inspectSavedData(scope, active, candidate, staged, releaseFiles, 
     const file = await readOpfsFileIfPresent(["settings", filename]);
     saved[key] = file ? await file.text() : null;
   }));
-  const wasm = await cacheFile(stagedCache, inventory.files.get("pkg/reorsg_client_bg.wasm"), scope);
+  const wasmSource = await cacheFile(stagedCache, inventory.files.get("pkg/reorsg_client_bg.wasm"), scope);
+  const wasm = wasmSource instanceof Blob ? await wasmSource.arrayBuffer() : wasmSource;
   const moduleBytes = await cacheFile(stagedCache, inventory.files.get("pkg/reorsg_client.js"), scope);
   const runnerEntry = inventory.files.get("data/client-build/client-build-save-probe.js");
   const runner = await cacheFile(stagedCache, runnerEntry, scope);
   const url = new URL(`__build_probe/${candidate.manifestHash}/frame.html`, scope).href;
   const input = {
-    runner:decoder.decode(runner), moduleBytes, wasm, saved, manifest:staged.managed.manifest, files:staged.managed.files,
+    runner:decoder.decode(runner), moduleBytes, wasm, saved, manifest:staged.managed.manifest, files:staged.managed.files, buildId:candidate.id,
   };
   if (releaseFiles) delete staged.managed.files;
   const result = await runIsolatedSaveProbe(url, input, {signal});
-  if (result?.ok) return ok(null);
+  if (result?.ok && result.validationBuildId === candidate.id) return ok(null);
   const diagnostic = typeof result?.diagnostic === "string" && /^save_probe_[a-z_]+$/.test(result.diagnostic)
     ? result.diagnostic : "save_probe_result_unavailable";
   const paths = {
@@ -76,5 +77,11 @@ async function inspectSavedData(scope, active, candidate, staged, releaseFiles, 
     save_probe_character_display_invalid:"settings/character_display_selections.json",
     save_probe_enemy_display_invalid:"settings/enemy_display_selections.json",
   };
-  return saveProbeFailure(diagnostic, paths[diagnostic]);
+  const failure = saveProbeFailure(result?.ok ? "save_probe_validator_identity_mismatch" : diagnostic, paths[diagnostic]);
+  return {...failure, logContext:{...failure.logContext,
+    ...(["save_probe_module_failed", "save_probe_wasm_initialize_failed", "save_probe_validator_identity_missing",
+      "save_probe_validator_identity_mismatch"].includes(diagnostic) && {stage:"initialize_candidate_wasm"}),
+    ...(Number.isSafeInteger(result?.validationBuildId)
+      ? {validation_build_id:result.validationBuildId, validation_build_identity:"executed"}
+      : {validation_build_identity:diagnostic === "save_probe_validator_identity_missing" ? "missing" : "not_executed"})}};
 }

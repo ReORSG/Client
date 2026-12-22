@@ -19,6 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 ENTRY_SCENE = "title"
 SCENE_INDEX = "assets/scene/scene_index.json"
+BUILD_ID_BYTES = 6
 RETIRED_IMPORT_MODULE = re.compile(
     r"data/(?:asset-(?:import|ready|repair|direct-placement)[\w-]*|pending-assets?[\w-]*"
     r"|asset-operation-(?:recovery|replacement)|asset-preferences)\.js",
@@ -115,7 +116,7 @@ def client_build_id(version):
     if not version:
         raise ValueError("Client version must not be empty")
     # Client Build ID = big-endian integer of SHA-256(UTF-8(version))[0:6].
-    identifier = int.from_bytes(hashlib.sha256(version.encode("utf-8")).digest()[:6], "big")
+    identifier = int.from_bytes(hashlib.sha256(version.encode("utf-8")).digest()[:BUILD_ID_BYTES], "big")
     if identifier == 0:
         raise ValueError("Client Build ID must not be zero")
     return identifier
@@ -154,6 +155,17 @@ def embed_build_identity(version, files, output):
         script = script.replace(marker, f"const CLIENT_BUILD_ID = {identifier};".encode("ascii"))
         worker.write_bytes(script)
         worker_entry.update(size_bytes=len(script), sha256=hashlib.sha256(script).hexdigest())
+    wasm_entry = next((entry for entry in files if entry["path"] == "pkg/reorsg_client_bg.wasm"), None)
+    if wasm_entry is not None:
+        wasm = output / wasm_entry["path"]
+        binary = wasm.read_bytes()
+        section_name = b"reorsg.client_build_id"
+        # A WebAssembly custom section contains a length-prefixed name and payload.
+        # Both lengths fit in one unsigned LEB128 byte for this fixed marker.
+        payload = bytes([len(section_name)]) + section_name + identifier.to_bytes(BUILD_ID_BYTES, "big")
+        binary += bytes([0, len(payload)]) + payload
+        wasm.write_bytes(binary)
+        wasm_entry.update(size_bytes=len(binary), sha256=hashlib.sha256(binary).hexdigest())
     return identifier
 
 
@@ -350,7 +362,7 @@ def main():
         identifier = embed_build_identity(version, files, output)
         history = ROOT / ".build-history"
         for entry in packed["files"]:
-            if entry["path"] in ("./index.html", "./sw.js"):
+            if entry["path"] in ("./index.html", "./sw.js", "./pkg/reorsg_client_bg.wasm"):
                 actual = next(item for item in files if "./" + item["path"] == entry["path"])
                 entry.update(size_bytes=actual["size_bytes"], sha256=actual["sha256"])
         generation = {**logical, **packed, "schema_version":4, "client_version":version, "client_build_id":identifier}
