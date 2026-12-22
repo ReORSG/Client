@@ -10,13 +10,38 @@
   aspect-ratio: 16 / 9;
 }
 
-#boot-progress-scene:not([hidden]) + #boot-progress-readout {
+#boot-progress-scene:not([hidden]):not([data-loading-assets-preview]) + #boot-progress-readout {
   grid-area: 1 / 1;
   align-self: end;
   z-index: 1;
   padding: 0.5rem;
   color: #f1f2f4;
   background: rgb(21 27 40 / 90%);
+}
+
+#boot-progress-scene[data-loading-assets-preview] {
+  position: fixed;
+  inset: 0;
+  width: 100dvw;
+  height: 100dvh;
+  aspect-ratio: auto;
+  background: #000;
+  z-index: 3;
+  visibility: hidden;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+html:has(#boot-progress-scene[data-loading-assets-ready]) { overflow: hidden; }
+main:has(#boot-progress-scene[data-loading-assets-ready]) * { visibility: hidden; }
+main:has(#boot-progress-scene[data-loading-assets-ready]) #boot-progress-scene { visibility: visible; }
+main:has(#boot-progress-scene[data-loading-assets-ready]) #boot-install-cancel:not([hidden]) {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 4;
+  visibility: visible;
 }
 
 #boot-status {

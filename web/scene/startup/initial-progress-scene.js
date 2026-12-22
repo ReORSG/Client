@@ -12,6 +12,8 @@ const PREVIEW_RENDER_FAILURES = new Set([
   "GRAPHICS_INTERRUPTED", "GRAPHICS_RESTORE_FAILED", "GRAPHICS_DRAW_FAILED", "SCENE_ANIMATION_FAILED",
 ]);
 const activeProgressCanvases = new WeakSet();
+// Progress is temporary and shares memory with the update validator on mobile devices.
+const PROGRESS_MAX_DEVICE_PIXEL_RATIO = 1;
 
 export async function displayActiveValidationProgress(wasm, build, scope, canvas, signal, onError) {
   const fixed = await readCachedRepairClientBuild(build, scope, signal);
@@ -80,6 +82,7 @@ export async function displayInitialProgressScene(wasm, {
   let audio, renderer, view, assets;
   let displaying = false;
   let disposed = false;
+  let fullscreenPrepared = false;
   const missingPaths = new Set();
   const dispose = () => {
     if (disposed) return;
@@ -93,8 +96,14 @@ export async function displayInitialProgressScene(wasm, {
       finally {
         try { assets?.invalidateDictionaries(); }
         finally {
-          closeBuildAssets?.();
-          canvas.hidden = true;
+          try { closeBuildAssets?.(); }
+          finally {
+            canvas.hidden = true;
+            if (fullscreenPrepared) {
+              canvas.removeAttribute("data-loading-assets-ready");
+              canvas.removeAttribute("data-loading-assets-preview");
+            }
+          }
         }
       }
     }
@@ -123,8 +132,14 @@ export async function displayInitialProgressScene(wasm, {
       });
       assets = await source.forDictionaryGeneration(dictionary);
       signal?.throwIfAborted();
+      if (sceneName === "loading_assets") {
+        // Establish the final viewport before the first draw, while leaving HTML progress visible.
+        canvas.setAttribute("data-loading-assets-preview", "");
+        fullscreenPrepared = true;
+      }
       canvas.hidden = false;
-      renderer = new WebGLRenderer(canvas, reportPreviewError);
+      renderer = new WebGLRenderer(canvas, reportPreviewError, fullscreenPrepared
+        ? {maxPixelRatio:PROGRESS_MAX_DEVICE_PIXEL_RATIO} : undefined);
       if (sceneName === "loading_assets") installFileProgress(renderer, () => progress);
       view = new SceneView(renderer, assets, {audio, onError:reportPreviewError, requireVisibleAssets:true});
       const runtime = new SceneRuntime(wasm, view, async (name, readSignal) => {
@@ -152,6 +167,7 @@ export async function displayInitialProgressScene(wasm, {
     if (signal?.aborted) return {...fail("初回準備を中止しました。"), missingPaths};
     signal?.addEventListener("abort", stopPreview, {once:true});
     displaying = true;
+    if (fullscreenPrepared) canvas.setAttribute("data-loading-assets-ready", "");
     dispose.updateProgress = (complete, total) => {
       if (sceneName !== "loading_assets" || disposed) return;
       progress = {complete, total};

@@ -1243,6 +1243,15 @@ test("an unparseable initial progress index leaves the HTML progress available",
   });
   assert.equal(cleanupFailed.exception.name, "SyntaxError");
   assert.deepEqual(diagnostics, [["preview cleanup failed", "INITIAL_PROGRESS_SCENE_CLOSE_FAILED"]]);
+  const attributes = new Set();
+  const loading = {hidden:true, setAttribute:name => attributes.add(name), removeAttribute:name => attributes.delete(name)};
+  const failedLoading = await displayInitialProgressScene(core, {
+    canvas:loading, sceneName:"loading_assets", indexBytes:new TextEncoder().encode("{"),
+    version:"candidate", onError() {},
+  });
+  assert.equal(failedLoading.ok,false);
+  assert.equal(loading.hidden,true);
+  assert.equal(attributes.size,0);
 });
 
 test("material import progress displays separate read and placement counts", () => {
@@ -2451,6 +2460,11 @@ test("HTML game overlays use the visible Scene margins after rotation", t => {
   assert.equal(stored.get("--game-right"), "160px");
   assert.equal(stored.get("--game-top"), "0px");
   assert.equal(stored.get("--game-bottom"), "0px");
+  renderer.maxPixelRatio = 1;
+  renderer.layout();
+  assert.equal(renderer.canvas.width,1600);
+  assert.equal(renderer.canvas.height,720);
+  assert.equal(stored.get("--game-left"), "160px");
 });
 
 test("the first tap after a canvas resize or safe-area change uses the redrawn button bounds", t => {

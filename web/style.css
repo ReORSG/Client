@@ -25,6 +25,33 @@ canvas { width: 100%; height: 100%; display: block; touch-action: none; }
 }
 #startup-content { width: 100%; max-width: 40rem; margin-block: auto; }
 #startup[hidden], [hidden] { display: none !important; }
+canvas[data-loading-assets-preview] {
+  position: fixed !important;
+  inset: auto !important;
+  left: var(--viewport-left, 0px) !important;
+  top: var(--viewport-top, 0px) !important;
+  width: var(--viewport-width, 100dvw) !important;
+  height: var(--viewport-height, 100dvh) !important;
+  aspect-ratio: auto !important;
+  background: #000;
+  z-index: 3;
+  visibility: hidden;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+main:has(canvas[data-loading-assets-ready]) * { visibility: hidden; }
+main:has(canvas[data-loading-assets-ready]) canvas[data-loading-assets-ready] { visibility: visible; }
+main:has(canvas[data-loading-assets-ready]) dialog::backdrop { visibility: hidden; }
+dialog:has(canvas[data-loading-assets-ready]) { overflow: visible; }
+main:has(canvas[data-loading-assets-ready]) #startup-download-cancel:not([hidden]) {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 4;
+  visibility: visible;
+}
 .recovery-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-block: 12px; }
 .recovery-actions button { max-width: 100%; }
 h1 { font-weight: 500; letter-spacing: .12em; }

@@ -15,8 +15,9 @@ function safeInsets(canvas) {
 }
 
 export class WebGLRenderer {
-  constructor(canvas, onError=()=>{}) {
+  constructor(canvas, onError=()=>{}, {maxPixelRatio = Infinity} = {}) {
     this.canvas=canvas; this.onError=onError; this.nodes=[]; this.textures=new Map();
+    this.maxPixelRatio = maxPixelRatio;
     this.gl=canvas.getContext("webgl2",{alpha:false,premultipliedAlpha:false});
     if(!this.gl) throw Object.assign(new Error("WebGL 2 is unavailable"), {supportCode:"GRAPHICS_UNSUPPORTED"});
     this.lost=false;
@@ -108,7 +109,7 @@ export class WebGLRenderer {
       this.gameBottom = gameBottom;
     }
     this.view=view;this.rect=rect;this.insets=inset;
-    const dpr=window.devicePixelRatio||1;
+    const dpr=Math.min(window.devicePixelRatio||1, this.maxPixelRatio ?? Infinity);
     const previous = this.framebuffer;
     if (rect.width !== previous?.cssWidth || rect.height !== previous?.cssHeight || dpr !== previous?.dpr) {
       this.framebuffer = {
