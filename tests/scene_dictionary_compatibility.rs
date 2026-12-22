@@ -1,4 +1,7 @@
-use reorsg_client::assets::{browser_policy::dispatch, zip_import};
+use reorsg_client::assets::{
+    browser_policy::{SceneReferenceIndex, dispatch},
+    zip_import,
+};
 use scene_logic::{asset::RUNTIME_DICTIONARY_EXTENSIONS, index::scene_relative_name};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -8,7 +11,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-type DictionaryKeys = BTreeMap<String, BTreeSet<String>>;
+type DictionaryKeys = BTreeMap<String, SceneReferenceIndex>;
 
 fn read_text(path: &Path) -> String {
     fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
@@ -21,22 +24,64 @@ fn dictionary_keys(text: &str, extension: &str) -> Vec<(String, String)> {
 }
 
 fn check_scene(name: &str, path: &str, text: &str, keys: &DictionaryKeys) -> Vec<String> {
-    let references = match dispatch("sceneRuntimeDictionaryPaths", &json!([text, name])) {
+    if let Err(error) = reorsg_client::ui::scene::Scene::parse(text, name) {
+        return vec![format!("{path}: {error}")];
+    }
+    let references = match dispatch("sceneFileReferences", &json!([text, name])) {
         Ok(value) => value,
         Err(error) => return vec![format!("{path}: {error}")],
     };
-    let references: Vec<(String, String, Option<String>)> =
+    let references: Vec<Value> =
         serde_json::from_value(references).expect("Scene dictionary references");
-    references
+    let mut resolved = BTreeMap::new();
+    let failures: Vec<_> = references
         .into_iter()
-        .filter_map(|(reference, extension, key)| {
-            let found = key.as_ref().is_some_and(|key| {
-                keys.get(&extension)
-                    .is_some_and(|paths| paths.contains(key))
-            });
-            (!found).then(|| format!("{path}: dictionary_scene_path_unavailable: {reference}"))
+        .filter_map(|reference| {
+            let name = reference["name"].as_str().expect("Scene reference name");
+            let extension = name
+                .rsplit_once('.')
+                .expect("Scene reference extension")
+                .1
+                .to_ascii_lowercase();
+            let found = keys
+                .get(&extension)
+                .and_then(|index| index.paths(&reference).ok());
+            if let Some(paths) = found {
+                let selected = paths[0].as_str().expect("Resolved asset path");
+                resolved.insert(
+                    (
+                        name.to_owned(),
+                        reference["sha256"].as_str().unwrap().to_owned(),
+                    ),
+                    selected.to_owned(),
+                );
+                None
+            } else {
+                Some(format!(
+                    "{path}: dictionary_scene_path_unavailable: {reference}"
+                ))
+            }
         })
-        .collect()
+        .collect();
+    if !failures.is_empty() {
+        return failures;
+    }
+    let mut scene: Value = serde_json::from_str(text).expect("Validated Scene JSON");
+    if let Err(error) =
+        scene_logic::document::resolve_scene_asset_references(&mut scene, |reference| {
+            resolved
+                .get(&(reference.name.to_owned(), reference.sha256.to_owned()))
+                .cloned()
+                .map(Some)
+                .ok_or_else(|| format!("Unresolved Scene asset: {}", reference.name))
+        })
+        .and_then(|_| {
+            scene_logic::document::SceneDocument::from_resolved_value(scene, Some(name)).map(|_| ())
+        })
+    {
+        return vec![format!("{path}: {error}")];
+    }
+    failures
 }
 
 fn scene_files(directory: &Path, root: &Path, paths: &mut Vec<String>) {
@@ -287,11 +332,17 @@ fn check_published_build(root: &Path) -> (usize, Vec<String>) {
             .expect("dictionary path")
             .trim_start_matches("./");
         let extension = relative.split('/').next().expect("dictionary extension");
-        for (key, path) in dictionary_keys(&dictionary_files.verified_text(entry), extension) {
+        let text = dictionary_files.verified_text(entry);
+        for (key, path) in dictionary_keys(&text, extension) {
             if managed.contains(&key) {
                 failures.push(format!("./assets/{path}: dictionary_managed_path_conflict"));
             }
-            keys.entry(extension.to_owned()).or_default().insert(key);
+        }
+        if RUNTIME_DICTIONARY_EXTENSIONS.contains(&extension) {
+            keys.insert(
+                extension.to_owned(),
+                SceneReferenceIndex::new(&text, extension, None).expect("Runtime dictionary"),
+            );
         }
     }
     let mut count = 0;
@@ -315,14 +366,16 @@ fn check_published_build(root: &Path) -> (usize, Vec<String>) {
 
 fn check_game_assets(root: &Path) -> (usize, Vec<String>) {
     let mut keys = DictionaryKeys::new();
+    for extension in ["css", "html", "js", "json"] {
+        let path = root.join("dict").join(extension).join("assets_dict.json");
+        dictionary_keys(&read_text(&path), extension);
+    }
     for extension in RUNTIME_DICTIONARY_EXTENSIONS {
         let path = root.join("dict").join(extension).join("assets_dict.json");
         keys.insert(
             extension.to_owned(),
-            dictionary_keys(&read_text(&path), extension)
-                .into_iter()
-                .map(|(key, _)| key)
-                .collect(),
+            SceneReferenceIndex::new(&read_text(&path), extension, None)
+                .unwrap_or_else(|error| panic!("{extension}/assets_dict.json: {error}")),
         );
     }
     let scene_root = root.join("scene");

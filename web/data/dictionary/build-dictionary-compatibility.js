@@ -1,4 +1,6 @@
-import {assetPathKeys, assetPolicy, fail, fetchBytes, ok, readOpfsFileIfPresent} from "../../shared/io.js";
+import {assetPathKeys, fail, fetchBytes, ok, readOpfsFileIfPresent} from "../../shared/io.js";
+import {rustCore} from "../../shared/rust-core.js";
+import {projectScene} from "../../scene/scene-schema.js";
 import {SceneAssets} from "../../scene/scene-assets.js";
 import {createCriticalSceneFileCheck} from "../../scene/startup/critical-assets.js";
 import {cacheFile, indexedScenePaths, staticInventory, verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";
@@ -19,19 +21,40 @@ function incompatible(path, diagnostic) {
 
 async function checkScene(bytes, name, path, candidate, previous, signal) {
   signal?.throwIfAborted();
-  const checked = assetPolicy("sceneDictionaryCompatibility", decoder.decode(bytes), name, Boolean(previous));
-  if (!checked.ok) return incompatible(path, checked.error);
-  const {paths, criticalBindings} = checked.value;
-  for (const [path, extension, key] of paths) {
+  const text = decoder.decode(bytes);
+  let checked;
+  try {
+    checked = await projectScene(rustCore(), text, name, async reference => previous
+      ? candidate.resolveSceneReference(reference, signal) : (await candidate.sceneReferencePaths(reference))[0],
+      previous ? "critical" : "resources");
+  } catch (error) {
     signal?.throwIfAborted();
-    if (key === null || !await candidate.hasCanonicalAssetKey(key, extension))
-      return incompatible(path, "dictionary_scene_path_unavailable");
+    return incompatible(error.assetPath ?? path, "dictionary_scene_path_unavailable");
   }
-  if (criticalBindings?.length) {
+  if (!checked.ok) return incompatible(path, checked.error);
+  if (previous && !checked.value.ok) return incompatible(path, checked.value.error);
+  if (previous && checked.value.ok && checked.value.value?.length) {
+    let old;
+    const unresolved = new Set();
+    try { old = await projectScene(rustCore(), text, name, async reference => {
+      try { return await previous.resolveSceneReference(reference, signal); }
+      catch (error) {
+        signal?.throwIfAborted();
+        if (!["dictionary_scene_name_unavailable", "dictionary_scene_hash_unavailable"].includes(error.message)) throw error;
+        const path = await candidate.resolveSceneReference(reference, signal);
+        unresolved.add(path);
+        return path;
+      }
+    }, "critical"); }
+    catch (error) { signal?.throwIfAborted(); return ok(null); }
+    if (!old.ok || !old.value.ok) return ok(null);
     const confirmPrevious = createCriticalSceneFileCheck(previous, signal);
     const confirmCandidate = createCriticalSceneFileCheck(candidate, signal);
-    for (const binding of criticalBindings) {
-      if (!(await confirmPrevious([binding])).ok) continue;
+    for (const [index, binding] of checked.value.value.entries()) {
+      const oldBinding = old.value.value[index];
+      if (!oldBinding) continue;
+      const sources = JSON.stringify(oldBinding.sources);
+      if ([...unresolved].some(path => sources.includes(JSON.stringify(path))) || !(await confirmPrevious([oldBinding])).ok) continue;
       const result = await confirmCandidate([binding]);
       if (!result.ok) return incompatible(result.path, "dictionary_critical_asset_lost");
     }
@@ -93,12 +116,11 @@ async function verifyCandidateDictionary(build, scope, dictionary, {previous, un
   let next;
   try {
     next = await resolver.forDictionaryGeneration(dictionary);
-    const confirmPrevious = createCriticalSceneFileCheck(old, signal);
-    const confirmCandidate = createCriticalSceneFileCheck(next, signal);
-    for (const bindings of result.value) for (const binding of bindings) {
-      if (!(await confirmPrevious([binding])).ok) continue;
-      const checked = await confirmCandidate([binding]);
-      if (!checked.ok) return incompatible(checked.path, "dictionary_critical_asset_lost");
+    const criticalScenes = new Set(result.value);
+    for (const [name, path, source] of scenes) {
+      if (!criticalScenes.has(name)) continue;
+      const checked = await checkScene(await source.arrayBuffer(), name, path, next, old, signal);
+      if (!checked.ok) return checked;
     }
     return ok(null);
   } finally {

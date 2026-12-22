@@ -1,6 +1,6 @@
 import {rustCore} from "../shared/rust-core.js";
 import {renderGeometry} from "../graphics/scene-geometry.js";
-import {decodeScene} from "./scene-schema.js";
+import {projectScene} from "./scene-schema.js";
 import {SceneInput} from "./scene-input.js";
 import {buildSceneNodes} from "./scene-drawing.js";
 import {playSceneVideo} from "./scene-video.js";
@@ -233,7 +233,8 @@ export class SceneView {
     if (!root || !parent || !this.isLayerCurrent(parent)) return fail("Overlay Scene parent unavailable");
     let scene;
     if (dynamic) {
-      const decoded = decodeScene(rustCore(), new TextEncoder().encode(JSON.stringify(name)), name.scene);
+      const decoded = await projectScene(rustCore(), JSON.stringify(name), name.scene,
+        reference => root.assets.resolveSceneReference(reference, root.signal));
       if (!decoded.ok) return decoded;
       scene = decoded.value;
       if (scene.overlays?.some(child => !root.overlayCatalogue?.has(child)))

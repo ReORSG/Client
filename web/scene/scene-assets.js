@@ -155,11 +155,11 @@ export class SceneAssets {
     const {dictionaries, publishedPaths} = await readRuntimeDictionarySnapshot(parts => this.readFile(parts),
       {active, localAssetSource:this.localAssetSource});
     if (epoch !== this.#dictionaryEpoch) {
-      releaseRuntimeDictionary(dictionaries.get("hca"));
+      for (const dictionary of dictionaries.values()) releaseRuntimeDictionary(dictionary);
       throw Object.assign(new Error("素材辞書の読込中に保存状態が変更されました。"),
         {reason:"dictionary_generation_changed"});
     }
-    releaseRuntimeDictionary(this.dictionaries.get("hca"));
+    for (const dictionary of this.dictionaries.values()) releaseRuntimeDictionary(dictionary);
     this.#dictionaryEpoch++;
     this.dictionaries = dictionaries;
     this.#publishedDictionaryPaths = publishedPaths;
@@ -170,7 +170,7 @@ export class SceneAssets {
     this.#dictionaryEpoch++;
     this.#dictionaryGenerationId = null;
     this.#dictionaryPreparation = null;
-    releaseRuntimeDictionary(this.dictionaries.get("hca"));
+    for (const dictionary of this.dictionaries.values()) releaseRuntimeDictionary(dictionary);
     this.dictionaries.clear();
     this.#publishedDictionaryPaths.clear();
     this.#invalidateRuntimeAssets(previousGeneration, generation, reason);
@@ -231,6 +231,38 @@ export class SceneAssets {
   }
   async file(file, {signal} = {}) {
     return (await this.#resolveFile(file, signal)).blob;
+  }
+  async sceneReferencePaths(reference) {
+    const extension = extensionOf(reference.name);
+    if (!RUNTIME_DICTIONARY_EXTENSIONS.includes(extension))
+      throw Object.assign(new Error("Unsupported asset extension: " + extension), {assetPath:reference.name});
+    await this.paths(extension);
+    const result = JSON.parse(this.dictionaries.get(extension).references.scene_paths(JSON.stringify(reference)));
+    if (!result.ok) throw Object.assign(new Error(result.error), {
+      assetPath:reference.name, supportCode:"SCENE_REQUIRED_ASSET_UNAVAILABLE",
+      logContext:{scene_asset_name:reference.name, scene_asset_sha256:reference.sha256, diagnostic:result.error},
+    });
+    return result.value;
+  }
+  async resolveSceneReference(reference, signal) {
+    signal?.throwIfAborted();
+    const candidates = await this.sceneReferencePaths(reference);
+    signal?.throwIfAborted();
+    if (candidates.length === 1) return candidates[0];
+    for (const path of candidates) {
+      signal?.throwIfAborted();
+      try {
+        if (this.#readBuildAsset) {
+          const asset = await this.#readBuildAsset(path.slice(2));
+          if (!asset.blob.size) continue;
+        } else await this.#readPhysicalAsset(path, path.slice("./assets/".length));
+        signal?.throwIfAborted();
+        return path;
+      } catch (error) {
+        if (error.name !== "NotFoundError" && error.cause?.name !== "NotFoundError" && error.reason !== "empty_asset") throw error;
+      }
+    }
+    return candidates[0];
   }
   trackAssetReads(parentSignal, schedule, binding) {
     const controller = new AbortController();

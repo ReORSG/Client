@@ -1,6 +1,6 @@
 import {boundary, fail, ok} from "../shared/io.js";
 import {resolveBindings} from "./scene-bindings.js";
-import {decodeScene, setSceneIndex} from "./scene-schema.js";
+import {decodeScene, projectScene, setSceneIndex} from "./scene-schema.js";
 
 export const SCENE_TRANSITION_TIMEOUT_MS = 60_000;
 
@@ -276,8 +276,14 @@ export class SceneRuntime {
       return {...bytes, code: bytes.kind === "missing" ? "SCENE_DATA_MISSING" : "SCENE_DATA_READ_FAILED",
         retryScene: name};
     }
-    const result = decodeScene(this.#wasm, bytes.value, name);
     const path = this.#scenePaths.get(name);
+    const projection = await boundary(() => projectScene(this.#wasm, new TextDecoder("utf-8", {fatal:true}).decode(bytes.value), name,
+      reference => this.#adapters.assets.resolveSceneReference(reference, signal)));
+    signal?.throwIfAborted();
+    if (!this.#core || !beforeDeadline()) return fail("Scene準備要求が失効しました");
+    if (!projection.ok) return {...projection, exception:projection.exception,
+      code:projection.code ?? "SCENE_DATA_INVALID", path:projection.exception?.assetPath ?? path};
+    const result = projection.value;
     if (!result.ok) return {...result, code:"SCENE_DATA_INVALID", path};
     const scene = result.value;
     if (!layerOnly && name === "quest/quest_select" && this.gameAssets) {

@@ -296,8 +296,9 @@ impl Runtime {
                 ))
             }
             "resolveOverlayOrder" => {
-                let root = scene_logic::document::SceneDocument::from_value(a[0].clone(), None)
-                    .map_err(|_| "Invalid overlay root Scene")?;
+                let root =
+                    scene_logic::document::SceneDocument::from_resolved_value(a[0].clone(), None)
+                        .map_err(|_| "Invalid overlay root Scene")?;
                 let children = a[1].as_object().ok_or("Invalid overlay catalogue")?;
                 let resolved = scene_logic::document::resolve_overlays(&root, |name| {
                     if !self.index.contains_key(name.as_str()) {
@@ -306,7 +307,7 @@ impl Runtime {
                     let child = children
                         .get(name.as_str())
                         .ok_or("Overlay Scene unavailable")?;
-                    scene_logic::document::SceneDocument::from_value(
+                    scene_logic::document::SceneDocument::from_resolved_value(
                         child.clone(),
                         Some(name.as_str()),
                     )

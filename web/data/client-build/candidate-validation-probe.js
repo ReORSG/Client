@@ -103,51 +103,51 @@ export async function validateCandidateDictionary(candidate, {dictionary, dictio
   const knownPaths = new Set(managed.value);
   knownPaths.delete(null);
   const keys = new Set();
-  const runtimePaths = new Map();
-  for (const entry of published.value.files) {
-    const source = dictionaryFiles.get(entry.path);
-    if (!source) return failure(entry.path, "missing_required_file");
-    const extension = entry.path.split("/")[0];
-    let text;
-    try { text = decoder.decode(await source.arrayBuffer()); }
-    catch { return failure(entry.path, "invalid_utf8"); }
-    const paths = policy(candidate, "dictionaryReleasePathEntries", text, extension, dictionary.dictionary_schema_version);
-    if (!paths.ok) return failure(entry.path, paths.error);
-    for (const [key, path] of paths.value) {
-      if (keys.has(key)) return failure(entry.path, "invalid_or_duplicate_dictionary_path");
-      if (knownPaths.has(key)) return failure(`./assets/${path}`, "dictionary_managed_path_conflict");
-      keys.add(key);
-    }
-    if (!["png", "jpg", "hca", "usm", "plist", "exportjson"].includes(extension)) continue;
-    let runtime;
-    if (extension === "hca") {
-      let audio;
+  const runtimeIndexes = new Map();
+  try {
+    for (const entry of published.value.files) {
+      const source = dictionaryFiles.get(entry.path);
+      if (!source) return failure(entry.path, "missing_required_file");
+      const extension = entry.path.split("/")[0];
+      let text;
+      try { text = decoder.decode(await source.arrayBuffer()); }
+      catch { return failure(entry.path, "invalid_utf8"); }
+      const paths = policy(candidate, "dictionaryReleasePathEntries", text, extension, dictionary.dictionary_schema_version);
+      if (!paths.ok) return failure(entry.path, paths.error);
+      for (const [key, path] of paths.value) {
+        if (keys.has(key)) return failure(entry.path, "invalid_or_duplicate_dictionary_path");
+        if (knownPaths.has(key)) return failure(`./assets/${path}`, "dictionary_managed_path_conflict");
+        keys.add(key);
+      }
+      if (!["png", "jpg", "hca", "usm", "plist", "exportjson"].includes(extension)) continue;
       try {
-        audio = new candidate.AudioDictionaryIndex(text, dictionary.dictionary_schema_version);
-        runtime = JSON.parse(audio.runtime_paths());
-      } catch (error) {
-        return failure(entry.path, error.message ?? "invalid_audio_dictionary");
-      } finally { audio?.free(); }
-    } else {
-      const checked = policy(candidate, "runtimeDictionaryText", text, extension, dictionary.dictionary_schema_version);
-      if (!checked.ok) return failure(entry.path, checked.error);
-      runtime = checked.value;
+        runtimeIndexes.set(extension, new candidate.SceneReferenceIndex(text, extension, dictionary.dictionary_schema_version));
+      } catch (error) { return failure(entry.path, error.message ?? "invalid_runtime_dictionary"); }
     }
-    runtimePaths.set(extension, new Set(runtime.paths.map(path => runtime.canonicalOverrides?.[path] ?? path)));
-  }
-  const bindings = [];
-  for (const [name, path, source] of scenes) {
-    let text;
-    try { text = decoder.decode(await source.arrayBuffer()); }
-    catch { return {ok:false, dataType:"scene", path, error:"invalid_utf8"}; }
-    const checked = policy(candidate, "sceneDictionaryCompatibility", text, name, checkCritical);
-    if (!checked.ok) return {ok:false, dataType:"scene", path, error:checked.error};
-    for (const [asset, extension, key] of checked.value.paths) {
-      if (key === null || !runtimePaths.get(extension)?.has(key)) return failure(asset, "dictionary_scene_path_unavailable");
+    const bindings = [];
+    for (const [name, path, source] of scenes) {
+      let text;
+      try { text = decoder.decode(await source.arrayBuffer()); }
+      catch { return {ok:false, dataType:"scene", path, error:"invalid_utf8"}; }
+      const references = JSON.parse(candidate.scene_file_references(text, name));
+      if (!references.ok) return {ok:false, dataType:"scene", path, error:references.error};
+      const paths = Object.create(null);
+      for (const reference of references.value) {
+        const extension = reference.name.split(".").at(-1).toLowerCase();
+        const index = runtimeIndexes.get(extension);
+        const resolved = index && JSON.parse(index.scene_paths(JSON.stringify(reference)));
+        if (!resolved?.ok || !resolved.value.length) return failure(reference.name, "dictionary_scene_path_unavailable");
+        (paths[reference.name] ??= Object.create(null))[reference.sha256] = resolved.value[0];
+      }
+      const checked = JSON.parse(candidate.resolve_scene_files(text, name, JSON.stringify(paths), checkCritical ? "critical" : "resources"));
+      if (!checked.ok) return {ok:false, dataType:"scene", path, error:checked.error};
+      if (checkCritical && !checked.value.ok) return {ok:false, dataType:"scene", path, error:checked.value.error};
+      if (checkCritical && checked.value.ok && checked.value.value?.length) bindings.push(name);
     }
-    if (checked.value.criticalBindings?.length) bindings.push(checked.value.criticalBindings);
+    return {ok:true, bindings};
+  } finally {
+    for (const index of runtimeIndexes.values()) index.free();
   }
-  return {ok:true, bindings};
 }
 
 // Entry point of the existing opaque-frame message protocol.

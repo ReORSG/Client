@@ -5,6 +5,12 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
+fn parse_fixture(scene: &Value, name: &str) -> Result<Scene, String> {
+    let mut wire = scene.clone();
+    scene_logic::document::encode_scene_asset_references(&mut wire, |_| Ok("a".repeat(64)))?;
+    Scene::parse(&wire.to_string(), name)
+}
+
 fn visual_states(names: [&str; 2]) -> Value {
     let image = json!({
         "file":"./assets/test_button.png",
@@ -66,16 +72,14 @@ fn scene_validates_labels_on_embedded_assets_and_rejects_background_labels() {
                 "critical":false,"prefetch":false,"data":{"texts":[label.clone()]}}}
         ]}}}
     },"asset_order":["ui.toggle button.menu"],"critical":[],"prefetch":[]});
-    assert!(Scene::parse(&scene.to_string(), "user/home").is_ok());
+    assert!(parse_fixture(&scene, "user/home").is_ok());
     let mut bad_font = scene.clone();
     bad_font["assets"]["ui"]["toggle button"]["menu"]["events"][0]["asset"]["data"]["texts"][0]["font"] =
         json!("./assets/fonts/ui.png");
-    let error = Scene::parse(&bad_font.to_string(), "user/home")
-        .err()
-        .unwrap();
+    let error = parse_fixture(&bad_font, "user/home").err().unwrap();
     assert!(error.contains("ui.image.label") && error.contains("FontPath"));
     scene["assets"]["background"]["main"] = json!({"texts":[label]});
-    let error = Scene::parse(&scene.to_string(), "user/home").err().unwrap();
+    let error = parse_fixture(&scene, "user/home").err().unwrap();
     assert!(error.contains("background.main") && error.contains("InvalidOwner"));
 }
 
@@ -197,7 +201,7 @@ fn title_removes_gameplay_buttons_and_their_scene_references() {
       "scroll_groups":{"menu":{"members":["ui.button.draw","ui.button.sign_in"]}}});
     scene["assets"]["ui"]["button"]["draw"]["state"]["idle"]["file"] = json!("./assets/hidden.png");
     let initial = reorsg_client::assets::browser_policy::dispatch(
-        "initialSceneResourceReferences",
+        "resolvedSceneResourceReferences",
         &json!([scene.to_string(), "title"]),
     )
     .unwrap();
@@ -207,7 +211,7 @@ fn title_removes_gameplay_buttons_and_their_scene_references() {
             .unwrap()
             .contains(&json!("./assets/hidden.png"))
     );
-    let parsed = Scene::parse(&scene.to_string(), "title").unwrap();
+    let parsed = parse_fixture(&scene, "title").unwrap();
     assert!(!parsed.assets.ui.button.contains_key("draw"));
     assert!(!parsed.assets.ui.button.contains_key("manage"));
     assert!(parsed.assets.ui.button.contains_key("sign_in"));
@@ -219,7 +223,7 @@ fn title_removes_gameplay_buttons_and_their_scene_references() {
         json!(["ui.button.sign_in"])
     );
     scene["scene"] = json!("user/home");
-    let parsed = Scene::parse(&scene.to_string(), "user/home").unwrap();
+    let parsed = parse_fixture(&scene, "user/home").unwrap();
     assert!(parsed.assets.ui.button.contains_key("draw"));
     assert_eq!(
         parsed.assets.ui.button["manage"]["transition"]["scene"],
@@ -249,7 +253,7 @@ fn title_removes_event_created_gameplay_buttons_before_route_validation() {
         ]}}}
     },"asset_order":["ui.button.shortcut","ui.toggle button.menu"],"critical":[],"prefetch":[],
         "scroll_groups":{"menu":{"members":["ui.button.draw","ui.button.login"]}}});
-    let parsed = Scene::parse(&scene.to_string(), "title").unwrap();
+    let parsed = parse_fixture(&scene, "title").unwrap();
     let events = parsed.assets.ui.toggle["menu"]["events"]
         .as_array()
         .unwrap();
@@ -266,9 +270,9 @@ fn title_removes_event_created_gameplay_buttons_before_route_validation() {
     let mut invalid = scene.clone();
     invalid["assets"]["ui"]["toggle button"]["menu"]["events"][2]["asset"]["data"]["events"][0]["asset"]
         ["layer"] = json!(4);
-    assert!(Scene::parse(&invalid.to_string(), "title").is_err());
+    assert!(parse_fixture(&invalid, "title").is_err());
     scene["scene"] = json!("user/home");
-    let parsed = Scene::parse(&scene.to_string(), "user/home").unwrap();
+    let parsed = parse_fixture(&scene, "user/home").unwrap();
     assert_eq!(
         parsed.assets.ui.toggle["menu"]["events"][2]["asset"]["data"]["events"]
             .as_array()
@@ -284,13 +288,13 @@ fn scene_accepts_multiple_bgm_registrations_and_chooses_the_first_true_route() {
         "assets":{"bgm":{"one":{"file":"./assets/audio/one.hca"}},"se":{},"background":{},"animation":{},
           "ui":{"image":{},"button":{},"toggle button":{},"window":{}}},
         "asset_order":[],"critical":[],"prefetch":[]});
-    assert!(Scene::parse(&scene.to_string(), "title").is_ok());
+    assert!(parse_fixture(&scene, "title").is_ok());
     assert_eq!(
         reorsg_client::ui::scene::select_bgm(&scene["assets"]["bgm"], None).unwrap(),
         "bgm.one"
     );
     scene["assets"]["bgm"]["two"] = json!({"file":"./assets/audio/two.hca"});
-    assert!(Scene::parse(&scene.to_string(), "title").is_ok());
+    assert!(parse_fixture(&scene, "title").is_ok());
     let bgm = &scene["assets"]["bgm"];
     assert_eq!(
         reorsg_client::ui::scene::select_bgm(bgm, None).unwrap(),
@@ -302,13 +306,13 @@ fn scene_accepts_multiple_bgm_registrations_and_chooses_the_first_true_route() {
     );
     assert!(reorsg_client::ui::scene::select_bgm(bgm, Some("unknown")).is_err());
     scene["assets"]["se"]["confirm"] = json!({"file":"./assets/audio/confirm.hca"});
-    assert!(Scene::parse(&scene.to_string(), "title").is_ok());
+    assert!(parse_fixture(&scene, "title").is_ok());
     scene["assets"]["se"]["confirm"]["file"] = json!("./assets/../confirm.hca");
-    let error = Scene::parse(&scene.to_string(), "title").err().unwrap();
-    assert!(error.contains("se.confirm"));
+    let error = parse_fixture(&scene, "title").err().unwrap();
+    assert!(error.contains("Invalid selected asset path"));
     scene["assets"]["se"] = json!({});
     scene["assets"]["bgm"]["two"]["file"] = json!("./assets/../two.hca");
-    assert!(Scene::parse(&scene.to_string(), "title").is_err());
+    assert!(parse_fixture(&scene, "title").is_err());
 
     let transition: Transition = serde_json::from_value(json!({"mode":"conditional","routes":[
         {"condition":"first","scene":"user/home"},{"condition":"second","scene":"options"}
@@ -552,7 +556,7 @@ fn hidden_event_buttons_require_valid_scene_routes_before_they_are_shown() {
             }]}]),
         )
         .unwrap();
-    assert!(Scene::parse(&scene.to_string(), "title").is_ok());
+    assert!(parse_fixture(&scene, "title").is_ok());
     let mut unsupported = scene.clone();
     unsupported["version"] = json!(1);
     assert_eq!(
@@ -575,7 +579,7 @@ fn hidden_event_buttons_require_valid_scene_routes_before_they_are_shown() {
     let routes = &mut scene["assets"]["ui"]["toggle button"]["parent"]["events"][0]["asset"]["data"]
         ["transition"]["routes"];
     routes[0]["scene"] = json!("missing");
-    let parsed = Scene::parse(&scene.to_string(), "title").unwrap();
+    let parsed = parse_fixture(&scene, "title").unwrap();
     let issue = state.transition_issue(&parsed, None).unwrap();
     assert_eq!(issue["missingScene"], true);
     assert_eq!(issue["missingCondition"], false);
@@ -586,7 +590,7 @@ fn hidden_event_buttons_require_valid_scene_routes_before_they_are_shown() {
         "mode":"conditional","routes":[{"condition":"invalid condition","scene":"title"}]
     });
     assert!(
-        Scene::parse(&scene.to_string(), "title")
+        parse_fixture(&scene, "title")
             .err()
             .unwrap()
             .contains("ui.button.revealed: invalid conditional route")

@@ -103,10 +103,16 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
         "asset_order":["animation.spark","ui.image.brand","ui.toggle button.toggle"], "critical":[], "prefetch":[]
     });
     let refs = dispatch(
-        "initialSceneResourceReferences",
+        "resolvedSceneResourceReferences",
         &json!([scene.to_string(), "title"]),
     )
     .unwrap();
+    assert!(dispatch("sceneFileReferences", &json!([scene.to_string(), "title"])).is_err());
+    let mut wire = scene.clone();
+    scene_logic::document::encode_scene_asset_references(&mut wire, |_| Ok("a".repeat(64)))
+        .unwrap();
+    let identities = dispatch("sceneFileReferences", &json!([wire.to_string(), "title"])).unwrap();
+    assert_eq!(identities.as_array().unwrap().len(), 6);
     assert!(refs["unresolved_se"].is_null());
     let mut independent = scene.clone();
     independent["assets"]["ui"]["window"]["panel"] = json!({
@@ -120,7 +126,7 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
         .unwrap()
         .push(json!("ui.window.panel"));
     let independent_refs = dispatch(
-        "initialSceneResourceReferences",
+        "resolvedSceneResourceReferences",
         &json!([independent.to_string(), "title"]),
     )
     .unwrap();
@@ -136,9 +142,9 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
                 .contains(&json!(path))
         );
     }
-    let mut overlay_root = scene.clone();
+    let mut overlay_root = wire.clone();
     overlay_root["overlays"] = json!(["hud"]);
-    let mut overlay = scene.clone();
+    let mut overlay = wire;
     overlay["scene"] = json!("hud");
     let catalogue = |child: &serde_json::Value| json!({"title":overlay_root.to_string(),"hud":child.to_string()});
     assert!(
@@ -163,7 +169,7 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
     audio["assets"]["animation"]["spark"]["se"] = json!("spark_effect");
     let audio_refs = |scene: &serde_json::Value| {
         dispatch(
-            "initialSceneResourceReferences",
+            "resolvedSceneResourceReferences",
             &json!([scene.to_string(), "title"]),
         )
         .unwrap()
@@ -196,7 +202,7 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
     );
     assert_eq!(
         dispatch(
-            "sceneRuntimeDictionaryPaths",
+            "resolvedSceneRuntimeDictionaryPaths",
             &json!([scene.to_string(), "title"])
         )
         .unwrap(),
@@ -224,7 +230,7 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
         {"plist":"./assets/Effects/.scene_generated/stale.plist"},
     ]);
     let paths = dispatch(
-        "sceneRuntimeDictionaryPaths",
+        "resolvedSceneRuntimeDictionaryPaths",
         &json!([scene.to_string(), "title"]),
     )
     .unwrap();
@@ -249,7 +255,11 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
         .as_array_mut()
         .unwrap()
         .push(json!("ui.button.repeat"));
-    let paths = dispatch("sceneDictionaryPaths", &json!([scene.to_string(), "title"])).unwrap();
+    let paths = dispatch(
+        "resolvedSceneDictionaryPaths",
+        &json!([scene.to_string(), "title"]),
+    )
+    .unwrap();
     for path in ["cap.png", "tile.png", "right.plist"] {
         assert!(
             paths
@@ -259,7 +269,13 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
         );
     }
     scene["assets"]["ui"]["button"]["repeat"]["state"]["on push"]["repeat"] = json!(null);
-    assert!(dispatch("sceneDictionaryPaths", &json!([scene.to_string(), "title"])).is_err());
+    assert!(
+        dispatch(
+            "resolvedSceneDictionaryPaths",
+            &json!([scene.to_string(), "title"])
+        )
+        .is_err()
+    );
 }
 
 #[test]

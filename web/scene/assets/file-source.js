@@ -32,6 +32,6 @@ export async function readPhysicalSceneAsset(source, file, path) {
     }
     throw new Error("素材を読み込めません: " + file + "（" + error.name + ": " + error.message + "）");
   }
-  if (!blob.size) throw new Error("Empty asset: " + file);
+  if (!blob.size) throw Object.assign(new Error("Empty asset: " + file), {reason:"empty_asset"});
   return blob;
 }

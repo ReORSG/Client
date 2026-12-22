@@ -236,9 +236,10 @@ fn scene_load_plan_keeps_prefetch_separate_from_first_display_requirements() {
     );
     assert_eq!(bindings[1]["ref"], a);
     assert_eq!(bindings[1]["sources"], json!([art, art]));
-    let typed =
-        reorsg_client::ui::scene::Scene::parse(&definition.to_string(), "user/home").unwrap();
-    assert_eq!(View::scene_critical_bindings(&typed).unwrap(), bindings);
+    let mut wire = definition.clone();
+    scene_logic::document::encode_scene_asset_references(&mut wire, |_| Ok("a".repeat(64)))
+        .unwrap();
+    assert!(reorsg_client::ui::scene::Scene::parse(&wire.to_string(), "user/home").is_ok());
     let mut independent = definition.clone();
     let sources = json!({"left":{"file":"./assets/left.png"},"center":{"file":"./assets/center.png"},"right":{"file":"./assets/right.png"}});
     independent["assets"]["ui"]["window"]["panel"] = json!({

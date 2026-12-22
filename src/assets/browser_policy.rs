@@ -26,7 +26,9 @@ pub(crate) use dependency::DependencyResolver;
 pub use dependency::resolve;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use dictionary::runtime_path_overrides;
-pub use dictionary::{AudioDictionary, AudioReferenceKind, dictionary, voice_reference};
+pub use dictionary::{
+    AudioDictionary, AudioReferenceKind, SceneReferenceIndex, dictionary, voice_reference,
+};
 use dictionary::{audio_reference, export_json_dictionary};
 use dictionary_digests::dictionary_digests;
 #[cfg(target_arch = "wasm32")]
@@ -148,9 +150,14 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             a[0].as_str().ok_or("Invalid initial Scene index")?,
             &a[1],
         ),
-        "initialSceneResourceReferences" => {
+        "sceneFileReferences" => {
+            let text = a[0].as_str().ok_or("invalid_scene")?;
+            let name = a[1].as_str().ok_or("invalid_scene_name")?;
+            dictionary::scene_file_references(text, name)
+        }
+        "resolvedSceneResourceReferences" => {
             // Initial preparation covers the authored Scene, including controls hidden at runtime.
-            let scene = crate::ui::scene::Scene::parse_authored(
+            let scene = crate::ui::scene::Scene::parse_resolved_authored(
                 a[0].as_str().ok_or("invalid_scene")?,
                 a[1].as_str().ok_or("invalid_scene_name")?,
             )
@@ -158,12 +165,11 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             scene.startup_resource_references()
         }
         "initialSceneOverlayGraph" => dictionary::initial_scene_overlay_graph(&a[0]),
-        "sceneDictionaryPaths" | "sceneRuntimeDictionaryPaths" | "sceneDictionaryCompatibility" => {
+        "resolvedSceneDictionaryPaths" | "resolvedSceneRuntimeDictionaryPaths" => {
             dictionary::scene_paths(
                 method,
                 a[0].as_str().ok_or("invalid_scene")?,
                 a[1].as_str().ok_or("invalid_scene_name")?,
-                a[2] == true,
             )
         }
         "dictionaryTransition" => {

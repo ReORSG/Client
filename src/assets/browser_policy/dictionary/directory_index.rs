@@ -1,6 +1,100 @@
 use super::{dictionary_name_key, safe_asset, valid_asset_basename, valid_sha256};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Deserialize)]
+struct DirectoryDictionary {
+    directories: Vec<String>,
+    files: BTreeMap<String, Vec<usize>>,
+    hash_groups: BTreeMap<String, BTreeMap<String, Vec<usize>>>,
+}
+
+struct FileDirectories {
+    name: String,
+    candidates: Vec<usize>,
+    hashes: BTreeMap<String, Vec<usize>>,
+}
+
+/// Retains only dictionary names and directory indices between Scene transitions.
+pub struct SceneReferenceIndex {
+    extension: String,
+    directories: Vec<String>,
+    names: BTreeMap<String, Vec<FileDirectories>>,
+}
+
+impl SceneReferenceIndex {
+    pub fn new(text: &str, extension: &str, schema: Option<u32>) -> Result<Self, &'static str> {
+        let value = crate::serialization::json::parse_value(text)
+            .map_err(|_| "Invalid AssetDictionary JSON")?;
+        super::validate_schema(&json!(schema))?;
+        super::distribution_dictionary(&value, extension)?;
+        Self::from_validated(value, extension)
+    }
+
+    pub(super) fn from_validated(value: Value, extension: &str) -> Result<Self, &'static str> {
+        let mut dictionary: DirectoryDictionary =
+            serde_json::from_value(value).map_err(|_| "invalid_dictionary_object")?;
+        let mut names = BTreeMap::<String, Vec<FileDirectories>>::new();
+        for (name, candidates) in dictionary.files {
+            let hashes = dictionary.hash_groups.remove(&name).unwrap_or_default();
+            names
+                .entry(dictionary_name_key(&name).into_owned())
+                .or_default()
+                .push(FileDirectories {
+                    name,
+                    candidates,
+                    hashes,
+                });
+        }
+        Ok(Self {
+            extension: extension.to_owned(),
+            directories: dictionary.directories,
+            names,
+        })
+    }
+
+    pub fn paths(&self, value: &Value) -> Result<Value, &'static str> {
+        let reference = scene_logic::document::FileReference::parse(value)
+            .map_err(|_| "invalid_scene_asset_reference")?;
+        if !valid_asset_basename(reference.name)
+            || !reference
+                .name
+                .rsplit_once('.')
+                .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case(&self.extension))
+        {
+            return Err("invalid_scene_asset_reference");
+        }
+        let registrations = self
+            .names
+            .get(dictionary_name_key(reference.name).as_ref())
+            .ok_or("dictionary_scene_name_unavailable")?;
+        let single = registrations
+            .iter()
+            .map(|entry| entry.candidates.len())
+            .sum::<usize>()
+            == 1;
+        let mut paths = Vec::new();
+        for entry in registrations {
+            let candidates = if single {
+                Some(&entry.candidates)
+            } else {
+                entry.hashes.get(reference.sha256)
+            };
+            if let Some(candidates) = candidates {
+                paths.extend(
+                    candidates
+                        .iter()
+                        .map(|index| format!("{}/{}", self.directories[*index], entry.name)),
+                );
+            }
+        }
+        if paths.is_empty() {
+            return Err("dictionary_scene_hash_unavailable");
+        }
+        Ok(json!(paths))
+    }
+}
 
 fn indexes(value: &Value, count: usize) -> Result<Vec<usize>, &'static str> {
     let indexes = value

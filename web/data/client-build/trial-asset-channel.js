@@ -24,6 +24,9 @@ export function serveTrialAssets(port, source, release = () => {}) {
         throw new Error("Invalid trial asset reference");
       return await source.canonicalAssetPath(requested, extension, optional) ?? null;
     },
+    async sceneReference(argument) {
+      return source.resolveSceneReference(JSON.parse(argument));
+    },
     async openAnimationResolver(base) {
       const paths = [];
       for (const extension of ["plist", "png", "jpg"]) {

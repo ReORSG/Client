@@ -1,6 +1,7 @@
 mod audio;
 mod directory_index;
 pub use audio::{AudioDictionary, AudioReferenceKind};
+pub use directory_index::SceneReferenceIndex;
 pub(super) use directory_index::expand_dictionary;
 
 pub(super) fn validate_schema(schema: &Value) -> Result<(), &'static str> {
@@ -95,15 +96,26 @@ pub(super) fn initial_scene_overlay_graph(value: &Value) -> Result<Value, &'stat
     Ok(Value::Null)
 }
 
-pub(super) fn scene_paths(
-    method: &str,
-    text: &str,
-    name: &str,
-    include_critical: bool,
-) -> Result<Value, &'static str> {
-    let scene = crate::ui::scene::Scene::parse(text, name).map_err(|_| "invalid_scene")?;
+pub fn scene_file_references(text: &str, name: &str) -> Result<Value, &'static str> {
+    let value = crate::serialization::json::parse_value(text).map_err(|_| "invalid_scene")?;
+    let document = scene_logic::document::SceneDocument::from_value(value, Some(name))
+        .map_err(|_| "invalid_scene")?;
+    let references = document
+        .declared_file_references()
+        .map_err(|_| "invalid_scene")?;
+    Ok(json!(
+        references
+            .into_iter()
+            .map(|reference| reference.to_value())
+            .collect::<Vec<_>>()
+    ))
+}
+
+pub(super) fn scene_paths(method: &str, text: &str, name: &str) -> Result<Value, &'static str> {
+    let scene = crate::ui::scene::Scene::parse_resolved_authored(text, name)
+        .map_err(|_| "invalid_scene")?;
     let paths = scene.dictionary_asset_paths()?;
-    if method == "sceneDictionaryPaths" {
+    if method == "resolvedSceneDictionaryPaths" {
         return Ok(json!(paths));
     }
     let runtime: Vec<_> = paths
@@ -116,16 +128,7 @@ pub(super) fn scene_paths(
             Some((path, extension, key))
         })
         .collect();
-    if method == "sceneRuntimeDictionaryPaths" {
-        return Ok(json!(runtime));
-    }
-    let critical = if include_critical && !scene.critical.is_empty() {
-        // Compatibility only compares assets whose old binding can be resolved.
-        crate::ui::view::View::scene_critical_bindings(&scene).ok()
-    } else {
-        None
-    };
-    Ok(json!({"paths":runtime,"criticalBindings":critical}))
+    Ok(json!(runtime))
 }
 
 #[test]
@@ -205,44 +208,8 @@ pub(super) fn scene_asset_reference(
     extension: &str,
     reference: &Value,
 ) -> Result<Value, &'static str> {
-    let name = reference
-        .as_object()
-        .filter(|fields| fields.len() == 2)
-        .and_then(|fields| fields.get("name"))
-        .and_then(Value::as_str)
-        .filter(|name| {
-            valid_asset_basename(name)
-                && name
-                    .rsplit_once('.')
-                    .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case(extension))
-        })
-        .ok_or("invalid_scene_asset_reference")?;
-    let sha256 = reference["sha256"]
-        .as_str()
-        .filter(|hash| valid_sha256(hash))
-        .ok_or("invalid_scene_asset_reference")?;
     distribution_dictionary(data, extension)?;
-    let expanded = expand_dictionary(data, extension)?;
-    let entry = expanded
-        .get(dictionary_name_key(name).as_ref())
-        .ok_or("dictionary_scene_name_unavailable")?;
-    let paths = if let Some(path) = entry["path"].as_str().filter(|path| !path.is_empty()) {
-        vec![path]
-    } else {
-        entry["paths"]
-            .get(sha256)
-            .and_then(Value::as_array)
-            .ok_or("dictionary_scene_hash_unavailable")?
-            .iter()
-            .filter_map(Value::as_str)
-            .collect()
-    };
-    Ok(json!(
-        paths
-            .into_iter()
-            .map(|path| format!("./assets/{path}"))
-            .collect::<Vec<_>>()
-    ))
+    SceneReferenceIndex::from_validated(data.clone(), extension)?.paths(reference)
 }
 
 pub(super) fn runtime_paths(data: &Value, extension: &str) -> Result<Value, &'static str> {

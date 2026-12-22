@@ -42,3 +42,28 @@ impl AssetImportIndex {
         )
     }
 }
+
+#[wasm_bindgen]
+pub struct SceneReferenceIndex(crate::assets::browser_policy::SceneReferenceIndex);
+
+#[wasm_bindgen]
+impl SceneReferenceIndex {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        text: &str,
+        extension: &str,
+        schema: Option<u32>,
+    ) -> Result<SceneReferenceIndex, JsValue> {
+        crate::assets::browser_policy::SceneReferenceIndex::new(text, extension, schema)
+            .map(Self)
+            .map_err(JsValue::from_str)
+    }
+
+    pub fn scene_paths(&self, reference: &str) -> String {
+        crate::serialization::value::response(
+            serde_json::from_str(reference)
+                .map_err(|_| "invalid_scene_asset_reference")
+                .and_then(|reference| self.0.paths(&reference)),
+        )
+    }
+}

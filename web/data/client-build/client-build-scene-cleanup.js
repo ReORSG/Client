@@ -57,7 +57,7 @@ async function readInventory(build, scope, recorded = false) {
   return {...inventory, cache, build};
 }
 
-async function sceneReferences(inventory, entry, scope) {
+async function sceneReferences(inventory, entry, scope, removing) {
   const path = entry.path;
   const file = await readOpfsFileIfPresent(buildStorageParts(inventory.build.id, path));
   let result = file ? await verifiedBytes(file, entry, "scene") : null;
@@ -65,9 +65,20 @@ async function sceneReferences(inventory, entry, scope) {
     result = await verifyCachedStaticFile(inventory.cache, new URL("./" + path, scope), entry, "scene");
   if (!result?.ok) return null;
   const name = path.slice("assets/scene/".length, -".json".length);
-  const parsed = assetPolicy("initialSceneResourceReferences", decoder.decode(result.value), name);
+  const parsed = assetPolicy("sceneFileReferences", decoder.decode(result.value), name);
   if (!parsed.ok) return null;
-  return parsed.value.files.map(path => path.replace(/^\.\//, ""));
+  // A retained Scene may still share a same-name singleton. Only an exact raw
+  // digest can establish ownership for a dependency of a removed Scene.
+  const names = new Map();
+  for (const reference of parsed.value) {
+    const name = reference.name.toLowerCase();
+    if (!names.has(name)) names.set(name, new Set());
+    names.get(name).add(reference.sha256);
+  }
+  return [...inventory.files.values()].filter(file => {
+    const hashes = names.get(file.path.split("/").at(-1).toLowerCase());
+    return hashes && (!removing || hashes.has(file.sha256));
+  }).map(file => file.path);
 }
 
 async function planCleanup(old, next, scope, signal) {
@@ -89,7 +100,8 @@ async function planCleanup(old, next, scope, signal) {
   const retained = new Set();
   for (const scene of scenes) {
     signal?.throwIfAborted();
-    const references = await sceneReferences(old, scene, scope);
+    const removing = !next.files.has(scene.path);
+    const references = await sceneReferences(old, scene, scope, removing);
     if (!references) {
       // A damaged retired definition cannot establish exclusive dependency ownership.
       reportError("RETIRED_SCENE_DEPENDENCIES_UNRESOLVED", {
@@ -98,7 +110,7 @@ async function planCleanup(old, next, scope, signal) {
       });
       return paths;
     }
-    const destination = next.files.has(scene.path) ? retained : exclusivelyRemoved;
+    const destination = removing ? exclusivelyRemoved : retained;
     for (const key of keyOf(references.filter(path => path.startsWith("assets/")))) {
       if (candidates.has(key)) destination.add(candidates.get(key));
     }

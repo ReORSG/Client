@@ -7,6 +7,7 @@ export const RUNTIME_DICTIONARY_EXTENSIONS = Object.freeze(["png","jpg","hca","u
 
 export function releaseRuntimeDictionary(dictionary) {
   dictionary?.audio?.free?.();
+  dictionary?.references?.free?.();
 }
 
 export async function readRuntimeDictionarySnapshot(readFile, {active, localAssetSource}) {
@@ -19,7 +20,7 @@ export async function readRuntimeDictionarySnapshot(readFile, {active, localAsse
     }
     return {dictionaries, publishedPaths};
   } catch (error) {
-    releaseRuntimeDictionary(dictionaries.get("hca"));
+    for (const dictionary of dictionaries.values()) releaseRuntimeDictionary(dictionary);
     throw error;
   }
 }
@@ -47,14 +48,17 @@ export async function readRuntimeDictionary(readFile, extension, {optional = fal
     if (key === "hca") {
       const audio = new (rustCore().AudioDictionaryIndex)(text, active?.dictionary_schema_version);
       const {paths, canonicalOverrides} = JSON.parse(audio.runtime_paths());
-      return {paths:new Set(paths), canonicalOverrides, effects:null, audio};
+      try {
+        const references = new (rustCore().SceneReferenceIndex)(text, key, active?.dictionary_schema_version);
+        return {paths:new Set(paths), canonicalOverrides, effects:null, audio, references};
+      } catch (error) { audio.free(); throw error; }
     }
     const result = assetPolicy("runtimeDictionaryText", text, key, active?.dictionary_schema_version ?? null);
     if (!result.ok) throw new Error(result.error);
     return {paths:new Set(result.value.paths), canonicalOverrides:result.value.canonicalOverrides,
       uniqueImageNames:result.value.uniqueImageNames,
       effects:key === "exportjson" ? new Map(Object.entries(result.value.effects)) : null,
-      audio:null};
+      audio:null, references:new (rustCore().SceneReferenceIndex)(text, key, active?.dictionary_schema_version)};
   }
   catch(error){
     const unreadable = error.supportCode === "ASSET_DICTIONARY_READ_FAILED";

@@ -9,6 +9,7 @@ import {readFile} from "node:fs/promises";
 import {runInNewContext} from "node:vm";
 import {webcrypto, createHash} from "node:crypto";
 import {SceneRuntime} from "../web/scene/scene-runtime.js";
+import {projectScene} from "../web/scene/scene-schema.js";
 import {displayInitialProgressScene} from "../web/scene/startup/initial-progress-scene.js";
 import {createImportProgress, describeDirectImport, describeStagedImport, importSummary} from "../web/data/legacy-import/asset-import-results.js";
 import {createAssetImportScreen} from "../web/data/legacy-import/asset-import-screen.js";
@@ -45,6 +46,16 @@ import {selectClientBuild, selectedClientBuild} from "../web/data/client-build/c
 
 const emptyDictionaryText = JSON.stringify({directories:[],files:{},hash_groups:{}});
 const dictionaryText = (directory, ...names) => JSON.stringify({directories:["./assets/"+directory],files:Object.fromEntries(names.map(name => [name,[0]])),hash_groups:{}});
+const fixturePaths = new Map();
+function wireSceneText(scene) {
+  return JSON.stringify(scene, (key, value) => {
+    if (!["file", "plist"].includes(key) || typeof value !== "string") return value;
+    const sha256 = createHash("sha256").update(value).digest("hex");
+    fixturePaths.set(sha256, value);
+    return {name:value.split("/").at(-1),sha256};
+  });
+}
+const fixtureAssets = {resolveSceneReference:async reference => fixturePaths.get(reference.sha256)};
 
 test("Scene validation checks button and toggle images before loading", () => {
   const idle = {file:"./assets/idle.png", uv:{u0:0,v0:0,u1:1,v1:1}};
@@ -53,7 +64,8 @@ test("Scene validation checks button and toggle images before loading", () => {
   const document = {version:2, scene:"user/home", asset_order:["ui.button.start"], critical:[], prefetch:[],
     assets:{bgm:{}, se:{}, background:{}, animation:{},
       ui:{image:{}, window:{}, "toggle button":{}, button:{start:button}}}};
-  const validate = () => JSON.parse(core.validate_scene(JSON.stringify(document), "user/home"));
+  assert.equal(JSON.parse(core.validate_scene(JSON.stringify(document), "user/home")).ok, false);
+  const validate = () => JSON.parse(core.validate_scene(wireSceneText(document), "user/home"));
   assert.equal(validate().ok,true);
   button.state.extra = idle;
   assert.match(validate().error,/ui\.button\.start: expected idle and on push states/);
@@ -1726,6 +1738,13 @@ test("Scene dictionaries use the published lowercase directory and allow empty o
   await assets.prepareDictionaries();
   const readsForScene = assets.trackAssetReads();
   const trackedPath = "./assets/Images/Sample  Image.PNG";
+  const reference = {name:"sample  image.png",sha256:"a".repeat(64)};
+  const scene = {version:2,scene:"title",assets:{bgm:{},se:{},animation:{},background:{main:{file:reference}},
+    ui:{image:{},button:{},"toggle button":{},window:{}}},asset_order:[],critical:[],prefetch:[]};
+  const projected = await projectScene(core, JSON.stringify(scene), "title", value => assets.resolveSceneReference(value));
+  assert.equal(projected.ok,true,projected.error);
+  assert.equal(projected.value.assets.background.main.file,trackedPath);
+  assert.deepEqual(scene.assets.background.main.file,reference);
   assert.equal(await (await assets.file("./assets/Images/sample  image.png", {signal:readsForScene.signal})).text(), "fixture");
   assert.deepEqual([...readsForScene.completed], [trackedPath]);
   readsForScene.finish();
@@ -1741,6 +1760,19 @@ test("Scene dictionaries use the published lowercase directory and allow empty o
   assert.deepEqual([...failedRead.paths], [trackedPath]);
   assert.equal(failedRead.completed.size, 0);
   failedRead.finish();
+  assets.readFile = async parts => {
+    if (parts[1] === "dict") return new Blob([parts[2] === "png" ? JSON.stringify({
+      directories:["./assets/first","./assets/second","./assets/third"],
+      files:{"sample  image.png":[0,1,2]},hash_groups:{"sample  image.png":{[reference.sha256]:[0,1],["b".repeat(64)]:[2]}},
+    }) : emptyDictionaryText]);
+    if (parts[1] === "first") throw new DOMException("Missing", "NotFoundError");
+    assert.equal(parts[1],"second");
+    return new Blob(["fixture"]);
+  };
+  await assets.prepareDictionaries();
+  assert.equal(await assets.resolveSceneReference(reference),"./assets/second/sample  image.png");
+  await assert.rejects(assets.resolveSceneReference({...reference,sha256:"c".repeat(64)}), /dictionary_scene_hash_unavailable/);
+  assets.invalidateDictionaries();
 });
 
 test("shared Scene file reads track completion and cancellation per binding", async () => {
@@ -1950,7 +1982,7 @@ test("published dictionaries verify all ten files before exposing the runtime sn
   assert.equal(collision.diagnostic, "dictionary_managed_path_conflict");
 
   const invalidPath = "./assets/.scene_generated/title.png";
-  titleScene = JSON.stringify({
+  titleScene = wireSceneText({
     version:2,scene:"title",asset_order:["ui.image.panel"],critical:[],prefetch:[],
     assets:{bgm:{},se:{},background:{},animation:{},ui:{
       image:{panel:{file:invalidPath,px:0,py:0,sx:1,sy:1,rotate:0}},
@@ -1962,7 +1994,7 @@ test("published dictionaries verify all ten files before exposing the runtime sn
     id, manifestHash:sha256(buildManifest()), generation:{supported_dictionary_schema_versions:[2]},
   }, "https://client.test/", record, {unavailableScenes:new Set(["assets/scene/scene_downloading.json", "assets/scene/loading_assets.json"])});
   assert.equal(invalid.kind, "deferred");
-  assert.equal(invalid.path, invalidPath);
+  assert.equal(invalid.path, "title.png");
   assert.equal(invalid.diagnostic, "dictionary_scene_path_unavailable");
   const input = {dictionary:record, dictionaryManifest:manifest,
     dictionaryFiles:new Map([...documents].map(([extension,text]) => [extension+"/assets_dict.json",new Blob([text])])),
@@ -2666,7 +2698,7 @@ test("title background taps exclude buttons and wait for home entry validation",
   const renderer = {canvas, nodes:[{button:true, interactive:false, ref:"ui.button.login"}],
     hit:(_node, x) => x === 20, hitViewport:x => x > 0};
   const view = {renderer, refresh(){}, sequence:0};
-  const runtime = new SceneRuntime(core, {
+  const runtime = new SceneRuntime(core, {assets:fixtureAssets,
     setLoading:value => { view.loading = value; },
     checkEntry:name => {
       checked.push(name);
@@ -2675,7 +2707,7 @@ test("title background taps exclude buttons and wait for home entry validation",
     isCurrent:() => true,
     prepare:async scene => ({ok:true,value:{scene,models:new Map(),ready:new Set()}}),
     commit(state) { view.current = state; return {ok:true}; },
-  }, async scene => ({ok:true,value:new TextEncoder().encode(JSON.stringify({
+  }, async scene => ({ok:true,value:new TextEncoder().encode(wireSceneText({
     version:2,scene,assets:{bgm:{},se:{},background:authoredBackground && scene === "title" ?
       {main:{file:"./assets/background.png",button:{transition:{mode:"normal",scene:"user/home"}}}} : {},animation:{},
       ui:{image:{},button:{},"toggle button":{},window:{}}},asset_order:[],critical:[],prefetch:[],
@@ -2822,7 +2854,7 @@ test("Stopping a Scene runtime disposes a late preparation without publishing it
   const disposed = [];
   const scene = {version:2,scene:"title",assets:{bgm:{},se:{},background:{},animation:{},
     ui:{image:{},button:{},"toggle button":{},window:{}}},asset_order:[],critical:[],prefetch:[]};
-  const runtime = new SceneRuntime(core, {
+  const runtime = new SceneRuntime(core, {assets:fixtureAssets,
     setLoading(value) { loading.push(value); },
     checkEntry:() => ({ok:true}),
     isCurrent:() => true,
@@ -2834,7 +2866,7 @@ test("Stopping a Scene runtime disposes a late preparation without publishing it
     },
     commit() { assert.fail("A stopped runtime cannot publish a Scene"); },
     dispose(value) { disposed.push(value); },
-  }, () => ({ok:true,value:Buffer.from(JSON.stringify(scene))}));
+  }, () => ({ok:true,value:Buffer.from(wireSceneText(scene))}));
   const scene_id = Number.parseInt(createHash("sha256").update("title").digest("hex").slice(0,12),16);
   assert.equal(runtime.setIndex({scenes:[{scene_name:"title", path:"./assets/scene/title.json", scene_id}]}).ok, true);
   const transition = runtime.transition("title", "version", 1);
@@ -2909,7 +2941,7 @@ test("Rust Scene state releases failed transitions and validates binding identit
     let checkedCritical;
     let allowed = false;
     const denied = {ok:false,error:"Quest in progress"};
-    const runtime = new SceneRuntime(core,{
+    const runtime = new SceneRuntime(core,{assets:fixtureAssets,
       canTransition:() => allowed ? {ok:true} : denied,
       setLoading:value=>loading.push(value),checkEntry:()=>new Promise(resolve=>{ready=resolve;}),
       isCurrent:ticket=>ticket.generation === 1,
@@ -2921,7 +2953,7 @@ test("Rust Scene state releases failed transitions and validates binding identit
         reads.push(name);
         const source = {version:2,scene:name,assets:{bgm:{},se:{},background:{},animation:{},
           ui:{image:{},button:{},"toggle button":{},window:{}}},asset_order:[],critical:[],prefetch:[]};
-        return {ok:true,value:new TextEncoder().encode(JSON.stringify(source))};
+        return {ok:true,value:new TextEncoder().encode(wireSceneText(source))};
       });
     assert.equal((await runtime.setIndex({scenes:[{scene_name:"title",path:"./assets/scene/title.json",scene_id:id}]})).ok,true);
     assert.equal(await runtime.transition("title","version",0),denied);
@@ -3045,14 +3077,14 @@ test("late Button events cannot invoke a business Action after the originating S
   let generation = 1;
   let entryAllowed = true;
   const button = navButton();
-  const runtime = new SceneRuntime(core, {
+  const runtime = new SceneRuntime(core, {assets:fixtureAssets,
     checkEntry:() => ({ok:true}), setLoading() {},
     isDistributionCurrent:ticket => ticket.generation === generation,
     isCurrent:ticket => ticket.generation === generation && (ticket.name === "user/home" || entryAllowed),
     prepare:() => ({ok:true,value:{ready:new Set()}}), dispose() {}, commit:() => ({ok:true}),
     buttonData:() => button,
     applyEvents:() => new Promise(resolve => { finishEvents = resolve; }),
-  }, async scene => ({ok:true,value:new TextEncoder().encode(JSON.stringify({
+  }, async scene => ({ok:true,value:new TextEncoder().encode(wireSceneText({
     version:2,scene,assets:{bgm:{},se:{},background:{},animation:{},
       ui:{image:{},button:scene === "quest/quest_select" ? {start:button} : {},"toggle button":{},window:{}}},
     asset_order:scene === "quest/quest_select" ? ["ui.button.start"] : [],critical:[],prefetch:[],
@@ -3114,7 +3146,7 @@ test("a guarded Scene transition prepares the field before committing once", asy
     scene_name, path:"./assets/scene/" + scene_name + ".json", scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16),
   }));
   const select = navButton({mode:"conditional",routes:[{condition:"ready",scene:"quest/quest_battle"}]});
-  const runtime = new SceneRuntime(core,{
+  const runtime = new SceneRuntime(core,{assets:fixtureAssets,
     checkEntry:() => ({ok:true}),
     setLoading() {},
     isCurrent:() => true,
@@ -3126,7 +3158,7 @@ test("a guarded Scene transition prepares the field before committing once", asy
       "ui.button.revealed":{events:[{type:"show_scroll_group",group:"details"}]},
     })[reference],
     applyEvents:actions => { events.push(actions[0]?.group ?? "events"); return {ok:true}; },
-  }, async scene => ({ok:true,value:new TextEncoder().encode(JSON.stringify({
+  }, async scene => ({ok:true,value:new TextEncoder().encode(wireSceneText({
     version:2,scene,assets:{bgm:{},se:{},background:{},animation:{},
       ui:{image:{},button:scene === "quest/quest_select" ? {begin:select} : {},"toggle button":{},window:{}}},
     asset_order:scene === "quest/quest_select" ? ["ui.button.begin"] : [],critical:[],prefetch:[],
@@ -3199,7 +3231,7 @@ test("normal Scene navigation uses the authored destination without a business b
   const requests = [];
   let preparedOverlays = [];
   let overlayCycle = false;
-  const runtime = new SceneRuntime(core, {
+  const runtime = new SceneRuntime(core, {assets:fixtureAssets,
     canTransition(name) {
       requests.push(name);
       return permitted ? {ok:true} : {ok:false, error:"Unsaved changes"};
@@ -3212,7 +3244,7 @@ test("normal Scene navigation uses the authored destination without a business b
     buttonData:reference => reference === "ui.button.back" ? back : reference === "background.main" || reference === "ui.button.navigate" ||
       reference === "3/ui.button.navigate" ? button : undefined,
     applyEvents:() => ({ok:true}),
-  }, async scene => ({ok:true, value:new TextEncoder().encode(JSON.stringify({
+  }, async scene => ({ok:true, value:new TextEncoder().encode(wireSceneText({
     version:2, scene, overlays:scene === "user/home" ? ["hud", "picker"] : scene === "hud" ? [overlayCycle ? "user/home" : "picker"] : [],
     assets:{bgm:{}, se:{}, background:scene === "user/home" ? {main:{file:"./assets/background.png",button:{transition:button.transition}}} : {}, animation:{}, ui:{
       image:{}, button:["user/home","picker"].includes(scene) ? {navigate:button} : scene === "edit_quest_formation" ? {back} : {}, "toggle button":{}, window:{},
@@ -3300,7 +3332,7 @@ test("an authored Quest entry returns to its origin when the deadline expires af
   const events = [];
   let now = 0;
   let expireDuringBattleDraw = false;
-  const runtime = new SceneRuntime(core, {
+  const runtime = new SceneRuntime(core, {assets:fixtureAssets,
     checkEntry:() => ({ok:true}), setLoading() {}, isCurrent:() => true,
     prepare:async scene => ({ok:true, value:{scene, ready:new Set()}}),
     dispose() {},
@@ -3313,7 +3345,7 @@ test("an authored Quest entry returns to its origin when the deadline expires af
       return {ok:true};
     },
     buttonData:() => button, applyEvents:() => ({ok:true}),
-  }, async scene => ({ok:true, value:new TextEncoder().encode(JSON.stringify({
+  }, async scene => ({ok:true, value:new TextEncoder().encode(wireSceneText({
     version:2, scene, assets:{bgm:{}, se:{}, background:{}, animation:{}, ui:{
       image:{}, button:scene === "quest/quest_select" ? {begin:button} : {}, "toggle button":{}, window:{},
     }}, asset_order:scene === "quest/quest_select" ? ["ui.button.begin"] : [], critical:[], prefetch:[],
@@ -3412,11 +3444,11 @@ test("Gacha activates only exact buttons within the active Gacha Scene", async (
   const draws = [];
   const index = ["gacha/gacha_top","user/home"].map(scene_name => ({scene_name, path:"./assets/scene/" + scene_name + ".json",
     scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16)}));
-  const sceneRuntime = new SceneRuntime(core, {
+  const sceneRuntime = new SceneRuntime(core, {assets:fixtureAssets,
     checkEntry:() => ({ok:true}), setLoading() {}, isCurrent:() => true,
     prepare:() => ({ok:true,value:{ready:new Set()}}), dispose() {}, commit:() => ({ok:true}),
     applyEvents:() => ({ok:true}),
-  }, async scene => ({ok:true,value:new TextEncoder().encode(JSON.stringify({
+  }, async scene => ({ok:true,value:new TextEncoder().encode(wireSceneText({
     version:2,scene,assets:{bgm:{},se:{},background:{},animation:{},ui:{image:{},
       button:{normal_gacha:navButton(),Normal_gacha:navButton(),GACHA_NORMAL_10:navButton()},"toggle button":{},window:{}}},
     asset_order:["ui.button.normal_gacha","ui.button.Normal_gacha","ui.button.GACHA_NORMAL_10"],critical:[],prefetch:[],

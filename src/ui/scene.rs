@@ -134,17 +134,53 @@ impl Scene {
         )
     }
 
-    pub(crate) fn parse_authored(text: &str, expected_name: &str) -> Result<Self, String> {
-        let scene = Self::decode_value(
+    pub(crate) fn parse_resolved_authored(text: &str, expected_name: &str) -> Result<Self, String> {
+        Self::from_resolved_authored_value(
             crate::serialization::json::parse_value(text)?,
-            Some(expected_name),
-        )?;
+            expected_name,
+        )
+    }
+
+    pub(crate) fn from_resolved_authored_value(
+        value: Value,
+        expected_name: &str,
+    ) -> Result<Self, String> {
+        let scene = Self::decode_value(value, Some(expected_name))?;
         let layout = scene.validated_layout()?;
         Self::validate_attached_text(&layout)?;
         Ok(scene)
     }
 
     pub(crate) fn from_json_value(value: Value, expected_name: &str) -> Result<Self, String> {
+        let document = SceneDocument::from_value(value.clone(), Some(expected_name))?;
+        let mut projected = value;
+        // Publication-time structural validation has no local material. The shared
+        // renderer validators require paths, so use a temporary identity per raw hash.
+        scene_logic::document::resolve_scene_asset_references(&mut projected, |reference| {
+            Ok(Some(format!(
+                "./assets/{}/{}",
+                reference.sha256, reference.name
+            )))
+        })?;
+        Self::from_resolved_authored_value(projected, expected_name)?;
+        let mut scene = Self(document);
+        if scene.scene == "title" {
+            let layout = scene
+                .layout()
+                .map_err(|error| format!("Invalid Scene layout: {error:?}"))?;
+            scene.remove_title_gameplay_buttons(layout.layers);
+            scene
+                .layout()
+                .map_err(|error| format!("Invalid Scene layout: {error:?}"))?;
+        }
+        Ok(scene)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn from_resolved_json_value(
+        value: Value,
+        expected_name: &str,
+    ) -> Result<Self, String> {
         let mut scene = Self::decode_value(value, Some(expected_name))?;
         let layout = scene.validated_layout()?;
         Self::validate_attached_text(&layout)?;
@@ -159,7 +195,7 @@ impl Scene {
 
     pub(crate) fn decode_value(value: Value, expected_name: Option<&str>) -> Result<Self, String> {
         crate::assets::image_source::validate_scene_plist_sources(&value)?;
-        let document = SceneDocument::from_value(value, expected_name)?;
+        let document = SceneDocument::from_resolved_value(value, expected_name)?;
         for (name, entry) in &document.assets.background {
             let Some(button) = entry.get("button") else {
                 continue;
@@ -348,7 +384,7 @@ impl Scene {
         let layout = self
             .layout()
             .map_err(|error| format!("Invalid Scene layout: {error:?}"))?;
-        Self::transitions_in_layout(&layout)
+        Self::parse_transitions(&layout)
     }
 
     fn transitions_in_layout<'a>(
@@ -363,6 +399,12 @@ impl Scene {
             }
             .map_err(|error| format!("{}: {error}", reference.as_str()))?;
         }
+        Self::parse_transitions(layout)
+    }
+
+    fn parse_transitions<'a>(
+        layout: &SceneLayout<'a, Value>,
+    ) -> Result<Vec<(String, ParsedTransition<'a>)>, String> {
         let transitions = button_transitions(layout).map_err(|(reference, error)| {
             let data = layout.nodes[&reference].data;
             let value = if reference.parts().0 == Kind::Background {

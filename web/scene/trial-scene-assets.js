@@ -18,6 +18,12 @@ export class TrialSceneAssets extends SceneAssets {
 
   get dictionaryGenerationId() { return this.#generation; }
   async prepareDictionaries() {}
+  async resolveSceneReference(reference, signal) {
+    signal?.throwIfAborted();
+    const path = await this.#request("sceneReference", JSON.stringify(reference));
+    signal?.throwIfAborted();
+    return path;
+  }
   async canonicalAssetPath(requested, extension, optional = false, key) {
     if (this.#remoteCanonical) {
       try {

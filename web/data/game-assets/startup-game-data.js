@@ -3,7 +3,7 @@ import {rustCore} from "../../shared/rust-core.js";
 import {confirmPlistSpriteFiles} from "../../graphics/atlas/plist-sprite.js";
 import {confirmAnimationFiles} from "../../graphics/animation-assets.js";
 import {confirmCriticalSceneBindings} from "../../scene/startup/critical-assets.js";
-import {decodeCriticalSceneBindings} from "../../scene/scene-schema.js";
+import {projectScene} from "../../scene/scene-schema.js";
 import {isActiveBuildWritable} from "../client-build/client-build-storage.js";
 import {CHARACTER_FALLBACK} from "./asset-source.js";
 
@@ -46,7 +46,8 @@ export async function checkInitialSceneResourceFiles(sceneIndex, files, readScen
       const loaded = await readScene(scene, signal);
       if (!loaded.ok) return {...loaded, exception:loaded.exception, scene, path:loaded.path ?? scenePath};
       const text = decoder.decode(loaded.value);
-      const references = assetPolicy("initialSceneResourceReferences", text, scene);
+      const references = await projectScene(rustCore(), text, scene,
+        reference => assets.resolveSceneReference(reference, signal), "resources");
       if (!references.ok) return {...references, scene, path:scenePath};
       documents.set(scene, text);
       hasOverlays ||= Boolean(references.value.overlays?.length);
@@ -207,7 +208,13 @@ export async function checkSavedTitle(readScene, wasm, assets, signal) {
       : title.kind === "missing" ? "SCENE_DATA_MISSING" : "SCENE_DATA_READ_FAILED";
     return {...title, exception:title.exception, startupCode, startupMessage:"タイトルの画面データを確認できませんでした。"};
   }
-  const schema = decodeCriticalSceneBindings(wasm, title.value, "title");
+  const projection = await boundary(() => projectScene(wasm, new TextDecoder("utf-8", {fatal:true}).decode(title.value), "title",
+    reference => assets.resolveSceneReference(reference, signal), "critical"));
+  signal?.throwIfAborted();
+  if (!projection.ok) return {...projection, exception:projection.exception,
+    startupCode:projection.code ?? "SCENE_DATA_INVALID", path:projection.exception?.assetPath ?? title.path,
+    startupMessage:"タイトルの素材参照を解決できませんでした。"};
+  const schema = projection.value;
   if (!schema.ok) return {...schema, startupCode:"SCENE_DATA_INVALID", path:title.path,
     startupMessage:"タイトルの画面データに問題があります。"};
   const bindings = schema.value;

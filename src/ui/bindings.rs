@@ -66,7 +66,7 @@ pub fn resolve(input: &Value) -> Result<Value, &'static str> {
                 Ok((name.as_str(), action))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let document = SceneDocument::from_value(scene.clone(), Some(scene_name))
+        let document = SceneDocument::from_resolved_value(scene.clone(), Some(scene_name))
             .map_err(|_| "Action対応表のScene定義が不正です")?;
         let controls = document
             .control_index()
@@ -99,7 +99,7 @@ fn scope(value: &Value) -> Option<Vec<SceneName<'_>>> {
 }
 
 pub(super) fn quest_route_issue(scene: &Value, routes: &Value) -> Result<Value, &'static str> {
-    let document = SceneDocument::from_value(scene.clone(), Some("quest/quest_select"))
+    let document = SceneDocument::from_resolved_value(scene.clone(), Some("quest/quest_select"))
         .map_err(|_| "Invalid Quest selection Scene")?;
     let controls = document
         .control_index()
