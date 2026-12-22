@@ -358,6 +358,53 @@ fn wheel(a: &Value) -> Outcome {
         .offset();
     Ok(json!({"name":name,"x":x,"y":y}))
 }
+
+fn character_list_layout(a: &Value) -> Outcome {
+    const MAX_COLUMNS: usize = 6;
+    let frame = &a[0];
+    let [a11, a21, a12, a22, x, y]: [f64; 6] = parse(&frame["matrix"])?;
+    let size: Size = parse(&frame["geometry"])?;
+    let clip: Rect = parse(&frame["clip"])?;
+    let count: usize = parse(&a[1])?;
+    let requested = n(&a[2])?;
+    // The axis-aligned frame extent is the absolute linear transform times its local extent.
+    let width = a11.abs() * size.width + a12.abs() * size.height;
+    let height = a21.abs() * size.width + a22.abs() * size.height;
+    if ![width, height, clip.width, clip.height]
+        .iter()
+        .all(|v| v.is_finite() && *v > 0.0)
+    {
+        return Err("Invalid character list geometry");
+    }
+    // Lay out consecutive frames from the authored first card, constrained by the viewport and six columns.
+    let columns = (((clip.x + clip.width - (x - width / 2.0)) / width).floor() as usize)
+        .clamp(1, MAX_COLUMNS);
+    let rows = count.div_ceil(columns);
+    let top = y + height / 2.0;
+    // Maximum upward translation brings the bottom of the last row to the clip bottom.
+    let maximum = if rows == 0 {
+        0.0
+    } else {
+        (clip.y - (top - rows as f64 * height)).max(0.0)
+    };
+    let offset = requested.clamp(0.0, maximum);
+    // Only rows whose translated vertical extent intersects the clip need resources.
+    let first = (((top + offset - (clip.y + clip.height)) / height)
+        .floor()
+        .max(0.0) as usize)
+        .min(rows);
+    let end = (((top + offset - clip.y) / height).ceil().max(0.0) as usize).min(rows);
+    let cards: Vec<_> = (first * columns..(end * columns).min(count))
+        .map(|index| {
+            (
+                index,
+                (index % columns) as f64 * width,
+                offset - (index / columns) as f64 * height,
+            )
+        })
+        .collect();
+    Ok(json!({"offset":offset,"cards":cards}))
+}
 pub fn dispatch(method: &str, a: &Value) -> Outcome {
     match method {
         "overlayOutside" => {
@@ -420,6 +467,11 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
         }
         "hitPath" => hit_path(a),
         "wheel" => wheel(a),
+        "characterListLayout" => character_list_layout(a),
+        "characterListWheel" => Ok(json!(
+            wheel_delta([false, true], [n(&a[0])?, n(&a[1])?], parse(&a[2])?, false)
+                .map_or(0.0, |delta| -delta[1])
+        )),
         "size" => {
             let surface = Surface::from_css([n(&a[0])?, n(&a[1])?], n(&a[2])?)
                 .ok_or("Invalid canvas size")?;

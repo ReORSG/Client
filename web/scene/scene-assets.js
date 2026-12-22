@@ -339,6 +339,14 @@ export class SceneAssets {
     return path ? this.image({file:"./assets/" + path}) : null;
   }
   async imageByOriginalName(name, {signal} = {}) {
+    const source = await this.#originalImageSource(name, signal);
+    return source ? this.image(source, {signal}) : null;
+  }
+  async acquireImageByOriginalName(name, pool, {signal} = {}) {
+    const source = await this.#originalImageSource(name, signal);
+    return source ? this.acquireSceneImage(source, {signal, pool}) : null;
+  }
+  async #originalImageSource(name, signal) {
     if (!name) return null;
     signal?.throwIfAborted();
     const extension = extensionOf(name);
@@ -347,7 +355,7 @@ export class SceneAssets {
     signal?.throwIfAborted();
     const index = this.dictionaries.get(extension)?.uniqueImageNames;
     if (!index || !Object.hasOwn(index, name.toLowerCase())) return null;
-    return this.image({file:"./assets/" + index[name.toLowerCase()]}, {signal});
+    return {file:"./assets/" + index[name.toLowerCase()]};
   }
   async prependItemIcon(element, name) {
     let image;

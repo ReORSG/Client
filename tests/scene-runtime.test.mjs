@@ -21,6 +21,7 @@ import {buildSceneNodes} from "../web/scene/scene-drawing.js";
 import {disposeSceneLabels, prepareSceneLabels} from "../web/scene/scene-text.js";
 import {SceneInput} from "../web/scene/scene-input.js";
 import {installUnitCardHold} from "../web/economy/unit-card-hold.js";
+import {createCharacterListScene, CHARACTER_LIST_SCENE} from "../web/economy/character-list-scene.js";
 import {installQuestForeground} from "../web/quest/battle/quest-foreground.js";
 import {WebGLRenderer} from "../web/graphics/webgl-renderer.js";
 import {installSceneRetry} from "../web/scene/scene-retry.js";
@@ -274,8 +275,8 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,15);
   ui.setScene("title");
   assert.equal(gachaControls.hidden, true);
-  runtime.active = {scene:"character_list"};
-  ui.setScene("character_list");
+  runtime.active = {scene:"user/unit/character_list"};
+  ui.setScene("user/unit/character_list");
   await ui.refreshOfflineEconomy(null,true);
   assert.equal(inventory.hidden,false);
   assert.equal(inventoryStatus.textContent,"所持 2 / 4");
@@ -2213,7 +2214,7 @@ test("missing dictionary, invalid dictionary and missing asset report distinct l
   assert.equal(assets.dictionaryGenerationId,null);
 });
 
-test("owned card details require a continuous one-second touch", () => {
+test("owned card details require a continuous one-second touch", async t => {
   const list = new EventTarget();
   const document = new EventTarget();
   list.ownerDocument = document;
@@ -2259,6 +2260,74 @@ test("owned card details require a continuous one-second touch", () => {
     pointer("pointerdown"); current = false; advance(1000); pointer("pointerup");
     assert.deepEqual(selected,[identities.get(second)]);
   } finally { dispose(); }
+
+  const frame = {ref:"ui.image.card_frame", matrix:[1,0,0,1,-500,170],
+    geometry:{width:180,height:180}, clip:{x:-640,y:-260,width:1280,height:520}, image:{width:360,height:360}};
+  const layout = (count, offset) => JSON.parse(core.render_geometry("characterListLayout", JSON.stringify([frame,count,offset]))).value;
+  assert.deepEqual(layout(9999,0).cards.slice(0,7).map(([index,x,y]) => [index,x,y]),
+    [[0,0,0],[1,180,0],[2,360,0],[3,540,0],[4,720,0],[5,900,0],[6,0,-180]]);
+  assert.equal(layout(9999,1e9).cards.at(-1)[0],9998);
+  assert.equal(layout(1,1e9).offset,0);
+
+  const savedGlobal = new Map(["document","getComputedStyle"].map(name => [name,Object.getOwnPropertyDescriptor(globalThis,name)]));
+  t.after(() => { for (const [name, descriptor] of savedGlobal) {
+    if (descriptor) Object.defineProperty(globalThis,name,descriptor); else delete globalThis[name];
+  }});
+  document.body = {};
+  document.createElement = () => ({getContext:() => ({measureText:() => ({actualBoundingBoxLeft:5,actualBoundingBoxRight:5,
+    actualBoundingBoxAscent:8,actualBoundingBoxDescent:2}),fillText(){}})});
+  Object.defineProperty(globalThis,"document",{configurable:true,value:document});
+  Object.defineProperty(globalThis,"getComputedStyle",{configurable:true,value:() => ({fontSize:"16px",color:"white"})});
+  const sceneCanvas = new EventTarget();
+  sceneCanvas.ownerDocument = document;
+  const sceneState = {scene:{scene:CHARACTER_LIST_SCENE}};
+  const marker = {...frame,ref:"ui.image.leader",matrix:[1,0,0,1,-514,219],geometry:{width:20,height:20}};
+  const viewport = {scale:1,cx:640,cy:360,left:0,top:0,width:1280,height:720};
+  const renderer = {canvas:sceneCanvas,view:viewport,release(){},hit(node,x,y) {
+    return JSON.parse(core.render_geometry("hit",JSON.stringify([node,viewport,{left:0,top:0},x,y]))).value;
+  }};
+  let sceneNodes;
+  const view = {renderer,current:sceneState,layers:() => [sceneState],refresh() {
+    sceneNodes = [frame,marker]; controller.frame(sceneState,sceneNodes);
+  }};
+  const sceneSelected = [];
+  let imageReads = 0, imageReleases = 0;
+  const sharedPortrait = {width:128,height:128};
+  const controller = createCharacterListScene(view, {readCard:async () => {
+    imageReads++; return {image:sharedPortrait,release(){ imageReleases++; }};
+  }, readNames:async () => ({ok:true,value:[]}),
+    readFallback:async () => ({ok:true,value:null}), select:selection => sceneSelected.push(selection),
+    showError:message => assert.fail(message), now:() => time,
+    schedule(callback,delay) { const id = ++sequence; pending.set(id,{callback,due:time+delay}); return id; },
+    unschedule:id => pending.delete(id)});
+  const rows = Array.from({length:30},(_,index) => ({owned_instance_id:index+1,character_id:1001,
+    card_marks:{leader:index === 1}}));
+  controller.setRecords(rows);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(imageReads,1);
+  const portraits = sceneNodes.filter(node => node.ref.endsWith("-portrait"));
+  assert.equal(portraits.length,layout(rows.length,0).cards.length);
+  assert.ok(portraits.every(node => node.image === sharedPortrait));
+  assert.equal(sceneNodes.filter(node => node.ref === "owned-card-2-leader").length,1);
+  assert.deepEqual(sceneNodes.find(node => node.ref === "owned-card-2-leader").matrix,[1,0,0,1,-334,219]);
+  assert.equal(sceneNodes.some(node => node.ref === "ui.image.leader"),false);
+  function scenePointer(type,x,y) {
+    const event = new Event(type,{cancelable:true});
+    for (const [key,value] of Object.entries({pointerType:"touch",button:0,pointerId:1,clientX:x,clientY:y}))
+      Object.defineProperty(event,key,{value});
+    sceneCanvas.dispatchEvent(event);
+  }
+  try {
+    scenePointer("pointerdown",320,190); advance(999); scenePointer("pointerup",320,190);
+    assert.deepEqual(sceneSelected,[]);
+    scenePointer("pointerdown",320,190); advance(1000); scenePointer("pointerup",320,190);
+    assert.deepEqual(sceneSelected,[{owned_instance_id:2,character_id:1001}]);
+    scenePointer("pointerdown",320,190); advance(500); scenePointer("pointermove",320,90); advance(500);
+    scenePointer("pointerup",320,90);
+    assert.equal(sceneSelected.length,1);
+    assert.equal(controller.offset,100);
+  } finally { controller.dispose(); }
+  assert.equal(imageReleases,1);
 });
 
 test("touch release activates once and releases browser capture", async () => {

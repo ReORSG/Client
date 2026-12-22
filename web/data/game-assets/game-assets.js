@@ -150,10 +150,10 @@ export class GameAssets {
   async characterRarity(characterId, sceneAssets) {
     return (await readCharacterRarities(sceneAssets, [characterId])).get(characterId);
   }
-  async characterListIcon(characterId, sceneAssets) {
-    const collections = await readInitialOwnershipCollections(sceneAssets, [characterId]);
+  async acquireCharacterListIcon(characterId, sceneAssets, pool, signal) {
+    const collections = await readInitialOwnershipCollections(sceneAssets, [characterId], {signal});
     const icon = assetPolicy("characterListIcon", collections[characterId]);
-    return icon.ok ? sceneAssets.imageByOriginalName(icon.value) : null;
+    return icon.ok ? sceneAssets.acquireImageByOriginalName(icon.value, pool, {signal}) : null;
   }
   async ownedDetail({owned_instance_id, character_id}) {
     const [economy, names] = await Promise.all([

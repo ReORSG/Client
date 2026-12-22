@@ -1,6 +1,6 @@
 import {backgroundGeometry, buttonGeometry, imageGeometry, windowGeometry, windowLayers} from "../graphics/scene-geometry.js";
 import {imageStateSources} from "./scene-image-source.js";
-import {SceneImagePool} from "./assets/image-pool.js";
+import {sceneImagePool} from "./assets/image-pool.js";
 import {disposeSceneLabels, prepareSceneLabels} from "./scene-text.js";
 
 export async function loadSceneModel(view, state, model, assets, schedule) {
@@ -12,12 +12,7 @@ export async function loadSceneModel(view, state, model, assets, schedule) {
   let committed = false;
   let accepting = true;
   const reads = assets.trackAssetReads?.(state.signal, schedule, model.ref);
-  const pools = view.sceneImagePools ??= new WeakMap();
-  let pool = pools.get(assets);
-  if (!pool) {
-    pool = new SceneImagePool(view.renderer);
-    pools.set(assets, pool);
-  }
+  const pool = sceneImagePool(view, assets);
   model.assetReads = reads;
   const signal = reads?.signal ?? state.signal;
   const cancelled = () => state.disposed || signal?.aborted;

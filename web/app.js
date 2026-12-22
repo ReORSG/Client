@@ -31,6 +31,8 @@ import {prepareStartupLocalAssets} from "./data/startup/startup-local-assets.js"
 import {installLocalOperationSession} from "./data/startup/local-operation-session.js";
 import {deletionPolicy, generation, offlineTransaction, verifyLocalOperationSession} from "./data/storage/offline-store.js";
 import {installOfflineEconomyUI} from "./economy/offline-economy-ui.js";
+import {CHARACTER_LIST_SCENE, createCharacterListScene} from "./economy/character-list-scene.js";
+import {sceneImagePool} from "./scene/assets/image-pool.js";
 import {setLeader, setOwnedSaleLocks, setQuestHelper} from "./economy/offline-economy.js";
 import {QuestPartyStorage} from "./quest/party/quest-party-storage.js";
 import {installQuestPartySceneView} from "./quest/party/quest-party-scene-view.js";
@@ -838,7 +840,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     }
     if (name === "unit_detail") {
       const selection = unitSelection;
-      if (!selection || runtime.active?.scene !== "character_list")
+      if (!selection || runtime.active?.scene !== CHARACTER_LIST_SCENE)
         return fail("一覧で選択した所持個体を確認できません。");
       const [detail, rarity] = await Promise.all([
         gameAssets.ownedDetail(selection),
@@ -891,20 +893,13 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     dataRetry, current: isCurrentRuntime, source,
     checkGameDataRevision: () => checkGameDataRevision(), redownload: () => prepareGameData(true),
   });
-  const economyUI = installOfflineEconomyUI(runtime, {
-    current: isCurrentRuntime, showError,
-    readOwnedCard: id => gameAssets.characterListIcon(id, sceneAssets),
-    renderOwnedIcons: (element, id) => {
-      for (const filename of gameAssets.characterIconFilenames(id)) {
-        const slot = document.createElement("span");
-        element.append(slot);
-        void sceneAssets.prependItemIcon(slot, filename);
-      }
-    },
-    readOwnedList: options => gameAssets.ownedList({...options, include_card_marks:true}, sceneAssets),
-    prepareInventoryRead: () => gameAssets.normalizeInitialInventory(),
-    selectOwned: async selection => {
-      if (!isCurrentRuntime() || runtime.active?.scene !== "character_list" || runtime.loading || unitSelection) return;
+  const sceneCards = view.characterList = createCharacterListScene(view, {
+    showError,
+    readCard: (id, signal) => gameAssets.acquireCharacterListIcon(id, sceneAssets, sceneImagePool(view, sceneAssets), signal),
+    readNames: () => gameAssets.characterChoices(),
+    readFallback: () => gameAssets.readCharacterFallbackImage(),
+    select: async selection => {
+      if (!isCurrentRuntime() || runtime.active?.scene !== CHARACTER_LIST_SCENE || runtime.loading || unitSelection) return;
       unitSelection = selection;
       try {
         const opened = await runtime.transition("unit_detail", sceneVersion, sceneAssets.dictionaryGenerationId);
@@ -914,6 +909,11 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
         if (runtime.active?.scene !== "unit_detail") unitDetail = null;
       }
     },
+  });
+  const economyUI = installOfflineEconomyUI(runtime, {
+    current: isCurrentRuntime, showError, sceneCards,
+    readOwnedList: options => gameAssets.ownedList({...options, include_card_marks:true}, sceneAssets),
+    prepareInventoryRead: () => gameAssets.normalizeInitialInventory(),
     repairGameData: redownload => {
       if (dataRetry.disabled) return fail("ゲームデータを確認中です。");
       return redownload ? prepareGameData(true, undefined, ["gacha_json"]) : checkGameDataRevision();

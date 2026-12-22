@@ -1,13 +1,14 @@
 import {boundary, fail, ok} from "../shared/io.js";
 import {explainChangedDrawQuote, inventorySyncError, receiptReadError} from "./economy-errors.js";
 import {characterLists} from "./character-lists.js";
+import {CHARACTER_LIST_SCENE} from "./character-list-scene.js";
 import {installUnitListOptions} from "./unit-list-options.js";
 import {installUnitSaleLocks} from "./unit-sale-locks.js";
 import {prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt} from "./offline-economy.js";
 
 export function installOfflineEconomyUI(runtime, {current, showError, repairGameData,
   selectOwned = null, readOwnedCard = null, readOwnedList = null, renderOwnedIcons = null,
-  prepareInventoryRead = null,
+  prepareInventoryRead = null, sceneCards = null,
   readDrawReceipt = readOfflineDrawReceipt, readDrawHistory = readOfflineDrawHistory}) {
   const controls = document.querySelector("#offline-gacha-controls");
   const drawProgress = controls.querySelector("[data-gacha-draw-progress]");
@@ -18,6 +19,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
   const inventoryRetry = document.querySelector("#offline-inventory-retry");
   const inventory = document.querySelector("#offline-gacha-inventory");
   const owned = inventory.querySelector("ol");
+  if (sceneCards) inventory.dataset.sceneCards = "";
   const inventoryStatus = inventory.querySelector("[role=status]");
   const inventoryReadRetry = inventory.querySelector("#offline-unit-inventory-retry");
   const enhancementStatus = document.querySelector("#offline-unit-enhancement-status");
@@ -26,13 +28,13 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
   const saleLocks = installUnitSaleLocks(inventory.querySelector("#offline-unit-sale-locks"), {
     readOwnedList,
     readNames:() => runtime.gameAssets.characterChoices(),
-    current:() => current() && scene === "character_list",
+    current:() => current() && scene === CHARACTER_LIST_SCENE,
     sell:(...args) => runtime.gameAssets.ownedSale(...args),
     refresh:repair => refreshOfflineEconomy(null, !repair),
   });
   const listOptions = readOwnedList ? installUnitListOptions(document.getElementById("offline-unit-order"), async (options, stillCurrent) => {
     const visit = sceneVisit;
-    if (scene !== "character_list" || !runtime.offlineEconomy?.value?.owned) return false;
+    if (scene !== CHARACTER_LIST_SCENE || !runtime.offlineEconomy?.value?.owned) return false;
     const attempted = await boundary(() => readOwnedList(options));
     const result = attempted.ok ? attempted.value : attempted;
     if (!current() || sceneVisit !== visit || !stillCurrent()) return false;
@@ -40,7 +42,8 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       inventoryStatus.textContent = result.error;
       return false;
     }
-    characters.render(owned, result.value, selectOwned, readOwnedCard);
+    if (sceneCards) sceneCards.setRecords(result.value);
+    else characters.render(owned, result.value, selectOwned, readOwnedCard);
     inventoryStatus.textContent = `表示 ${result.value.length} 件`;
     return true;
   }) : null;
@@ -116,7 +119,9 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       : economy.ok && !economy.value.inventory.ok
         ? inventorySyncError(economy.value.inventory, "所持データを同期できませんでした。同期を再試行してください。")
         : "確定済みの所持データを確認できません。";
-    characters.render(owned, records, selectOwned, readOwnedCard);
+    if (sceneCards) {
+      if (!snapshot) sceneCards.setRecords([]);
+    } else characters.render(owned, records, selectOwned, readOwnedCard);
   }
   const refreshOfflineEconomy = (operationId = null, viewOnly = false) => {
     const visit = sceneVisit;
@@ -131,7 +136,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     }
     if (economyRefresh) return economyRefresh;
     inventoryRetry.disabled = true;
-    if (scene === "character_list") {
+    if (scene === CHARACTER_LIST_SCENE) {
       inventoryReadRetry.disabled = true;
       inventoryStatus.textContent = "確定済みの所持データを確認しています。";
     }
@@ -166,24 +171,27 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       if (economy.ok && economy.value === null) {
         runtime.offlineEconomy = ok({latestDraw:null, recoveredDraw:null, inventory:ok(null), receiptIds:[]});
         if (scene === "gacha/gacha_top") renderEconomy(runtime.offlineEconomy);
-        if (scene === "character_list") renderInventory(runtime.offlineEconomy);
+        if (scene === CHARACTER_LIST_SCENE) renderInventory(runtime.offlineEconomy);
         return;
       }
       runtime.offlineEconomy = economy;
       if (!economy.ok) showError(economy.error, "所持データを読み込めませんでした。", "INVENTORY_READ_FAILED");
       if (scene === "gacha/gacha_top") renderEconomy(economy);
-      if (scene === "character_list") renderInventory(economy);
+      if (scene === CHARACTER_LIST_SCENE) {
+        renderInventory(economy);
+        if (sceneCards && economy.ok && economy.value?.owned) await listOptions?.refresh();
+      }
     })().finally(() => {
       economyRefresh = null;
       readingDrawReceipt = null;
       if (current()) inventoryRetry.disabled = false;
-      if (valid() && scene === "character_list") inventoryReadRetry.disabled = false;
+      if (valid() && scene === CHARACTER_LIST_SCENE) inventoryReadRetry.disabled = false;
       if (scene === "gacha/gacha_top" && current() && runtime.offlineEconomy) renderControls(runtime.offlineEconomy);
     });
     return economyRefresh;
   };
   inventoryReadRetry.onclick = () => {
-    if (scene === "character_list" && current()) return refreshOfflineEconomy(null, true);
+    if (scene === CHARACTER_LIST_SCENE && current()) return refreshOfflineEconomy(null, true);
   };
   inventoryRetry.onclick = async () => {
     if (scene !== "gacha/gacha_top" || !current()) return;
@@ -195,7 +203,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
   const ui = {
     refreshOfflineEconomy,
     canLeave() {
-      return (scene === "gacha/gacha_top" || scene === "character_list") && operationInProgress()
+      return (scene === "gacha/gacha_top" || scene === CHARACTER_LIST_SCENE) && operationInProgress()
         ? fail("所持データまたはガチャの処理が終わるまでお待ちください。") : ok(null);
     },
     async drawFromScene(name) {
@@ -244,8 +252,8 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     setScene(name) {
       const visit = ++sceneVisit;
       saleLocks?.reset();
-      const returningToList = scene === "unit_detail" && name === "character_list";
-      if (scene === "character_list" && name === "unit_detail") listScroll = owned.scrollTop;
+      const returningToList = scene === "unit_detail" && name === CHARACTER_LIST_SCENE;
+      if (scene === CHARACTER_LIST_SCENE && name === "unit_detail") listScroll = sceneCards?.offset ?? owned.scrollTop;
       else if (!returningToList) {
         listScroll = 0;
         listOptions?.reset();
@@ -253,9 +261,12 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       pendingDrawReceipt = null;
       displayedDraws.clear();
       scene = name;
+      sceneCards?.clear();
+      if (sceneCards) sceneCards.setOffset(returningToList ? listScroll : 0);
       repairStatus.textContent = "";
       showDrawProgress("");
-      inventory.hidden = scene !== "character_list";
+      inventory.hidden = scene !== CHARACTER_LIST_SCENE;
+      if (sceneCards) owned.hidden = true;
       enhancementStatus.hidden = scene !== "unit_enhance";
       inventoryReadRetry.hidden = true;
       controls.hidden = scene !== "gacha/gacha_top";
@@ -264,17 +275,17 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       if (scene === "gacha/gacha_top") {
         renderEconomy(ok({inventory:ok(null), latestDraw:null}));
       }
-      if (scene === "character_list") {
+      if (scene === CHARACTER_LIST_SCENE) {
         inventoryStatus.textContent = "確定済みの所持データを確認しています。";
       }
-      if (scene === "gacha/gacha_top" || scene === "character_list") {
+      if (scene === "gacha/gacha_top" || scene === CHARACTER_LIST_SCENE) {
         queueMicrotask(async () => {
           if (economyRefresh) await economyRefresh;
           if (sceneVisit === visit && current() && runtime.active?.scene === name) {
             await refreshOfflineEconomy(null, true);
-            if (name === "character_list" && sceneVisit === visit && current()) {
-              await listOptions?.refresh();
-              if (returningToList && sceneVisit === visit && current()) owned.scrollTop = listScroll;
+            if (name === CHARACTER_LIST_SCENE && sceneVisit === visit && current()) {
+              if (!sceneCards) await listOptions?.refresh();
+              if (!sceneCards && returningToList && sceneVisit === visit && current()) owned.scrollTop = listScroll;
             }
           }
         });
@@ -289,6 +300,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       repair.onclick = null;
       characters.clear(owned);
       characters.reset();
+      sceneCards?.dispose();
     },
   };
   repair.onclick = async () => {

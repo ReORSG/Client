@@ -61,3 +61,13 @@ export class SceneImagePool {
     finally { image.close?.(); }
   }
 }
+
+export function sceneImagePool(view, assets) {
+  const pools = view.sceneImagePools ??= new WeakMap();
+  let pool = pools.get(assets);
+  if (!pool) {
+    pool = new SceneImagePool(view.renderer);
+    pools.set(assets, pool);
+  }
+  return pool;
+}
