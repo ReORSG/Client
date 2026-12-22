@@ -3,7 +3,8 @@ import {readCharacterNameCollections, readCharacterRarities, readInitialOwnershi
 import {CharacterFallback} from "./character-fallback.js";
 import {boundary, fail, ok, assetPolicy, opfsDirectory} from "../../shared/io.js";
 import {corruptData} from "../distribution/distribution-errors.js";
-import {deletionPolicy, guardedWrite, generation, offlineTransaction} from "../storage/offline-store.js";
+import {deletionPolicy, guardedWrite, generation, offlineTransaction, QUEST_PARTY_LOCK} from "../storage/offline-store.js";
+import {readSavedQuestPlacementText} from "../../quest/party/quest-party-storage.js";
 import {checkStoryQuestProgress, checkStoryViewingProgress, questWeekday} from "../../quest/storage/quest-storage.js";
 import {normalizeInitialInventory, ownedSale, persistInitialOwnership, readOfflineHomeProgress, setOwnedFollowers} from "../../economy/offline-economy.js";
 import {quoteCatalogDraw, saveCatalogDraw} from "../../economy/gacha-session.js";
@@ -149,6 +150,11 @@ export class GameAssets {
   async characterRarity(characterId, sceneAssets) {
     return (await readCharacterRarities(sceneAssets, [characterId])).get(characterId);
   }
+  async characterListIcon(characterId, sceneAssets) {
+    const collections = await readInitialOwnershipCollections(sceneAssets, [characterId]);
+    const icon = assetPolicy("characterListIcon", collections[characterId]);
+    return icon.ok ? sceneAssets.imageByOriginalName(icon.value) : null;
+  }
   async ownedDetail({owned_instance_id, character_id}) {
     const [economy, names] = await Promise.all([
       offlineTransaction(state => ({answer:state}), false, {existingOnly:true}),
@@ -157,7 +163,17 @@ export class GameAssets {
     return JSON.parse(this.#core.owned_detail(JSON.stringify(economy ?? null), owned_instance_id, character_id, names));
   }
   async ownedList(options, sceneAssets) {
-    const state = await offlineTransaction(state => ({answer:state}), false, {existingOnly:true});
+    const readState = () => offlineTransaction(state => ({answer:state}), false, {existingOnly:true});
+    let state;
+    if (options.include_card_marks) {
+      await navigator.locks.request("offline-economy-write", {mode:"shared"}, () =>
+        navigator.locks.request(QUEST_PARTY_LOCK, {mode:"shared"}, async () => {
+          state = await readState();
+          const placement = await readSavedQuestPlacementText();
+          if (!placement.ok) throw new Error(placement.error);
+          options = {...options, quest_placement:placement.value};
+        }));
+    } else state = await readState();
     const economy = JSON.stringify(state ?? null);
     const read = order => JSON.parse(this.#core.owned_list(economy, JSON.stringify(order)));
     return this.#orderedCharacters(options, sceneAssets, read, records => records);

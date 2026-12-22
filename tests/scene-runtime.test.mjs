@@ -274,8 +274,8 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,15);
   ui.setScene("title");
   assert.equal(gachaControls.hidden, true);
-  runtime.active = {scene:"user/unit/list"};
-  ui.setScene("user/unit/list");
+  runtime.active = {scene:"character_list"};
+  ui.setScene("character_list");
   await ui.refreshOfflineEconomy(null,true);
   assert.equal(inventory.hidden,false);
   assert.equal(inventoryStatus.textContent,"所持 2 / 4");

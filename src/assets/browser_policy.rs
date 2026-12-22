@@ -210,7 +210,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
                 "placement": {"px": HOME_LEADER_X, "py": HOME_LEADER_Y, "sx": 1, "sy": 1, "rotate": 0}
             }))
         }
-        "homeLeaderVoiceNumber" => {
+        "homeLeaderVoiceNumber" | "characterListIcon" => {
             let collection: Value = crate::serialization::json::parse(
                 a[0].as_str().ok_or("Missing leader collection")?,
             )
@@ -219,7 +219,14 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
                 .as_u64()
                 .and_then(|number| u32::try_from(number).ok())
                 .ok_or("Invalid leader collection charaNo")?;
-            Ok(json!(number))
+            if method == "characterListIcon" {
+                if number == 0 {
+                    return Err("Invalid character collection charaNo");
+                }
+                Ok(json!(format!("chara_{number}_s.png")))
+            } else {
+                Ok(json!(number))
+            }
         }
         "characterRarityPath" => {
             let id = a[0]

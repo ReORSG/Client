@@ -267,6 +267,16 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     let mut fitted = prepared.economy.clone();
     fitted["owned_unit_settings"]["2"]["follower_owned_instance_ids"] = json!([0, 1]);
+    let cards = reorsg_client::assets::catalog::Catalog::default()
+        .owned_list(&fitted, &json!({"include_card_marks":true,"quest_placement":prepared.party_payload.to_string()}))
+        .unwrap();
+    assert_eq!(cards[0]["card_marks"]["is_follower"], true);
+    assert_eq!(cards[0]["card_marks"]["follower_count_1"], false);
+    assert_eq!(cards[1]["card_marks"]["follower_count_1"], true);
+    assert_eq!(cards[1]["card_marks"]["quest_setting"], true);
+    assert_eq!(cards[2]["card_marks"]["leader"], true);
+    assert_eq!(cards[2]["card_marks"]["helper"], true);
+    assert!(cards[2]["card_marks"]["guild_setting"].is_null());
     assert_eq!(
         placement.follower_rank_ids(Some(1), &fitted).unwrap(),
         [1001, 1003].into()

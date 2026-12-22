@@ -5,7 +5,7 @@ const sorts = [
   ["attack", "攻撃", true], ["defense", "防御", true], ["speed", "速度", true],
   ["name", "名前", true], ["follower", "従者", false], ["total", "総合", false],
 ];
-const displays = ["name", "ep", "limit_break", "level", "hp", "attack", "defense", "speed", "bp", "ability"]
+const displays = ["name", "ep", "limit_break", "level", "hp", "attack", "defense", "speed", "bp"]
   .map(key => sorts.find(([item]) => item === key));
 
 export function installUnitListOptions(panel, apply) {

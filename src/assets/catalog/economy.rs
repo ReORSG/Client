@@ -1,7 +1,71 @@
 use super::Catalog;
 use crate::assets::{character_source, offline_item_source};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+fn add_card_marks(
+    state: &Value,
+    rows: &mut [Value],
+    placement: Option<&str>,
+) -> Result<(), String> {
+    let inventory = crate::quest::storage::economy_inventory(state)?;
+    let locks = crate::quest::storage::owned_sale_locks(state, inventory)?;
+    let progress = crate::quest::progress::ProgressStatus::from_economy(state)?;
+    let settings = crate::quest::party_storage::owned_unit_settings(state)?;
+    let quest = placement
+        .map(crate::quest::party_storage::SavedPlacementCollection::parse)
+        .transpose()?;
+    let quest_members = quest.map(|collection| {
+        collection
+            .parties
+            .into_iter()
+            .flat_map(|party| party.members)
+            .map(|member| (member.owned_instance_id, member.character_id))
+            .collect::<BTreeSet<_>>()
+    });
+    let followers: BTreeSet<_> = settings
+        .values()
+        .flat_map(|unit| unit.follower_owned_instance_ids)
+        .filter(|id| *id != 0)
+        .collect();
+    for row in rows {
+        let instance = row["owned_instance_id"]
+            .as_u64()
+            .ok_or("Invalid owned instance ID")?;
+        let character = row["character_id"]
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .ok_or("Invalid Character ID")?;
+        let is_follower = followers.contains(&instance);
+        let count = settings
+            .get(&instance)
+            .map(|unit| {
+                unit.follower_owned_instance_ids
+                    .iter()
+                    .filter(|id| **id != 0)
+                    .count()
+            })
+            .unwrap_or(0);
+        let matches = |reference: crate::quest::progress::OwnedCharacterReference| {
+            reference.owned_instance_id == instance && reference.character_id == character
+        };
+        let quest_setting = quest_members
+            .as_ref()
+            .map(|members| members.contains(&(instance, character)));
+        row["card_marks"] = json!({
+            "leader": progress.leader.is_some_and(matches),
+            "helper": progress.quest_helper.is_some_and(matches),
+            "lock": locks.contains_key(&instance.to_string()),
+            "quest_setting": quest_setting,
+            "is_follower": is_follower,
+            "follower_count_1": !is_follower && count == 1,
+            "follower_count_2": !is_follower && count == 2,
+            "guild_setting": null,
+            "arena_setting": null,
+        });
+    }
+    Ok(())
+}
 
 impl Catalog {
     pub fn prepare_owned_followers(
@@ -69,6 +133,13 @@ impl Catalog {
 
     pub fn owned_list(&self, state: &Value, options: &Value) -> Result<Value, String> {
         let mut rows = self.sort_owned(state, options, false)?;
+        if options["include_card_marks"] == true {
+            add_card_marks(
+                state,
+                rows.as_array_mut().unwrap(),
+                options["quest_placement"].as_str(),
+            )?;
+        }
         if options["include_sale_locks"] == true {
             let inventory = crate::quest::storage::economy_inventory(state)?;
             let locks = crate::quest::storage::owned_sale_locks(state, inventory)?;

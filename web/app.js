@@ -838,7 +838,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     }
     if (name === "unit_detail") {
       const selection = unitSelection;
-      if (!selection || runtime.active?.scene !== "user/unit/list")
+      if (!selection || runtime.active?.scene !== "character_list")
         return fail("一覧で選択した所持個体を確認できません。");
       const [detail, rarity] = await Promise.all([
         gameAssets.ownedDetail(selection),
@@ -893,7 +893,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   });
   const economyUI = installOfflineEconomyUI(runtime, {
     current: isCurrentRuntime, showError,
-    readOwnedCard: id => sceneAssets.ownedCharacterCard(id),
+    readOwnedCard: id => gameAssets.characterListIcon(id, sceneAssets),
     renderOwnedIcons: (element, id) => {
       for (const filename of gameAssets.characterIconFilenames(id)) {
         const slot = document.createElement("span");
@@ -901,10 +901,10 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
         void sceneAssets.prependItemIcon(slot, filename);
       }
     },
-    readOwnedList: options => gameAssets.ownedList(options, sceneAssets),
+    readOwnedList: options => gameAssets.ownedList({...options, include_card_marks:true}, sceneAssets),
     prepareInventoryRead: () => gameAssets.normalizeInitialInventory(),
     selectOwned: async selection => {
-      if (!isCurrentRuntime() || runtime.active?.scene !== "user/unit/list" || runtime.loading || unitSelection) return;
+      if (!isCurrentRuntime() || runtime.active?.scene !== "character_list" || runtime.loading || unitSelection) return;
       unitSelection = selection;
       try {
         const opened = await runtime.transition("unit_detail", sceneVersion, sceneAssets.dictionaryGenerationId);
