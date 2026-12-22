@@ -3,7 +3,9 @@ use scene_logic::{
     document::{ActionOutcome, ActionTransition},
     edit::{AssetRef, Kind},
     index::{IndexError, SceneIndex},
-    transition::{Controller, Identity, LoadError, SceneName, Ticket, valid_condition_name},
+    transition::{
+        Controller, Identity, LoadError, SceneHistory, SceneName, Ticket, valid_condition_name,
+    },
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -30,7 +32,10 @@ fn transition_identity(value: &Value) -> Result<Identity<'_>, &'static str> {
 pub struct Runtime {
     index: BTreeMap<String, u64>,
     transition: Controller,
+    history: SceneHistory,
+    pending_history: Option<HistoryChange>,
     verified_transition: Option<Ticket>,
+    discard_history_on_finish: bool,
     activating: bool,
     last_activation: u64,
     json_owns_transition: bool,
@@ -38,6 +43,34 @@ pub struct Runtime {
     activation_transition_issued: bool,
     activation_quest_loading_committed: bool,
     activation_quest_battle_attempted: bool,
+}
+
+enum HistoryChange {
+    Enter,
+    Back,
+    Replace,
+    ReturnTo(SceneHistory),
+}
+
+// A cancelled sortie can return past several selection Scenes in one commit.
+fn history_returning_to(
+    history: &SceneHistory,
+    destination: SceneName<'_>,
+) -> Option<SceneHistory> {
+    let mut restored = history.clone();
+    while let Some(previous) = restored
+        .back_destination()
+        .map(|name| name.as_str().to_owned())
+    {
+        let previous = SceneName::new(&previous)?;
+        if !restored.commit_back(previous) {
+            return None;
+        }
+        if previous == destination {
+            return Some(restored);
+        }
+    }
+    None
 }
 
 fn ticket_value(ticket: &Ticket) -> Value {
@@ -102,6 +135,45 @@ impl Runtime {
                     .map_err(|_| "Invalid Scene routes")
             }
             "beginTransition" => self.begin_transition(a),
+            "backDestination" => {
+                let value = json!({"version":a[0],"generation":a[1]});
+                let identity = transition_identity(&value)?;
+                if self.transition.pending().is_some() {
+                    return Err("画面の読み込み中です");
+                }
+                if self
+                    .transition
+                    .active()
+                    .is_some_and(|active| active.identity() != identity)
+                {
+                    self.history.clear();
+                    return Err("配布世代が変わったため復帰先を利用できません。");
+                }
+                if !a[2].is_null() {
+                    let destination = a[2]
+                        .as_str()
+                        .filter(|name| self.index.contains_key(*name))
+                        .and_then(SceneName::new)
+                        .ok_or("遷移先のSceneが登録されていません")?;
+                    return Ok(json!(
+                        history_returning_to(&self.history, destination)
+                            .map(|_| destination.as_str())
+                    ));
+                }
+                Ok(json!(
+                    self.history.back_destination().map(|name| name.as_str())
+                ))
+            }
+            "clearSceneHistory" => {
+                if self.transition.pending().is_some() {
+                    self.discard_history_on_finish = true;
+                } else {
+                    self.transition.clear_history();
+                    self.history.clear();
+                    self.verified_transition = None;
+                }
+                Ok(Value::Null)
+            }
             "isPending" => Ok(json!(self.pending_ticket(&a[0]).is_ok())),
             "verifyPrepared" => self.verify_prepared(a),
             "finishTransition" => {
@@ -113,10 +185,32 @@ impl Runtime {
                     self.transition
                         .commit(&ticket, ticket.identity(), ticket.scene(), true)
                         .map_err(|_| "stale Scene completion")?;
+                    match self
+                        .pending_history
+                        .take()
+                        .ok_or("Scene history change is missing")?
+                    {
+                        HistoryChange::Enter => self.history.enter(ticket.scene()),
+                        HistoryChange::Back => {
+                            if !self.history.commit_back(ticket.scene()) {
+                                return Err("stale Scene history");
+                            }
+                        }
+                        HistoryChange::Replace => {
+                            self.history.clear();
+                            self.history.enter(ticket.scene());
+                        }
+                        HistoryChange::ReturnTo(restored) => self.history = restored,
+                    }
                 } else {
                     self.transition.fail(&ticket);
+                    self.pending_history = None;
                 }
                 self.verified_transition = None;
+                if std::mem::take(&mut self.discard_history_on_finish) {
+                    self.transition.clear_history();
+                    self.history.clear();
+                }
                 // Quest admission can still fail before the battle clock starts.
                 if self.activating
                     && a[1] == true
@@ -237,6 +331,9 @@ impl Runtime {
     fn verify_prepared(&mut self, a: &Value) -> Result<Value, &'static str> {
         let ticket = self.pending_ticket(&a[0])?.clone();
         self.verified_transition = None;
+        if self.discard_history_on_finish {
+            return Err("stale Scene completion");
+        }
         let identity = transition_identity(&a[2])?;
         self.transition
             .verify_pending_identity(&ticket, identity)
@@ -287,7 +384,12 @@ impl Runtime {
         if self.transition.pending().is_some() {
             return Err("Scene transition pending");
         }
-        self.index = Self::parse_index(index, Value::as_u64)?;
+        let parsed = Self::parse_index(index, Value::as_u64)?;
+        if self.index != parsed {
+            self.transition.clear_history();
+            self.history.clear();
+        }
+        self.index = parsed;
         Ok(Value::Null)
     }
     pub(crate) fn parse_index(
@@ -351,20 +453,47 @@ impl Runtime {
             .filter(|v| *v <= MAX_SAFE)
             .ok_or("invalid Scene generation")?;
         let build = a[1].as_str().ok_or("invalid Scene build")?;
+        let identity = Identity {
+            build,
+            dictionary_generation: generation,
+        };
+        if !a[4].is_null() && !matches!(a[4].as_str(), Some("back" | "return")) {
+            return Err("invalid Scene history operation");
+        }
+        let identity_changed = self
+            .transition
+            .active()
+            .is_some_and(|active| active.identity() != identity);
+        let history_change = if a[4] == "back" {
+            if identity_changed || self.history.back_destination() != Some(name) {
+                return Err("復帰先の画面が変更されました。");
+            }
+            HistoryChange::Back
+        } else if a[4] == "return" {
+            if identity_changed {
+                return Err("配布世代が変わったため復帰先を利用できません。");
+            }
+            HistoryChange::ReturnTo(
+                history_returning_to(&self.history, name).ok_or("復帰先の画面がありません。")?,
+            )
+        } else if identity_changed
+            || matches!(name.as_str(), "home" | "user/home" | "quest/quest_battle")
+        {
+            HistoryChange::Replace
+        } else {
+            HistoryChange::Enter
+        };
+        // The shared ticket controller retains only the active Scene; the shared
+        // SceneHistory above also supports returning past a whole sortie selection.
         let ticket = self
             .transition
-            .begin(
-                name,
-                Identity {
-                    build,
-                    dictionary_generation: generation,
-                },
-            )
+            .begin_replacing_history(name, identity)
             .map_err(|_| "invalid Scene request")?;
         if ticket.request() > MAX_SAFE {
             self.transition.fail(&ticket);
             return Err("invalid Scene generation");
         }
+        self.pending_history = Some(history_change);
         if self.activating {
             self.activation_transition_issued = true;
             if quest_continuation && a[3] == true {

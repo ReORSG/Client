@@ -492,7 +492,6 @@ function sortieSession({runtime, valid, checkRoute, selectionScene, ids, selecte
           return {...returned, canReturnHome:true, canUseStartupRecovery:startupRecoveryOffered};
         }
         if (runtime.active?.scene !== "user/home") return invalidSortie();
-        runtime.clearSceneStack();
         return finishCancellation(returned, permitted.value);
       });
       try {

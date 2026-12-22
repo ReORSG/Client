@@ -44,6 +44,9 @@ pub fn resolve_transition(text: &str, condition_values: &str) -> String {
         let conditions: BTreeMap<String, bool> =
             crate::serialization::json::parse(condition_values)?;
         let binding = ParsedTransition::parse(&value)?;
+        if binding.binding().is_back() {
+            return Ok(json!({"back":true}));
+        }
         match binding
             .binding()
             .resolve(|condition| conditions.get(condition).copied())
@@ -77,6 +80,7 @@ impl SceneRouteEvaluation {
             self.evaluation
                 .as_mut()
                 .map(|evaluation| match evaluation.step() {
+                    RouteStep::Back => json!({"back":true}),
                     RouteStep::Condition(name) => json!({"condition":name}),
                     RouteStep::Complete(destination) => json!(destination),
                 })

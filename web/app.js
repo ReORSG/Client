@@ -678,7 +678,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     const selection = assistSelection;
     if (!selection) {
       if (runtime.active?.scene === "quest/assist_select") {
-        const returned = await runtime.transition("quest/quest_select", distribution.value.version, sceneAssets.dictionaryGenerationId);
+        const returned = await runtime.returnToScene("quest/quest_select", distribution.value.version, sceneAssets.dictionaryGenerationId);
         if (!returned.ok) showError(returned.error, "クエスト選択へ戻れませんでした。");
       }
       return;
@@ -686,7 +686,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     if (!selection.session || selection.busy) return;
     selection.busy = true;
     try {
-      const returned = await selection.session.cancel(() => runtime.transition("quest/quest_select", distribution.value.version, selection.generation));
+      const returned = await selection.session.cancel(() => runtime.returnToScene("quest/quest_select", distribution.value.version, selection.generation));
       if (!returned.ok) {
         if (returned.canReturnHome) {
           selection.homeOffered = true;
@@ -904,8 +904,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
       if (!isCurrentRuntime() || runtime.active?.scene !== "user/unit/list" || runtime.loading || unitSelection) return;
       unitSelection = selection;
       try {
-        const opened = await runtime.pushScene("unit_detail", {version:sceneVersion,
-          generation:sceneAssets.dictionaryGenerationId, selection});
+        const opened = await runtime.transition("unit_detail", sceneVersion, sceneAssets.dictionaryGenerationId);
         if (!opened.ok && isCurrentRuntime()) showError(opened.error, "キャラクター詳細を開けませんでした。");
       } finally {
         unitSelection = null;
@@ -1172,7 +1171,6 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
       });
     } else {
       unitDetail = null;
-      if (name !== "user/unit/list") runtime.clearSceneStack();
     }
   };
   installCommit(view, {
@@ -1212,6 +1210,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   signal.throwIfAborted();
   if (initialResources) gameAssets.permitInitialOwnershipAfterTitle(initialResources);
   runtime.server = new ServerRuntime(wasm, config);
+  runtime.server.session.onChange(() => runtime.clearSceneStack());
   activeRuntime = runtime;
   localControllers.start(() => {
     partyView.discardUnconfirmed();

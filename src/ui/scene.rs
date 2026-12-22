@@ -69,6 +69,7 @@ impl DerefMut for Scene {
 #[derive(Clone, Deserialize)]
 #[serde(tag = "mode", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Transition {
+    Back,
     Normal { scene: String },
     Conditional { routes: Vec<Route> },
 }
@@ -579,6 +580,7 @@ impl Transition {
         operation: impl FnOnce(SharedTransition<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
         match self {
+            Self::Back => operation(SharedTransition::back()),
             Self::Normal { scene } => {
                 let scene = SceneName::new(scene).ok_or("invalid scene destination")?;
                 operation(SharedTransition::normal(scene))

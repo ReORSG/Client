@@ -11,7 +11,6 @@ export class SceneRuntime {
   #readScene;
   #scenePaths = new Map();
   #active = null;
-  #sceneStack = [];
   #activations = new Map();
   #bindings = new Map();
   #bindingActions = new Map();
@@ -73,28 +72,21 @@ export class SceneRuntime {
     return result;
   }
   clearSceneStack() {
-    this.#sceneStack.length = 0;
+    if (this.#core) this.#call("clearSceneHistory");
   }
-  async pushScene(name, {version, generation, selection = null, display = null}) {
-    const origin = this.#active;
-    if (!origin) return fail("復帰元の画面がありません。");
-    const frame = {name:origin.scene, version, generation, selection:structuredClone(selection), display:structuredClone(display)};
-    const result = await this.transition(name, version, generation);
-    if (result.ok && this.#active === result.value) this.#sceneStack.push(frame);
-    return result;
+  #backDestination(version, generation, target) {
+    const destination = this.#call("backDestination", version, generation, target);
+    if (!destination.ok) return {...destination, code:"SCENE_RETURN_FRAME_EXPIRED"};
+    if (destination.value === null) return {...fail("復帰先の画面がありません。"), code:"SCENE_RETURN_FRAME_MISSING"};
+    return destination;
   }
   async popScene(version, generation) {
-    const frame = this.#sceneStack.at(-1);
-    if (!frame) return {...fail("復帰先の画面がありません。"), code:"SCENE_RETURN_FRAME_MISSING"};
-    if (frame.version !== version || frame.generation !== generation) {
-      return {...fail("配布世代が変わったため復帰先を利用できません。"), code:"SCENE_RETURN_FRAME_EXPIRED"};
-    }
-    const result = await this.transition(frame.name, version, generation);
-    if (!result.ok) return result;
-    if (this.#sceneStack.at(-1) !== frame || this.#active !== result.value)
-      return {...fail("復帰処理中に画面が変更されました。"), code:"SCENE_RETURN_FRAME_EXPIRED"};
-    this.#sceneStack.pop();
-    return ok({scene:result.value, selection:frame.selection, display:frame.display});
+    const destination = this.#backDestination(version, generation);
+    return destination.ok ? this.transition(destination.value, version, generation, undefined, undefined, "back") : destination;
+  }
+  async returnToScene(name, version, generation) {
+    const destination = this.#backDestination(version, generation, name);
+    return destination.ok ? this.transition(destination.value, version, generation, undefined, undefined, "return") : destination;
   }
   registerBinding(scene, reference, handler) {
     if (scene?.scene === "gacha/gacha_top" && reference.startsWith("ui.button.") &&
@@ -160,7 +152,7 @@ export class SceneRuntime {
   switchBgm(name, signal) {
     return this.#adapters.switchBgm(name, signal);
   }
-  async transition(name, version, generation, authorization, stage) {
+  async transition(name, version, generation, authorization, stage, historyMode) {
     if (!this.#core) return fail("Scene準備要求が失効しました");
     if (this.operationCheck) {
       const checked = await boundary(() => this.operationCheck());
@@ -189,7 +181,8 @@ export class SceneRuntime {
       (inQuestLoading || previous?.scene === "quest/quest_battle");
     const enteringBattle = inQuestLoading && name === "quest/quest_battle";
     const questContinuation = returningToOrigin ? "return" : enteringBattle;
-    const started = this.#call("beginTransition", name, version, generation, questContinuation);
+    const historyChange = returningToOrigin && previous?.scene === "loading" ? "return" : historyMode;
+    const started = this.#call("beginTransition", name, version, generation, questContinuation, historyChange);
     if (!started.ok) return started;
     const ticket = started.value;
     this.#adapters.setLoading(true, previous?.scene !== "loading");
@@ -202,7 +195,6 @@ export class SceneRuntime {
       if (cancelled.ok) this.#adapters.setLoading(false);
       return finished;
     }
-    if (result.ok && enteringBattle) this.clearSceneStack();
     if (result.ok && !enteringBattle)
       this.#questLoadingOrigin = questAuthorized && name === "loading" ? previous?.scene : undefined;
     this.#adapters.setLoading(false);
@@ -580,11 +572,18 @@ export class SceneRuntime {
     const current = () => this.#activationCurrent(scene, context) && (!pendingBinding || pendingBinding());
     const evaluation = new this.#wasm.SceneRouteEvaluation(JSON.stringify(transition));
     let destination;
+    let back = false;
     try {
       for (;;) {
         if (!current()) return fail("Sceneの遷移要求が更新されました");
         destination = JSON.parse(evaluation.step());
         if (!destination.ok || destination.value === null) return destination;
+        if (destination.value.back === true) {
+          back = true;
+          destination = this.#backDestination(context.version, context.generation);
+          if (!destination.ok) return destination;
+          break;
+        }
         if (typeof destination.value === "string") break;
         const {condition} = destination.value;
         const evaluate = this.#conditions.get(condition);
@@ -601,7 +600,7 @@ export class SceneRuntime {
       return fail("Controllerが要求したSceneと遷移先が一致しません");
     if (pendingBinding) this.#call("setJsonOwnsTransition", false);
     try {
-      const result = await this.transition(destination.value, context.version, context.generation, authorization, stage);
+      const result = await this.transition(destination.value, context.version, context.generation, authorization, stage, back ? "back" : undefined);
       if (result.ok) return result;
       return {...result, record:true, scene:destination.value,
         logContext:{stage:"transition_scene", ...result.logContext, origin_scene:scene.scene}};

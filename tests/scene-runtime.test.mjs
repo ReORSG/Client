@@ -2632,14 +2632,13 @@ test("title background taps exclude buttons and wait for home entry validation",
     assert.equal((await action).ok,true);
     assert.equal(runtime.active.scene,"user/home");
     assert.deepEqual(checked,["title","user/home","user/home"]);
-    assert.equal((await runtime.pushScene("title", {version:"version", generation:1, display:{page:2}})).ok,true);
+    assert.equal((await runtime.transition("title", "version", 1)).ok,true);
     ready = false;
     assert.equal((await runtime.popScene("version",1)).ok,false);
     assert.equal(runtime.active.scene,"title");
     ready = true;
     const restored = await runtime.popScene("version",1);
-    assert.equal(restored.value.scene.scene,"user/home");
-    assert.deepEqual(restored.value.display,{page:2});
+    assert.equal(restored.value.scene,"user/home");
     assert.equal((await runtime.popScene("version",1)).ok,false);
     authoredBackground = true;
     assert.equal((await runtime.transition("title", "version", 1)).ok,true);
@@ -3115,6 +3114,7 @@ test("a guarded Scene transition prepares the field before committing once", asy
 
 test("normal Scene navigation uses the authored destination without a business binding", async () => {
   const button = navButton({mode:"conditional", routes:[{condition:"ready", scene:"edit_quest_formation"}]});
+  const back = navButton({mode:"back"});
   const scenes = ["edit_quest_formation", "user/home", "hud", "picker"].map(scene_name => ({
     scene_name, path:"./assets/scene/" + scene_name + ".json", scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0, 12), 16),
   }));
@@ -3132,14 +3132,14 @@ test("normal Scene navigation uses the authored destination without a business b
       preparedOverlays = overlays.map(layer => layer.scene);
       return {ok:true, value:{ready:new Set()}};
     }, commit:() => ({ok:true}),
-    buttonData:reference => reference === "background.main" || reference === "ui.button.navigate" ||
+    buttonData:reference => reference === "ui.button.back" ? back : reference === "background.main" || reference === "ui.button.navigate" ||
       reference === "3/ui.button.navigate" ? button : undefined,
     applyEvents:() => ({ok:true}),
   }, async scene => ({ok:true, value:new TextEncoder().encode(JSON.stringify({
     version:2, scene, overlays:scene === "user/home" ? ["hud", "picker"] : scene === "hud" ? [overlayCycle ? "user/home" : "picker"] : [],
     assets:{bgm:{}, se:{}, background:scene === "user/home" ? {main:{file:"./assets/background.png",button:{transition:button.transition}}} : {}, animation:{}, ui:{
-      image:{}, button:["user/home","picker"].includes(scene) ? {navigate:button} : {}, "toggle button":{}, window:{},
-    }}, asset_order:["user/home","picker"].includes(scene) ? ["ui.button.navigate"] : [], critical:[], prefetch:[],
+      image:{}, button:["user/home","picker"].includes(scene) ? {navigate:button} : scene === "edit_quest_formation" ? {back} : {}, "toggle button":{}, window:{},
+    }}, asset_order:["user/home","picker"].includes(scene) ? ["ui.button.navigate"] : scene === "edit_quest_formation" ? ["ui.button.back"] : [], critical:[], prefetch:[],
   }))}));
   assert.equal(runtime.setIndex({scenes}).ok, true);
   assert.equal(runtime.registerCondition("ready", () => true).ok, true);
@@ -3158,11 +3158,33 @@ test("normal Scene navigation uses the authored destination without a business b
   assert.equal(runtime.active.scene,"user/home");
   assert.equal((await activate(4)).ok,true);
   assert.equal(runtime.active.scene,"edit_quest_formation");
+  permitted = false;
+  const activateBack = activationId => runtime.activate("ui.button.back", {activationId, version:"version", generation:1});
+  assert.equal((await activateBack(5)).error,"Unsaved changes");
+  assert.equal(runtime.active.scene,"edit_quest_formation");
+  permitted = true;
+  assert.equal((await activateBack(6)).ok,true);
+  assert.equal(runtime.active.scene,"user/home");
+  assert.equal((await runtime.popScene("version",1)).code,"SCENE_RETURN_FRAME_MISSING");
+  assert.equal((await activate(7)).ok,true);
+  assert.equal(runtime.active.scene,"edit_quest_formation");
+  assert.equal((await runtime.transition("picker", "version", 1)).ok,true);
+  permitted = false;
+  assert.equal((await runtime.returnToScene("user/home", "version", 1)).error,"Unsaved changes");
+  assert.equal(runtime.active.scene,"picker");
+  permitted = true;
+  assert.equal((await runtime.returnToScene("user/home", "version", 1)).ok,true);
+  assert.equal(runtime.active.scene,"user/home");
+  assert.equal((await runtime.popScene("version",1)).code,"SCENE_RETURN_FRAME_MISSING");
+  assert.equal((await activate(8)).ok,true);
+  assert.equal(runtime.active.scene,"edit_quest_formation");
   overlayCycle = true;
   const failed = await runtime.transition("user/home", "version", 1);
   assert.equal(failed.ok, false);
   assert.deepEqual(failed.overlayPath, ["user/home", "hud", "user/home"]);
   assert.equal(runtime.active.scene, "edit_quest_formation");
+  runtime.clearSceneStack();
+  assert.equal((await runtime.popScene("version",1)).code,"SCENE_RETURN_FRAME_MISSING");
   overlayCycle = false;
   assert.equal(runtime.setIndex({scenes:scenes.filter(entry => entry.scene_name !== "picker")}).ok,true);
   assert.equal((await runtime.transition("user/home", "version", 1)).code,"SCENE_DATA_MISSING");
