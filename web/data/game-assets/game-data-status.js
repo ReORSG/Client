@@ -3,7 +3,6 @@ import {boundary} from "../../shared/io.js";
 
 export function createGameDataStatus({dataRetry, current, source, checkGameDataRevision, redownload}) {
   const taskLabel = document.querySelector("#game-data-task");
-  const progress = document.querySelector("#game-data-progress");
   const progressCount = document.querySelector("#game-data-progress-count");
 
   const showDataStatus = result => {
@@ -42,19 +41,18 @@ export function createGameDataStatus({dataRetry, current, source, checkGameDataR
     onProgress(task, completed, total) {
       if (!current()) return;
       taskLabel.textContent = task;
-      taskLabel.hidden = progress.hidden = false;
-      progressCount.hidden = total === null;
-      if (total === null) progress.removeAttribute("value");
-      else {
-        progress.max = total;
-        progress.value = completed;
+      taskLabel.hidden = false;
+      const determinate = Number.isSafeInteger(total) && total > 0 &&
+        Number.isSafeInteger(completed) && completed >= 0 && completed <= total;
+      progressCount.hidden = !determinate;
+      if (determinate) {
         progressCount.textContent = `${completed} / ${total}`;
       }
     },
     finish() {
       if (!current()) return;
       dataRetry.disabled = false;
-      taskLabel.hidden = progress.hidden = progressCount.hidden = true;
+      taskLabel.hidden = progressCount.hidden = true;
     },
   };
 }

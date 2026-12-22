@@ -1,7 +1,7 @@
 import {gameDataError, showMasterDiagnostics} from "../game-assets/game-data-diagnostics.js";
 import {isStorageWaitFailure} from "../storage/storage-wait-ui.js";
 
-export function createStartupProgress({message, progress, count, byteCount}) {
+export function createStartupProgress({message, count, byteCount}) {
   let phase = "";
   return {
     get phase() { return phase; },
@@ -10,7 +10,6 @@ export function createStartupProgress({message, progress, count, byteCount}) {
       phase = "端末準備";
     },
     finish() {
-      if (progress) progress.hidden = true;
       if (count) count.hidden = true;
       byteCount.hidden = true;
     },
@@ -19,7 +18,6 @@ export function createStartupProgress({message, progress, count, byteCount}) {
       const sameTask = phase === task;
       phase = task;
       message.textContent = task;
-      progress.hidden = false;
       const determinate = Number.isSafeInteger(total) && total > 0 &&
         Number.isSafeInteger(completed) && completed >= 0 && completed <= total;
       count.hidden = !determinate;
@@ -33,10 +31,7 @@ export function createStartupProgress({message, progress, count, byteCount}) {
       } else if (!sameTask) {
         byteCount.hidden = true;
       }
-      if (!determinate) progress.removeAttribute("value");
-      else {
-        progress.max = total;
-        progress.value = completed;
+      if (determinate) {
         count.textContent = `${completed} / ${total}`;
       }
     },

@@ -50,11 +50,10 @@ import {createOfflineSceneVisit, installHomeRewardGate, installInitialOwnershipG
   installOfflineSceneActions} from "./quest/navigation/offline-scene-actions.js";
 
 const message = document.querySelector("#message");
-const startupProgress = document.querySelector("#startup-progress");
 const startupProgressCount = document.querySelector("#startup-progress-count");
 const startupProgressBytes = document.querySelector("#startup-progress-bytes");
 const startupProgressUI = createStartupProgress({
-  message, progress: startupProgress, count: startupProgressCount, byteCount: startupProgressBytes,
+  message, count: startupProgressCount, byteCount: startupProgressBytes,
 });
 const {update: startupTask} = startupProgressUI;
 const startupErrorContext = document.querySelector("#startup-error-context");

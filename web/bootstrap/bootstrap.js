@@ -1,5 +1,4 @@
 const status = document.querySelector("#boot-status");
-const progress = document.querySelector("#boot-progress");
 const retry = document.querySelector("#boot-retry");
 const install = document.querySelector("#boot-install");
 const refreshInstall = document.querySelector("#boot-refresh-install");
@@ -318,8 +317,6 @@ async function acquire(repairing, allowPartial = false, startupCheck = false, re
   renderQuestRewards();
   retry.hidden = true;
   status.textContent = repairing ? "使用中の配布目録を確認しています…" : "初回の配布目録を確認しています…";
-  progress.removeAttribute("value");
-  progress.hidden = false;
   let prepared;
   try {
     const controller = navigator.serviceWorker.controller;
@@ -386,7 +383,6 @@ async function acquire(repairing, allowPartial = false, startupCheck = false, re
   } finally {
     initialDownload = null;
     installCancel.hidden = true;
-    progress.hidden = true;
     install.disabled = false;
     refreshInstall.disabled = false;
     repair.disabled = false;
@@ -433,12 +429,6 @@ function showAcquisitionProgress(signal, task, done, total, bytes) {
     status.textContent += ` ／ ${label} ${amount.toLocaleString("ja-JP")} バイト`;
     if (Number.isSafeInteger(bytes.total))
       status.textContent += ` ／ 対象 ${bytes.total.toLocaleString("ja-JP")} バイト`;
-  }
-  if (determinate) {
-    progress.max = total;
-    progress.value = done;
-  } else {
-    progress.removeAttribute("value");
   }
 }
 
