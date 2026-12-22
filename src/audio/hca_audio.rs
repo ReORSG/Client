@@ -7,8 +7,6 @@ use cridecoder::hca::{HcaDecoder, HcaInfo};
 use std::io::Cursor;
 use wasm_bindgen::prelude::*;
 
-const SAMPLE_RATE: u32 = 22_050;
-
 fn playback_error(code: &str, detail: &str) -> JsValue {
     JsValue::from_str(&format!("{code}: {detail}"))
 }
@@ -16,8 +14,9 @@ fn playback_error(code: &str, detail: &str) -> JsValue {
 fn checked_info(bytes: &[u8]) -> Result<HcaInfo, &'static str> {
     let probe = HcaDecoder::from_reader(Cursor::new(bytes)).map_err(|_| "Invalid HCA header")?;
     let info = probe.info();
-    if info.sampling_rate != SAMPLE_RATE {
-        return Err("HCA sample rate is not 22050 Hz");
+    // Use the source rate for PCM timing; Web Audio converts it to the output device rate.
+    if info.sampling_rate == 0 {
+        return Err("HCA sample rate is zero");
     }
     if !(1..=2).contains(&info.channel_count) {
         return Err("HCA channel count is not one or two");

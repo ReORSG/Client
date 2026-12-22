@@ -83,6 +83,7 @@ const atlasValidationErrors = new Map([
 const hcaHeaderErrors = new Map([
   ["header_invalid: Invalid HCA header", "invalid_hca_header"],
   ["header_invalid: HCA sample rate is not 22050 Hz", "unsupported_hca_sample_rate"],
+  ["header_invalid: HCA sample rate is zero", "invalid_hca_sample_rate"],
   ["header_invalid: HCA channel count is not one or two", "unsupported_hca_channel_count"],
   ["header_invalid: HCA has no frames", "empty_hca_frames"],
   ["header_invalid: Truncated HCA", "truncated_hca"],
