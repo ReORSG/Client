@@ -4,7 +4,7 @@ import {CharacterFallback} from "./character-fallback.js";
 import {boundary, fail, ok, assetPolicy, opfsDirectory} from "../../shared/io.js";
 import {corruptData} from "../distribution/distribution-errors.js";
 import {deletionPolicy, guardedWrite, generation, offlineTransaction, QUEST_PARTY_LOCK} from "../storage/offline-store.js";
-import {readSavedQuestPlacementText} from "../../quest/party/quest-party-storage.js";
+import {readSavedQuestPlacementText, requireSettledQuestPartyEdit} from "../../quest/party/quest-party-storage.js";
 import {checkStoryQuestProgress, checkStoryViewingProgress, questWeekday} from "../../quest/storage/quest-storage.js";
 import {normalizeInitialInventory, ownedSale, persistInitialOwnership, readOfflineHomeProgress, setOwnedFollowers} from "../../economy/offline-economy.js";
 import {quoteCatalogDraw, saveCatalogDraw} from "../../economy/gacha-session.js";
@@ -169,6 +169,7 @@ export class GameAssets {
       await navigator.locks.request("offline-economy-write", {mode:"shared"}, () =>
         navigator.locks.request(QUEST_PARTY_LOCK, {mode:"shared"}, async () => {
           state = await readState();
+          requireSettledQuestPartyEdit(state);
           const placement = await readSavedQuestPlacementText();
           if (!placement.ok) throw new Error(placement.error);
           options = {...options, quest_placement:placement.value};
