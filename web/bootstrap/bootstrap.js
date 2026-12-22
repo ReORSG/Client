@@ -483,7 +483,9 @@ async function applyReplacement(approval) {
     status.textContent = "候補 Build の適用条件を確認しています…";
     const applied = await candidate.apply(approval);
     if (!applied.ok) {
-      if (applied.kind !== "deferred") reportBootFailure("apply_replacement_build", applied, candidate);
+      if (applied.kind !== "deferred" || applied.diagnostic === "save_compatibility_unverified" ||
+          applied.logContext?.stage === "verify_build_dictionary_compatibility")
+        reportBootFailure("apply_replacement_build", applied, candidate);
       status.textContent = applied.error;
       return;
     }

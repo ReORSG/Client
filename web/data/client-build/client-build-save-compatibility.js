@@ -18,6 +18,20 @@ function saveProbeFailure(diagnostic, path = "static_manifest.json") {
 }
 
 export async function probeSaveReader(scope, active, candidate, staged, releaseFiles, signal) {
+  try {
+    const result = await inspectSavedData(scope, active, candidate, staged, releaseFiles, signal);
+    return result.ok ? result : {...result, logContext:{...result.logContext, validation_build_id:candidate.id}};
+  } catch (exception) {
+    signal?.throwIfAborted();
+    if (exception?.name === "QuotaExceededError") throw exception;
+    const diagnostic = exception?.diagnostic ?? exception?.reason ?? "save_probe_read_failed";
+    const failure = saveProbeFailure(diagnostic, exception?.path);
+    return {...failure, exception, logContext:{...exception?.logContext, ...failure.logContext,
+      validation_build_id:candidate.id}};
+  }
+}
+
+async function inspectSavedData(scope, active, candidate, staged, releaseFiles, signal) {
   const cacheName = active.cacheName ?? staticPrefix + active.manifestHash;
   if (!await caches.has(cacheName))
     return saveProbeFailure("save_probe_active_cache_missing");
@@ -62,7 +76,5 @@ export async function probeSaveReader(scope, active, candidate, staged, releaseF
     save_probe_character_display_invalid:"settings/character_display_selections.json",
     save_probe_enemy_display_invalid:"settings/enemy_display_selections.json",
   };
-  const failure = saveProbeFailure(diagnostic, paths[diagnostic]);
-  failure.logContext.validation_build_id = candidate.id;
-  return failure;
+  return saveProbeFailure(diagnostic, paths[diagnostic]);
 }
