@@ -45,7 +45,7 @@ export async function verifiedBytes(body, entry, kind) {
   return ok(bytes);
 }
 
-export async function staticInventory(cache, version, baseUrl, {recorded = false} = {}) {
+export async function staticInventory(cache, version, baseUrl, {recorded = false, transport = false} = {}) {
   const response = await cache.match(new URL("./" + staticManifestPath, baseUrl));
   if (!response) throw new Error("対象の起動用配布目録が見つかりません。");
   if (!response.ok) {
@@ -60,7 +60,7 @@ export async function staticInventory(cache, version, baseUrl, {recorded = false
   const bytes = read.value;
   if (await digest(bytes) !== version) throw new Error("起動用配布目録の照合に失敗しました。");
   const text = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
-  const inventory = assetPolicy("staticDistributionInventory", text, version, recorded);
+  const inventory = assetPolicy("staticDistributionInventory", text, version, recorded, transport);
   if (!inventory.ok) {
     // Preserve the browser's SyntaxError for malformed JSON and the manifest diagnostic for schema errors.
     if (inventory.error === "invalid_json") JSON.parse(text);

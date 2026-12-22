@@ -217,6 +217,15 @@ pub(super) fn distributed_build_manifest(text: &str) -> Result<Value, &'static s
     }
 }
 
+pub(super) fn distributed_transport_manifest(text: &str) -> Result<Value, &'static str> {
+    let value: Value = strict_json::parse(text).map_err(|_| "invalid_json")?;
+    if value["schema_version"] == 4 {
+        super::package_manifests::validate_build_transport(text)
+    } else {
+        static_manifest_transport(text)
+    }
+}
+
 pub(super) fn distributed_inventory_manifest(text: &str) -> Result<Value, &'static str> {
     let value: Value = strict_json::parse(text).map_err(|_| "invalid_json")?;
     if value["schema_version"] == 4 {
@@ -286,17 +295,28 @@ fn program_kind(path: &str) -> Option<&'static str> {
 }
 
 pub(super) fn static_manifest(text: &str) -> Result<Value, &'static str> {
-    validate_static_manifest(text, true)
+    validate_static_manifest(text, ManifestValidation::Current)
 }
 
 pub(super) fn static_manifest_inventory(text: &str) -> Result<Value, &'static str> {
     // An inventory of a committed Build identifies existing files before the new loading Scene was required.
-    validate_static_manifest(text, false)
+    validate_static_manifest(text, ManifestValidation::Recorded)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ManifestValidation {
+    Current,
+    Recorded,
+    Transport,
+}
+
+pub(super) fn static_manifest_transport(text: &str) -> Result<Value, &'static str> {
+    validate_static_manifest(text, ManifestValidation::Transport)
 }
 
 fn validate_static_manifest(
     text: &str,
-    require_loading_assets: bool,
+    validation: ManifestValidation,
 ) -> Result<Value, &'static str> {
     let manifest: BuildManifest = strict_json::parse(text).map_err(|_| "invalid_json")?;
     let schemas = &manifest.supported_dictionary_schema_versions;
@@ -333,7 +353,19 @@ fn validate_static_manifest(
             return Err("invalid_static_manifest_entry");
         }
         previous = path;
-        if let Some(expected) = program_kind(path) {
+        if validation == ManifestValidation::Transport && path.starts_with("assets/") {
+            let relative = path
+                .strip_prefix("assets/")
+                .ok_or("invalid_static_manifest_path")?;
+            if crate::assets::character_source::local_collection_path(relative)
+                || relative
+                    .split('/')
+                    .next()
+                    .is_some_and(|root| root.eq_ignore_ascii_case("out"))
+            {
+                return Err("invalid_static_manifest_entry");
+            }
+        } else if let Some(expected) = program_kind(path) {
             if entry.kind != expected
                 || (matches!(
                     expected,
@@ -364,8 +396,6 @@ fn validate_static_manifest(
         "LICENSE",
         "pkg/reorsg_client.js",
         "pkg/reorsg_client_bg.wasm",
-        SCENE_INDEX_PATH,
-        "assets/fallback_assets/character.png",
     ];
     if common.iter().any(|path| {
         !manifest
@@ -375,8 +405,23 @@ fn validate_static_manifest(
     }) {
         return Err("missing_required_static_manifest_entry");
     }
+    if validation == ManifestValidation::Transport {
+        // Only the candidate understands its domain-specific kinds and Scene requirements.
+        return Ok(json!(manifest));
+    }
+    if [SCENE_INDEX_PATH, "assets/fallback_assets/character.png"]
+        .iter()
+        .any(|path| {
+            !manifest
+                .files
+                .iter()
+                .any(|entry| entry.path.strip_prefix("./") == Some(*path))
+        })
+    {
+        return Err("missing_required_static_manifest_entry");
+    }
     for name in ["title", "scene_downloading", "loading_assets"] {
-        if name == "loading_assets" && !require_loading_assets {
+        if name == "loading_assets" && validation == ManifestValidation::Recorded {
             continue;
         }
         if !manifest.files.iter().any(|entry| {

@@ -71,6 +71,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             a[0].as_str().ok_or("invalid_json")?,
             &a[1],
             a[2] == true,
+            a[3] == true,
         ),
         "optionalDistributionScene" => Ok(Value::Bool(
             a[0].as_str().is_some_and(distribution::is_optional_scene),
@@ -291,6 +292,9 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "distributedBuildManifest" => {
             release_manifests::distributed_build_manifest(a[0].as_str().ok_or("invalid_manifest")?)
         }
+        "distributedBuildTransportManifest" => release_manifests::distributed_transport_manifest(
+            a[0].as_str().ok_or("invalid_manifest")?,
+        ),
         "distributedDictionaryManifest" => release_manifests::distributed_dictionary_manifest(
             a[0].as_str().ok_or("invalid_manifest")?,
         ),

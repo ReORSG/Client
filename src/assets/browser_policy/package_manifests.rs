@@ -1,4 +1,5 @@
 use super::{local_path, release_manifests, valid_sha256};
+use release_manifests::ManifestValidation;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,17 +41,21 @@ fn build_package_parts(package: &str) -> Option<(&str, u64)> {
 }
 
 pub(super) fn validate(text: &str, dictionary: bool) -> Result<Value, &'static str> {
-    validate_manifest(text, dictionary, true)
+    validate_manifest(text, dictionary, ManifestValidation::Current)
 }
 
 pub(super) fn validate_build_inventory(text: &str) -> Result<Value, &'static str> {
-    validate_manifest(text, false, false)
+    validate_manifest(text, false, ManifestValidation::Recorded)
+}
+
+pub(super) fn validate_build_transport(text: &str) -> Result<Value, &'static str> {
+    validate_manifest(text, false, ManifestValidation::Transport)
 }
 
 fn validate_manifest(
     text: &str,
     dictionary: bool,
-    require_loading_assets: bool,
+    validation: ManifestValidation,
 ) -> Result<Value, &'static str> {
     let manifest: Value = crate::serialization::json::parse(text).map_err(|_| "invalid_json")?;
     if manifest["schema_version"].as_u64() != Some(if dictionary { 2 } else { 4 }) {
@@ -77,7 +82,7 @@ fn validate_manifest(
         let size = file["size_bytes"]
             .as_u64()
             .ok_or("invalid_package_file_size")?;
-        if !file_package_matches(file, package, dictionary) {
+        if !file_package_matches(file, package, dictionary, validation) {
             return Err("invalid_file_package_assignment");
         }
         if !package.is_empty() {
@@ -99,10 +104,18 @@ fn validate_manifest(
     logical["schema_version"] = (if dictionary { 1 } else { 3 }).into();
     if dictionary {
         release_manifests::dictionary_manifest(&logical.to_string())?;
-    } else if require_loading_assets {
-        release_manifests::static_manifest(&logical.to_string())?;
     } else {
-        release_manifests::static_manifest_inventory(&logical.to_string())?;
+        match validation {
+            ManifestValidation::Current => {
+                release_manifests::static_manifest(&logical.to_string())?
+            }
+            ManifestValidation::Recorded => {
+                release_manifests::static_manifest_inventory(&logical.to_string())?
+            }
+            ManifestValidation::Transport => {
+                release_manifests::static_manifest_transport(&logical.to_string())?
+            }
+        };
     }
     Ok(manifest)
 }
@@ -145,7 +158,12 @@ fn read_packages(
     Ok(totals)
 }
 
-fn file_package_matches(file: &Value, package: &str, dictionary: bool) -> bool {
+fn file_package_matches(
+    file: &Value,
+    package: &str,
+    dictionary: bool,
+    validation: ManifestValidation,
+) -> bool {
     let Some(path) = file["path"].as_str() else {
         return false;
     };
@@ -156,7 +174,9 @@ fn file_package_matches(file: &Value, package: &str, dictionary: bool) -> bool {
     }
     if path.starts_with("./assets/") {
         return file["kind"].as_str().is_some_and(|kind| {
-            build_package_parts(package).is_some_and(|(group, _)| group == build_group(kind))
+            build_package_parts(package).is_some_and(|(group, _)| {
+                validation == ManifestValidation::Transport || group == build_group(kind)
+            })
         });
     }
     package.is_empty() && !path.starts_with("./packages/")

@@ -19,7 +19,7 @@ export async function checkPublishedClientBuild(activeBuild, signal, pendingResp
   const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(received.value));
   if (!decoded.ok) return {...corruptData("manifest", path, "invalid_json"), exception:decoded.exception,
     logContext:{...measured, stage:"decode_published_manifest"}};
-  const identity = assetPolicy("distributedBuildManifest", decoded.value);
+  const identity = assetPolicy("distributedBuildTransportManifest", decoded.value);
   if (!identity.ok) return {...corruptData("manifest", path, identity.error),
     logContext:{...measured, stage:"validate_manifest_schema"}};
   const id = identity.value.client_build_id;
@@ -75,16 +75,16 @@ export async function readPreparedClientBuild(active, scope, signal) {
   const record = preparedBuildFor(await reorsgClientBuildState(), active);
   if (!record) return ok(null);
   const cached = await verifiedFixedClientBuild(record, signal, "cache", (_path, limit) =>
-    readCachedFixedManifest(record.cacheName, scope, limit, signal, "prepared_manifest_missing"));
+    readCachedFixedManifest(record.cacheName, scope, limit, signal, "prepared_manifest_missing"), {transport:true});
   if (cached.ok || cached.kind === "storage_full") return cached;
   return verifiedFixedClientBuild(record, signal, "opfs", async (_path, limit) => {
     const file = await readOpfsFileIfPresent(buildStorageParts(record.id, staticManifestPath));
     return file ? readBoundedBody(new Response(file), limit, undefined, signal)
       : missingData("manifest", staticManifestPath, "prepared_manifest_missing");
-  });
+  }, {transport:true});
 }
 
-async function verifiedFixedClientBuild(activeBuild, signal, source, readManifest) {
+async function verifiedFixedClientBuild(activeBuild, signal, source, readManifest, {transport = false} = {}) {
   const {id, manifestHash} = activeBuild;
   if (!Number.isSafeInteger(id) || id < 1 || !/^[a-f0-9]{64}$/.test(manifestHash))
     return corruptData("manifest", staticManifestPath, "invalid_active_reference");
@@ -109,7 +109,7 @@ async function verifiedFixedClientBuild(activeBuild, signal, source, readManifes
   if (actual !== manifestHash) return corrupt("raw_manifest_hash_mismatch");
   const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(received.value));
   if (!decoded.ok) return {...corrupt("invalid_utf8"), exception:decoded.exception};
-  const parsed = assetPolicy("distributedBuildManifest", decoded.value);
+  const parsed = assetPolicy(transport ? "distributedBuildTransportManifest" : "distributedBuildManifest", decoded.value);
   if (!parsed.ok) return corrupt(parsed.error);
   if (parsed.value.client_build_id !== id)
     return corrupt("client_build_id_mismatch", {actual_build_id:parsed.value.client_build_id});
