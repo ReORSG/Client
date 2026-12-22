@@ -86,18 +86,18 @@ export function createCharacterListScene(view, {readCard, readNames, readFallbac
     }
     cancel(); records = rows; refresh();
   }
-  function imageFor(id) {
-    if (!images.has(id)) {
+  function imageFor(row, key) {
+    if (!images.has(key)) {
       const item = {abort:new AbortController(), lease:null};
-      images.set(id, item);
-      void boundary(() => readCard(id, item.abort.signal)).then(result => {
+      images.set(key, item);
+      void boundary(() => readCard(row.character_id, row.limit_break, item.abort.signal)).then(result => {
         const lease = result.ok ? result.value : null;
-        if (images.get(id) !== item || item.abort.signal.aborted) { lease?.release(); return; }
+        if (images.get(key) !== item || item.abort.signal.aborted) { lease?.release(); return; }
         item.lease = lease;
         refresh();
       });
     }
-    return images.get(id).lease?.image ?? fallback;
+    return images.get(key).lease?.image ?? fallback;
   }
   function labelFor(text) {
     if (!labels.has(text)) {
@@ -106,9 +106,9 @@ export function createCharacterListScene(view, {readCard, readNames, readFallbac
     }
     return labels.get(text).image;
   }
-  function prune(visibleIds, visibleLabels) {
-    for (const [id, item] of images) if (!visibleIds.has(id)) {
-      item.abort.abort(); item.lease?.release(); images.delete(id);
+  function prune(visiblePortraits, visibleLabels) {
+    for (const [key, item] of images) if (!visiblePortraits.has(key)) {
+      item.abort.abort(); item.lease?.release(); images.delete(key);
     }
     for (const [text, item] of labels) if (!visibleLabels.has(text)) {
       renderer.release(item.image); labels.delete(text);
@@ -127,17 +127,18 @@ export function createCharacterListScene(view, {readCard, readNames, readFallbac
     const layout = renderGeometry("characterListLayout", {matrix:template.matrix,
       geometry:template.geometry, clip}, records.length, offset);
     offset = layout.offset;
-    const cards = [], visibleIds = new Set(), visibleLabels = new Set();
+    const cards = [], visiblePortraits = new Set(), visibleLabels = new Set();
     for (const [index, x, y] of layout.cards) {
       const row = records[index];
       const ref = `owned-card-${row.owned_instance_id}`;
       const card = translated(template, x, y, ref);
       cards.push(card); targets.push({node:card, row});
-      visibleIds.add(row.character_id);
+      const portraitKey = `${row.character_id}:${row.limit_break}`;
+      visiblePortraits.add(portraitKey);
       const text = String(row.display_value === undefined ? names.get(row.character_id) ?? `ID ${row.character_id}` : row.display_value ?? "—");
       visibleLabels.add(text);
       const label = labelFor(text);
-      const portrait = imageFor(row.character_id);
+      const portrait = imageFor(row, portraitKey);
       const labelNode = fittedImage(label, card, label.height);
       // Reserve the rendered label height at the bottom of the frame for the selected display value.
       const labelHeight = labelNode.geometry.height * labelNode.scale;
@@ -155,7 +156,7 @@ export function createCharacterListScene(view, {readCard, readNames, readFallbac
         if (row.card_marks?.[mark] === true && source) cards.push(translated(source, x, y, ref+"-"+mark, clip));
       }
     }
-    prune(visibleIds, visibleLabels);
+    prune(visiblePortraits, visibleLabels);
     nodes.splice(layer, 0, ...cards);
   }
   function inArea(event) { return current() && area && renderer.hit(area, event.clientX, event.clientY); }

@@ -230,7 +230,13 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
                 if number == 0 {
                     return Err("Invalid character collection charaNo");
                 }
-                Ok(json!(format!("chara_{number}_s.png")))
+                let awakenings = a[1]
+                    .as_u64()
+                    .filter(|count| *count <= crate::quest::character_growth::MAX_AWAKENINGS)
+                    .ok_or("Invalid owned character awakening count")?;
+                // The card filename level equals the owned awakening count + 1.
+                let card_level = awakenings + 1;
+                Ok(json!(format!("card_n_{number}_{card_level}.png")))
             } else {
                 Ok(json!(number))
             }

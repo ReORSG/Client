@@ -2325,21 +2325,23 @@ test("owned card details require a continuous one-second touch", async t => {
   const sceneSelected = [];
   let imageReads = 0, imageReleases = 0;
   const sharedPortrait = {width:128,height:128};
-  const controller = createCharacterListScene(view, {readCard:async () => {
-    imageReads++; return {image:sharedPortrait,release(){ imageReleases++; }};
+  const awakenedPortrait = {width:128,height:128};
+  const controller = createCharacterListScene(view, {readCard:async (id, awakenings) => {
+    assert.equal(id,1001);
+    imageReads++; return {image:awakenings === 0 ? sharedPortrait : awakenedPortrait,release(){ imageReleases++; }};
   }, readNames:async () => ({ok:true,value:[]}),
     readFallback:async () => ({ok:true,value:null}), select:selection => sceneSelected.push(selection),
     showError:message => assert.fail(message), now:() => time,
     schedule(callback,delay) { const id = ++sequence; pending.set(id,{callback,due:time+delay}); return id; },
     unschedule:id => pending.delete(id)});
-  const rows = Array.from({length:30},(_,index) => ({owned_instance_id:index+1,character_id:1001,
+  const rows = Array.from({length:30},(_,index) => ({owned_instance_id:index+1,character_id:1001,limit_break:index % 2,
     card_marks:{leader:index === 1}}));
   controller.setRecords(rows);
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(imageReads,1);
+  assert.equal(imageReads,2);
   const portraits = sceneNodes.filter(node => node.ref.endsWith("-portrait"));
   assert.equal(portraits.length,layout(rows.length,0).cards.length);
-  assert.ok(portraits.every(node => node.image === sharedPortrait));
+  assert.ok(portraits.every(node => node.image === (Number(node.ref.split("-")[2]) % 2 ? sharedPortrait : awakenedPortrait)));
   assert.equal(sceneNodes.filter(node => node.ref === "owned-card-2-leader").length,1);
   assert.deepEqual(sceneNodes.find(node => node.ref === "owned-card-2-leader").matrix,[1,0,0,1,-334,219]);
   assert.equal(sceneNodes.some(node => node.ref === "ui.image.leader"),false);
@@ -2359,7 +2361,7 @@ test("owned card details require a continuous one-second touch", async t => {
     assert.equal(sceneSelected.length,1);
     assert.equal(controller.offset,100);
   } finally { controller.dispose(); }
-  assert.equal(imageReleases,1);
+  assert.equal(imageReleases,2);
 });
 
 test("touch release activates once and releases browser capture", async () => {
