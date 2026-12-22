@@ -924,6 +924,12 @@ test("candidate staging sends only copied executable bytes and validates in the 
   assert.equal(failed.logContext.validation_build_id,2);
   assert.equal(failed.logContext.candidate_diagnostic,"invalid_transition_shape");
   assert.equal(failed.logContext.reference,"ui.button.back");
+  const logged = createErrorEvent("CLIENT_BUILD_UPDATE_FAILED", {detail:{path:failed.path,
+    ...failed.logContext, expected_build_id:1, actual_build_id:2, active_manifest_sha256:"b".repeat(64)}});
+  assert.equal(logged.context.validation_build_id,2);
+  assert.equal(logged.context.active_manifest_sha256,"b".repeat(64));
+  assert.equal(logged.context.manifest_sha256,candidate.manifestHash);
+  assert.equal(logged.context.reference,"ui.button.back");
   assert.equal(removed,2);
 });
 

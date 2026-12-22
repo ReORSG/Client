@@ -91,8 +91,8 @@ const hcaHeaderErrors = new Map([
 function safePath(value) {
   if (typeof value !== "string") return undefined;
   const relative = value.replace(/^\.\//, "");
-  if (relative === ".cache/quest.json" || relative === ".cache/quest.previous.json" ||
-      relative === "settings/quest_party.json") return relative;
+  if ([".cache/quest.json", ".cache/quest.previous.json", "settings/quest_party.json",
+    "settings/character_display_selections.json", "settings/enemy_display_selections.json"].includes(relative)) return relative;
   if (relative.length > 260 || !/^[a-zA-Z0-9_./ -]+$/.test(relative) ||
       relative.split("/").some(part => !part || part.startsWith("."))) return undefined;
   // Only distribution and validated application paths are eligible.
@@ -147,13 +147,13 @@ function contextOf(detail) {
   if (typeof detail?.voice_reference === "string" &&
       /^voice\/(?:vo_char|prologue_char)_[0-9]{4,10}_[0-9]{3,10}_hca\.hca$/.test(detail.voice_reference))
     context.voice_reference = detail.voice_reference;
-  for (const key of ["expected_size", "actual_size", "http_status", "expected_build_id", "actual_build_id",
+  for (const key of ["expected_size", "actual_size", "http_status", "expected_build_id", "actual_build_id", "validation_build_id",
     "expected_dictionary_version", "actual_dictionary_version", "quest_id", "wave", "run_id", "operation_id",
     "id", "scene_id", "request_id", "line", "count", "quota", "usage", "elapsed_ms", "timeout_ms",
     "gl_error", "framebuffer_width", "framebuffer_height", "texture_width", "texture_height"]) {
     if (Number.isSafeInteger(detail?.[key]) && detail[key] >= 0) context[key] = detail[key];
   }
-  for (const key of ["expected_sha256", "actual_sha256", "manifest_sha256", "active_revision"]) {
+  for (const key of ["expected_sha256", "actual_sha256", "manifest_sha256", "active_manifest_sha256", "active_revision"]) {
     if (typeof detail?.[key] === "string" && hash.test(detail[key])) context[key] = detail[key];
   }
   if (typeof detail?.game_assets_commit === "string" && hexCommit.test(detail.game_assets_commit))
