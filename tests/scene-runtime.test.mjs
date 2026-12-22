@@ -134,16 +134,11 @@ test("critical attached effects block Scene entry and toggle commit until prepar
 });
 test("the title hides economy controls and Gacha entry waits for verified receipts", async t => {
   const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
-  assert.doesNotMatch(html, /data-draw-action|data-gacha-code|id="offline-item-balances"|data-gacha-balances|data-gacha-fixed-options/);
+  assert.doesNotMatch(html, /data-draw-action|data-gacha-code|id="offline-item-balances"|data-gacha-balances|data-gacha-fixed-options|offline-draw-result|offline-draw-history|offline-draw-awards|offline-draw-lookup/);
   const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
   t.after(() => saved ? Object.defineProperty(globalThis, "document", saved) : delete globalThis.document);
-  const retry = {}, status = {}, awards = {replaceChildren(...rows){ this.rows = rows; }};
-  const history = {replaceChildren(...options) { this.options = options; }};
-  const lookup = {};
-  const nodes = new Map([["#offline-inventory-retry", retry], ["#offline-draw-status", status],
-    ["#offline-draw-awards", awards], ["#offline-draw-history", history], ["#offline-draw-lookup", lookup]]);
-  const result = {querySelector:selector => nodes.get(selector)};
-  nodes.set("#offline-draw-result", result);
+  const retry = {}, status = {};
+  const nodes = new Map([["#offline-inventory-retry", retry]]);
   const owned = {replaceChildren(...rows){ this.rows = rows; }};
   const inventoryRetry = {}, inventoryStatus = {};
   const inventory = {querySelector:selector => ({ol:owned, "[role=status]":inventoryStatus,
@@ -155,7 +150,7 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   const bindingStatus = {};
   const gachaNodes = new Map([["[data-gacha-draw-progress]", drawProgress],
     ["[data-gacha-data-repair]", dataRepair], ["[data-gacha-data-status]", repairStatus],
-    ["[data-gacha-binding-status]", bindingStatus]]);
+    ["[data-gacha-binding-status]", bindingStatus], ["[data-gacha-recovery-status]", status]]);
   const gachaControls = {querySelector:selector => gachaNodes.get(selector)};
   nodes.set("#offline-gacha-controls", gachaControls);
   Object.defineProperty(globalThis, "document", {configurable:true, value:{
@@ -168,7 +163,7 @@ test("the title hides economy controls and Gacha entry waits for verified receip
     gachaButtonDraw:(code, points) => JSON.parse(gameAssets.gacha_button_draw(code, points)),
     gachaReady:() => ({ok:true}),
     characterChoices:async () => [{character_id:1001,label:"Fixture / ID 1001"}],
-    readCharacterFallbackImage:async () => ({ok:true,value:{width:40,height:40,close() { imageClosed = true; }}}),
+    readCharacterFallbackImage:async () => ({ok:true,value:{width:40,height:40,close() {}}}),
   }, offlineEconomy:{ok:true, value:{
     latestDraw:{gacha_operation_id:12, awarded:[]}, recoveredDraw:null, inventory:{ok:true}, receiptIds:[12,2],
     owned:[{owned_instance_id:0, character_id:0}], balances:{"1":10,"3":100},
@@ -177,45 +172,30 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   t.after(() => gameAssets.free());
   const repairRequests = [];
   const receiptRequests = new Map();
-  let imageClosed = false;
-  const errors = [];
-  let current = true;
   let inventorySyncFailed = false;
-  const ui = installOfflineEconomyUI(runtime, {current:() => current,
+  const ui = installOfflineEconomyUI(runtime, {current:() => true,
     readDrawReceipt:id => new Promise(resolve => receiptRequests.set(id, resolve)),
     readDrawHistory:async () => inventorySyncFailed
       ? {owned:null, inventory:{ok:false,error:"Cannot synchronize"}} : ({owned:[
       {owned_instance_id:0, character_id:0},{character_id:1001,owned_instance_id:3},{owned_instance_id:0, character_id:0},
       {character_id:1001,owned_instance_id:4}],inventory:{ok:true},receiptIds:[],latestDraw:null,recoveredDraw:null}),
-    showError:(_detail, _message, code) => errors.push(code),
+    showError:() => {},
     repairGameData:async redownload => {
       repairRequests.push(redownload);
       return {ok:true};
     }});
   ui.setScene("title");
-  assert.equal(result.hidden, true);
   assert.equal(inventory.hidden, true);
   assert.equal(gachaControls.hidden, true);
   assert.equal((await ui.drawFromScene("rare_gacha_1")).ok, false);
   ui.setScene("gacha/gacha_top");
-  assert.equal(result.hidden, false);
   assert.equal(inventory.hidden, true);
   assert.equal(gachaControls.hidden, false);
-  current = false;
-  result.open = true;
-  result.ontoggle();
-  assert.equal(gachaControls.hidden, true);
-  result.open = false;
-  result.ontoggle();
-  assert.equal(gachaControls.hidden, false);
-  current = true;
   assert.match(bindingStatus.textContent,/抽選ボタンを利用できません/);
-  assert.match(status.textContent, /確認しています/);
+  assert.equal(status.hidden,true);
   runtime.hasSceneAction = (scene, code) => scene === "gacha/gacha_top" && code === "rare_gacha_1";
   ui.setScene("gacha/gacha_top");
   assert.match(bindingStatus.textContent,/一部の抽選ボタン/);
-  assert.deepEqual(history.options, []);
-  assert.equal(lookup.disabled, true);
   runtime.gameAssets.gachaReady = () => ({ok:false,kind:"unavailable"});
   ui.setScene("gacha/gacha_top");
   assert.equal(dataRepair.hidden, false);
@@ -237,9 +217,6 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   const pendingDraw = ui.drawFromScene("rare_gacha_1");
   assert.match(drawProgress.textContent, /抽選条件/);
   assert.equal(ui.canLeave().ok, false);
-  result.open = true;
-  result.ontoggle();
-  assert.equal(result.open, false);
   quote({ok:false, error:"Quote unavailable"});
   assert.equal((await pendingDraw).ok, false);
   assert.equal(drawProgress.hidden, true);
@@ -249,16 +226,15 @@ test("the title hides economy controls and Gacha entry waits for verified receip
     lookupFailure:{ok:false, kind:"receipt_missing", error:"Saved draw not found"},
   };
   ui.setScene("gacha/gacha_top");
-  assert.match(status.textContent, /確認しています/);
-  assert.equal(result.open, false);
+  assert.equal(status.hidden,true);
   assert.equal(retry.hidden, true);
   runtime.offlineEconomy.value = {latestDraw:null, inventory:{ok:false,error:"sync failed"}};
   runtime.active.scene = "gacha/gacha_top";
   const blockedDraw = ui.drawFromScene("rare_gacha_1");
   runtime.active.scene = "title";
   assert.equal((await blockedDraw).code,"GACHA_INVENTORY_SYNC_REQUIRED");
-  assert.equal(result.open,true);
   assert.equal(retry.hidden,false);
+  assert.match(status.textContent,/GACHA_INVENTORY_SYNC_FAILED/);
   const older = ui.refreshOfflineEconomy(12, true);
   const newer = ui.refreshOfflineEconomy(15, true);
   const receipt = id => ({ok:true,value:{receipt:{gacha_operation_id:id,awarded:[
@@ -271,49 +247,13 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   receiptRequests.get(15)(receipt(15));
   await Promise.all([newer,repeated]);
   assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,15);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(awards.rows.map(row => row.children[0]),
-    ["Fixture / ID 1001・所持個体 3", "Character ID 11001（Master未収録）・所持個体 4"]);
-  assert.equal(imageClosed,true);
-  assert.deepEqual(errors,["CHARACTER_FALLBACK_LOAD_FAILED"]);
-  runtime.gameAssets.questCatalogRevision = "pending";
-  let finishOldName;
-  runtime.gameAssets.characterChoices = () => new Promise(resolve => { finishOldName = resolve; });
-  const pendingMaster = ui.refreshOfflineEconomy(15, true);
-  receiptRequests.get(15)(receipt(15));
-  await pendingMaster;
-  runtime.gameAssets.questCatalogRevision = "repaired";
-  finishOldName([{character_id:1001,label:"Obsolete / ID 1001"}]);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(awards.rows[0].children[0],"Character ID 1001・所持個体 3");
-  assert.deepEqual(errors,["CHARACTER_FALLBACK_LOAD_FAILED"]);
-  runtime.gameAssets.characterChoices = async () => [{character_id:1001,label:"Updated / ID 1001"}];
-  const updatedMaster = ui.refreshOfflineEconomy(15, true);
-  receiptRequests.get(15)(receipt(15));
-  await updatedMaster;
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(awards.rows[0].children[0],"Updated / ID 1001・所持個体 3");
-  ui.setScene("title");
+  assert.equal(retry.hidden,true);
+  assert.equal(status.hidden,true);
   runtime.gameAssets.hasVerifiedCharacterMaster = false;
-  ui.setScene("gacha/gacha_top");
-  const withoutMaster = ui.refreshOfflineEconomy(15, true);
-  receiptRequests.get(15)(receipt(15));
-  await withoutMaster;
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(awards.rows.map(row => row.children[0]),
-    ["Character ID 1001・所持個体 3", "Character ID 11001・所持個体 4"]);
-  const selectOlder = ui.refreshOfflineEconomy(12, true);
-  receiptRequests.get(12)(receipt(12));
-  await selectOlder;
-  const refreshOpenReceipt = ui.refreshOfflineEconomy();
-  receiptRequests.get(12)(receipt(12));
-  await refreshOpenReceipt;
-  assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,12);
   const lookupFailure = ui.refreshOfflineEconomy(12, true);
   receiptRequests.get(12)({ok:false,error:"sync failed",kind:"recovery_required",
     exception:new DOMException("sync failed", "QuotaExceededError")});
   await lookupFailure;
-  assert.equal(history.value,"12");
   assert.equal(retry.hidden,false);
   assert.match(status.textContent, /空き容量.*\nエラーコード：STORAGE_FULL/);
   assert.equal(runtime.offlineEconomy.value.latestDraw,null);
@@ -321,12 +261,9 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   receiptRequests.get(12)(receipt(12));
   await retryLookup;
   assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,12);
-  const lookupBeforeClosing = ui.refreshOfflineEconomy(15, true);
-  result.open = false;
-  result.ontoggle();
+  const nextReceipt = ui.refreshOfflineEconomy(15, true);
   receiptRequests.get(15)(receipt(15));
-  await lookupBeforeClosing;
-  assert.equal(result.open,false);
+  await nextReceipt;
   assert.equal(gachaControls.hidden,false);
   const obsoleteReceipt = ui.refreshOfflineEconomy(16, true);
   ui.setScene("title");
@@ -334,15 +271,12 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   receiptRequests.get(16)(receipt(16));
   await obsoleteReceipt;
   assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,15);
-  assert.equal(result.open,false);
   ui.setScene("title");
-  assert.equal(result.hidden, true);
-  assert.equal(result.open, false);
+  assert.equal(gachaControls.hidden, true);
   runtime.active = {scene:"user/unit/list"};
   ui.setScene("user/unit/list");
   await ui.refreshOfflineEconomy(null,true);
   assert.equal(inventory.hidden,false);
-  assert.equal(result.hidden,true);
   assert.equal(inventoryStatus.textContent,"所持 2 / 4");
   assert.deepEqual(owned.rows.map(row => row.children[0]),
     ["Character ID 1001・所持個体 3","Character ID 1001・所持個体 4"]);
