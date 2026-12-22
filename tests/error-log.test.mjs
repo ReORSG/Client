@@ -1835,6 +1835,39 @@ test("a failed peer Runtime stop cannot acknowledge a subsequent Client update f
   assert.equal(reloads,1);
 });
 
+test("PWA update recovery opens the same-scope Bootstrap only from a safe state", t => {
+  let click;
+  let safe = false;
+  const opened = [];
+  const link = {addEventListener(_type, handler) { click = handler; }};
+  const status = {textContent:""};
+  const globals = {
+    window:{isSecureContext:true,addEventListener(){}},
+    document:{querySelectorAll:selector => selector === "[data-client-build-recovery]" ? [link]
+      : selector === "[data-client-build-status]" ? [status] : [],querySelector:() => null,addEventListener(){}},
+    navigator:{locks:{},serviceWorker:{addEventListener(){}}},
+    location:{href:"https://client.test/play/builds/42/index.html"},
+  };
+  for (const [key,value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(() => previous ? Object.defineProperty(globalThis,key,previous) : delete globalThis[key]);
+  }
+  installClientBuildUpdate(() => safe, () => assert.fail("The application owns recovery navigation"), undefined,
+    () => false, {openRecovery:target => opened.push(target.href)});
+  assert.equal(link.href,"https://client.test/play/?repair=build");
+  let prevented = 0;
+  const activate = () => click({preventDefault(){ prevented++; }});
+  activate();
+  assert.deepEqual(opened,[]);
+  assert.match(status.textContent,/処理を終えてから/);
+  safe = true;
+  activate();
+  activate();
+  assert.deepEqual(opened,["https://client.test/play/?repair=build"]);
+  assert.equal(prevented,3);
+});
+
 test("automatic dictionary application stops before contacting the operator when disabled locally", async t => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   let automatic = false;

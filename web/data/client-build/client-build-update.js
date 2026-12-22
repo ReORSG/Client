@@ -9,6 +9,7 @@ import {automaticUpdatesEnabled, saveOperatorPolicy} from "../dictionary/diction
 import {discoverStartupUpdates, updateManifestChecks} from "./client-build-discovery.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {withActiveValidationProgress} from "../../scene/startup/initial-progress-scene.js";
+import {bootstrapRecoveryUrl} from "../../shared/distribution-url.js";
 
 function suspendUpdateInput() {
   // A modal dialog in the top layer can escape inertness inherited from the document body.
@@ -21,6 +22,7 @@ function suspendUpdateInput() {
 export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRelease, startupBusy = () => false, startupActions = {}) {
   if (!window.isSecureContext || !navigator.serviceWorker || !navigator.locks) return () => {};
   const buttons = [...document.querySelectorAll("[data-client-build-check]")];
+  const recoveryLinks = [...document.querySelectorAll("[data-client-build-recovery]")];
   const status = [...document.querySelectorAll("[data-client-build-status]")];
   const apply = [...document.querySelectorAll("[data-client-build-apply]")];
   const defer = [...document.querySelectorAll("[data-client-build-defer]")];
@@ -358,6 +360,28 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   }
 
   for (const button of apply) button.addEventListener("click", () => void applyPrepared());
+  for (const link of recoveryLinks) {
+    link.href = bootstrapRecoveryUrl().href;
+    link.addEventListener("click", event => {
+      event.preventDefault();
+      if (checking || applying || peerStopped || peerStopFailed || !canApply()) {
+        show("更新確認やゲームの処理を終えてから、更新・修復画面を開いてください。");
+        return;
+      }
+      applying = true;
+      try {
+        if (startupActions.openRecovery) startupActions.openRecovery(bootstrapRecoveryUrl());
+        else {
+          stopRuntime();
+          location.replace(link.href);
+        }
+      } catch (exception) {
+        applying = false;
+        show("更新・修復画面に移行できませんでした。");
+        logFailure({exception}, "open_build_recovery", activeBuild);
+      }
+    });
+  }
   for (const button of defer) button.addEventListener("click", () => {
     if (!prepared || checking || applying || peerStopped || peerStopFailed) return;
     postponed = prepared.candidate.manifestHash;

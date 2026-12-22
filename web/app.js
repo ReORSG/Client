@@ -291,6 +291,18 @@ function requestInitialOwnership(gameAssets, current, onCommitted, prepareEviden
   };
 }
 
+function openBuildRecovery(target) {
+  starting = true;
+  try {
+    stopActiveRuntime();
+    location.replace(target.href);
+  } catch (error) {
+    starting = false;
+    void initialize(false, false, "resume");
+    throw error;
+  }
+}
+
 const setActiveClientBuild = installClientBuildUpdate(
   () => !starting && !drainingStartup && !dictionaryMaintenance.applying && !settingsBusy() && (!activeRuntime ||
     (!activeRuntime.loading && ["title", "user/home"].includes(activeRuntime.active?.scene) &&
@@ -302,7 +314,7 @@ const setActiveClientBuild = installClientBuildUpdate(
     if (starting || settingsBusy()) return;
     if (assetSettings.open) assetSettings.close();
     void initialize(false, false, "build");
-  }, applyStored({candidate, active}) {
+  }, openRecovery:openBuildRecovery, applyStored({candidate, active}) {
     const target = bootstrapRecoveryUrl();
     // Bootstrap consumes the user's explicit approval once, after the game document has unloaded.
     try {
@@ -312,15 +324,7 @@ const setActiveClientBuild = installClientBuildUpdate(
       }));
       target.searchParams.set("apply_prepared", candidate.manifestHash);
     } catch { /* The recovery screen still offers the existing explicit apply button. */ }
-    starting = true;
-    try {
-      stopActiveRuntime();
-      location.replace(target.href);
-    } catch (error) {
-      starting = false;
-      void initialize(false, false, "resume");
-      throw error;
-    }
+    openBuildRecovery(target);
   }, beginApply() {
     if (starting || settingsBusy()) return null;
     if (assetSettings.open) assetSettings.close();
