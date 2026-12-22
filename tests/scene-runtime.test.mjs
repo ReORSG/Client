@@ -134,7 +134,7 @@ test("critical attached effects block Scene entry and toggle commit until prepar
 });
 test("the title hides economy controls and Gacha entry waits for verified receipts", async t => {
   const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
-  assert.doesNotMatch(html, /data-draw-action|data-gacha-code|id="offline-item-balances"/);
+  assert.doesNotMatch(html, /data-draw-action|data-gacha-code|id="offline-item-balances"|data-gacha-balances|data-gacha-fixed-options/);
   const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
   t.after(() => saved ? Object.defineProperty(globalThis, "document", saved) : delete globalThis.document);
   const retry = {}, status = {}, awards = {replaceChildren(...rows){ this.rows = rows; }};
@@ -151,13 +151,11 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   nodes.set("#offline-gacha-inventory", inventory);
   const enhancement = {};
   nodes.set("#offline-unit-enhancement-status", enhancement);
-  const balances = {}, dataRepair = {}, repairStatus = {}, drawProgress = {};
-  const fixedOptions = {replaceChildren(...rows) { this.rows = rows; }};
+  const dataRepair = {}, repairStatus = {}, drawProgress = {};
   const bindingStatus = {};
-  const gachaNodes = new Map([["[data-gacha-balances]", balances],
-    ["[data-gacha-draw-progress]", drawProgress],
+  const gachaNodes = new Map([["[data-gacha-draw-progress]", drawProgress],
     ["[data-gacha-data-repair]", dataRepair], ["[data-gacha-data-status]", repairStatus],
-    ["[data-gacha-fixed-options]", fixedOptions], ["[data-gacha-binding-status]", bindingStatus]]);
+    ["[data-gacha-binding-status]", bindingStatus]]);
   const gachaControls = {querySelector:selector => gachaNodes.get(selector)};
   nodes.set("#offline-gacha-controls", gachaControls);
   Object.defineProperty(globalThis, "document", {configurable:true, value:{
@@ -211,14 +209,11 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   result.ontoggle();
   assert.equal(gachaControls.hidden, false);
   current = true;
-  assert.equal(fixedOptions.hidden,true);
   assert.match(bindingStatus.textContent,/抽選ボタンを利用できません/);
   assert.match(status.textContent, /確認しています/);
   runtime.hasSceneAction = (scene, code) => scene === "gacha/gacha_top" && code === "rare_gacha_1";
   ui.setScene("gacha/gacha_top");
-  assert.equal(fixedOptions.hidden,false);
   assert.match(bindingStatus.textContent,/一部の抽選ボタン/);
-  assert.match(fixedOptions.rows[0].textContent,/聖王石で1連（5）.*所持・残高未確認/);
   assert.deepEqual(history.options, []);
   assert.equal(lookup.disabled, true);
   runtime.gameAssets.gachaReady = () => ({ok:false,kind:"unavailable"});

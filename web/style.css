@@ -91,6 +91,7 @@ button, .recovery-action-link { font: inherit; color: inherit; background: #3048
   pointer-events: none;
 }
 #game-data-panel:has(> :not([hidden])) { pointer-events: auto; }
+#offline-gacha-controls p:empty { display: none; }
 #game-data-panel:has(> #offline-quest-reward:not([hidden])) {
   right: calc(12px + var(--game-right, env(safe-area-inset-right)));
   max-width: none;

@@ -11,9 +11,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
   prepareInventoryRead = null,
   readDrawReceipt = readOfflineDrawReceipt, readDrawHistory = readOfflineDrawHistory}) {
   const controls = document.querySelector("#offline-gacha-controls");
-  const balanceStatus = controls.querySelector("[data-gacha-balances]");
   const drawProgress = controls.querySelector("[data-gacha-draw-progress]");
-  const fixedOptions = controls.querySelector("[data-gacha-fixed-options]");
   const bindingStatus = controls.querySelector("[data-gacha-binding-status]");
   const repair = controls.querySelector("[data-gacha-data-repair]");
   const repairStatus = controls.querySelector("[data-gacha-data-status]");
@@ -76,12 +74,8 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     const snapshot = economy.ok ? economy.value : null;
     const ownedSlots = snapshot?.owned?.filter(record => record.owned_instance_id > 0).length;
     const free = ownedSlots === undefined ? null : snapshot.owned.length - ownedSlots;
-    balanceStatus.textContent = snapshot?.balances && free !== null
-      ? `聖王石 ${snapshot.balances["1"]}・騎士ポイント ${snapshot.balances["3"]}・所持 ${ownedSlots} / ${snapshot.owned.length}・空き ${free}`
-      : "残高・所持データを確認できません。";
     const busy = operationInProgress();
     const issues = new Set();
-    const summaries = [];
     const buttons = runtime.gameAssets?.gachaButtonNames() ?? [];
     const bound = new Set(buttons.filter(name => runtime.hasSceneAction?.("gacha/gacha_top", name)));
     for (const name of buttons) {
@@ -90,23 +84,14 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       const {kind, id, draws, item_id, cost} = input.value;
       const ready = runtime.gameAssets.gachaReady(kind, id);
       if (!ready.ok) issues.add(ready.kind);
-      const currency = kind === "rare" ? "聖王石" : "騎士ポイント";
-      const reason = needsInventoryRecovery(economy) ? "所持データの同期が必要"
-        : !ready.ok ? ready.error ?? "抽選データを利用できません"
-        : free === null || !snapshot?.balances ? "所持・残高未確認"
-        : draws === 0 || snapshot.balances[item_id] < cost ? "残高不足" : free < draws ? "空き枠不足" : "";
-      const description = `${currency}で${draws}連（${cost}）${reason ? "・" + reason : ""}`;
+      const available = !needsInventoryRecovery(economy) && ready.ok && free !== null &&
+        snapshot?.balances && draws > 0 && snapshot.balances[item_id] >= cost && free >= draws;
       if (bound.has(name)) {
         displayedDraws.set(name, input.value);
         if (runtime.active?.scene === "gacha/gacha_top")
-          runtime.setButtonEnabled?.(runtime.active, `ui.button.${name}`, !busy && !browsing() && !reason && draws > 0);
-        const summary = document.createElement("li");
-        summary.textContent = description;
-        summaries.push(summary);
+          runtime.setButtonEnabled?.(runtime.active, `ui.button.${name}`, !busy && !browsing() && Boolean(available));
       }
     }
-    fixedOptions.replaceChildren(...summaries);
-    fixedOptions.hidden = summaries.length === 0;
     bindingStatus.hidden = bound.size === buttons.length;
     bindingStatus.textContent = bound.size === 0 ? "この配布では抽選ボタンを利用できません。"
       : bound.size < buttons.length ? "この配布では一部の抽選ボタンを利用できません。" : "";
