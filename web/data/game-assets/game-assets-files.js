@@ -3,10 +3,9 @@ import {corruptData, invalidPublishedData, missingData} from "../distribution/di
 import {CHARACTER_FALLBACK, GAME_ASSETS_MANIFEST_PATH as MANIFEST} from "./asset-source.js";
 import {openBuildFile} from "../client-build/client-build-storage.js";
 import {readBuildGameAssetsManifest} from "../distribution/distribution-manifest-projection.js";
+import {decodeCatalogText} from "../client-build/candidate-validation-probe.js";
 
 export const DECODER = new TextDecoder("utf-8", {fatal: true});
-// Preserve BOM bytes so each CSV parser decides its own header contract.
-const CSV_DECODER = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true});
 export {MANIFEST};
 let featureKinds;
 
@@ -132,9 +131,8 @@ export async function decodeFile(wasm,entry,bytes,files,checkLocalScene = true) 
       exception:decoded.exception, logContext:{stage:"decode_character_fallback"},
     };
   }
-  const decoder = ["formation_csv","offline_item_csv"].includes(entry.kind) ? CSV_DECODER : DECODER;
   try {
-    files[entry.path] = decoder.decode(bytes);
+    files[entry.path] = decodeCatalogText(entry, bytes);
   } catch {
     return invalidPublishedData("game_assets", entry.path, "invalid_utf8");
   }

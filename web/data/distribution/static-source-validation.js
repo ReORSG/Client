@@ -1,5 +1,6 @@
 import {ok} from "../../shared/io.js";
 import {invalidPublishedData, missingData} from "./distribution-errors.js";
+import {inspectStaticSource} from "../client-build/candidate-validation-probe.js";
 
 function staticInventoryFailure({dataType, path, error}, unavailable) {
   if (unavailable.has(path)) return unavailable.get(path);
@@ -13,12 +14,7 @@ export async function validateStaticSources(wasm, files, unavailable = new Map()
   try {
     for (const [path, source] of files) {
       signal?.throwIfAborted();
-      const json = path.endsWith(".json") || path.endsWith(".webmanifest");
-      if (!json && !path.startsWith("assets/scene/")) continue;
-      const bytes = !json ? new Uint8Array() : source instanceof Blob ? await source.arrayBuffer() : source;
-      signal?.throwIfAborted();
-      const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-      const result = JSON.parse(core.insert(path, input));
+      const result = await inspectStaticSource(core, path, source, signal);
       if (!result.ok) {
         const error = invalidPublishedData(result.dataType, result.path, result.error);
         if (!scenePaths.has(path)) return error;

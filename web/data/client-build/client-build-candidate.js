@@ -17,6 +17,8 @@ import {buildPackageStaging} from "./staging/build-packages.js";
 import {assetMatches} from "../storage/asset-blob.js";
 import {pruneUnlistedScenes} from "./client-build-scene-cleanup.js";
 import {invalidPublishedData, missingData} from "../distribution/distribution-errors.js";
+import {validateIsolatedCandidate} from "./staging/isolated-candidate-validation.js";
+import {probeSaveReader} from "./client-build-save-compatibility.js";
 
 async function retainOrCacheManifest(cache, url, candidate, entry, repairActive, signal) {
   if (repairActive) {
@@ -76,6 +78,8 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   onInitialScene, signal, expectedActive, includeSaveProbeFiles = false,
 } = {}) {
   signal?.throwIfAborted();
+  const running = selectedClientBuild();
+  const isolated = Boolean(!initial && !repairActive && candidate.generation && running && running.id !== candidate.id);
   let cacheName = buildCandidatePrefix + candidate.manifestHash;
   let prior;
   let repairMetadata;
@@ -166,15 +170,16 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     if (!saved.ok) throw new Error(saved.error);
     return {blob:saved.value, hash:manifest.files[index].sha256};
   }
-  const sceneIndex = entryIndexes.get(SCENE_INDEX);
-  if (sceneIndex === undefined) return invalidPublishedData("scene", SCENE_INDEX, "missing_scene_index");
-  const savedIndex = await collect(sceneIndex);
-  if (!savedIndex.ok) return savedIndex;
-  const indexed = await boundary(async () => indexedScenePaths(
-    new TextDecoder("utf-8", {fatal:true}).decode(await savedIndex.value.arrayBuffer()), manifest.files));
-  if (!indexed.ok) return invalidPublishedData("scene", SCENE_INDEX, indexed.error);
-  const initialProgressPath = indexed.value.get("scene_downloading");
-  const validationProgressPath = indexed.value.get("loading_assets");
+  let indexed;
+  if (!isolated) {
+    const sceneIndex = entryIndexes.get(SCENE_INDEX);
+    if (sceneIndex === undefined) return invalidPublishedData("scene", SCENE_INDEX, "missing_scene_index");
+    const savedIndex = await collect(sceneIndex);
+    if (!savedIndex.ok) return savedIndex;
+    indexed = await boundary(async () => indexedScenePaths(
+      new TextDecoder("utf-8", {fatal:true}).decode(await savedIndex.value.arrayBuffer()), manifest.files));
+    if (!indexed.ok) return invalidPublishedData("scene", SCENE_INDEX, indexed.error);
+  }
   async function showProgressScene(path, name) {
     const index = entryIndexes.get(path);
     if (index === undefined || !onInitialScene) return;
@@ -191,8 +196,8 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   }
   await pruneUnlistedScenes({id:candidate.id, cacheName}, manifest.files, scope, signal);
   if (initial && onInitialScene) {
-    await showProgressScene(initialProgressPath, "scene_downloading");
-    await showProgressScene(validationProgressPath, "loading_assets");
+    await showProgressScene(indexed.value.get("scene_downloading"), "scene_downloading");
+    await showProgressScene(indexed.value.get("loading_assets"), "loading_assets");
   }
   for (const index of order ?? manifest.files.keys()) {
     const entry = manifest.files[index];
@@ -210,19 +215,39 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     return fail("起動ページまたはService Workerが配布目録にありません。");
   const marks = await validateBuildMarkers(candidate, contents);
   if (!marks.ok) return marks;
-  if (repairMetadata) {
-    for (const [path, bytes] of repairMetadata) contents.set(path, bytes);
-  } else if (candidate.generation) projectBuildMetadata(candidate.generation, contents);
-  const validated = await validateStaticSources(rustCore(), contents, unavailable, new Set(unavailable.keys()), signal);
-  signal?.throwIfAborted();
-  if (!validated.ok) return validated;
-  const managed = await prepareManagedAssets(cache, candidate, scope, contents, onProgress, sourceOptions, unavailable, {
-    includeSaveProbeFiles:includeSaveProbeFiles || !candidate.generation,
-    validateInSaveProbe:includeSaveProbeFiles && Boolean(candidate.generation),
-  });
+  const checkSavedData = candidate.generation && prior && prior.id !== candidate.id &&
+    !localOnly && !readSource && !repairActive && !initial && !includeSaveProbeFiles && !unavailable.size;
+  let managed;
+  if (isolated) {
+    onProgress("候補Buildで配布データを検証中", 0, 1);
+    managed = await validateIsolatedCandidate(candidate, scope, contents, {
+      signal, includeSaveProbeFiles:includeSaveProbeFiles || checkSavedData,
+    });
+    if (managed.ok) onProgress("候補Buildで配布データを検証中", 1, 1);
+  } else {
+    if (repairMetadata) {
+      for (const [path, bytes] of repairMetadata) contents.set(path, bytes);
+    } else if (candidate.generation) projectBuildMetadata(candidate.generation, contents);
+    const validated = await validateStaticSources(rustCore(), contents, unavailable, new Set(unavailable.keys()), signal);
+    signal?.throwIfAborted();
+    if (!validated.ok) return {...validated, logContext:{...validated.logContext,
+      stage:"validate_candidate_sources", validation_build_id:candidate.id, manifest_sha256:candidate.manifestHash}};
+    managed = await prepareManagedAssets(cache, candidate, scope, contents, onProgress, sourceOptions, unavailable, {
+      includeSaveProbeFiles:includeSaveProbeFiles || checkSavedData || !candidate.generation,
+      validateInSaveProbe:includeSaveProbeFiles && Boolean(candidate.generation),
+    });
+  }
   contents.clear();
   signal?.throwIfAborted();
-  if (!managed.ok) return managed;
+  if (!managed.ok) return {...managed, logContext:{stage:"validate_candidate_sources",
+    validation_build_id:candidate.id, manifest_sha256:candidate.manifestHash, ...managed.logContext}};
+  if (checkSavedData) {
+    onProgress("保存データとの互換性を確認中", 0, 1);
+    const compatible = await probeSaveReader(scope, prior, candidate, {cacheName, managed:managed.value}, true, signal);
+    signal?.throwIfAborted();
+    if (!compatible.ok) return compatible;
+    onProgress("保存データとの互換性を確認中", 1, 1);
+  }
   if (readSource || repairActive) return ok({cacheName, managed:managed.value});
   if (initial) return ok({cacheName, managed:managed.value, unavailable});
   if (localOnly) return ok({cacheName, managed:managed.value, unavailable});

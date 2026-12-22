@@ -22,6 +22,9 @@ import {installErrorLogExport} from "../web/shared/error-log-export.js";
 import {reportError, startErrorLog} from "../web/shared/error-log.js";
 import {SceneView} from "../web/scene/scene-view.js";
 import {createStartupProgress, showStartupRecovery} from "../web/data/startup/startup-recovery-ui.js";
+import {validateCandidateSources} from "../web/data/client-build/candidate-validation-probe.js";
+import {validateStaticSources} from "../web/data/distribution/static-source-validation.js";
+import {validateIsolatedCandidate} from "../web/data/client-build/staging/isolated-candidate-validation.js";
 
 test("normal Client startup requires the fixed Build selected by durable state", async t => {
   const root = "https://client.test/play/";
@@ -249,6 +252,28 @@ test("a fixed Build is read from its verified Active cache and projects only man
   await assert.rejects(staticInventory({match:async () => new Response(retired)}, retiredHash, "https://client.test/"),
     {diagnostic:"missing_required_static_manifest_entry"});
   assert.equal(JSON.parse(core.asset_policy("distributedBuildManifest", JSON.stringify([retired]))).ok, false);
+  const transportPolicy = document => JSON.parse(core.asset_policy("distributedBuildTransportManifest", JSON.stringify([JSON.stringify(document)])));
+  const newKind = {...JSON.parse(raw), files:entries.map(entry => entry.kind === "character_csv"
+    ? {...entry, kind:"future_character_data"} : entry)};
+  assert.equal(transportPolicy(newKind).ok, true);
+  assert.equal(JSON.parse(core.asset_policy("distributedBuildManifest", JSON.stringify([JSON.stringify(newKind)]))).ok, false);
+  assert.equal(transportPolicy({...newKind, files:newKind.files.map(entry => entry.kind === "future_character_data"
+    ? {...entry, path:"./assets/../settings/unsafe.json"} : entry)}).ok, false);
+  const packagedFiles = newKind.files.map(entry => {
+    let group = "repository";
+    if (entry.kind === "future_character_data") group = "future";
+    if (entry.kind.startsWith("scene_")) group = "scene";
+    return {...entry, package:entry.path.startsWith("./assets/") ? `packages/${group}_0001.zip` : ""};
+  });
+  const packages = [...new Set(packagedFiles.map(entry => entry.package).filter(Boolean))].sort().map(path => ({
+    path, compression:"zip", size_bytes:1, sha256:"a".repeat(64),
+    uncompressed_size_bytes:packagedFiles.filter(entry => entry.package === path).reduce((size, entry) => size + entry.size_bytes,0),
+  }));
+  const packaged = {...newKind, schema_version:4, files:packagedFiles, packages};
+  assert.equal(transportPolicy(packaged).ok,true);
+  assert.equal(JSON.parse(core.asset_policy("distributedBuildManifest", JSON.stringify([JSON.stringify(packaged)]))).ok,false);
+  assert.equal(transportPolicy({...packaged, packages:packages.map((entry,index) => index === 0
+    ? {...entry, uncompressed_size_bytes:entry.uncompressed_size_bytes + 1} : entry)}).ok,false);
   const rejected = await readDistributionManifest(options);
   assert.equal(rejected.diagnostic, "missing_verified_build_reference");
   const conflicting = await readDistributionManifest({...options, activeBuild:{id:buildId, manifestHash:"c".repeat(64)}});
@@ -785,6 +810,121 @@ test("Build trials commit the Build and dictionary together only on a matching s
   assert.equal((await handle()).ok, false);
   assert.equal(state.active.id, candidate.id);
   assert.equal(state.active.active_revision, 6);
+});
+
+test("candidate validation accepts a new Scene transition rejected by the Active parser", async () => {
+  const path = "assets/scene/user/unit/list.json";
+  const scene = {version:2, scene:"user/unit/list", overlays:[], assets:{bgm:{}, se:{}, background:{}, animation:{},
+    ui:{image:{}, button:{back:{px:0, py:0, sx:1, sy:1, rotate:0, transition:{mode:"back"}, state:{
+      idle:{file:"./assets/ui/back.png", uv:{u0:0,v0:0,u1:1,v1:1}},
+      "on push":{file:"./assets/ui/back.png", uv:{u0:0,v0:0,u1:1,v1:1}},
+    }}}, "toggle button":{}, window:{}}}, asset_order:["ui.button.back"], critical:[], prefetch:[]};
+  const files = new Map([[path, new Blob([JSON.stringify(scene)])]]);
+  const success = JSON.stringify({ok:true});
+  const active = {StaticSourcesCore:class {
+    insert() { return JSON.stringify({ok:false, dataType:"scene", path, error:"invalid_transition"}); }
+    free() {}
+  }};
+  assert.equal((await validateStaticSources(active, files)).diagnostic, "invalid_transition");
+  let catalogRejected = false;
+  const candidate = {
+    asset_policy(method) {
+      return JSON.stringify({ok:true, value:method === "distributedBuildManifest"
+        ? {client_build_id:2, files:[]} : {source:"{}", inventory:"{}"}});
+    },
+    plan_managed_assets() { return JSON.stringify({ok:true, value:{files:[],plan:{firstMismatch:null}}}); },
+    StaticSourcesCore:class {
+      insert(name, bytes) {
+        if (name !== path) return success;
+        const validator = new core.StaticSourcesCore();
+        try { return validator.insert(name, bytes); }
+        finally { validator.free(); }
+      }
+      finish() { return success; }
+      free() {}
+    },
+    GameAssetsCore:class {
+      validate_file_entries() { return catalogRejected ? JSON.stringify({ok:false, dataType:"game_assets", path:"assets/data/master.csv", diagnostic:"invalid_csv"}) : success; }
+      revision_feature_status() { return success; }
+      free() {}
+    },
+  };
+  const input = {manifestText:"{}", buildId:2, files, includeSaveProbeFiles:true};
+  assert.equal((await validateCandidateSources(candidate, input)).ok, true);
+  catalogRejected = true;
+  assert.equal((await validateCandidateSources(candidate, input)).diagnostic, "invalid_csv");
+  files.set(path, new Blob([JSON.stringify({...scene, scene:"wrong"})]));
+  assert.equal((await validateCandidateSources(candidate, input)).dataType, "scene");
+});
+
+test("candidate staging sends only copied executable bytes and validates in the isolated frame", async t => {
+  const runnerPath = "data/client-build/candidate-validation-probe.js";
+  const source = await readFile(new URL("../web/" + runnerPath, import.meta.url));
+  const script = source.toString().replaceAll("export ", "").replace("await import(moduleUrl)", "mockCandidate");
+  const wasm = new Uint8Array([1,2,3]);
+  const moduleBytes = new Uint8Array([4,5,6]);
+  const success = JSON.stringify({ok:true});
+  let invalid = false;
+  const mockCandidate = {
+    default:async ({module_or_path}) => assert.deepEqual(new Uint8Array(module_or_path), wasm),
+    asset_policy:method => JSON.stringify({ok:true, value:method === "distributedBuildManifest"
+      ? {client_build_id:2, files:[]} : {source:"{}", inventory:"{}"}}),
+    plan_managed_assets:() => JSON.stringify({ok:true, value:{files:[],plan:{firstMismatch:null}}}),
+    StaticSourcesCore:class {
+      insert(path) { return invalid && path === "assets/scene/user/unit/list.json"
+        ? JSON.stringify({ok:false,dataType:"scene",path,error:"ui.button.back: invalid transition shape"}) : success; }
+      finish() { return success; }
+      free() {}
+    },
+    GameAssetsCore:class {
+      validate_file_entries() { return success; }
+      revision_feature_status() { return success; }
+      free() {}
+    },
+  };
+  let receive;
+  let removed = 0;
+  const frame = {addEventListener(){}, remove(){ removed++; }, contentWindow:{
+    postMessage(input, origin, [port, transferredWasm, transferredModule]) {
+      assert.equal(origin, "*");
+      assert.equal(input.runner, source.toString());
+      assert.equal(transferredWasm, input.wasm);
+      assert.equal(transferredModule, input.moduleBytes);
+      assert.deepEqual(new Uint8Array(transferredModule), moduleBytes);
+      const sandbox = createContext({self:{origin:"null"}, URL, Blob, TextEncoder, TextDecoder, mockCandidate,
+        input:structuredClone(input, {transfer:[transferredWasm, transferredModule]})});
+      runInContext(script, sandbox);
+      void runInContext("probeSavedData(input)", sandbox).then(result => { port.postMessage(result); port.close(); });
+    },
+  }};
+  const globals = {
+    window:{addEventListener(_type, handler){ receive = handler; }, removeEventListener(){ receive = undefined; }},
+    document:{createElement:() => frame, body:{append(){
+      // The response comes from the verified opaque frame rather than the app origin.
+      receive({source:frame.contentWindow, origin:"https://client.test", data:{type:"isolated-save-probe-ready"}});
+      receive({source:frame.contentWindow, origin:"null", data:{type:"isolated-save-probe-ready"}});
+    }}},
+  };
+  for (const [name,value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, {value, configurable:true});
+    t.after(() => previous ? Object.defineProperty(globalThis, name, previous) : delete globalThis[name]);
+  }
+  const candidate = {id:2, manifestHash:"a".repeat(64), bytes:new TextEncoder().encode("{}")};
+  const contents = new Map([[runnerPath,new Blob([source])], ["pkg/reorsg_client.js",moduleBytes],
+    ["pkg/reorsg_client_bg.wasm",wasm], ["assets/scene/user/unit/list.json",new Blob(["{}"])]]);
+  const validate = () => validateIsolatedCandidate(candidate,"https://client.test/",contents,{includeSaveProbeFiles:true});
+  assert.equal((await validate()).ok,true);
+  assert.equal(contents.has("game_assets_manifest.json"),false);
+  assert.equal(wasm.byteLength,3);
+  assert.equal(moduleBytes.byteLength,3);
+  invalid = true;
+  const failed = await validate();
+  assert.equal(failed.kind,"invalid_published_data");
+  assert.equal(failed.logContext.validation_build_id,2);
+  assert.equal(failed.logContext.candidate_diagnostic,"invalid_transition_shape");
+  assert.equal(failed.logContext.reference,"ui.button.back");
+  assert.equal(removed,2);
 });
 
 test("the save probe uses an opaque sandbox and refuses to run on the application origin", async () => {

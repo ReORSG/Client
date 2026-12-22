@@ -12,69 +12,12 @@ import {fetchDictionaryPolicy, readDictionaryPolicy, saveOperatorPolicy} from ".
 import {controlCandidateBuild, requestBuildWorker} from "../distribution/distribution-worker.js";
 import {checkPublishedClientBuild, readPreparedClientBuild} from "./client-build-manifests.js";
 import {stageClientBuild} from "./client-build-candidate.js";
-import {cacheFile, staticInventory} from "../distribution/distribution-files.js";
-import {staticPrefix} from "../distribution/distribution-cache-names.js";
 import {verifyBuildDictionaryCompatibility} from "../dictionary/build-dictionary-compatibility.js";
 import {checkDictionaryRelease, stageDictionaryRelease} from "../dictionary/dictionary-release.js";
-import {runIsolatedSaveProbe} from "./isolated-save-probe.js";
+import {probeSaveReader} from "./client-build-save-compatibility.js";
 
 function defer(message, diagnostic) {
   return {...fail(message), kind:"deferred", diagnostic};
-}
-
-const saveProbeMessages = {
-  save_probe_active_cache_missing:"使用中のBuildの検証済み復旧データがなく、保存データの互換性を確認できません。",
-  save_probe_database_version_mismatch:"使用中のBuildと候補Buildで保存データベースの形式が一致しません。",
-  save_probe_quest_placement_invalid:"候補Buildで保存したクエスト編成の形式を確認できませんでした。",
-  save_probe_timeout:"候補Buildでの保存データ検証が制限時間内に完了しませんでした。",
-};
-
-function saveProbeFailure(diagnostic, path = "static_manifest.json") {
-  const message = saveProbeMessages[diagnostic] ?? "候補Buildで既存の保存データを安全に読み込めることを確認できませんでした。";
-  return {...defer(message, "save_compatibility_unverified"),
-    path, logContext:{stage:"verify_save_compatibility", candidate_diagnostic:diagnostic}};
-}
-
-async function probeSaveReader(scope, active, candidate, staged, releaseFiles) {
-  const cacheName = active.cacheName ?? staticPrefix + active.manifestHash;
-  if (!await caches.has(cacheName))
-    return saveProbeFailure("save_probe_active_cache_missing");
-  const cache = await caches.open(cacheName);
-  const previous = await staticInventory(cache, active.manifestHash, scope, {recorded:true});
-  const stagedCache = await caches.open(staged.cacheName);
-  const inventory = await staticInventory(stagedCache, candidate.manifestHash, scope);
-  const storageEntry = files => files.get("data/storage/offline-store.js");
-  const currentStore = await cacheFile(cache, storageEntry(previous.files), scope);
-  const candidateStore = await cacheFile(stagedCache, storageEntry(inventory.files), scope);
-  const decoder = new TextDecoder("utf-8", {fatal:true});
-  const existing = decoder.decode(currentStore);
-  const declared = /^const OFFLINE_DATABASE_VERSION = ([1-9][0-9]*);\r?$/m;
-  const currentVersion = declared.exec(existing)?.[1];
-  if (!currentVersion || declared.exec(decoder.decode(candidateStore))?.[1] !== currentVersion)
-    return saveProbeFailure("save_probe_database_version_mismatch", "data/storage/offline-store.js");
-  const saved = await offlineTransaction((state, control) => ({answer:{state, control}}), false, {existingOnly:true});
-  const names = {
-    party:"quest_party.json",
-  };
-  await Promise.all(Object.entries(names).map(async ([key, filename]) => {
-    const file = await readOpfsFileIfPresent(["settings", filename]);
-    saved[key] = file ? await file.text() : null;
-  }));
-  const wasm = await cacheFile(stagedCache, inventory.files.get("pkg/reorsg_client_bg.wasm"), scope);
-  const moduleBytes = await cacheFile(stagedCache, inventory.files.get("pkg/reorsg_client.js"), scope);
-  const runnerEntry = inventory.files.get("data/client-build/client-build-save-probe.js");
-  const runner = await cacheFile(stagedCache, runnerEntry, scope);
-  const url = new URL(`__build_probe/${candidate.manifestHash}/frame.html`, scope).href;
-  const input = {
-    runner:decoder.decode(runner), moduleBytes, wasm, saved, manifest:staged.managed.manifest, files:staged.managed.files,
-  };
-  if (releaseFiles) delete staged.managed.files;
-  const result = await runIsolatedSaveProbe(url, input);
-  if (result?.ok) return ok(null);
-  const diagnostic = typeof result?.diagnostic === "string" && /^save_probe_[a-z_]+$/.test(result.diagnostic)
-    ? result.diagnostic : "save_probe_result_unavailable";
-  return saveProbeFailure(diagnostic, diagnostic === "save_probe_quest_placement_invalid"
-    ? "settings/quest_party.json" : "static_manifest.json");
 }
 
 async function resolveDictionary(candidate, staged, scope, active, localOnly) {
