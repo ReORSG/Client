@@ -130,7 +130,7 @@ export function prepareSceneAudio(state, reference, {retry = false, schedule = s
   const signal = reads?.signal ?? state.signal;
   const current = () => !state.disposed && !signal?.aborted && state.audio.get(reference) === pending;
   const pending = Promise.resolve().then(() => {
-    if (current()) return state.assets.audio({...data, useKind:kind, signal,
+    if (current()) return state.assets.audio({...data, useKind:kind, signal, cacheEffect:kind === "se",
       ...(state.signal && {persistKey:false})});
   }).then(resource => {
     if (!current()) {
@@ -173,4 +173,6 @@ export function disposeSceneAudio(state) {
   state.bgmRequest?.abort();
   for (const reads of state.audioReads?.values() ?? []) reads.cancel();
   for (const pending of state.audio.values()) pending.then(resource => resource?.dispose?.());
+  state.audio.clear();
+  state.audioReads?.clear();
 }

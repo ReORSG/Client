@@ -129,7 +129,7 @@ test("critical attached effects block Scene entry and toggle commit until prepar
     missing.delete("./assets/hidden.hca");
     assert.equal((await view.toggle(toggle)).ok, true);
     assert.equal(view.current.models.get(toggle).on, true);
-    assert.deepEqual(attempts, ["./assets/tap.hca","./assets/tap.hca","./assets/hidden.hca","./assets/hidden.hca"]);
+    assert.deepEqual(attempts, ["./assets/tap.hca","./assets/tap.hca","./assets/hidden.hca","./assets/hidden.hca","./assets/hidden.hca"]);
   } finally { view.destroy(); }
 });
 test("the title hides economy controls and Gacha entry waits for verified receipts", async t => {

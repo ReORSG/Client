@@ -10,6 +10,7 @@ export class AudioSystem {
   #core = new (rustCore().AudioMixerCore)();
   #foregroundChange = Promise.resolve();
   #foreground = true;
+  #effectBuffers = new Map();
   #policy(method, ...args) {
     const result=JSON.parse(this.#core.call(method,JSON.stringify(args)));
     if(!result.ok)throw new Error(result.error);
@@ -21,8 +22,11 @@ export class AudioSystem {
   async prepare(data,assets) {
     data.signal?.throwIfAborted();
     return assets.decodeForUse(data.file, data.useKind, data.signal, async ({bytes, hash, assetPath, isCurrentAsset}) => {
-      const decoded = await this.prepareBytes(bytes, hash, data.file.split("/").at(-1), "hca",
-        {persistKey:data.persistKey, signal:data.signal}).catch(error => {
+      const options = {persistKey:data.persistKey, signal:data.signal};
+      const filename = data.file.split("/").at(-1);
+      const decoded = await (data.cacheEffect && data.useKind === "se"
+        ? this.#prepareEffect(bytes, hash, filename, options)
+        : this.prepareBytes(bytes, hash, filename, "hca", options)).catch(error => {
           const exception = error instanceof Error ? error : new Error(String(error));
           throw Object.assign(exception, {assetPath, logContext:{stage:"prepare_audio", data_type:data.useKind,
             actual_sha256:hash, actual_size:bytes.byteLength, diagnostic:exception.supportCode}});
@@ -32,6 +36,31 @@ export class AudioSystem {
   }
   async prepareBytes(bytes, hash, filename, codec = "hca", options) {
     return prepareDecodedAudio(bytes, hash, filename, codec, options);
+  }
+  async #prepareEffect(bytes, hash, filename, options) {
+    let entry = this.#effectBuffers.get(hash);
+    if (!entry) {
+      const decoded = await this.prepareBytes(bytes, hash, filename, "hca", {...options,
+        cachePcm:(samples, rate) => {
+          if (!this.#core) throw new Error("Audio system closed");
+          return pcmBuffer(this.#ensureContext(), samples, rate);
+        }});
+      options.signal?.throwIfAborted();
+      if (!this.#core) throw new Error("Audio system closed");
+      // An overlapping Scene preparation may already have published the same verified content.
+      entry = this.#effectBuffers.get(hash);
+      if (!entry) {
+        entry = {decoded, references:0};
+        this.#effectBuffers.set(hash, entry);
+      }
+    }
+    entry.references++;
+    let released = false;
+    return {...entry.decoded, dispose:() => {
+      if (released) return;
+      released = true;
+      if (--entry.references === 0 && this.#effectBuffers.get(hash) === entry) this.#effectBuffers.delete(hash);
+    }};
   }
   #ensureContext() {
     if (!this.context) {
@@ -242,6 +271,7 @@ export class AudioSystem {
       stop: () => this.#stopPlayback(playback, gain)};
     this.playbacks.add(playback);if(kind==="bgm")this.bgm=playback;
     try {
+      if (kind === "se" && resource.buffers) return this.#playCachedEffect(context, gain, playback, resource);
       playback.worker=prepared?.worker ?? await resource.open(playback.cancellation.signal);
       if (playback.stopped || !playback.isCurrent() || !this.#policy("current",playback.id,decision.epoch)) {
         if (playback.stopped) playback.worker.close();
@@ -265,6 +295,25 @@ export class AudioSystem {
       if (stale) return {ok:false,error:"stale_audio",state:"not_requested"};
       throw error;
     }
+  }
+  #playCachedEffect(context, gain, playback, resource) {
+    if (!this.#policy("effectReady", playback.id)) {
+      playback.stop();
+      return {ok:false,error:"stale_audio",state:"not_requested"};
+    }
+    playback.clock = new (rustCore().AudioClock)(context.currentTime);
+    for (const buffer of resource.buffers) {
+      const node = context.createBufferSource();
+      node.buffer = buffer;
+      schedulePcm(context, gain, playback, node, resource.sampleRate, () => {
+        if (!playback.nodes.size) {
+          playback.state = "ended";
+          playback.stop();
+        }
+      });
+    }
+    playback.started = true;
+    return {ok:true,playback,state:playback.state};
   }
   invalidateAsset({path, old_hash}) {
     if (!this.#core) return;
@@ -348,9 +397,9 @@ export class AudioSystem {
     this.playbacks.delete(playback);
     if (this.bgm === playback) this.bgm = null;
   }
-  destroy(){if(!this.#core)return;this.#discardPendingBgm();this.#policy("clearPending");for(const p of [...this.playbacks])p.stop();this.context?.close();this.#core.free();this.#core=null;}
+  destroy(){if(!this.#core)return;this.#discardPendingBgm();this.#policy("clearPending");for(const p of [...this.playbacks])p.stop();this.#effectBuffers.clear();this.context?.close();this.#core.free();this.#core=null;}
 }
-function pcmNode(context, samples, rate) {
+function pcmBuffer(context, samples, rate) {
   let pcm;
   try { pcm = new (rustCore().StereoPcm)(samples, rate); }
   catch (error) { throw typeof error === "string" ? new Error(error) : error; }
@@ -359,19 +408,23 @@ function pcmNode(context, samples, rate) {
     for (let channel = 0; channel < 2; channel++) {
       pcm.copy_channel(channel, buffer.getChannelData(channel));
     }
-    const node = context.createBufferSource();
-    node.buffer = buffer;
-    return node;
+    return buffer;
   } finally {
     pcm.free();
   }
 }
-function schedulePcm(context, gain, playback, node, rate) {
+function pcmNode(context, samples, rate) {
+  const node = context.createBufferSource();
+  node.buffer = pcmBuffer(context, samples, rate);
+  return node;
+}
+function schedulePcm(context, gain, playback, node, rate, onEnded) {
   playback.nodes.add(node);
   node.connect(gain);
   node.onended = () => {
     playback.nodes.delete(node);
     node.disconnect();
+    onEnded?.();
   };
   const start = playback.clock.schedule(context.currentTime, node.buffer.length, rate);
   playback.startedAt = playback.clock.started();

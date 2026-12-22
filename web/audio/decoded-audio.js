@@ -62,7 +62,7 @@ async function saveKey(epoch, id, filename, hash, key, expected) {
         ? "insufficient_storage" : "key_cache_write_failed")}});
 }
 
-export async function prepareDecodedAudio(bytes, hash, filename, codec, {persistKey = true, signal} = {}) {
+export async function prepareDecodedAudio(bytes, hash, filename, codec, {persistKey = true, signal, cachePcm} = {}) {
   signal?.throwIfAborted();
   const usesKeyCache = codec === undefined || codec === "hca";
   const writeKey = usesKeyCache && persistKey;
@@ -74,10 +74,12 @@ export async function prepareDecodedAudio(bytes, hash, filename, codec, {persist
   try {
     const copy = bytes.slice(0);
     const info = await worker.request("open", {bytes: copy, cachedKey: cached, codec}, [copy], signal);
-    await worker.request("validate", {}, [], signal);
+    const buffers = cachePcm ? await decodeEffectBuffers(worker, info.sampleRate, cachePcm, signal) : null;
+    if (!buffers) await worker.request("validate", {}, [], signal);
     signal?.throwIfAborted();
     if (writeKey && info.verifiedKey) await saveKey(epoch, id, filename, hash, info.verifiedKey);
     else if (writeKey && cached) await saveKey(epoch, id, filename, hash, null, cached);
+    if (buffers) return {hash, sampleRate:info.sampleRate, channels:info.channels, buffers};
     return {
       hash, sampleRate: info.sampleRate, channels: info.channels,
       dispose() { /* Immutable compressed bytes are released when all Scene/playback references are gone. */ },
@@ -101,6 +103,20 @@ export async function prepareDecodedAudio(bytes, hash, filename, codec, {persist
   } finally {
     worker.close();
   }
+}
+
+async function decodeEffectBuffers(worker, rate, cachePcm, signal) {
+  const buffers = [];
+  while (true) {
+    signal?.throwIfAborted();
+    const {pcm, eof} = await worker.request("pull", {}, [], signal);
+    validatePcm(pcm, rate);
+    if (pcm.length) buffers.push(cachePcm(pcm, rate));
+    else if (!eof) throw new Error("Empty audio chunk before end of stream");
+    if (eof) break;
+  }
+  if (!buffers.length) throw new Error("Empty sound effect");
+  return buffers;
 }
 
 export function validatePcm(pcm, rate) {

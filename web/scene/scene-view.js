@@ -369,6 +369,14 @@ export class SceneView {
           return prepared;
         }
       }
+      if (!criticalOnly && !this.boundedPreparation) {
+        for (const name of Object.keys(scene.assets.se ?? {})) {
+          const reference = `se.${name}`;
+          state.plannedReferences.add(reference);
+          await prepareSceneAudio(state, reference);
+          signal?.throwIfAborted();
+        }
+      }
       if (state.assetFailure) {
         await this.dispose(state);
         return state.assetFailure;
