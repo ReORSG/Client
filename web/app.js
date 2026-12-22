@@ -397,6 +397,9 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
           manualUpdate !== "build" && dictionaryMaintenance.hasPending)) {
         const attempt = await boundary(() => withActiveValidationProgress({wasm, build:versioned,
           canvas:document.querySelector("#startup-validation-scene"), signal:update.signal, onProgress:reportProgress,
+          onError:(detail, code, exception) => reportError(code ?? "UPDATE_PROGRESS_SCENE_UNAVAILABLE", {
+            component:"distribution", operation:"display_dictionary_progress", detail, exception,
+          }),
         }, onProgress => dictionaryMaintenance.prepareStartup({
           manual:manualUpdate === "dictionary", signal:update.signal, onProgress,
         })));
@@ -448,8 +451,8 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
       if (!scope) return fail("配信範囲を確認できませんでした。");
       return displayActiveValidationProgress(wasm, versioned, scope,
         document.querySelector("#startup-validation-scene"), signal,
-        (detail, code) => reportError(code ?? "INITIAL_PROGRESS_SCENE_UNAVAILABLE", {
-          component:"game_data", operation:"display_initial_progress", detail,
+        (detail, code, exception) => reportError(code ?? "INITIAL_PROGRESS_SCENE_UNAVAILABLE", {
+          component:"game_data", operation:"display_initial_progress", detail, exception,
         }));
     });
     if (preview.ok && preview.value.ok) {

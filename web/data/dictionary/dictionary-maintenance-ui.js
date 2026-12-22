@@ -14,8 +14,8 @@ function withDictionaryProgress(status, run) {
   const build = selectedClientBuild();
   if (!canvas || !build) return run(onProgress);
   return withActiveValidationProgress({wasm:rustCore(), build, canvas, onProgress,
-    onError:(detail, code) => reportError(code ?? "UPDATE_PROGRESS_SCENE_UNAVAILABLE", {
-      component:"distribution", operation:"display_dictionary_progress", detail,
+    onError:(detail, code, exception) => reportError(code ?? "UPDATE_PROGRESS_SCENE_UNAVAILABLE", {
+      component:"distribution", operation:"display_dictionary_progress", detail, exception,
     }),
   }, run);
 }

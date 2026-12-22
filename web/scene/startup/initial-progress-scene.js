@@ -83,14 +83,20 @@ export async function displayInitialProgressScene(wasm, {
   let displaying = false;
   let disposed = false;
   let fullscreenPrepared = false;
+  let progressFrame;
+  let releaseFileProgress;
   const missingPaths = new Set();
   const dispose = () => {
     if (disposed) return;
     disposed = true;
     signal?.removeEventListener("abort", stopPreview);
+    if (progressFrame !== undefined) cancelAnimationFrame(progressFrame);
     try {
-      if (view) view.destroy();
-      else renderer?.destroy();
+      try { releaseFileProgress?.(); }
+      finally {
+        if (view) view.destroy();
+        else renderer?.destroy();
+      }
     } finally {
       try { audio?.destroy(); }
       finally {
@@ -99,6 +105,7 @@ export async function displayInitialProgressScene(wasm, {
           try { closeBuildAssets?.(); }
           finally {
             canvas.hidden = true;
+            if (renderer) { canvas.width = 0; canvas.height = 0; }
             if (fullscreenPrepared) {
               canvas.removeAttribute("data-loading-assets-ready");
               canvas.removeAttribute("data-loading-assets-preview");
@@ -112,8 +119,9 @@ export async function displayInitialProgressScene(wasm, {
     try { dispose(); }
     catch (error) { onError(error.message, "INITIAL_PROGRESS_SCENE_CLOSE_FAILED"); }
   };
-  const reportPreviewError = (detail, code) => {
-    try { onError(detail, code); }
+  const reportPreviewError = (detail, code, failure) => {
+    try { onError?.({scene:sceneName, stage:"draw_progress_scene", ...failure?.logContext,
+      ...(typeof detail === "object" ? detail : {})}, code, failure?.exception); }
     finally {
       // Finish the current draw before cancelling any frame it scheduled.
       if (displaying && PREVIEW_RENDER_FAILURES.has(code)) queueMicrotask(stopPreview);
@@ -140,8 +148,8 @@ export async function displayInitialProgressScene(wasm, {
       canvas.hidden = false;
       renderer = new WebGLRenderer(canvas, reportPreviewError, fullscreenPrepared
         ? {maxPixelRatio:PROGRESS_MAX_DEVICE_PIXEL_RATIO} : undefined);
-      if (sceneName === "loading_assets") installFileProgress(renderer, () => progress);
-      view = new SceneView(renderer, assets, {audio, onError:reportPreviewError, requireVisibleAssets:true});
+      if (sceneName === "loading_assets") releaseFileProgress = installFileProgress(renderer, () => progress);
+      view = new SceneView(renderer, assets, {audio, onError:reportPreviewError, requireVisibleAssets:true, boundedPreparation:true});
       const runtime = new SceneRuntime(wasm, view, async (name, readSignal) => {
         if (name === sceneName) return ok(sceneBytes);
         readSignal?.throwIfAborted();
@@ -170,9 +178,15 @@ export async function displayInitialProgressScene(wasm, {
     if (fullscreenPrepared) canvas.setAttribute("data-loading-assets-ready", "");
     dispose.updateProgress = (complete, total) => {
       if (sceneName !== "loading_assets" || disposed) return;
+      if (progress?.complete === complete && progress?.total === total) return;
       progress = {complete, total};
-      try { view.refresh(); }
-      catch (error) { reportPreviewError(error.message, "GRAPHICS_DRAW_FAILED"); }
+      if (progressFrame !== undefined) return;
+      progressFrame = requestAnimationFrame(() => {
+        progressFrame = undefined;
+        if (disposed) return;
+        try { view.refresh(); }
+        catch (exception) { reportPreviewError(exception.message, "GRAPHICS_DRAW_FAILED", {exception, logContext:exception.logContext}); }
+      });
     };
     return ok(dispose);
   } finally {
@@ -184,6 +198,13 @@ function installFileProgress(renderer, readProgress) {
   const setNodes = renderer.setNodes.bind(renderer);
   let label;
   let previousText;
+  const releaseLabel = () => {
+    if (!label) return;
+    renderer.release(label.image);
+    label.image.width = 0;
+    label.image.height = 0;
+    label = undefined;
+  };
   renderer.setNodes = nodes => {
     const {complete, total} = readProgress() ?? {};
     if (!Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(complete))
@@ -202,7 +223,7 @@ function installFileProgress(renderer, readProgress) {
     });
     if (frame) {
       if (text !== previousText) {
-        if (label) renderer.release(label.image);
+        releaseLabel();
         label = rasterizeSceneLabel({text, font_size:frame.geometry.height, color:"#ffffff"}, 0);
         previousText = text;
       }
@@ -212,4 +233,5 @@ function installFileProgress(renderer, readProgress) {
     }
     return setNodes(scaled);
   };
+  return releaseLabel;
 }

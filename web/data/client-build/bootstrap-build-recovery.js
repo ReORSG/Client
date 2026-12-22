@@ -11,8 +11,8 @@ import {reportError} from "../../shared/error-log.js";
 
 function withBuildProgress(build, scope, canvas, signal, onProgress, run) {
   return withActiveValidationProgress({wasm, build, scope, canvas, signal, onProgress,
-    onError:(detail, code) => reportError(code ?? "UPDATE_PROGRESS_SCENE_UNAVAILABLE", {
-      component:"bootstrap", operation:"display_update_progress", detail,
+    onError:(detail, code, exception) => reportError(code ?? "UPDATE_PROGRESS_SCENE_UNAVAILABLE", {
+      component:"bootstrap", operation:"display_update_progress", detail, exception,
     }),
   }, run);
 }

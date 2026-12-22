@@ -148,7 +148,8 @@ function contextOf(detail) {
     context.voice_reference = detail.voice_reference;
   for (const key of ["expected_size", "actual_size", "http_status", "expected_build_id", "actual_build_id",
     "expected_dictionary_version", "actual_dictionary_version", "quest_id", "wave", "run_id", "operation_id",
-    "id", "scene_id", "request_id", "line", "count", "quota", "usage", "elapsed_ms", "timeout_ms"]) {
+    "id", "scene_id", "request_id", "line", "count", "quota", "usage", "elapsed_ms", "timeout_ms",
+    "gl_error", "framebuffer_width", "framebuffer_height", "texture_width", "texture_height"]) {
     if (Number.isSafeInteger(detail?.[key]) && detail[key] >= 0) context[key] = detail[key];
   }
   for (const key of ["expected_sha256", "actual_sha256", "manifest_sha256", "active_revision"]) {
@@ -228,7 +229,7 @@ export function createErrorEvent(code, {component, operation, detail, exception,
     if (hcaDiagnostic) context.audio_diagnostic ??= hcaDiagnostic;
     causes.push({type:name, message:atlasDiagnostic || hcaDiagnostic ? cause.message : `${name} reported by the runtime`});
   }
-  if (code === "CLIENT_BUILD_UPDATE_FAILED" && detail?.stage === "verify_candidate_startup")
+  if (code === "CLIENT_BUILD_UPDATE_FAILED" && (detail?.stage === "verify_candidate_startup" || detail?.stage?.startsWith("candidate_")))
     localAssetPath ??= safeRuntimeAssetPath(detail.path);
   if (localAssetPath) context.path = localAssetPath;
   const rawId = document?.querySelector('meta[name="client-build-id"]')?.content;

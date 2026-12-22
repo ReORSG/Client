@@ -80,7 +80,14 @@ export class WebGLRenderer {
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
-    if(gl.getError()!==gl.NO_ERROR){gl.deleteTexture(texture);throw new Error("Texture upload failed");}
+    const error = gl.getError();
+    if (error !== gl.NO_ERROR) {
+      gl.deleteTexture(texture);
+      throw Object.assign(new Error("Texture upload failed"), {logContext:{
+        diagnostic:error === gl.OUT_OF_MEMORY ? "webgl_out_of_memory" : "webgl_texture_upload_failed",
+        gl_error:error, texture_width:image.width, texture_height:image.height,
+      }});
+    }
     this.textures.set(image,texture);return texture;
   }
   prepareImages(images) {if(this.lost)throw new Error("WebGL context lost");for(const image of images)this.texture(image);}
@@ -130,13 +137,18 @@ export class WebGLRenderer {
       if(!this.view)return;
       gl.useProgram(this.program);gl.bindVertexArray(this.vao);gl.activeTexture(gl.TEXTURE0);
       this.drawSprites();
-      if(gl.getError()!==gl.NO_ERROR)throw new Error("WebGL draw failed");
+      const error = gl.getError();
+      if (error !== gl.NO_ERROR) throw Object.assign(new Error("WebGL draw failed"), {logContext:{
+        diagnostic:error === gl.OUT_OF_MEMORY ? "webgl_out_of_memory" : "webgl_draw_error", gl_error:error,
+      }});
       this.pointerFrameReady = true;
     } catch (error) {
       // A later successful draw must not validate a press from before the failed frame.
       this.pointerLayoutRevision = Symbol();
       if (propagate) throw error;
-      this.onError(error.message, "GRAPHICS_DRAW_FAILED");
+      this.onError(error.message, "GRAPHICS_DRAW_FAILED", {exception:error, logContext:{
+        stage:"draw_webgl", framebuffer_width:this.canvas.width, framebuffer_height:this.canvas.height, ...error.logContext,
+      }});
     }
   }
   drawSprites() {

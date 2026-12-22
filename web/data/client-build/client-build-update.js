@@ -48,8 +48,8 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       ?.querySelector("[data-build-progress-scene]") ?? document.querySelector("#background-build-progress-scene");
     if (!canvas) return run(onProgress);
     return withActiveValidationProgress({wasm:rustCore(), build, scope, canvas, signal, onProgress,
-      onError:(detail, code) => reportError(code ?? "UPDATE_PROGRESS_SCENE_UNAVAILABLE", {
-        component:"distribution", operation:"display_update_progress", detail,
+      onError:(detail, code, exception) => reportError(code ?? "UPDATE_PROGRESS_SCENE_UNAVAILABLE", {
+        component:"distribution", operation:"display_update_progress", detail, exception,
       }),
     }, run);
   }

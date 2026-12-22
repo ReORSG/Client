@@ -44,6 +44,7 @@ export class SceneView {
     onCommit = () => {},
     titleFade = null,
     requireVisibleAssets = false,
+    boundedPreparation = false,
   } = {}) {
     this.renderer = renderer;
     this.assets = assets;
@@ -60,6 +61,7 @@ export class SceneView {
     this.onCommit = onCommit;
     this.titleFade = titleFade;
     this.requireVisibleAssets = requireVisibleAssets;
+    this.boundedPreparation = boundedPreparation;
     this.videos = new Set();
     this.dynamic = new Map();
     this.questField = null;
@@ -330,7 +332,13 @@ export class SceneView {
         else prepareSceneAudio(state, reference);
       };
       for (const reference of plan.loadOrder) {
-        if (state.requiredReferences.has(reference)) startLoad(reference);
+        if (!state.requiredReferences.has(reference)) continue;
+        startLoad(reference);
+        if (this.boundedPreparation) {
+          await (state.models.get(reference)?.pending ?? state.audio.get(reference));
+          signal?.throwIfAborted();
+          if (plan.required.includes(reference) && !state.ready.has(reference)) break;
+        }
       }
       for (const ref of plan.required) {
         await (state.models.get(ref)?.pending ?? state.audio.get(ref));
@@ -365,7 +373,7 @@ export class SceneView {
         await this.dispose(state);
         return state.assetFailure;
       }
-      for (const reference of plan.loadOrder) {
+      if (!this.boundedPreparation) for (const reference of plan.loadOrder) {
         if (!state.requiredReferences.has(reference)) startLoad(reference);
       }
       return ok(state);
