@@ -38,14 +38,20 @@ export function installTransitionLoading(assets, wasm, {trial}) {
     image = decoded;
     canvas = overlay.ownerDocument.createElement("canvas");
     canvas.width = canvas.height = FRAME_SIZE;
-    canvas.style.width = canvas.style.height = `${FRAME_SIZE}px`;
     canvas.setAttribute("aria-hidden", "true");
     const context = canvas.getContext("2d");
     if (!context) { clearSprite(); return; }
     overlay.prepend(canvas);
     let previousIndex;
+    let previousPixelRatio;
     function draw(now) {
       if (request !== current) return;
+      const pixelRatio = window.devicePixelRatio || 1;
+      if (pixelRatio !== previousPixelRatio) {
+        // CSS size = source pixel size / device pixels per CSS pixel.
+        canvas.style.width = canvas.style.height = `${FRAME_SIZE / pixelRatio}px`;
+        previousPixelRatio = pixelRatio;
+      }
       // Frame = floor(elapsed milliseconds × FPS / 1000) modulo the sheet's frame count.
       const index = Math.floor((now - started) * FRAMES_PER_SECOND / MILLISECONDS_PER_SECOND) % (COLUMNS * ROWS);
       if (index !== previousIndex) {
