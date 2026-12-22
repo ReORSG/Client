@@ -22,25 +22,31 @@ export function installTransitionLoading(assets, wasm, {trial}) {
     canvas = undefined;
   }
 
+  function showFallback(current) {
+    if (request !== current) return;
+    clearSprite();
+    overlay.setAttribute("data-fallback", "");
+  }
+
   async function prepareSprite(current, started) {
     const name = await offlineTransaction(state => {
       if (state === undefined) return {answer:null};
       const result = JSON.parse(wasm.offline_loading_sprite(JSON.stringify(state)));
       return {answer:result.ok ? result.value.filename : null};
     }, false, {existingOnly:true});
-    if (!name || request !== current) return;
+    if (!name || request !== current) return false;
     const decoded = await assets.imageByOriginalName(name, {signal:current.signal});
-    if (!decoded) return;
+    if (!decoded) return false;
     if (request !== current || decoded.width !== FRAME_SIZE * COLUMNS || decoded.height !== FRAME_SIZE * ROWS) {
       decoded.close();
-      return;
+      return false;
     }
     image = decoded;
     canvas = overlay.ownerDocument.createElement("canvas");
     canvas.width = canvas.height = FRAME_SIZE;
     canvas.setAttribute("aria-hidden", "true");
     const context = canvas.getContext("2d");
-    if (!context) { clearSprite(); return; }
+    if (!context) return false;
     overlay.prepend(canvas);
     let previousIndex;
     let previousPixelRatio;
@@ -60,20 +66,29 @@ export function installTransitionLoading(assets, wasm, {trial}) {
           FRAME_SIZE, FRAME_SIZE, 0, 0, FRAME_SIZE, FRAME_SIZE);
         previousIndex = index;
       }
-      frame = requestAnimationFrame(draw);
+      frame = requestAnimationFrame(now => {
+        try { draw(now); }
+        catch { showFallback(current); }
+      });
     }
     draw(performance.now());
+    return true;
   }
 
   return visible => {
     request?.abort();
     request = undefined;
     clearSprite();
+    overlay.removeAttribute("data-fallback");
     overlay.hidden = !visible;
-    if (!visible || trial) return;
+    if (!visible) return;
+    if (trial) {
+      overlay.setAttribute("data-fallback", "");
+      return;
+    }
     const current = request = new AbortController();
-    void prepareSprite(current, performance.now()).catch(() => {
-      if (request === current) clearSprite();
-    });
+    void prepareSprite(current, performance.now()).then(ready => {
+      if (!ready) showFallback(current);
+    }, () => showFallback(current));
   };
 }

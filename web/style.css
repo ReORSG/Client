@@ -58,7 +58,7 @@ h1 { font-weight: 500; letter-spacing: .12em; }
 button, .recovery-action-link { font: inherit; color: inherit; background: #30486b; border: 1px solid #8099bd; border-radius: 6px; padding: 12px 24px; cursor: pointer; }
 .recovery-action-link { display: inline-block; }
 #loading { position: absolute; inset: 0; z-index: 1; background: rgba(0, 0, 0, .5); display: grid; align-content: center; justify-items: center; }
-#loading:has(canvas) > :not(canvas) { display: none; }
+#loading:not([data-fallback]) > :not(canvas) { display: none; }
 #quest-loading-status { position: absolute; inset: auto 1rem 1rem; z-index: 1; margin: 0; text-align: center; }
 #scene-notice {
   --notice-bottom: calc(12px + var(--game-bottom, env(safe-area-inset-bottom)));
