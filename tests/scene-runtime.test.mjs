@@ -43,6 +43,9 @@ import {checkDictionaryRelease, stageDictionaryRelease} from "../web/data/dictio
 import {repairSavedDictionaryRelease} from "../web/data/dictionary/dictionary-release-repair.js";
 import {selectClientBuild, selectedClientBuild} from "../web/data/client-build/client-build-storage.js";
 
+const emptyDictionaryText = JSON.stringify({directories:[],files:{},hash_groups:{}});
+const dictionaryText = (directory, ...names) => JSON.stringify({directories:["./assets/"+directory],files:Object.fromEntries(names.map(name => [name,[0]])),hash_groups:{}});
+
 test("Scene validation checks button and toggle images before loading", () => {
   const idle = {file:"./assets/idle.png", uv:{u0:0,v0:0,u1:1,v1:1}};
   const pressed = {...idle, file:"./assets/pressed.png"};
@@ -824,7 +827,7 @@ test("fixed Build Scene repair requires the durable Active reference and request
     file("sw.js", "service_worker"),
   ];
   const fixedManifest = JSON.stringify({schema_version:3, client_version:version, client_build_id:id,
-    game_assets_commit_sha:"a".repeat(40), supported_dictionary_schema_versions:[1], files});
+    game_assets_commit_sha:"a".repeat(40), supported_dictionary_schema_versions:[2], files});
   const manifestHash = createHash("sha256").update(fixedManifest).digest("hex");
   const build = {id, manifestHash, cacheName:"active-build"};
   let persisted = {active:build};
@@ -1011,7 +1014,7 @@ test("fixed first install adopts verified startup files with unavailable Scene a
     ["./pkg/reorsg_client.js","javascript"], ["./pkg/reorsg_client_bg.wasm","wasm"]];
   const version = "bootstrap-adoption-fixture";
   const id = createHash("sha256").update(version).digest().readUIntBE(0, 6);
-  const makeManifest = startup => JSON.stringify({schema_version:3, client_version:version, client_build_id:id, supported_dictionary_schema_versions:[1],
+  const makeManifest = startup => JSON.stringify({schema_version:3, client_version:version, client_build_id:id, supported_dictionary_schema_versions:[2],
     files:[...startup, [titlePath,"scene_json"], [progressPath,"scene_json"], [assetsProgressPath,"scene_json"], [indexPath,"scene_index"],
       [homePath,"scene_json"], ["./assets/quest/1.json","quest_json"],
       ["./assets/gacha/gacha_rare_0.json","gacha_json"]].map(([path, kind]) => ({
@@ -1069,7 +1072,7 @@ test("fixed first install adopts verified startup files with unavailable Scene a
   let prepared = await message({type:"bootstrap-prepare", protocol:1});
   assert.equal(prepared.ok,true);
   const candidate = {id,
-    dictionary:{manifest_sha256:"b".repeat(64), dictionary_schema_version:1, generation_id:1},
+    dictionary:{manifest_sha256:"b".repeat(64), dictionary_schema_version:2, generation_id:1},
     active_revision:1, gameAssetsHash:"c".repeat(64)};
   const adopt = () => message({type:"client-build-adopt-fixed", candidate:{...candidate,
     manifestHash:prepared.hash,cacheName:"reorsg-build-candidate-" + prepared.hash}, deadline:Date.now() + 10000});
@@ -1704,18 +1707,18 @@ test("runtime scene reads reject missing and modified entries in the active cach
 test("Scene dictionaries use the published lowercase directory and allow empty output", async () => {
   const assets = new SceneAssets({localAssetSource:true});
   const reads = [];
-  assets.readFile = async parts => { reads.push(parts); return new Blob(["{}"]); };
+  assets.readFile = async parts => { reads.push(parts); return new Blob([emptyDictionaryText]); };
   assert.equal((await assets.paths("ExportJson")).size, 0);
   assert.deepEqual(reads, [["assets", "dict", "exportjson", "assets_dict.json"]]);
   await assets.prepareDictionaries();
   assert.deepEqual(reads.map(parts => parts[2]), ["exportjson", "png", "jpg", "hca", "usm", "plist", "exportjson"]);
   assets.readFile = async parts => new Blob([parts[2] === "exportjson" ? "invalid" :
-    parts[2] === "png" ? '{"sample.png":{"path":"images/sample.png","paths":{}}}' : "{}"]);
+    parts[2] === "png" ? dictionaryText("images", "sample.png") : emptyDictionaryText]);
   await assert.rejects(assets.prepareDictionaries(), /素材辞書の内容が不正/);
   assert.equal((await assets.paths("png")).size, 0);
   assets.readFile = async parts => {
     if (parts[1] === "dict") {
-      return new Blob([parts[2] === "png" ? '{"sample  image.png":{"path":"Images/Sample  Image.PNG","paths":{}}}' : "{}"]);
+      return new Blob([parts[2] === "png" ? dictionaryText("Images", "Sample  Image.PNG") : emptyDictionaryText]);
     }
     assert.deepEqual(parts, ["assets", "Images", "Sample  Image.PNG"]);
     return new Blob(["fixture"]);
@@ -1742,7 +1745,7 @@ test("Scene dictionaries use the published lowercase directory and allow empty o
 
 test("shared Scene file reads track completion and cancellation per binding", async () => {
   const assets = new SceneAssets({localAssetSource:true});
-  assets.readFile = async () => new Blob(['{"sample.png":{"path":"images/Sample.PNG","paths":{}}}']);
+  assets.readFile = async () => new Blob([dictionaryText("images", "Sample.PNG")]);
   await assets.paths("png");
   let finishRead, count = 0;
   assets.readFile = () => {
@@ -1781,11 +1784,7 @@ test("shared Scene file reads track completion and cancellation per binding", as
 
 test("concurrent Scene file reads start in shared plan order", async t => {
   const assets = new SceneAssets({localAssetSource:true});
-  assets.readFile = async () => new Blob([JSON.stringify({
-    "optional.png":{path:"images/optional.png", paths:{}},
-    "required.png":{path:"images/required.png", paths:{}},
-    "texture.png":{path:"images/texture.png", paths:{}},
-  })]);
+  assets.readFile = async () => new Blob([dictionaryText("images", "optional.png", "required.png", "texture.png")]);
   await assets.paths("png");
   const started = [];
   assets.readFile = async parts => {
@@ -1836,7 +1835,7 @@ test("Voice lookup uses the same validated dictionary as permitted asset paths",
   const name = "vo_char_1001_013_hca.hca";
   assets.readFile = async () => {
     reads++;
-    return new Blob([JSON.stringify({[name]:{path:"voice/" + name, paths:{}}})]);
+    return new Blob([dictionaryText("voice", name)]);
   };
   assets.audio = async ({file}) => file;
   await assets.paths("hca");
@@ -1851,9 +1850,9 @@ test("a pending dictionary read cannot restore data after invalidation", async (
   assets.readFile = () => new Promise(resolve => { finish = resolve; });
   const pending = assets.paths("png");
   assets.invalidateDictionaries();
-  finish(new Blob(["{}"]));
+  finish(new Blob([emptyDictionaryText]));
   await assert.rejects(pending);
-  assets.readFile = async () => new Blob(['{"sample.png":{"path":"images/sample.png","paths":{}}}']);
+  assets.readFile = async () => new Blob([dictionaryText("images", "sample.png")]);
   assert.deepEqual([...await assets.paths("png")], ["images/sample.png"]);
 });
 
@@ -1861,7 +1860,7 @@ test("local test assets resolve through the submodule endpoint and retain dictio
   const previous=globalThis.fetch, requests=[];
   globalThis.fetch=async path=>{
     requests.push(path);
-    if(path==="./__local_assets/dict/png/assets_dict.json")return new Response(JSON.stringify({"sample.png":{path:"images/sample.png",paths:{}}}));
+    if(path==="./__local_assets/dict/png/assets_dict.json")return new Response(dictionaryText("images", "sample.png"));
     if(path==="./__local_assets/images/sample.png")return new Response("synthetic");
     return new Response(null,{status:404});
   };
@@ -1876,18 +1875,19 @@ test("local test assets resolve through the submodule endpoint and retain dictio
 
 test("published dictionaries verify all ten files before exposing the runtime snapshot", async t => {
   const assets = new SceneAssets();
+  const emptyDictionary = JSON.stringify({directories:[],files:{},hash_groups:{}});
   const documents = new Map(["css","exportjson","hca","html","jpg","js","json","plist","png","usm"]
-    .map(extension => [extension, "{}"]));
-  documents.set("json", '{"options.json":{"path":"custom/options.json","paths":{}}}');
+    .map(extension => [extension, emptyDictionary]));
+  documents.set("json", JSON.stringify({directories:["./assets/custom"],files:{"options.json":[0]},hash_groups:{}}));
   const sha256 = text => createHash("sha256").update(text).digest("hex");
   const metadata = text => ({sha256:sha256(text),size_bytes:Buffer.byteLength(text)});
   const manifest = JSON.stringify({
-    schema_version:1,dictionary_version:7,dictionary_schema_version:1,source_commit_sha:"a".repeat(40),
+    schema_version:1,dictionary_version:7,dictionary_schema_version:2,source_commit_sha:"a".repeat(40),
     files:[...documents].map(([extension,text]) => ({path:extension+"/assets_dict.json",...metadata(text)})),
   });
   const record = {
     generation_id:12,active_revision:3,commit_sha:"a".repeat(40),release_tag:null,
-    validation_level:"digest_verified",dictionary_version:7,dictionary_schema_version:1,
+    validation_level:"digest_verified",dictionary_version:7,dictionary_schema_version:2,
     manifest_sha256:sha256(manifest),
     files:Object.fromEntries([...documents].filter(([extension]) => !["css","html","js","json"].includes(extension))
       .map(([extension,text]) => [extension,metadata(text)])),
@@ -1905,15 +1905,15 @@ test("published dictionaries verify all ten files before exposing the runtime sn
   await assert.rejects(assets.prepareDictionaries(),{supportCode:"ASSET_DICTIONARY_MISSING",
     assetPath:"assets/dict/generations/12/css/assets_dict.json"});
   assert.equal(assets.dictionaryGenerationId,null);
-  documents.set("css","[]");
+  documents.set("css",emptyDictionary.replace("files", "Files"));
   await assert.rejects(assets.prepareDictionaries(),/css\/assets_dict\.json.*SHA-256/);
-  documents.set("css","{}");
+  documents.set("css",emptyDictionary);
   manifestText += "\n";
   await assert.rejects(assets.prepareDictionaries(),/asset_dictionary_manifest\.json.*SHA-256/);
   manifestText = manifest;
   record.files.png = metadata("[]");
   await assert.rejects(assets.prepareDictionaries(),/dictionary_generation_file_mismatch/);
-  record.files.png = metadata("{}");
+  record.files.png = metadata(emptyDictionary);
   await assets.prepareDictionaries();
   assert.equal(assets.dictionaryGenerationId,12);
   assert.deepEqual([...assets.dictionaries.keys()].sort(),["exportjson","hca","jpg","plist","png","usm"]);
@@ -1932,7 +1932,7 @@ test("published dictionaries verify all ten files before exposing the runtime sn
     ["pkg/reorsg_client_bg.wasm","wasm"], ["sw.js","service_worker"],
   ].map(([path, kind]) => ({path:"./" + path, kind, ...metadata("{}")}));
   const buildManifest = () => JSON.stringify({schema_version:3,client_version:version,client_build_id:id,
-    game_assets_commit_sha:"a".repeat(40),supported_dictionary_schema_versions:[1],files});
+    game_assets_commit_sha:"a".repeat(40),supported_dictionary_schema_versions:[2],files});
   const sceneIndex = JSON.stringify({scenes:["loading_assets", "scene_downloading", "title"].map(scene_name => ({scene_name, scene_id:createHash("sha256").update(scene_name).digest().readUIntBE(0, 6), path:"./assets/scene/" + scene_name + ".json"}))});
   Object.assign(files.find(entry => entry.path === "./assets/scene/scene_index.json"), metadata(sceneIndex));
   let titleScene;
@@ -1943,7 +1943,7 @@ test("published dictionaries verify all ten files before exposing the runtime sn
       url.pathname === "/assets/scene/title.json" ? titleScene : url.pathname === "/assets/scene/scene_index.json" ? sceneIndex : buildManifest())}),
   }});
   const collision = await verifyBuildDictionaryCompatibility({
-    id, manifestHash:sha256(buildManifest()), generation:{supported_dictionary_schema_versions:[1]},
+    id, manifestHash:sha256(buildManifest()), generation:{supported_dictionary_schema_versions:[2]},
   }, "https://client.test/", record);
   assert.equal(collision.kind, "deferred");
   assert.equal(collision.path, "./assets/custom/options.json");
@@ -1959,7 +1959,7 @@ test("published dictionaries verify all ten files before exposing the runtime sn
   });
   Object.assign(files.find(entry => entry.path === "./assets/scene/title.json"), metadata(titleScene));
   const invalid = await verifyBuildDictionaryCompatibility({
-    id, manifestHash:sha256(buildManifest()), generation:{supported_dictionary_schema_versions:[1]},
+    id, manifestHash:sha256(buildManifest()), generation:{supported_dictionary_schema_versions:[2]},
   }, "https://client.test/", record, {unavailableScenes:new Set(["assets/scene/scene_downloading.json", "assets/scene/loading_assets.json"])});
   assert.equal(invalid.kind, "deferred");
   assert.equal(invalid.path, invalidPath);
@@ -1978,9 +1978,9 @@ test("initial dictionary resume fetches only the recorded immutable manifest and
   t.after(() => { globalThis.fetch = originalFetch; });
   const sha256 = text => createHash("sha256").update(text).digest("hex");
   const manifest = JSON.stringify({
-    schema_version:1,dictionary_version:7,dictionary_schema_version:1,source_commit_sha:"a".repeat(40),
+    schema_version:1,dictionary_version:7,dictionary_schema_version:2,source_commit_sha:"a".repeat(40),
     files:["css","exportjson","hca","html","jpg","js","json","plist","png","usm"]
-      .map(extension => ({path:extension+"/assets_dict.json",size_bytes:2,sha256:sha256("{}")})),
+      .map(extension => ({path:extension+"/assets_dict.json",size_bytes:Buffer.byteLength(emptyDictionaryText),sha256:sha256(emptyDictionaryText)})),
   });
   const requested = [];
   globalThis.fetch = async url => { requested.push(String(url)); return new Response(manifest); };
@@ -2030,12 +2030,12 @@ test("initial dictionary acquisition revalidates staged files and downloads only
   globalThis.fetch = async url => {
     requests.push(String(url));
     return String(url).endsWith("/hca/assets_dict.json")
-      ? new Response(null, {status:503}) : new Response("{}");
+      ? new Response(null, {status:503}) : new Response(emptyDictionaryText);
   };
-  const hash = createHash("sha256").update("{}").digest("hex");
-  const release = {hash, prefix, bytes:new TextEncoder().encode("{}"), manifest:{
+  const hash = createHash("sha256").update(emptyDictionaryText).digest("hex");
+  const release = {hash, prefix, bytes:new TextEncoder().encode("{}"), manifest:{dictionary_schema_version:2,
     files:["css","exportjson","hca"].map(extension => ({
-      path:extension + "/assets_dict.json", size_bytes:2, sha256:hash,
+      path:extension + "/assets_dict.json", size_bytes:Buffer.byteLength(emptyDictionaryText), sha256:hash,
     })),
   }};
   const oversized = structuredClone(release);
@@ -2052,7 +2052,7 @@ test("initial dictionary acquisition revalidates staged files and downloads only
   assert.equal((await stageDictionaryRelease(release, {initialScope:scope})).ok,false);
   assert.equal(requests.some(path => path.endsWith("/css/assets_dict.json")),false);
   assert.equal(requests.filter(path => path.endsWith("/exportjson/assets_dict.json")).length,1);
-  assert.equal(await files.get(scope + prefix + "exportjson/assets_dict.json").text(),"{}");
+  assert.equal(await files.get(scope + prefix + "exportjson/assets_dict.json").text(),emptyDictionaryText);
 });
 
 
@@ -2074,21 +2074,21 @@ test("fixed dictionary repair follows the IndexedDB Active generation and reject
   const requestPaths = [];
   const extensions = ["css","exportjson","hca","html","jpg","js","json","plist","png","usm"];
   const latest = JSON.stringify({
-    schema_version:1,dictionary_version:8,dictionary_schema_version:1,source_commit_sha:"a".repeat(40),
-    files:extensions.map(extension => ({path:extension+"/assets_dict.json",size_bytes:2,
-      sha256:createHash("sha256").update("{}").digest("hex")})),
+    schema_version:1,dictionary_version:8,dictionary_schema_version:2,source_commit_sha:"a".repeat(40),
+    files:extensions.map(extension => ({path:extension+"/assets_dict.json",size_bytes:Buffer.byteLength(emptyDictionaryText),
+      sha256:createHash("sha256").update(emptyDictionaryText).digest("hex")})),
   });
   let corruptCandidate = false;
   globalThis.fetch = async url => {
     requestPaths.push(url);
     if (url.includes("/dictionaries/7/")) return new Response(null,{status:404});
     if (url.endsWith("/asset_dictionary_manifest.json")) return new Response(latest);
-    if (url.endsWith("/assets_dict.json")) return new Response(corruptCandidate && url.endsWith("/css/assets_dict.json") ? "[]" : "{}");
+    if (url.endsWith("/assets_dict.json")) return new Response(corruptCandidate && url.endsWith("/css/assets_dict.json") ? emptyDictionaryText.replace("files", "Files") : emptyDictionaryText);
     return new Response(null,{status:404});
   };
   const dictionary = {
     generation_id:12,active_revision:3,commit_sha:"a".repeat(40),release_tag:null,
-    validation_level:"digest_verified",dictionary_version:7,dictionary_schema_version:1,
+    validation_level:"digest_verified",dictionary_version:7,dictionary_schema_version:2,
     manifest_sha256:"b".repeat(64),
     files:Object.fromEntries(["exportjson","hca","jpg","plist","png","usm"].map(extension =>
       [extension,{sha256:"c".repeat(64),size_bytes:2}])),
@@ -2123,8 +2123,8 @@ test("missing dictionary, invalid dictionary and missing asset report distinct l
   assert.equal(await assets.importDictionary("png"),null);
   await assert.rejects(assets.paths("png"), /OPFS.*assets\/dict\/active\.json/);
   assert.equal((await assets.paths("png",true)).size,0);
-  const png = '{"background.png":{"path":"images/background.png","paths":{}}}';
-  const documents = {png, jpg:"{}", hca:"{}", usm:"{}", plist:"{}", exportjson:"{}"};
+  const png = dictionaryText("images", "background.png");
+  const documents = {png, jpg:emptyDictionaryText, hca:emptyDictionaryText, usm:emptyDictionaryText, plist:emptyDictionaryText, exportjson:emptyDictionaryText};
   const files = Object.fromEntries(Object.entries(documents).map(([key,text])=>[key,{
     size_bytes:Buffer.byteLength(text),sha256:createHash("sha256").update(text).digest("hex"),
   }]));
@@ -2143,11 +2143,11 @@ test("missing dictionary, invalid dictionary and missing asset report distinct l
   await assert.rejects(assets.paths("png"), /Invalid dictionary generation JSON/);
   await assert.rejects(assets.importDictionary("png"), /Invalid dictionary generation JSON/);
   activeText = JSON.stringify(record);
-  documents.exportjson="[]";
+  documents.exportjson=emptyDictionaryText.replace("files", "Files");
   await assert.rejects(assets.paths("png"),/exportjson.*SHA-256 mismatch/);
   assert.equal(assets.dictionaries.size,0);
   assert.equal(assets.dictionaryGenerationId,null);
-  documents.exportjson="{}";
+  documents.exportjson=emptyDictionaryText;
   const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   const idbDescriptor = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
   Object.defineProperty(globalThis, "indexedDB", {configurable: true, value: {

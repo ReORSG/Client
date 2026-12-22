@@ -131,6 +131,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             let argument = a[1]
                 .as_str()
                 .ok_or("Invalid AssetDictionary lookup argument")?;
+            dictionary::validate_schema(&a[2])?;
             match method {
                 "dictionaryText" => dictionary(&data, argument),
                 "runtimeDictionaryText" => dictionary::runtime_paths(&data, argument),
@@ -322,6 +323,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             let text = a[0].as_str().ok_or("Invalid AssetDictionary text")?;
             let data = crate::serialization::json::parse(text)
                 .map_err(|_| "Invalid AssetDictionary JSON")?;
+            dictionary::validate_schema(&a[2])?;
             let paths = dictionary::distribution_dictionary(
                 &data,
                 a[1].as_str().ok_or("Invalid extension")?,
@@ -331,11 +333,21 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
                 "dictionaryReleasePathEntries" => json!(
                     paths
                         .into_iter()
-                        .map(|path| (asset_path_key(path), path))
+                        .map(|path| (asset_path_key(&path).into_owned(), path))
                         .collect::<Vec<_>>()
                 ),
                 _ => json!(paths),
             })
+        }
+        "sceneAssetReferencePaths" => {
+            let text = a[0].as_str().ok_or("Invalid AssetDictionary text")?;
+            let data = crate::serialization::json::parse(text)
+                .map_err(|_| "Invalid AssetDictionary JSON")?;
+            dictionary::scene_asset_reference(
+                &data,
+                a[1].as_str().ok_or("Invalid extension")?,
+                &a[2],
+            )
         }
         "sharedDistributionAssets" => shared_distribution_assets(&a[0], &a[1]),
         "manifest" | "fixedBuildPlacement" => {

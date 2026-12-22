@@ -669,6 +669,9 @@ function storyRecoveryEntryMessage(issue) {
     case "invalid_dictionary_entry":
     case "unexpected_dictionary_entry_fields":
     case "invalid_dictionary_hash_group":
+    case "invalid_dictionary_index":
+    case "invalid_dictionary_directories":
+    case "invalid_dictionary_schema":
     case "invalid_dictionary_path_choice":
     case "invalid_or_duplicate_dictionary_path":
       return "ストーリー用の素材辞書または配布目録の形式が不正です。素材辞書の配布データを修復してください。";

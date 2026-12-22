@@ -111,7 +111,7 @@ export async function validateCandidateDictionary(candidate, {dictionary, dictio
     let text;
     try { text = decoder.decode(await source.arrayBuffer()); }
     catch { return failure(entry.path, "invalid_utf8"); }
-    const paths = policy(candidate, "dictionaryReleasePathEntries", text, extension);
+    const paths = policy(candidate, "dictionaryReleasePathEntries", text, extension, dictionary.dictionary_schema_version);
     if (!paths.ok) return failure(entry.path, paths.error);
     for (const [key, path] of paths.value) {
       if (keys.has(key)) return failure(entry.path, "invalid_or_duplicate_dictionary_path");
@@ -123,13 +123,13 @@ export async function validateCandidateDictionary(candidate, {dictionary, dictio
     if (extension === "hca") {
       let audio;
       try {
-        audio = new candidate.AudioDictionaryIndex(text);
+        audio = new candidate.AudioDictionaryIndex(text, dictionary.dictionary_schema_version);
         runtime = JSON.parse(audio.runtime_paths());
       } catch (error) {
         return failure(entry.path, error.message ?? "invalid_audio_dictionary");
       } finally { audio?.free(); }
     } else {
-      const checked = policy(candidate, "runtimeDictionaryText", text, extension);
+      const checked = policy(candidate, "runtimeDictionaryText", text, extension, dictionary.dictionary_schema_version);
       if (!checked.ok) return failure(entry.path, checked.error);
       runtime = checked.value;
     }

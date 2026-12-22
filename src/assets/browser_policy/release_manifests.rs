@@ -95,7 +95,7 @@ fn commit_sha(text: &str) -> bool {
 pub(super) fn dictionary_manifest(text: &str) -> Result<Value, &'static str> {
     let manifest: DictionaryManifest = strict_json::parse(text).map_err(|_| "invalid_json")?;
     if manifest.schema_version != 1
-        || manifest.dictionary_schema_version != 1
+        || manifest.dictionary_schema_version != 2
         || !(1..=MAX_SAFE_INTEGER).contains(&manifest.dictionary_version)
         || !commit_sha(&manifest.source_commit_sha)
     {
@@ -156,7 +156,7 @@ pub(super) fn dictionary_transfer_size(files: &Value) -> Result<Value, &'static 
 #[test]
 fn dictionary_manifest_rejects_files_over_the_parser_limit() {
     let mut manifest = json!({
-        "schema_version": 1, "dictionary_version": 1, "dictionary_schema_version": 1,
+        "schema_version": 1, "dictionary_version": 1, "dictionary_schema_version": 2,
         "source_commit_sha": "a".repeat(40),
         "files": DICTIONARY_PATHS.map(|path| json!({
             "path": path, "size_bytes": strict_json::MAX_JSON_BYTES, "sha256": "b".repeat(64),

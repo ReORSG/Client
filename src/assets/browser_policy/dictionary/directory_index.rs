@@ -1,0 +1,123 @@
+use super::{dictionary_name_key, safe_asset, valid_asset_basename, valid_sha256};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+fn indexes(value: &Value, count: usize) -> Result<Vec<usize>, &'static str> {
+    let indexes = value
+        .as_array()
+        .filter(|values| !values.is_empty())
+        .ok_or("invalid_dictionary_index")?;
+    let indexes = indexes
+        .iter()
+        .map(|value| {
+            value
+                .as_u64()
+                .and_then(|index| usize::try_from(index).ok())
+                .filter(|index| *index < count)
+                .ok_or("invalid_dictionary_index")
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if indexes.windows(2).any(|pair| pair[0] >= pair[1]) {
+        return Err("invalid_dictionary_index");
+    }
+    Ok(indexes)
+}
+
+pub fn expand_dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> {
+    let root = data
+        .as_object()
+        .filter(|root| root.len() == 3)
+        .ok_or("invalid_dictionary_object")?;
+    let directories = root
+        .get("directories")
+        .and_then(Value::as_array)
+        .ok_or("invalid_dictionary_directories")?;
+    let directories = directories
+        .iter()
+        .map(|value| {
+            let path = value.as_str().ok_or("invalid_dictionary_directories")?;
+            if path == "./assets" {
+                return Ok("");
+            }
+            path.strip_prefix("./assets/")
+                .filter(|path| safe_asset(path))
+                .ok_or("invalid_dictionary_directories")
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if directories.windows(2).any(|pair| pair[0] >= pair[1]) {
+        return Err("invalid_dictionary_directories");
+    }
+    let files = root
+        .get("files")
+        .and_then(Value::as_object)
+        .ok_or("invalid_dictionary_object")?;
+    let hashes = root
+        .get("hash_groups")
+        .and_then(Value::as_object)
+        .ok_or("invalid_dictionary_hash_group")?;
+    if hashes.keys().any(|name| !files.contains_key(name)) {
+        return Err("invalid_dictionary_hash_group");
+    }
+    let mut names = BTreeMap::<String, Vec<(&str, Vec<usize>)>>::new();
+    for (name, candidates) in files {
+        if !valid_asset_basename(name)
+            || !name
+                .rsplit_once('.')
+                .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case(extension))
+        {
+            return Err("invalid_dictionary_entry");
+        }
+        names
+            .entry(dictionary_name_key(name).into_owned())
+            .or_default()
+            .push((name, indexes(candidates, directories.len())?));
+    }
+    let mut result = serde_json::Map::new();
+    for (key, registrations) in names {
+        let total = registrations
+            .iter()
+            .map(|(_, paths)| paths.len())
+            .sum::<usize>();
+        let mut groups = BTreeMap::<String, Vec<String>>::new();
+        let mut single = String::new();
+        for (name, candidates) in registrations {
+            let path = |index: usize| {
+                if directories[index].is_empty() {
+                    name.to_owned()
+                } else {
+                    format!("{}/{name}", directories[index])
+                }
+            };
+            if total == 1 && !hashes.contains_key(name) {
+                single = path(candidates[0]);
+                continue;
+            }
+            let mapped = hashes
+                .get(name)
+                .and_then(Value::as_object)
+                .filter(|groups| !groups.is_empty())
+                .ok_or("invalid_dictionary_hash_group")?;
+            let mut seen = BTreeSet::new();
+            for (hash, values) in mapped {
+                if !valid_sha256(hash) {
+                    return Err("invalid_dictionary_hash_group");
+                }
+                for index in indexes(values, directories.len())? {
+                    if candidates.binary_search(&index).is_err() || !seen.insert(index) {
+                        return Err("invalid_dictionary_hash_group");
+                    }
+                    groups.entry(hash.clone()).or_default().push(path(index));
+                }
+            }
+            if seen.len() != candidates.len() {
+                return Err("invalid_dictionary_hash_group");
+            }
+            if total == 1 {
+                single = path(candidates[0]);
+                groups.clear();
+            }
+        }
+        result.insert(key, json!({"path":single,"paths":groups}));
+    }
+    Ok(Value::Object(result))
+}

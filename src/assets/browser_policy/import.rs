@@ -163,7 +163,7 @@ pub(super) fn dictionary_import_plan(arguments: &Value) -> Result<Value, &'stati
         .as_str()
         .and_then(import_extension)
         .ok_or("Invalid asset extension")?;
-    DictionaryImportIndex::new(text, extension)?.plan(
+    DictionaryImportIndex::new_with_schema(text, extension, &arguments[5])?.plan(
         &arguments[1],
         &arguments[2],
         &arguments[3],
@@ -196,14 +196,23 @@ pub struct DictionaryImportIndex {
 
 impl DictionaryImportIndex {
     pub fn new(text: &str, extension: &str) -> Result<Self, &'static str> {
+        Self::new_with_schema(text, extension, &Value::Null)
+    }
+
+    pub fn new_with_schema(
+        text: &str,
+        extension: &str,
+        schema: &Value,
+    ) -> Result<Self, &'static str> {
         let data: Value =
             crate::serialization::json::parse(text).map_err(|_| "Invalid AssetDictionary JSON")?;
+        super::dictionary::validate_schema(schema)?;
         if extension == "html" {
             super::dictionary::distribution_dictionary(&data, extension)?;
         } else {
             dictionary(&data, extension)?;
         }
-        let Value::Object(data) = data else {
+        let Value::Object(data) = super::dictionary::expand_dictionary(&data, extension)? else {
             return Err("Invalid AssetDictionary");
         };
         let entries = data

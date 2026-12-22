@@ -113,7 +113,10 @@ export async function verifyBuildDictionaryCompatibility(build, scope, dictionar
   signal?.throwIfAborted();
   if (!build.generation?.supported_dictionary_schema_versions.includes(dictionary.dictionary_schema_version))
     return incompatible("asset_dictionary_manifest.json", "dictionary_schema_unsupported");
-  if (candidateValidation) return verifyCandidateDictionary(build, scope, dictionary, {previous, unavailableScenes, fetchMissingOptionalScenes, signal});
+  if (candidateValidation) return verifyCandidateDictionary(build, scope, dictionary, {
+    previous:build.generation.supported_dictionary_schema_versions.includes(previous?.dictionary_schema_version) ? previous : null,
+    unavailableScenes, fetchMissingOptionalScenes, signal,
+  });
   const resolver = new SceneAssets();
   const candidate = await resolver.forDictionaryGeneration(dictionary);
   let old;

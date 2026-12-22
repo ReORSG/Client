@@ -45,11 +45,11 @@ export async function readRuntimeDictionary(readFile, extension, {optional = fal
   try {
     const text = await dictionaryText(dictionary, active?.files[key]);
     if (key === "hca") {
-      const audio = new (rustCore().AudioDictionaryIndex)(text);
+      const audio = new (rustCore().AudioDictionaryIndex)(text, active?.dictionary_schema_version);
       const {paths, canonicalOverrides} = JSON.parse(audio.runtime_paths());
       return {paths:new Set(paths), canonicalOverrides, effects:null, audio};
     }
-    const result = assetPolicy("runtimeDictionaryText", text, key);
+    const result = assetPolicy("runtimeDictionaryText", text, key, active?.dictionary_schema_version ?? null);
     if (!result.ok) throw new Error(result.error);
     return {paths:new Set(result.value.paths), canonicalOverrides:result.value.canonicalOverrides,
       uniqueImageNames:result.value.uniqueImageNames,

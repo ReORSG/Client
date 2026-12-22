@@ -18,7 +18,7 @@ export function createAssetImportDictionaries(sceneAssets, generation) {
         throw dictionaryGenerationChanged();
       const entry = dictionary && {
         generationId: dictionary.generationId,
-        index: new (rustCore().AssetImportIndex)(dictionary.text, key),
+        index: new (rustCore().AssetImportIndex)(dictionary.text, key, dictionary.schema),
       };
       indexes.set(key, entry);
       return entry;
@@ -50,7 +50,7 @@ export function createAssetImportDictionaries(sceneAssets, generation) {
 export function dictionaryPlan(dictionary, file, hash, group) {
   return dictionary?.index
     ? JSON.parse(dictionary.index.plan(JSON.stringify([file.name, file.size, hash, group])))
-    : assetPolicy("dictionaryImportPlan", dictionary?.text ?? "{}", file.name, file.size, hash, group);
+    : assetPolicy("dictionaryImportPlan", dictionary?.text ?? '{"directories":[],"files":{},"hash_groups":{}}', file.name, file.size, hash, group, dictionary?.schema ?? null);
 }
 
 export function dictionaryPreflight(dictionary, name, size) {

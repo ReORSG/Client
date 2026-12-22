@@ -9,8 +9,10 @@ pub struct AudioDictionaryIndex(AudioDictionary);
 #[wasm_bindgen]
 impl AudioDictionaryIndex {
     #[wasm_bindgen(constructor)]
-    pub fn new(text: &str) -> Result<AudioDictionaryIndex, JsError> {
-        AudioDictionary::new(text).map(Self).map_err(JsError::new)
+    pub fn new(text: &str, schema: Option<u32>) -> Result<AudioDictionaryIndex, JsError> {
+        AudioDictionary::new_with_schema(text, schema)
+            .map(Self)
+            .map_err(JsError::new)
     }
 
     pub fn paths(&self) -> String {

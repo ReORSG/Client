@@ -196,7 +196,12 @@ impl StoryAssetIndex {
             return Err("story_dictionary_file_mismatch");
         }
         let text = std::str::from_utf8(bytes).map_err(|_| "invalid_dictionary_utf8")?;
-        let mut index = Self::from_dictionary(text, extension, is_story_path)?;
+        let mut index = Self::from_dictionary_with_schema(
+            text,
+            extension,
+            &active["dictionary_schema_version"],
+            is_story_path,
+        )?;
         index.generation = Some(generation);
         Ok(index)
     }
@@ -208,12 +213,23 @@ impl StoryAssetIndex {
         extension: &str,
         is_story_path: impl Fn(&str) -> bool,
     ) -> Result<Self, &'static str> {
+        Self::from_dictionary_with_schema(text, extension, &Value::Null, is_story_path)
+    }
+
+    fn from_dictionary_with_schema(
+        text: &str,
+        extension: &str,
+        schema: &Value,
+        is_story_path: impl Fn(&str) -> bool,
+    ) -> Result<Self, &'static str> {
         if !supported_story_extension(extension) {
             return Err("unsupported_story_asset_extension");
         }
         let data: Value =
             crate::serialization::json::parse(text).map_err(|_| "invalid_dictionary_json")?;
+        super::dictionary::validate_schema(schema)?;
         distribution_dictionary(&data, extension)?;
+        let data = super::dictionary::expand_dictionary(&data, extension)?;
         let entries = data.as_object().ok_or("invalid_dictionary_object")?;
         let confirmed_paths = |paths: &[Value]| {
             paths

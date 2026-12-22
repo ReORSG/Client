@@ -590,8 +590,8 @@ test("shared atlas restoration drives canvas copies and rejects sprites outside 
 });
 
 test("asset adapters expose validated paths and resolve texture dependencies", async () => {
-  assert.deepEqual([...dictionaryPaths({"hero.png":{path:"character/hero.png",paths:{}}},"png")],["character/hero.png"]);
-  assert.throws(() => dictionaryPaths({"hero.png":{path:"scene/hero.png",paths:{}}},"png"), /Invalid/);
+  assert.deepEqual([...dictionaryPaths({directories:["./assets/character"],files:{"hero.png":[0]},hash_groups:{}},"png")],["character/hero.png"]);
+  assert.throws(() => dictionaryPaths({directories:["./assets/scene"],files:{"hero.png":[0]},hash_groups:{}},"png"), /invalid/i);
   const deps = new AnimationDependencies("./assets/unit/animation/unit.ExportJson",{
     async paths(ext) {
       return ext === "png" ? ["unit/animation/Hero.PNG", "unit/textures/hero.png"] : [];

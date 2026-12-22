@@ -139,7 +139,7 @@ export class SceneAssets {
       throw error;
     }
     const text = await readGenerationDictionaryText(active, extension, parts => this.readFile(parts));
-    return {generationId:active.generation_id, text};
+    return {generationId:active.generation_id, schema:active.dictionary_schema_version, text};
   }
   async assetImportDictionaryGeneration() {
     try {

@@ -21,7 +21,7 @@ export async function fetchDictionaryFile(path, limit, signal, onBytes) {
   return ["network", "missing"].includes(first.kind) && !first.diagnostic ? request() : first;
 }
 
-export function validateReleaseJson(bytes, path, extension) {
+export function validateReleaseJson(bytes, path, extension, schema) {
   let text;
   try { text = decoder.decode(bytes); }
   catch (exception) {
@@ -30,7 +30,7 @@ export function validateReleaseJson(bytes, path, extension) {
   }
   const parsed = extension === undefined
     ? assetPolicy("distributedDictionaryManifest", text)
-    : assetPolicy("validateDictionaryReleaseText", text, extension);
+    : assetPolicy("validateDictionaryReleaseText", text, extension, schema ?? null);
   if (parsed.ok) return parsed;
   return {...invalidPublishedData("dictionary", path,
     extension === undefined ? "invalid_dictionary_manifest" : "invalid_dictionary_schema"),
@@ -94,7 +94,7 @@ export async function acquireReleaseFiles(release, signal, progress, localParts 
       verified = await verifiedBytes(result.value, entry, "dictionary");
     }
     if (!verified.ok) return {...verified, path};
-    const valid = validateReleaseJson(verified.value, path, entry.path.split("/")[0]);
+    const valid = validateReleaseJson(verified.value, path, entry.path.split("/")[0], release.manifest.dictionary_schema_version);
     if (!valid.ok) return valid;
     signal?.throwIfAborted();
     if (stagedUrl && !fromStage) await initialStage.cache.put(stagedUrl, new Response(verified.value));
@@ -141,7 +141,7 @@ async function acquirePackagedDictionaries(release, signal, progress, localParts
       verified = result;
       received += descriptor.size_bytes;
     }
-    const valid = validateReleaseJson(verified.value, path, entry.path.split("/")[0]);
+    const valid = validateReleaseJson(verified.value, path, entry.path.split("/")[0], manifest.dictionary_schema_version);
     if (!valid.ok) return valid;
     if (stagedUrl) await initialStage.cache.put(stagedUrl, new Response(verified.value));
     files.set(entry.path, verified.value);

@@ -1,4 +1,6 @@
-use super::{asset_path_key, dictionary_name_key, dictionary_paths, entry_paths};
+use super::{
+    asset_path_key, dictionary_name_key, dictionary_paths, entry_paths, expand_dictionary,
+};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,12 +24,19 @@ impl AudioReferenceKind {
 
 impl AudioDictionary {
     pub fn new(text: &str) -> Result<Self, &'static str> {
+        Self::new_with_schema(text, None)
+    }
+
+    pub fn new_with_schema(text: &str, schema: Option<u32>) -> Result<Self, &'static str> {
         let data =
             crate::serialization::json::parse(text).map_err(|_| "Invalid AssetDictionary JSON")?;
+        super::validate_schema(&serde_json::json!(schema))?;
         Self::from_value(&data)
     }
 
     pub(super) fn from_value(data: &Value) -> Result<Self, &'static str> {
+        let expanded = expand_dictionary(data, "hca")?;
+        let data = &expanded;
         let paths: Vec<_> = dictionary_paths(data, "hca")?.into_iter().collect();
         let entries = data.as_object().ok_or("Invalid audio dictionary")?;
         let mut names = BTreeMap::new();

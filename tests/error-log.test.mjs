@@ -223,7 +223,7 @@ test("a fixed Build is read from its verified Active cache and projects only man
   ].map(([path, kind]) => ({path:`./${path}`, kind, size_bytes:1, sha256:"a".repeat(64)}));
   const commit = "b".repeat(40);
   const raw = JSON.stringify({schema_version:3, client_version:clientVersion, client_build_id:buildId,
-    game_assets_commit_sha:commit, supported_dictionary_schema_versions:[1], files:entries});
+    game_assets_commit_sha:commit, supported_dictionary_schema_versions:[2], files:entries});
   const hash = createHash("sha256").update(raw).digest("hex");
   const previous = Object.getOwnPropertyDescriptor(globalThis, "caches");
   const navigatorBefore = Object.getOwnPropertyDescriptor(globalThis, "navigator");
@@ -660,14 +660,14 @@ test("starting a Build trial requires the Active revision that was verified", as
     ["./pkg/reorsg_client.js","javascript"], ["./pkg/reorsg_client_bg.wasm","wasm"]]
     .map(([path,kind]) => ({path,kind,size_bytes:supervisor.length,sha256:sha256(supervisor)}));
   const makeCandidateManifest = files => JSON.stringify({
-    schema_version:3,client_build_id:8,supported_dictionary_schema_versions:[1],files,
+    schema_version:3,client_build_id:8,supported_dictionary_schema_versions:[2],files,
   });
   let candidateManifest = makeCandidateManifest(shell.slice(0, -1));
   const old = {id:7,manifestHash:sha256(previousManifest),cacheName:"previous",active_revision:5,
     dictionary:{dictionary_version:2,manifest_sha256:"b".repeat(64)}};
   const hash = sha256(candidateManifest);
   const candidate = {id:8,manifestHash:hash,cacheName:"reorsg-build-candidate-"+hash,
-    dictionary:{dictionary_version:4,dictionary_schema_version:1,manifest_sha256:"c".repeat(64)}};
+    dictionary:{dictionary_version:4,dictionary_schema_version:2,manifest_sha256:"c".repeat(64)}};
   let state = {active:old,preparing:{owner:"owner",peers:[]}};
   let advanceBeforeCommit = false;
   let cacheReads = 0;
@@ -1474,10 +1474,10 @@ test("first Build installation reconciles a lost adoption reply against the stor
       withLocks:(_locks, work) => work(),
       reorsgClientBuildState:async update => { state = update?.(state) ?? state; return state; },
       navigator:{serviceWorker:{getRegistration:async () => ({scope:"https://client.test/"})}},
-      readFixedClientBuild:async () => ok({generation:{supported_dictionary_schema_versions:[1]}}),
+      readFixedClientBuild:async () => ok({generation:{supported_dictionary_schema_versions:[2]}}),
       fetchDictionaryPolicy:async () => ok({text:"schema_version: 2\nauto_update_default: false\nupdate_asset_dictionary: true\n"}),
       saveOperatorPolicy:async () => {},
-      checkDictionaryRelease:async () => ok({hash:dictionaryHash, manifest:{dictionary_schema_version:1}}),
+      checkDictionaryRelease:async () => ok({hash:dictionaryHash, manifest:{dictionary_schema_version:2}}),
       stageDictionaryRelease:async () => ok({hash:dictionaryHash, generation:{generationId:3}}),
       requireSettledAssetOperations() {},
       checkedDictionaryReplacement:async () => ({record:dictionary}),

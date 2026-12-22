@@ -12,7 +12,7 @@ export async function checkRecoveryDictionary(sceneAssets, batch, items) {
         const dictionary = await sceneAssets.importDictionary(extension);
         if (dictionary?.generationId !== batch.dictionary_generation_id)
           throw new Error("直接配置時の辞書世代を確認できません。");
-        lookup = new (rustCore().AssetImportIndex)(dictionary.text, extension);
+        lookup = new (rustCore().AssetImportIndex)(dictionary.text, extension, dictionary.schema);
         indexes.set(extension, lookup);
       }
       const plan = batch.items[index];

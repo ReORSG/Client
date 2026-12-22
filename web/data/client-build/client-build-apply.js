@@ -24,8 +24,14 @@ async function resolveDictionary(candidate, staged, scope, active, localOnly) {
   const {entries} = staged.managed;
   if (candidate.generation) {
     const checked = assetPolicy("dictionaryGeneration", JSON.stringify(active.dictionary ?? null));
-    if (!checked.ok) return defer("使用中の素材辞書を確認できません。", "active_dictionary_missing");
-    return resolveFixedDictionary({...candidate, cacheName:staged.cacheName}, scope, checked.value, entries, localOnly);
+    // A dictionary unsupported by the candidate can only serve as the old Build's identity for replacement.
+    const recorded = active.dictionary;
+    if (!checked.ok && (!Number.isSafeInteger(recorded?.active_revision) || recorded.active_revision < 1 ||
+        !Number.isSafeInteger(recorded?.dictionary_version) || recorded.dictionary_version < 1 ||
+        !Number.isSafeInteger(recorded?.dictionary_schema_version) ||
+        candidate.generation.supported_dictionary_schema_versions.includes(recorded.dictionary_schema_version)))
+      return defer("使用中の素材辞書を確認できません。", "active_dictionary_missing");
+    return resolveFixedDictionary({...candidate, cacheName:staged.cacheName}, scope, checked.ok ? checked.value : recorded, entries, localOnly);
   }
   const current = await readActiveRecord(await opfsDirectory(["assets", "dict"]));
   if (!current) return defer("使用中の素材辞書を確認できません。", "active_dictionary_missing");

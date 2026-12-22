@@ -226,7 +226,7 @@ async function verifyStoryRecoveryParty(catalog, active, target, parties, econom
     const reader = {
       assetImportDictionaryGeneration:() => generation,
       async importDictionary(extension) {
-        return {generationId:generation,
+        return {generationId:generation, schema:dictionary.value.dictionary_schema_version,
           text:await readGenerationDictionaryText(dictionary.value, extension, readOpfsFile)};
       },
       readFile:readOpfsFile,

@@ -405,8 +405,18 @@ fn asset_operation_journal_binds_backup_and_destinations_to_the_operation() {
 
 #[test]
 fn dictionary_cannot_grant_managed_or_traversing_paths() {
-    assert_eq!(dictionary(&json!({}), "png").unwrap(), json!([]));
-    let entry = |path| json!({"hero.png":{"path":path,"paths":{}}});
+    assert_eq!(
+        dictionary(
+            &json!({"directories":[],"files":{},"hash_groups":{}}),
+            "png"
+        )
+        .unwrap(),
+        json!([])
+    );
+    let entry = |path: &str| {
+        let (directory, name) = path.rsplit_once('/').unwrap();
+        json!({"directories":[format!("./assets/{directory}")],"files":{(name):[0]},"hash_groups":{}})
+    };
     assert_eq!(
         dictionary(&entry("character/hero.png"), "png").unwrap(),
         json!(["character/hero.png"])
@@ -509,7 +519,7 @@ fn distribution_plan_separates_game_files_from_managed_assets() {
 fn voice_names_resolve_only_through_valid_dictionary_entries() {
     use reorsg_client::assets::browser_policy::voice_reference;
     use serde_json::json;
-    let dictionary = json!({"vo_char_1001_013_hca.hca":{"path":"sound/voice/vo_char_1001_013_hca.hca","paths":{}}});
+    let dictionary = json!({"directories":["./assets/sound/voice"],"files":{"vo_char_1001_013_hca.hca":[0]},"hash_groups":{}});
     let paths = json!(["./assets/sound/voice/vo_char_1001_013_hca.hca"]);
     assert_eq!(
         voice_reference("voice/vo_char_1001_013_hca.hca", &dictionary).unwrap(),
@@ -519,8 +529,15 @@ fn voice_names_resolve_only_through_valid_dictionary_entries() {
         voice_reference("vo_char_1001_013", &dictionary).unwrap(),
         paths
     );
+    let compact = json!({"directories":["./assets/sound/voice"],
+        "files":{"vo_char_1001_013_hca.hca":[0]},"hash_groups":{}});
+    assert_eq!(
+        voice_reference("vo_char_1001_013", &compact).unwrap(),
+        paths
+    );
     assert!(voice_reference("missing", &dictionary).is_err());
-    let effects = json!({"fixture_hca.hca":{"path":"sound/fixture.hca","paths":{}}});
+    let effects =
+        json!({"directories":["./assets/sound"],"files":{"fixture_hca.hca":[0]},"hash_groups":{}});
     let find = |reference| {
         reorsg_client::assets::browser_policy::dispatch(
             "effectReferenceText",
@@ -528,11 +545,11 @@ fn voice_names_resolve_only_through_valid_dictionary_entries() {
         )
         .unwrap()
     };
-    assert_eq!(find("fixture"), json!(["./assets/sound/fixture.hca"]));
-    assert_eq!(find("./assets/sound/fixture.hca"), find("fixture"));
+    assert_eq!(find("fixture"), json!(["./assets/sound/fixture_hca.hca"]));
+    assert_eq!(find("./assets/sound/fixture_hca.hca"), find("fixture"));
     assert_eq!(find("./assets/elsewhere.hca"), json!([]));
     let mut invalid = dictionary.clone();
-    invalid["bad.hca"] = json!({"path":"../secret.hca","paths":{}});
+    invalid["directories"][0] = json!("./assets/../secret");
     assert!(voice_reference("vo_char_1001_013", &invalid).is_err());
 }
 #[test]
@@ -627,11 +644,14 @@ fn raw_dictionary_validation_rejects_duplicate_paths_before_resolution() {
     use reorsg_client::assets::browser_policy::dispatch;
     let duplicate = r#"{"sample.png":{"path":"one.png","path":"two.png","paths":{}}}"#;
     assert!(dispatch("dictionaryText", &json!([duplicate, "png"])).is_err());
-    assert!(dispatch("dictionaryText", &json!(["{}", "png"])).is_ok());
+    assert!(dispatch("dictionaryText", &json!(["{}", "png"])).is_err());
     assert!(
         dispatch(
             "dictionaryText",
-            &json!([r#"{" A..B .PNG":{"path":"valid.png","paths":{}}}"#, "png"])
+            &json!([
+                r#"{"directories":["./assets"],"files":{" A..B .PNG":[0]},"hash_groups":{}}"#,
+                "png"
+            ])
         )
         .is_ok()
     );
@@ -652,19 +672,102 @@ fn raw_dictionary_validation_rejects_duplicate_paths_before_resolution() {
         "two.png": {"path":"Art/work.png","paths":{}},
     });
     assert!(dispatch("dictionary", &json!([colliding_paths, "png"])).is_err());
-    let icons = json!({
-        "Icon.PNG":{"path":"relocated/other.png","paths":{}},
-        "ambiguous.png":{"path":"","paths":{("a".repeat(64)): ["one.png", "two.png"]}},
-    });
+    let icons = json!({"directories":["./assets/one","./assets/relocated","./assets/two"],"files":{"Icon.PNG":[1],"ambiguous.png":[0,2]},"hash_groups":{"ambiguous.png":{("a".repeat(64)):[0,2]}}});
     let resolved = dispatch("runtimeDictionaryText", &json!([icons.to_string(), "png"])).unwrap();
     assert_eq!(
         resolved["uniqueImageNames"],
-        json!({"icon.png":"relocated/other.png"})
+        json!({"icon.png":"relocated/Icon.PNG"})
     );
     assert_eq!(
         dispatch("assetPathKey", &json!(["Art/WORK.PNG"])).unwrap(),
         "Art/work.png"
     );
+    let compact = json!({"directories":["./assets", "./assets/Art", "./assets/maps"],
+        "files":{"Single.PNG":[0],"Icon.PNG":[1],"icon.png":[2]},
+        "hash_groups":{"Icon.PNG":{("a".repeat(64)):[1]},"icon.png":{("b".repeat(64)):[2]}}});
+    let checked = dispatch(
+        "runtimeDictionaryText",
+        &json!([compact.to_string(), "png"]),
+    )
+    .unwrap();
+    assert_eq!(
+        checked["uniqueImageNames"],
+        json!({"single.png":"Single.PNG"})
+    );
+    assert_eq!(
+        checked["paths"],
+        json!(["Art/Icon.PNG", "Single.PNG", "maps/icon.png"])
+    );
+    let plan = dispatch(
+        "dictionaryImportPlan",
+        &json!([compact.to_string(), "ICON.png", 1, "b".repeat(64), null]),
+    )
+    .unwrap();
+    assert_eq!(plan["paths"], json!(["maps/icon.png"]));
+    let mut shared = compact.clone();
+    shared["hash_groups"]["icon.png"] = json!({("a".repeat(64)):[2]});
+    let plan = dispatch(
+        "dictionaryImportPlan",
+        &json!([shared.to_string(), "icon.png", 1, "a".repeat(64), null, 2]),
+    )
+    .unwrap();
+    assert_eq!(plan["paths"], json!(["Art/Icon.PNG", "maps/icon.png"]));
+    let resolve = |dictionary: &serde_json::Value, name: &str, sha256: &str| {
+        dispatch(
+            "sceneAssetReferencePaths",
+            &json!([dictionary.to_string(), "png", {"name":name,"sha256":sha256}]),
+        )
+    };
+    assert_eq!(
+        resolve(&compact, "ICON.PNG", &"b".repeat(64)).unwrap(),
+        json!(["./assets/maps/icon.png"])
+    );
+    assert_eq!(
+        resolve(&compact, "single.png", &"c".repeat(64)).unwrap(),
+        json!(["./assets/Single.PNG"])
+    );
+    assert_eq!(
+        resolve(&compact, "icon.png", &"c".repeat(64)),
+        Err("dictionary_scene_hash_unavailable")
+    );
+    let mut moved = compact.clone();
+    moved["directories"][2] = json!("./assets/relocated");
+    assert_eq!(
+        resolve(&moved, "icon.png", &"b".repeat(64)).unwrap(),
+        json!(["./assets/relocated/icon.png"])
+    );
+    assert!(
+        dispatch(
+            "validateDictionaryReleaseText",
+            &json!([compact.to_string(), "png", 2])
+        )
+        .is_ok()
+    );
+    assert!(
+        dispatch(
+            "validateDictionaryReleaseText",
+            &json!([compact.to_string(), "png", 1])
+        )
+        .is_err()
+    );
+    assert!(dispatch("validateDictionaryReleaseText", &json!(["{}", "png", 2])).is_err());
+    for indexes in [
+        json!([]),
+        json!([1, 1]),
+        json!([3]),
+        json!([1.5]),
+        json!([2, 1]),
+    ] {
+        let mut invalid = compact.clone();
+        invalid["files"]["Icon.PNG"] = indexes;
+        assert!(dispatch("dictionary", &json!([invalid, "png"])).is_err());
+    }
+    let mut invalid = compact.clone();
+    invalid["hash_groups"]["Icon.PNG"]["a".repeat(64)] = json!([2]);
+    assert!(dispatch("dictionary", &json!([invalid, "png"])).is_err());
+    let mut invalid = compact.clone();
+    invalid["directories"][1] = json!("./assets/../outside");
+    assert!(dispatch("dictionary", &json!([invalid, "png"])).is_err());
 }
 
 #[test]
@@ -672,25 +775,17 @@ fn dictionary_transition_preserves_names_and_group_topology_across_hash_changes(
     use reorsg_client::assets::browser_policy::dispatch;
     let a = "a".repeat(64);
     let b = "b".repeat(64);
-    let previous = json!({
-        "A.PNG":{"path":"shared.png","paths":{},"sha256":a},
-        "group.png":{"path":"","paths":{a:["first.png","second.png"]}},
-        "removed.png":{"path":"obsolete.png","paths":{}}
-    });
-    let next = json!({
-        "a.png":{"path":"shared.png","paths":{},"sha256":b},
-        "group.png":{"path":"","paths":{b:["third.png","first.png"]}},
-        "new.png":{"path":"new.png","paths":{}}
-    });
+    let previous = json!({"directories":["./assets","./assets/first","./assets/second"],"files":{"shared.png":[0],"group.png":[1,2],"obsolete.png":[0]},"hash_groups":{"group.png":{a:[1,2]}}});
+    let next = json!({"directories":["./assets","./assets/first","./assets/third"],"files":{"shared.png":[0],"group.png":[1,2],"new.png":[0]},"hash_groups":{"group.png":{b:[1,2]}}});
     assert_eq!(
         dispatch(
             "dictionaryTransition",
             &json!([previous.to_string(), next.to_string(), "png"])
         )
         .unwrap(),
-        json!({"retained":["shared.png"],"recheck":["first.png"],"removed":["obsolete.png","second.png"],
-        "added":["new.png","third.png"],"relocated":{"first.png":"group.png","second.png":"group.png"},
-            "relocation_destinations":{"group.png":["first.png","third.png"]}})
+        json!({"retained":["shared.png"],"recheck":["first/group.png"],"removed":["obsolete.png","second/group.png"],
+        "added":["new.png","third/group.png"],"relocated":{"first/group.png":"group.png","second/group.png":"group.png"},
+            "relocation_destinations":{"group.png":["first/group.png","third/group.png"]}})
     );
 }
 
@@ -700,11 +795,7 @@ fn import_resolves_all_paths_of_the_matching_hash_group() {
     let source_hash = "a".repeat(64);
     let custom_hash = "b".repeat(64);
     let paths = json!(["backdrop/sample.png", "portrait/sample.png"]);
-    let text = json!({
-        "sample.png": {"path":"","paths":{(source_hash.clone()):paths}},
-        "single.png": {"path":"single.png","paths":{},"sha256":source_hash},
-        " Hero  Image .PNG": {"path":"Art/Hero  Image .PNG","paths":{}},
-    })
+    let text = json!({"directories":["./assets","./assets/Art","./assets/backdrop","./assets/portrait"],"files":{"sample.png":[2,3],"single.png":[0]," Hero  Image .PNG":[1]},"hash_groups":{"sample.png":{(source_hash.clone()):[2,3]}}})
     .to_string();
     let plan = |name: &str, size, hash: &str, selection: Option<&str>| {
         dispatch(
@@ -738,7 +829,7 @@ fn import_resolves_all_paths_of_the_matching_hash_group() {
     );
     assert_eq!(
         plan(" hero  image .png", 1, &custom_hash, None).unwrap()["paths"],
-        json!(["Art/Hero  Image .PNG"])
+        json!(["Art/ Hero  Image .PNG"])
     );
     for name in ["hero  image .png", " hero image .png"] {
         assert_eq!(
@@ -885,8 +976,8 @@ fn quest_routes_are_scoped_to_owned_manifest_entries_and_fail_per_feature() {
             .is_err()
     );
     use reorsg_client::assets::browser_policy::{StoryAssetIndex, StoryLaunch};
-    let dictionary = r#"{"AdvRedirectPage.html":{"path":"adventure/entry.html","paths":{}}}"#;
-    let approved = "./assets/adventure/entry.html";
+    let dictionary = r#"{"directories":["./assets/adventure"],"files":{"AdvRedirectPage.html":[0]},"hash_groups":{}}"#;
+    let approved = "./assets/adventure/AdvRedirectPage.html";
     let entries =
         StoryAssetIndex::from_dictionary(dictionary, "html", |path| path == approved).unwrap();
     let launch = StoryLaunch::for_quest(StoryPart::Zero, 110001, |_, chapter, episode| {
@@ -912,19 +1003,23 @@ fn quest_routes_are_scoped_to_owned_manifest_entries_and_fail_per_feature() {
         launch.resolve_entry(&entries, |_| Ok(None)),
         Err("unavailable_story_asset")
     );
-    let grouped = serde_json::json!({
-        "AdvRedirectPage.html":{"path":"","paths":{
-            ("a".repeat(64)):["adventure/second.html","adventure/first.html"]
-        }}
-    });
+    let compact = r#"{"directories":["./assets/adventure"],"files":{"AdvRedirectPage.html":[0]},"hash_groups":{}}"#;
+    let compact_path = "./assets/adventure/AdvRedirectPage.html";
+    let compact_index =
+        StoryAssetIndex::from_dictionary(compact, "html", |path| path == compact_path).unwrap();
+    assert_eq!(
+        launch.resolve_entry(&compact_index, |_| Ok(Some([2; 32]))),
+        Ok(compact_path)
+    );
+    let grouped = serde_json::json!({"directories":["./assets/adventure/first","./assets/adventure/second"],"files":{"AdvRedirectPage.html":[0,1]},"hash_groups":{"AdvRedirectPage.html":{("a".repeat(64)):[0,1]}}});
     let grouped = StoryAssetIndex::from_dictionary(&grouped.to_string(), "html", |_| true).unwrap();
     assert_eq!(
         launch.resolve_entry(&grouped, |_| Ok(Some([2; 32]))),
-        Ok("./assets/adventure/first.html")
+        Ok("./assets/adventure/first/AdvRedirectPage.html")
     );
     assert_eq!(
         launch.resolve_entry(&grouped, |path| {
-            Ok(Some([u8::from(path.ends_with("first.html")); 32]))
+            Ok(Some([u8::from(path.contains("/first/")); 32]))
         }),
         Err("ambiguous_story_asset")
     );

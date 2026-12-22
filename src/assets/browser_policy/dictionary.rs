@@ -1,5 +1,15 @@
 mod audio;
+mod directory_index;
 pub use audio::{AudioDictionary, AudioReferenceKind};
+pub(super) use directory_index::expand_dictionary;
+
+pub(super) fn validate_schema(schema: &Value) -> Result<(), &'static str> {
+    const DIRECTORY_INDEX_SCHEMA_VERSION: u64 = 2;
+    if !schema.is_null() && schema.as_u64() != Some(DIRECTORY_INDEX_SCHEMA_VERSION) {
+        return Err("invalid_dictionary_schema");
+    }
+    Ok(())
+}
 
 use super::{
     asset_path_key, hash, import_extension, runtime_dictionary_extension, safe_asset,
@@ -125,14 +135,14 @@ fn independent_dictionary_entries_match_the_published_shape() {
         Err("unsupported_dictionary_extension")
     );
     for extension in ["png", "json"] {
-        let mut entries = json!({});
         let name = format!("asset.{extension}");
-        entries[&name] = json!({"path":format!("maps/{name}"), "paths":{}});
+        let mut entries =
+            json!({"directories":["./assets/maps"],"files":{(name):[0]},"hash_groups":{}});
         assert!(distribution_dictionary(&entries, extension).is_ok());
-        entries[&name]["sha256"] = json!("a".repeat(64));
+        entries["unknown"] = json!("a".repeat(64));
         assert_eq!(
             distribution_dictionary(&entries, extension),
-            Err("unexpected_dictionary_entry_fields")
+            Err("invalid_dictionary_object")
         );
     }
 }
@@ -186,12 +196,60 @@ fn entry_paths(entry: &Value) -> Result<Vec<&str>, &'static str> {
 }
 
 pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> {
-    Ok(json!(dictionary_paths(data, extension)?))
+    let data = expand_dictionary(data, extension)?;
+    Ok(json!(dictionary_paths(&data, extension)?))
+}
+
+pub(super) fn scene_asset_reference(
+    data: &Value,
+    extension: &str,
+    reference: &Value,
+) -> Result<Value, &'static str> {
+    let name = reference
+        .as_object()
+        .filter(|fields| fields.len() == 2)
+        .and_then(|fields| fields.get("name"))
+        .and_then(Value::as_str)
+        .filter(|name| {
+            valid_asset_basename(name)
+                && name
+                    .rsplit_once('.')
+                    .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case(extension))
+        })
+        .ok_or("invalid_scene_asset_reference")?;
+    let sha256 = reference["sha256"]
+        .as_str()
+        .filter(|hash| valid_sha256(hash))
+        .ok_or("invalid_scene_asset_reference")?;
+    distribution_dictionary(data, extension)?;
+    let expanded = expand_dictionary(data, extension)?;
+    let entry = expanded
+        .get(dictionary_name_key(name).as_ref())
+        .ok_or("dictionary_scene_name_unavailable")?;
+    let paths = if let Some(path) = entry["path"].as_str().filter(|path| !path.is_empty()) {
+        vec![path]
+    } else {
+        entry["paths"]
+            .get(sha256)
+            .and_then(Value::as_array)
+            .ok_or("dictionary_scene_hash_unavailable")?
+            .iter()
+            .filter_map(Value::as_str)
+            .collect()
+    };
+    Ok(json!(
+        paths
+            .into_iter()
+            .map(|path| format!("./assets/{path}"))
+            .collect::<Vec<_>>()
+    ))
 }
 
 pub(super) fn runtime_paths(data: &Value, extension: &str) -> Result<Value, &'static str> {
+    let expanded = expand_dictionary(data, extension)?;
+    let data = &expanded;
     if extension == "exportjson" {
-        let mut dictionary = export_json_dictionary(data)?;
+        let mut dictionary = export_json_dictionary_expanded(data)?;
         let keys = runtime_path_overrides(
             dictionary["paths"]
                 .as_array()
@@ -232,13 +290,15 @@ pub(crate) fn runtime_path_overrides<'a>(paths: impl IntoIterator<Item = &'a str
     json!(overrides)
 }
 
-pub(super) fn distribution_dictionary<'a>(
-    data: &'a Value,
+pub(super) fn distribution_dictionary(
+    data: &Value,
     extension: &str,
-) -> Result<BTreeSet<&'a str>, &'static str> {
+) -> Result<BTreeSet<String>, &'static str> {
     if !super::release_manifests::dictionary_extension(extension) {
         return Err("unsupported_dictionary_extension");
     }
+    let expanded = expand_dictionary(data, extension)?;
+    let data = &expanded;
     let entries = data.as_object().ok_or("invalid_dictionary_object")?;
     if entries.values().any(|entry| {
         !entry.as_object().is_some_and(|fields| {
@@ -248,7 +308,9 @@ pub(super) fn distribution_dictionary<'a>(
         return Err("unexpected_dictionary_entry_fields");
     }
     if !["css", "html", "js", "json"].contains(&extension) {
-        return dictionary_paths(data, extension).map_err(distribution_entry_diagnostic);
+        return dictionary_paths(data, extension)
+            .map(|paths| paths.into_iter().map(str::to_owned).collect())
+            .map_err(distribution_entry_diagnostic);
     }
     let matches_extension = |path: &str| {
         path.rsplit_once('.')
@@ -272,7 +334,7 @@ pub(super) fn distribution_dictionary<'a>(
             }
         }
     }
-    Ok(destinations.into_values().collect())
+    Ok(destinations.into_values().map(str::to_owned).collect())
 }
 
 fn distribution_entry_diagnostic(error: &'static str) -> &'static str {
@@ -318,6 +380,11 @@ pub fn voice_reference(reference: &str, data: &Value) -> Result<Value, &'static 
 }
 
 pub(super) fn export_json_dictionary(data: &Value) -> Result<Value, &'static str> {
+    let expanded = expand_dictionary(data, "exportjson")?;
+    export_json_dictionary_expanded(&expanded)
+}
+
+fn export_json_dictionary_expanded(data: &Value) -> Result<Value, &'static str> {
     let paths = dictionary_paths(data, "exportjson")?;
     let mut effects = BTreeMap::new();
     for (name, entry) in data.as_object().ok_or("Invalid AssetDictionary")? {

@@ -21,7 +21,7 @@ export async function verifyPublishedDictionary(active, readFile) {
       const parts = file.path.split("/");
       path = [...root, ...parts];
       const content = await dictionaryText(await readStored(path), file);
-      const dictionary = assetPolicy("dictionaryReleasePathEntries", content, parts[0]);
+      const dictionary = assetPolicy("dictionaryReleasePathEntries", content, parts[0], active.dictionary_schema_version);
       if (!dictionary.ok) throw new Error(dictionary.error);
       for (const [key, destination] of dictionary.value) {
         if (paths.has(key)) throw new Error("invalid_or_duplicate_dictionary_path");

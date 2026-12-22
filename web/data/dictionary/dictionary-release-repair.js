@@ -72,7 +72,8 @@ export async function repairSavedDictionaryRelease({
       active.manifest_sha256, hash, active.dictionary_version);
   const parsed = validateReleaseJson(bytes.value, prefix + manifestName);
   if (!parsed.ok) return parsed;
-  if (parsed.value.dictionary_version !== active.dictionary_version || parsed.value.source_commit_sha !== active.commit_sha)
+  if (parsed.value.dictionary_version !== active.dictionary_version || parsed.value.source_commit_sha !== active.commit_sha ||
+      parsed.value.dictionary_schema_version !== active.dictionary_schema_version)
     return {...fail("保存した辞書世代と固定目録の識別情報が異なります。"), diagnostic:"dictionary_identity_conflict"};
   const release = {manifest:parsed.value, prefix, hash, bytes:bytes.value};
   const acquired = await acquireReleaseFiles(release, signal, onProgress, parts, null, {repairActive:true});

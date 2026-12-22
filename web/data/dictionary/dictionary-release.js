@@ -150,7 +150,7 @@ async function readInitialDictionaryGeneration(generationId, release, runtimePat
     signal?.throwIfAborted();
     const verified = await readMatchingDictionary(parts, entry);
     const extension = entry.path.split("/")[0];
-    if (!verified || !validateReleaseJson(verified.value, entry.path, extension).ok) return null;
+    if (!verified || !validateReleaseJson(verified.value, entry.path, extension, release.manifest.dictionary_schema_version).ok) return null;
     if (runtimePaths.has(entry.path)) files[extension] = {sha256:entry.sha256, sizeBytes:entry.size_bytes};
   }
   signal?.throwIfAborted();

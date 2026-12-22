@@ -101,9 +101,11 @@ pub(super) fn dictionary_transition(
 ) -> Result<Value, &'static str> {
     dictionary(previous, extension)?;
     dictionary(next, extension)?;
+    let previous = super::dictionary::expand_dictionary(previous, extension)?;
+    let next = super::dictionary::expand_dictionary(next, extension)?;
     let mut groups = BTreeMap::new();
-    let previous = dictionary_destinations(previous, &mut groups);
-    let next = dictionary_destinations(next, &mut groups);
+    let previous = dictionary_destinations(&previous, &mut groups);
+    let next = dictionary_destinations(&next, &mut groups);
     let mut destinations_by_name = BTreeMap::<&str, Vec<&str>>::new();
     for (&path, destination) in &next {
         destinations_by_name

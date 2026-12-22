@@ -6,10 +6,18 @@ pub struct AssetImportIndex(crate::assets::browser_policy::DictionaryImportIndex
 #[wasm_bindgen]
 impl AssetImportIndex {
     #[wasm_bindgen(constructor)]
-    pub fn new(text: &str, extension: &str) -> Result<AssetImportIndex, JsValue> {
-        crate::assets::browser_policy::DictionaryImportIndex::new(text, extension)
-            .map(Self)
-            .map_err(JsValue::from_str)
+    pub fn new(
+        text: &str,
+        extension: &str,
+        schema: Option<u32>,
+    ) -> Result<AssetImportIndex, JsValue> {
+        crate::assets::browser_policy::DictionaryImportIndex::new_with_schema(
+            text,
+            extension,
+            &serde_json::json!(schema),
+        )
+        .map(Self)
+        .map_err(JsValue::from_str)
     }
 
     pub fn plan(&self, input: &str) -> String {

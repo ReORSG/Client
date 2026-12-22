@@ -118,7 +118,7 @@ fn validate_generation_metadata(record: &Value) -> Result<(), &'static str> {
         if !version
             .as_u64()
             .is_some_and(|id| (1..=MAX_SAFE_INTEGER).contains(&id))
-            || record["dictionary_schema_version"] != 1
+            || record["dictionary_schema_version"] != 2
             || record["validation_level"] != "digest_verified"
             || !hash(&record["manifest_sha256"])
         {

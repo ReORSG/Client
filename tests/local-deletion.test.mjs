@@ -30,6 +30,23 @@ import {QuestBattleController} from "../web/quest/battle/quest-battle-controller
 import {QuestClock} from "../web/quest/battle/quest-clock.js";
 import {prepareDecodedAudio} from "../web/audio/decoded-audio.js";
 
+function dictionaryFixture(...sources) {
+  const entries = sources.map(source => typeof source === "string" ? [source,null] : source);
+  const directories = [...new Set(entries.map(([path]) => "./assets" + (path.includes("/") ? "/"+path.slice(0,path.lastIndexOf("/")) : "")))].sort();
+  const files = {}, hash_groups = {};
+  for (const [path,hash] of entries) {
+    const name = path.split("/").at(-1);
+    const directory = "./assets" + (path.includes("/") ? "/"+path.slice(0,path.lastIndexOf("/")) : "");
+    const index = directories.indexOf(directory);
+    (files[name] ??= []).push(index);
+    if (hash) ((hash_groups[name] ??= {})[hash] ??= []).push(index);
+  }
+  for (const candidates of Object.values(files)) candidates.sort((a,b) => a-b);
+  for (const groups of Object.values(hash_groups)) for (const candidates of Object.values(groups)) candidates.sort((a,b) => a-b);
+  return JSON.stringify({directories,files,hash_groups});
+}
+const emptyDictionary = dictionaryFixture();
+
 test("audio preparation evicts a cached key only after explicit key verification failure", async t => {
   const env = browser();
   t.after(() => env.restore());
@@ -769,15 +786,15 @@ test("fixed dictionary repair downloads only files missing from the verified loc
   const hash = value => createHash("sha256").update(value).digest("hex");
   const extensions = ["css","exportjson","hca","html","jpg","js","json","plist","png","usm"];
   const runtimeExtensions = ["exportjson","hca","jpg","plist","png","usm"];
-  const metadata = {size_bytes:2, sha256:hash("{}")};
-  const manifest = JSON.stringify({schema_version:1, dictionary_version:7, dictionary_schema_version:1,
+  const metadata = {size_bytes:emptyDictionary.length, sha256:hash(emptyDictionary)};
+  const manifest = JSON.stringify({schema_version:1, dictionary_version:7, dictionary_schema_version:2,
     source_commit_sha:"a".repeat(40), files:extensions.map(extension => ({path:`${extension}/assets_dict.json`, ...metadata}))});
   const root = "assets/dict/generations/12/";
   env.files.set(root + "asset_dictionary_manifest.json", manifest);
   for (const extension of extensions.filter(extension => extension !== "png"))
-    env.files.set(root + extension + "/assets_dict.json", "{}");
+    env.files.set(root + extension + "/assets_dict.json", emptyDictionary);
   const dictionary = {generation_id:12, active_revision:3, commit_sha:"a".repeat(40), release_tag:null,
-    validation_level:"digest_verified", dictionary_version:7, dictionary_schema_version:1, manifest_sha256:hash(manifest),
+    validation_level:"digest_verified", dictionary_version:7, dictionary_schema_version:2, manifest_sha256:hash(manifest),
     files:Object.fromEntries(runtimeExtensions.map(extension => [extension,metadata]))};
   const active = {id:7, manifestHash:"b".repeat(64), active_revision:3, dictionary};
   selectClientBuild(active);
@@ -785,18 +802,18 @@ test("fixed dictionary repair downloads only files missing from the verified loc
   const requests = [];
   globalThis.fetch = async url => {
     requests.push(String(url));
-    return new Response("{}\n");
+    return new Response(emptyDictionary + "\n");
   };
   const oversized = await repairSavedDictionaryRelease();
   assert.equal(oversized.kind,"corrupt");
   assert.equal(oversized.diagnostic,"size_mismatch");
-  assert.equal(oversized.logContext.actual_size,3);
+  assert.equal(oversized.logContext.actual_size,emptyDictionary.length + 1);
   assert.deepEqual(requests,["./dictionaries/7/png/assets_dict.json"]);
   assert.deepEqual(env.writes,[]);
   requests.length = 0;
   globalThis.fetch = async url => {
     requests.push(String(url));
-    return new Response("{}");
+    return new Response(emptyDictionary);
   };
   const dictionaryProgress = [];
   const cancelRepair = new AbortController();
@@ -819,7 +836,7 @@ test("fixed dictionary repair downloads only files missing from the verified loc
   assert.deepEqual(JSON.parse(await new Blob([env.files.get(pointer)]).text()), dictionary);
 
   const newer = {...JSON.parse(manifest), dictionary_version:8};
-  const changed = "{}\n";
+  const changed = emptyDictionary + "\n";
   Object.assign(newer.files[0], {size_bytes:Buffer.byteLength(changed), sha256:hash(changed)});
   const candidate = JSON.stringify(newer);
   globalThis.fetch = async url => {
@@ -831,7 +848,7 @@ test("fixed dictionary repair downloads only files missing from the verified loc
   }, {expectedActive:active});
   assert.equal(staged.ok, true);
   assert.deepEqual(requests, ["./dictionaries/7/png/assets_dict.json", "./dictionaries/8/css/assets_dict.json"]);
-  assert.equal(env.files.get(root + "css/assets_dict.json"), "{}");
+  assert.equal(env.files.get(root + "css/assets_dict.json"), emptyDictionary);
   const candidateRoot = `assets/dict/generations/${staged.value.generation.generationId}/`;
   assert.equal(await new Blob([env.files.get(candidateRoot + "css/assets_dict.json")]).text(), changed);
   const previousWrites = env.writes.length;
@@ -1207,7 +1224,7 @@ test("active GameAssets inventory protects managed files from user imports and d
   const sceneAssets = {
     assetImportDictionaryGeneration: async () => 3,
     importDictionary: async () => ({generationId:3,
-      text:JSON.stringify({"example.png":{path:"images/example.png",paths:{}}})}),
+      text:dictionaryFixture("images/example.png")}),
   };
   const file = Object.assign(new Blob(["fixture"]), {name:"example.png"});
   await withAssetImportJob(sceneAssets, await generation(), new AbortController().signal, async (_, plan) => {
@@ -1248,8 +1265,7 @@ test("asset overwrite approval expires when a destination changes", async t => {
   const file = Object.assign(new Blob([png]), {name: "fixture.png"});
   const sceneAssets = {importDictionary: async () => ({
     generationId: 3,
-    text: JSON.stringify({"fixture.png": {path: "images/fixture.png", paths: {},
-      sha256: createHash("sha256").update(png).digest("hex")}}),
+    text: dictionaryFixture("images/fixture.png"),
   })};
   const destination = "assets/images/fixture.png";
   env.files.set(destination, "prior image");
@@ -1315,10 +1331,8 @@ test("asset import uses one validated dictionary per extension and rejects a sta
     importDictionary: async extension => {
       assert.equal(extension, "png");
       reads++;
-      return {generationId, text: JSON.stringify({
-        "example.png": {path: "images/example.png", paths:{}},
-        "variants.png": {path: "", paths:{["a".repeat(64)]:["images/variant.png"]}},
-      })};
+      return {generationId, text: dictionaryFixture("images/example.png",
+        ["images/variants.png","a".repeat(64)],["variants/variants.png","b".repeat(64)])};
     },
   };
   await withAssetImportJob(assets, await generation(), new AbortController().signal, async (importFile, plan, preflight) => {
@@ -1353,9 +1367,7 @@ test("recovery import opens no unmatched files and directly saves new single-pat
     env.restore();
     globalThis.reorsgClientBuildState = savedState;
   });
-  const index = new core.AssetImportIndex(JSON.stringify({
-    "fixture.png":{path:"images/fixture.png", paths:{}},
-  }), "png");
+  const index = new core.AssetImportIndex(dictionaryFixture("images/fixture.png"), "png");
   t.after(() => index.free());
   const dictionaries = {readDictionary:async () => ({index})};
   const signal = new AbortController().signal;
@@ -1384,10 +1396,7 @@ test("recovery import opens no unmatched files and directly saves new single-pat
   assert.equal((await readAssetVerification("./assets/images/fixture.png")).sha256, "");
   assert.deepEqual(await pendingRecoveryImports(), []);
 
-  const storyIndex = new core.AssetImportIndex(JSON.stringify({
-    "AdvRedirectPage.html":{path:"adventure/entry.html", paths:{}},
-    "another.html":{path:"adventure/other.html", paths:{}},
-  }), "html");
+  const storyIndex = new core.AssetImportIndex(dictionaryFixture("adventure/AdvRedirectPage.html", "adventure/another.html"), "html");
   t.after(() => storyIndex.free());
   const storyDictionaries = {readDictionary:async extension => {
     assert.equal(extension,"html");
@@ -1398,21 +1407,19 @@ test("recovery import opens no unmatched files and directly saves new single-pat
   assert.equal((await planRecoverySource(storySource("another.html"), storyDictionaries, new Set(), signal)).status,
     "unsupported_extension");
   const entry = await planRecoverySource(storySource("AdvRedirectPage.HTML"), storyDictionaries, new Set(), signal);
-  assert.deepEqual(entry.paths,["./assets/adventure/entry.html"]);
+  assert.deepEqual(entry.paths,["./assets/adventure/AdvRedirectPage.html"]);
   await inspectRecoveryDestinations(await groupRecoveryDestinations([entry], signal), destinations, signal);
   await withLocks(ASSET_STORAGE_WRITE_LOCKS, () => placeRecoveryBatch(
     [entry], active, destinations, signal, () => {}, () => {}));
-  assert.equal(await new Blob([env.files.get("assets/adventure/entry.html")]).text(), await story.text());
+  assert.equal(await new Blob([env.files.get("assets/adventure/AdvRedirectPage.html")]).text(), await story.text());
 
-  const groupedStory = new core.AssetImportIndex(JSON.stringify({
-    "AdvRedirectPage.html":{path:"", paths:{["a".repeat(64)]:["adventure/grouped.html"]}},
-  }), "html");
+  const groupedStory = new core.AssetImportIndex(dictionaryFixture(["adventure/grouped/AdvRedirectPage.html","a".repeat(64)], ["adventure/other/AdvRedirectPage.html","b".repeat(64)]), "html");
   t.after(() => groupedStory.free());
   const mismatched = await planRecoverySource(storySource("AdvRedirectPage.html"),
     {readDictionary:async () => ({index:groupedStory})}, new Set(), signal);
   assert.equal(mismatched.status, "hash_mismatch");
   assert.equal(mismatched.paths, undefined);
-  assert.equal(env.files.has("assets/adventure/grouped.html"), false);
+  assert.equal(env.files.has("assets/adventure/grouped/AdvRedirectPage.html"), false);
 
   const original = new Blob(["existing"]);
   const member = "./assets/images/existing.png";
@@ -1538,9 +1545,9 @@ test("multi-path import preserves matching bytes while verifying every destinati
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9Z7N0AAAAASUVORK5CYII=", "base64");
   const hash = createHash("sha256").update(png).digest("hex");
   const file = Object.assign(new Blob([png]), {name:"fixture.png"});
-  const existing = "images/existing.png";
-  const added = "images/new.png";
-  const text = JSON.stringify({[file.name]:{path:"", paths:{[hash]:[existing, added]}}});
+  const existing = "images/existing/fixture.png";
+  const added = "images/new/fixture.png";
+  const text = dictionaryFixture([existing,hash], [added,hash]);
   const sceneAssets = {importDictionary:async () => ({generationId:3, text})};
   env.files.set("assets/" + existing, png);
   const options = {sceneAssets, file, deletionGeneration:await generation()};
@@ -1769,8 +1776,7 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
   const signal = new AbortController().signal;
   const assets = {
     assetImportDictionaryGeneration: async () => 3,
-    importDictionary:async () => ({generationId:3, text:JSON.stringify(Object.fromEntries(
-      files.map(file => [file.name, {path:"images/" + file.name, paths:{}}])))}),
+    importDictionary:async () => ({generationId:3, text:dictionaryFixture(...files.map(file => "images/" + file.name))}),
   };
   const outcomes = [];
   await withAssetImportJob(assets, await generation(), signal, async (_importFile, _plan, preflight, place) => {
@@ -1817,8 +1823,7 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
   const names = ["zip-valid.png", "zip-bad-crc.png"];
   const deflated = deflateRawSync(png);
   const archive = new Blob([deflated, deflated]);
-  const archiveDictionary = JSON.stringify(Object.fromEntries(
-    names.map(name => [name, {path:"images/" + name, paths:{}}])));
+  const archiveDictionary = dictionaryFixture(...names.map(name => "images/" + name));
   const archiveAssets = {...assets,
     importDictionary:async () => ({generationId:3, text:archiveDictionary})};
   const zipOutcomes = [];
@@ -1860,13 +1865,11 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
   const [waiting] = await listWaitingImportJobs();
   assert.equal(waiting.status, "awaiting_placement");
   assert.equal(waiting.ready, 1);
-  const placedPath = "images/from-queue.png";
-  const otherPath = "images/other-queue.png";
+  const placedPath = "images/from-queue/" + files[0].name;
+  const otherPath = "images/other-queue/" + files[0].name;
   const changedDictionary = {
     assetImportDictionaryGeneration:async () => 4,
-    importDictionary:async () => ({generationId:4, text:JSON.stringify({
-      [files[0].name]:{path:"", paths:{[staged[0].sha256]:[otherPath, placedPath]}},
-    })}),
+    importDictionary:async () => ({generationId:4, text:dictionaryFixture([otherPath,staged[0].sha256],[placedPath,staged[0].sha256])}),
   };
   env.files.set("assets/" + otherPath, "existing data");
   await withAssetImportJob(changedDictionary, await generation(), signal, async (_file, _plan, _preflight, place, readyPlan) => {
@@ -1928,10 +1931,10 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
     assert.deepEqual(Buffer.from(env.files.get("assets/" + otherPath)), png);
   });
 
-  const moveTargets = ["images/move.png", "images/copy.png", "images/recover-move.png"];
+  const moveTargets = ["move","copy","recover-move"].map(directory => "images/" + directory + "/" + files[0].name);
   for (const [index, path] of moveTargets.entries()) {
     const moveAssets = {assetImportDictionaryGeneration:async () => 5, importDictionary:async () => ({
-      generationId:5, text:JSON.stringify({[files[0].name]:{path, paths:{}}}),
+      generationId:5, text:dictionaryFixture(path),
     })};
     let payloadPath;
     await withAssetImportJob(moveAssets, await generation(), signal, async (_file, _plan, _preflight, place, readyPlan) => {
@@ -1999,9 +2002,7 @@ test("a selected failed placement retries a verified payload without rereading i
   const source = {name, path:name, size:file.size, useFile:use => use(file)};
   const signal = new AbortController().signal;
   const assets = {assetImportDictionaryGeneration:async () => 3,
-    importDictionary:async () => ({generationId:3, text:JSON.stringify({
-      [name]:{path:"images/retry.png", paths:{}},
-    })})};
+    importDictionary:async () => ({generationId:3, text:dictionaryFixture("images/retry.png")})};
   await withAssetImportJob(assets, await generation(), signal, () => stageImportFiles({
     sourceKind:"file", label:"retry fixture", sources:[source], excludedCount:0, signal, onResult() {},
   }));
@@ -2058,9 +2059,7 @@ test("startup rolls back an uncommitted direct batch only with matching stop evi
     operationId:2, jobId:job.job_id, attemptId:1, generationId:3,
     placements:[{importId:item.import_id, path, size:12, approvedAt:42}],
   });
-  const dictionaries = {importDictionary:async () => ({generationId:3, text:JSON.stringify({
-    [source.name]:{path:path.slice("./assets/".length), paths:{}},
-  })})};
+  const dictionaries = {importDictionary:async () => ({generationId:3, text:dictionaryFixture(path.slice("./assets/".length))})};
   env.files.set(path.slice(2), "partial data");
   await assert.rejects(recoverAssetOperations(dictionaries), {reason:"writer_stop_unconfirmed"});
   assert.equal(env.files.has(path.slice(2)), true);
@@ -2103,8 +2102,7 @@ test("resuming an incomplete enumeration retains IDs and registers newly found i
   });
   const [first] = await appendImportItems(job.job_id, 1, 0, [sources[0]]);
   await recoverAssetOperations();
-  const text = JSON.stringify(Object.fromEntries(sources.slice(0, 2).map(({name}) =>
-    [name, {path:"images/" + name, paths:{}}])));
+  const text = dictionaryFixture(...sources.slice(0, 2).map(({name}) => "images/" + name));
   const assets = {assetImportDictionaryGeneration:async () => 3,
     importDictionary:async () => ({generationId:3, text})};
   const signal = new AbortController().signal;
@@ -2178,11 +2176,9 @@ async function checkCommittedImportRepair(t, provideFile) {
   assert.equal(waiting.issues, 0);
   const dictionary = {
     assetImportDictionaryGeneration:async () => 3,
-    importDictionary:async () => ({generationId:3, text:JSON.stringify({
-      "first.png": {path:"images/first.png",paths:{}},
-      "last.png": {path:"",paths:{[createHash("sha256").update(png).digest("hex")]:
-        ["images/last.png","images/replica.png"]}},
-    })}),
+    importDictionary:async () => ({generationId:3, text:dictionaryFixture("images/first.png",
+      ["images/last.png",createHash("sha256").update(png).digest("hex")],
+      ["images/replica/last.png",createHash("sha256").update(png).digest("hex")])}),
   };
   const committedPayload = `cache/temp/asset_import/${last.import_id}/payload`;
   await withAssetImportJob(dictionary, await generation(), signal, async (_file, _plan, _preflight, place, readyPlan) => {
@@ -2236,20 +2232,20 @@ async function checkCommittedImportRepair(t, provideFile) {
   if (damagedPayload) env.files.set(committedPayload, "unexpected staging bytes");
   else env.files.delete(committedPayload);
   env.files.delete("assets/images/last.png");
-  env.files.set("assets/images/replica.png","unexpected bytes");
+  env.files.set("assets/images/replica/last.png","unexpected bytes");
   await assert.rejects(recoverAssetOperations(dictionary),
     {supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED",reason:"committed_hash_mismatch",
-      message:/素材操作 \d+[\s\S]+last\.png（欠落）[\s\S]+replica\.png（内容不一致）/});
+      message:/素材操作 \d+[\s\S]+last\.png（欠落）[\s\S]+replica\/last\.png（内容不一致）/});
   assert.equal(env.files.has("assets/images/last.png"),false);
-  assert.equal(env.files.get("assets/images/replica.png"),"unexpected bytes");
+  assert.equal(env.files.get("assets/images/replica/last.png"),"unexpected bytes");
   if (localDamaged) env.files.set("assets/images/last.png",png);
-  else if (!damaged) env.files.set("assets/images/replica.png",png);
+  else if (!damaged) env.files.set("assets/images/replica/last.png",png);
   const repairRecords = env.imports.get("asset_repair_operations");
-  const failing = damaged || localDamaged ? "assets/images/replica.png" : "assets/images/last.png";
+  const failing = damaged || localDamaged ? "assets/images/replica/last.png" : "assets/images/last.png";
   env.failures.add(failing);
   if (provideFile) {
     if (!damaged) {
-      env.files.delete("assets/images/replica.png");
+      env.files.delete("assets/images/replica/last.png");
       await assert.rejects(recoverAssetOperations(dictionary), {reason:"committed_missing"});
     }
     await assert.rejects(repairCommittedImportedAsset(dictionary,new Blob(["wrong"])), /SHA-256/);
@@ -2260,7 +2256,7 @@ async function checkCommittedImportRepair(t, provideFile) {
     assert.equal(repairRecords.size,0);
     const confirm = details => {
       assert.equal(damaged,true);
-      assert.deepEqual(details.damaged,["./assets/images/replica.png"]);
+      assert.deepEqual(details.damaged,["./assets/images/replica/last.png"]);
       return true;
     };
     await assert.rejects(repairCommittedImportedAsset(dictionary,new Blob([png]), confirm),
@@ -2278,7 +2274,7 @@ async function checkCommittedImportRepair(t, provideFile) {
     assert.equal(pendingRepair.entries[0].source_path,null);
     assert.equal(pendingRepair.entries[1].source_path,"./assets/images/last.png");
   } else {
-    assert.equal(pendingRepair.entries[0].source_path,"./assets/images/replica.png");
+    assert.equal(pendingRepair.entries[0].source_path,"./assets/images/replica/last.png");
     assert.equal(pendingRepair.entries[1].source_path,null);
   }
   const evidence = `cache/temp/asset_repair/${pendingRepair.repair_id}/evidence/1`;
@@ -2291,8 +2287,8 @@ async function checkCommittedImportRepair(t, provideFile) {
   env.writes.length = 0;
   await recoverAssetOperations(dictionary);
   assert.deepEqual(env.writes.filter(path => path.startsWith("assets/")),
-    damaged || localDamaged ? ["assets/images/replica.png"]
-      : provideFile ? ["assets/images/last.png","assets/images/replica.png"] : ["assets/images/last.png"]);
+    damaged || localDamaged ? ["assets/images/replica/last.png"]
+      : provideFile ? ["assets/images/last.png","assets/images/replica/last.png"] : ["assets/images/last.png"]);
   if (damaged || localDamaged) assert.equal(await new Blob([env.files.get(evidence)]).text(),"unexpected bytes");
   if (provideFile) assert.equal(env.files.has(pendingRepair.entries[0].source_path.slice(2)),false);
   assert.deepEqual(store.get(last.import_id),durable);
@@ -3007,7 +3003,7 @@ test("Display model settings list available Armatures and allow removal of stale
 
 test("initial dictionary publication and replacement have distinct Scene prerequisites", async () => {
   const env = browser();
-  const body = "{}";
+  const body = emptyDictionary;
   const sha256 = createHash("sha256").update(body).digest("hex");
   const keys = ["png","jpg","hca","usm","plist","exportjson"];
   const files = Object.fromEntries(keys.map(key=>[key,{sha256,sizeBytes:body.length}]));
@@ -3037,7 +3033,7 @@ test("initial dictionary publication and replacement have distinct Scene prerequ
     await assert.rejects(activateDictionaryGeneration({generationId:2,validationLevel:"schema_only",files},
       {...release,baseActiveRevision:1}), /requires Scene validation/);
     assert.equal(JSON.parse(env.files.get(path)).generation_id,1);
-    const newPngDictionary = JSON.stringify({"new.png":{path:"portrait/new.png",paths:{}}});
+    const newPngDictionary = dictionaryFixture("portrait/new.png");
     const replacementFiles = {...files,png:{sizeBytes:Buffer.byteLength(newPngDictionary),
       sha256:createHash("sha256").update(newPngDictionary).digest("hex")}};
     for (const key of keys) env.files.set(`assets/dict/generations/2/${key}/assets_dict.json`,
@@ -3083,7 +3079,7 @@ test("initial dictionary publication and replacement have distinct Scene prerequ
     const active = await activateDictionaryGeneration(prepared, {
       commitSha:source.commit_sha, releaseTag:source.release_tag, baseActiveRevision:1, prepareActivation:async () => {},
     });
-    const moved = '{"NEW.PNG":{"path":"new/portrait.png","paths":{}}}';
+    const moved = dictionaryFixture("new/NEW.PNG");
     const movedPng = {sizeBytes:Buffer.byteLength(moved), sha256:createHash("sha256").update(moved).digest("hex")};
     for (const key of keys) env.files.set(`assets/dict/generations/4/${key}/assets_dict.json`, key === "png" ? moved : body);
     env.files.set("assets/portrait/new.png","saved user asset");
@@ -3095,7 +3091,7 @@ test("initial dictionary publication and replacement have distinct Scene prerequ
     assert.equal(replacement.next.generation_id, 4);
     assert.deepEqual(replacement.obsolete, []);
     assert.equal(env.files.get("assets/portrait/new.png"), "saved user asset");
-    assert.equal(env.files.has("assets/new/portrait.png"), false);
+    assert.equal(env.files.has("assets/new/NEW.PNG"), false);
     assert.deepEqual(JSON.parse(env.files.get(path)),active);
   } finally {
     globalThis.fetch = savedFetch;
@@ -3192,7 +3188,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     rows.sort(([left], [right]) => left < right ? -1 : Number(left !== right));
     const {files} = JSON.parse(manifestFor(rows));
     const fixedManifest = JSON.stringify({schema_version:3, client_version:clientVersion, client_build_id:id,
-      game_assets_commit_sha:source.commit_sha, supported_dictionary_schema_versions:[1], files});
+      game_assets_commit_sha:source.commit_sha, supported_dictionary_schema_versions:[2], files});
     const parsed = assetPolicy("staticManifestV3", fixedManifest);
     assert.equal(parsed.ok, true, JSON.stringify(parsed));
     const misplacedAsset = {...JSON.parse(fixedManifest), files:[
@@ -3539,11 +3535,11 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     online = false;
     let playerId = null;
     let nameDictionaryGeneration = 1;
-    let nameDictionary = {};
+    let nameDictionary = [];
     const characterAssets = new SceneAssets();
     characterAssets.assetImportDictionaryGeneration = async () => nameDictionaryGeneration;
     characterAssets.importDictionary = async () => ({
-      generationId:nameDictionaryGeneration, text:JSON.stringify(nameDictionary),
+      generationId:nameDictionaryGeneration, text:dictionaryFixture(...nameDictionary),
     });
     const resumed = new GameAssets(core, source, "fixture-build", () => playerId, null, null, characterAssets);
     const local = await resumed.prepare();
@@ -3559,7 +3555,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(unregisteredReads, 0);
     env.readbacks.delete(namesPath);
     nameDictionaryGeneration++;
-    nameDictionary = {"CUT.json":{path:namesPath.slice(7),paths:{}}};
+    nameDictionary = [namesPath.slice(7)];
     env.files.set(namesPath, new Uint8Array([0xff]));
     assert.match(await characterLabel(),/^Character ID 1001\b/);
     let readOversized = false;
@@ -3577,7 +3573,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const rankPath = "assets/memorial/json/collection/1001.JSON";
     const rankText = JSON.stringify({rank:"NORMAL"});
     nameDictionaryGeneration++;
-    nameDictionary["1001.json"] = {path:rankPath.slice(7), paths:{}};
+    nameDictionary.push(rankPath.slice(7));
     env.files.set(rankPath, rankText);
     assert.equal(await resumed.characterRarity(1001, characterAssets), 0);
     await recordAssetVerification({import_id:1, original_filename:"1001.json",
@@ -3607,7 +3603,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       env.readbacks.delete(namesPath);
     }
     nameDictionaryGeneration++;
-    nameDictionary = {};
+    nameDictionary = [];
     env.readbacks.set(namesPath, () => { unregisteredReads++; return new Blob(); });
     assert.match(await characterLabel(),/^Character ID 1001\b/);
     assert.equal(unregisteredReads, 0);
@@ -3727,12 +3723,12 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     for (const [id, rank] of [[1001,"RARE"],[1002,"SUPER RARE"],[1003,"SUPER SUPER RARE"],[1004,"ULTRA RARE"],[1005,"RARE"]]) {
       const path = `assets/memorial/json/collection/${id}.json`;
       const content = JSON.stringify({rank});
-      nameDictionary[`${id}.json`] = {path:path.slice(7),paths:{}};
+      if (!nameDictionary.includes(path.slice(7))) nameDictionary.push(path.slice(7));
       env.files.set(path,content);
       await recordAssetVerification({import_id:id,original_filename:`${id}.json`,dictionary_generation_id:nameDictionaryGeneration,approved_at:1},
         [{destination_path:"./"+path,new_size_bytes:content.length,new_sha256:createHash("sha256").update(content).digest("hex")}]);
     }
-    nameDictionary["CUT.json"] = {path:namesPath.slice(7),paths:{}};
+    if (!nameDictionary.includes(namesPath.slice(7))) nameDictionary.push(namesPath.slice(7));
     env.files.set(namesPath, JSON.stringify({unitList:Array.from({length:5}, (_, index) => ({charaName:`Fixture ${index + 1}`}))}));
     const helpers = await resumed.randomQuestHelpers();
     assert.equal(helpers.ok,true,JSON.stringify(helpers));
@@ -4200,31 +4196,27 @@ async function checkDictionaryGroupActivation(t, keepAllSources) {
   const activeDictionaryPath = "assets/dict/active.json";
   const obsoletePath = "assets/portraits/old.png";
   const obsoleteReplica = "assets/scenes/old.png";
-  const retainedTarget = "assets/portraits/retained.png";
+  const retainedTarget = "assets/retained/old.png";
   const oldGroup = "c".repeat(64);
-  const sourcePaths = ["portraits/old.png","scenes/old.png","portraits/retained.png"];
-  const nextPaths = ["portraits/new.png","scenes/new.png",
-    ...(keepAllSources ? sourcePaths : ["portraits/retained.png"])];
-  const oldPng = JSON.stringify({"old.png":{path:"",paths:{
-    [oldGroup]:["portraits/old.png","scenes/old.png","portraits/retained.png"],
-  }}});
+  const sourcePaths = ["portraits/old.png","scenes/old.png","retained/old.png"];
+  const nextPaths = ["next/portraits/old.png","next/scenes/old.png",
+    ...(keepAllSources ? sourcePaths : ["retained/old.png"])];
+  const oldPng = dictionaryFixture(...sourcePaths.map(path => [path,oldGroup]));
   const userBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9Z7N0AAAAASUVORK5CYII=", "base64");
-  const relocatedPath = "assets/portraits/new.png";
+  const relocatedPath = "assets/next/portraits/old.png";
   const existingBytes = Buffer.concat([userBytes, Buffer.from([0])]);
-  const replica = "assets/scenes/new.png";
+  const replica = "assets/next/scenes/old.png";
   const group = "a".repeat(64);
   const otherGroup = "b".repeat(64);
-  const oldFiles = Object.fromEntries(keys.map(key => [key, {sha256:hash("{}"), sizeBytes:2}]));
+  const oldFiles = Object.fromEntries(keys.map(key => [key, {sha256:hash(emptyDictionary), sizeBytes:emptyDictionary.length}]));
   oldFiles.png = {sha256:hash(oldPng), sizeBytes:Buffer.byteLength(oldPng)};
   const oldDictionary = {generationId:1, validationLevel:"digest_verified", files:oldFiles};
-  const nextPng = JSON.stringify({"OLD.PNG":{path:"", paths:{
-    [group]:nextPaths, [otherGroup]:["portraits/other.png"],
-  }}});
+  const nextPng = dictionaryFixture(...nextPaths.map(path => [path,group]), ["other/old.png",otherGroup]);
   const nextFiles = {...oldFiles, png:{sha256:hash(nextPng), sizeBytes:Buffer.byteLength(nextPng)}};
   const nextDictionary = {generationId:2, validationLevel:"digest_verified", files:nextFiles};
   for (const key of keys) {
-    env.files.set(`assets/dict/generations/1/${key}/assets_dict.json`, key === "png" ? oldPng : "{}");
-    env.files.set(`assets/dict/generations/2/${key}/assets_dict.json`, key === "png" ? nextPng : "{}");
+    env.files.set(`assets/dict/generations/1/${key}/assets_dict.json`, key === "png" ? oldPng : emptyDictionary);
+    env.files.set(`assets/dict/generations/2/${key}/assets_dict.json`, key === "png" ? nextPng : emptyDictionary);
   }
   const first = await activateDictionaryGeneration(oldDictionary, {
     commitSha:"a".repeat(40), releaseTag:null, baseActiveRevision:null,

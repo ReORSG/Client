@@ -120,7 +120,7 @@ export async function resolvePendingAsset({
     const dictionary = await sceneAssets.importDictionary(extension);
     if (!dictionary) return {status: "unmatched"};
     const match = assetPolicy("dictionaryImportPlan", dictionary.text,
-      record.original_filename, source.size, record.content_sha256, group);
+      record.original_filename, source.size, record.content_sha256, group, dictionary.schema ?? null);
     if (!match.ok) throw new Error(match.error);
     if (match.value.status !== "matched") return match.value;
 

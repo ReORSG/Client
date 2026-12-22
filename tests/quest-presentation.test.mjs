@@ -2183,8 +2183,7 @@ test("resolved attack effects keep nonpositive boss effects side-specific and ta
     return effect;
   }});
   assets.readFile = async () => new Blob([JSON.stringify({
-    "effect_hit_05_b.ExportJson":{path:"approved/primary.ExportJson",paths:{}},
-    "effect_xx_xx.ExportJson":{path:"approved/replacement.ExportJson",paths:{}},
+    directories:["./assets/approved"],files:{"effect_hit_05_b.ExportJson":[0],"effect_xx_xx.ExportJson":[0]},hash_groups:{},
   })]);
   const failedStart = await startNormalEffect({selection:attackEffect(input),current:() => true,
     load:name => assets.attackEffect(name),start:async (resource, name) => {
@@ -2194,7 +2193,7 @@ test("resolved attack effects keep nonpositive boss effects side-specific and ta
     }});
   assert.equal(failedStart.error,"effect could not start");
   assert.equal(disposed,1);
-  assert.deepEqual(decoded,["./assets/approved/primary.ExportJson","./assets/approved/replacement.ExportJson"]);
+  assert.deepEqual(decoded,["./assets/approved/effect_hit_05_b.ExportJson","./assets/approved/effect_xx_xx.ExportJson"]);
 });
 
 test("all numbered Voice shares action state while explicit conversation names bypass it",()=>{
