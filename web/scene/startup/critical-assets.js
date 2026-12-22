@@ -22,6 +22,7 @@ export function createCriticalSceneFileCheck(assets, signal) {
     bytes: assets.bytes?.bind(assets),
     paths: assets.paths?.bind(assets),
     canonicalAssetPath: assets.canonicalAssetPath?.bind(assets),
+    openAnimationResolver: assets.openAnimationResolver?.bind(assets),
     file(path, options) {
       if (!confirmedFiles.has(path)) {
         confirmedFiles.set(path, Promise.resolve().then(() => assets.file(path, options)).then(() => undefined));

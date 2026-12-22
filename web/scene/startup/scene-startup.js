@@ -10,6 +10,8 @@ import {SceneRuntime} from "../scene-runtime.js";
 import {SceneView} from "../scene-view.js";
 import {installTransitionLoading} from "./transition-loading.js";
 
+const TRIAL_MAX_DEVICE_PIXEL_RATIO = 1;
+
 export async function prepareSceneRuntime(wasm, distribution, {
   onAudio, onView, onMissingAsset = () => {}, createAssets = options => new SceneAssets(options), trial = false, core, signal,
   onStorageWait, closeStorageWait,
@@ -66,7 +68,8 @@ export async function prepareSceneRuntime(wasm, distribution, {
     document.querySelector("#error").hidden = true;
     closeStorageWait?.();
   };
-  const rendering = await boundary(() => new WebGLRenderer(document.querySelector("#scene"), showSceneError));
+  const rendering = await boundary(() => new WebGLRenderer(document.querySelector("#scene"), showSceneError,
+    trial ? {maxPixelRatio:TRIAL_MAX_DEVICE_PIXEL_RATIO} : undefined));
   if (!rendering.ok) return {...rendering,
     startupCode: rendering.code ?? "GRAPHICS_INITIALIZE_FAILED",
     startupMessage: rendering.code === "GRAPHICS_UNSUPPORTED"
@@ -88,6 +91,7 @@ export async function prepareSceneRuntime(wasm, distribution, {
   const view = new SceneView(renderer, sceneAssets, {
     audio,
     titleFade:trial ? null : document.querySelector("#title-fade"),
+    boundedPreparation:trial,
     setLoading,
     onError: showSceneError,
     distributionIdentity,

@@ -44,6 +44,10 @@ const BOOTSTRAP_FILES = new Map([
   ["shared/asset-import-ui.js", "./shared/asset-import-ui.js"],
 ]);
 const UPDATE_TRIAL_BOOT_TIMEOUT_MS = 30_000;
+const TRIAL_PROGRESS_STAGES = new Set(["candidate_navigation", "candidate_host_wasm", "candidate_title_manifest",
+  "candidate_module_graph", "candidate_wasm_bytes", "candidate_dictionary", "candidate_title_frame",
+  "candidate_frame_module_graph", "candidate_frame_wasm_import", "candidate_frame_wasm_initialize",
+  "candidate_frame_renderer_import", "candidate_frame_title_render", "candidate_title_confirm"]);
 const trialWatchdogs = new Map();
 const bootstrapInstallers = new Map();
 const bootstrapRecoveryReaders = new Map();
@@ -333,7 +337,7 @@ self.addEventListener("message", event => {
   if (["client-build-status", "client-build-owner", "client-build-release", "client-build-begin",
     "dictionary-update-owner", "dictionary-update-commit",
     "client-build-confirm", "client-build-rollback",
-    "client-build-adopt-fixed", "client-build-scene-cleanup-ready"].includes(event.data?.type)) {
+    "client-build-adopt-fixed", "client-build-scene-cleanup-ready", "client-build-trial-progress"].includes(event.data?.type)) {
     event.waitUntil(handleBuildMessage(event)
       .then(result => {
         event.ports[0]?.postMessage(result);
@@ -1221,6 +1225,17 @@ async function handleBuildMessage(event) {
   const {type, candidate, deadline} = event.data;
   const clientId = event.source?.id;
   if (!clientId) return {ok:false, reason:"missing_client"};
+  if (type === "client-build-trial-progress") {
+    const {trialId, buildId, stage} = event.data;
+    if (!TRIAL_PROGRESS_STAGES.has(stage)) return {ok:false, reason:"invalid_trial_progress"};
+    await self.reorsgClientBuildState(state => {
+      const pending = state.pending;
+      if (pending?.id !== trialId || pending.bootClient !== clientId || pending.candidate?.id !== buildId ||
+          trialClock() >= pending.expiresAt) return;
+      return {...state, pending:{...pending, trialStage:stage}};
+    });
+    return {ok:true};
+  }
   if (type === "client-build-status") {
     let state = await self.reorsgClientBuildState();
     const observed = state.pending;
@@ -1349,7 +1364,8 @@ function interruptedTrial(state, pending, diagnostic, path) {
   return {...state, active:pending.previous, pending:null, preparing:null,
     interrupted:{trialId:pending.id, oldId:pending.previousBuildId, oldHash:pending.previousRevision,
       newId:pending.candidate?.id ?? state.active?.id,
-      newHash:pending.candidate?.manifestHash ?? state.active?.manifestHash, diagnostic, ...(path ? {path} : {})}};
+      newHash:pending.candidate?.manifestHash ?? state.active?.manifestHash, diagnostic,
+      ...(TRIAL_PROGRESS_STAGES.has(pending.trialStage) ? {stage:pending.trialStage} : {}), ...(path ? {path} : {})}};
 }
 
 async function superviseTrial({trialId, expiresAt}) {
@@ -1462,7 +1478,7 @@ async function cacheForClient(event) {
       }
       if (trialId === pending.id && !pending.bootClient &&
           (!event.replacesClientId || event.replacesClientId === pending.owner))
-        return {...current, pending:{...pending, bootClient:event.resultingClientId}};
+        return {...current, pending:{...pending, bootClient:event.resultingClientId, trialStage:"candidate_navigation"}};
     });
     if (!state.pending) trialWatchdogs.get(observed.id)?.();
     if (peers) await notifyBuildPeers(peers, "client-build-reload");
@@ -1694,7 +1710,9 @@ addEventListener("message", async function receive(event) {
   const [result, assets] = event.ports;
   const urls = [];
   let diagnostic = "candidate_trial_module_graph_failed";
+  const progress = stage => { if (event.data.reportProgress === true) result.postMessage({type:"trial_progress", stage}); };
   try {
+    progress("candidate_frame_module_graph");
     const imports = Object.create(null);
     for (const [name, code] of event.data.modules) {
       const url = URL.createObjectURL(new Blob([code], {type:"text/javascript"}));
@@ -1707,12 +1725,16 @@ addEventListener("message", async function receive(event) {
     map.textContent = JSON.stringify({imports});
     document.head.append(map);
     diagnostic = "candidate_trial_wasm_module_failed";
+    progress("candidate_frame_wasm_import");
     const wasm = await import("reorsg-trial/pkg/reorsg_client.js");
     diagnostic = "candidate_trial_wasm_initialize_failed";
+    progress("candidate_frame_wasm_initialize");
     await wasm.default({module_or_path:event.data.wasm});
     diagnostic = "candidate_trial_renderer_module_failed";
+    progress("candidate_frame_renderer_import");
     const {renderTrialTitle} = await import("reorsg-trial/scene/trial-scene-renderer.js");
     diagnostic = "candidate_title_render_failed";
+    progress("candidate_frame_title_render");
     await renderTrialTitle(wasm, event.data, assets);
     result.postMessage({ok:true});
   } catch (error) {

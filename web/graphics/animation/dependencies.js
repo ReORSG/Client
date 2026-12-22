@@ -1,7 +1,7 @@
 import {inspectPlistAtlas, loadPlistAtlas} from "../atlas/plist-sprite.js";
 import {assetPolicy} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
-import {plan, readPlan} from "./asset-policy.js";
+import {plan, planValue, readPlan} from "./asset-policy.js";
 
 export function animationDependencyError(file, reference, message, cause) {
   const diagnostic = cause?.message === "Ambiguous animation dependency"
@@ -23,10 +23,13 @@ export class AnimationDependencies {
   embeddedPlists = new Set();
   #paths = new Set();
   #dependencyResolver;
+  #externalResolver;
   #spriteIndex;
   #imageLeases = new Map();
   constructor(file,assets,inspect=false,signal,pool){this.file=file;this.assets=assets;this.inspect=inspect;this.signal=signal;this.pool=pool;this.images=new Map();this.structureAtlases=[];this.checked=new Set();}
   async initialize(){
+    this.#externalResolver = await this.assets.openAnimationResolver?.(this.file);
+    if (this.#externalResolver) return;
     for (const ext of ["plist","png","jpg"]) {
       this.signal?.throwIfAborted();
       for (const path of await this.assets.paths(ext,true)) this.#paths.add("./assets/"+path);
@@ -47,6 +50,14 @@ export class AnimationDependencies {
     if (references.length === 0) return [];
     this.#dependencyResolver ??= new (rustCore().AnimationDependencyCore)(this.file, [...this.#paths]);
     return JSON.parse(this.#dependencyResolver.resolve_batch(references));
+  }
+  async resolveForUse(reference) {
+    if (!this.#externalResolver) return this.resolve(reference);
+    const [outcome] = await this.#externalResolver.resolveBatch([reference]);
+    return planValue(outcome);
+  }
+  async resolveBatchForUse(references) {
+    return this.#externalResolver ? this.#externalResolver.resolveBatch(references) : this.resolveBatch(references);
   }
   resolveEmbeddedImage(reference) {
     if (!this.embeddedImages.size) return null;
@@ -95,7 +106,7 @@ export class AnimationDependencies {
   async sprite(name,plist=null,bone=null) {
     this.signal?.throwIfAborted();
     if(typeof name!=="string"||!name)throw new Error("Missing display image");
-    const scope=plist?this.resolve(plist):null;
+    const scope=plist?await this.resolveForUse(plist):null;
     if(plist&&!scope)throw animationDependencyError(this.file, plist, "Unresolved display atlas");
     if(scope)await this.atlas(scope);
     this.signal?.throwIfAborted();
@@ -118,7 +129,7 @@ export class AnimationDependencies {
         throw animationDependencyError(this.file, name, "Missing dynamic animation frame");
     }
     for (const candidate of selected.candidates) {
-      const file = this.resolve(candidate);
+      const file = await this.resolveForUse(candidate);
       if (!file) continue;
       if (this.inspect) return this.confirmFile(file);
       return this.loadFileImage(file);
@@ -153,11 +164,17 @@ export class AnimationDependencies {
     catch (error) { throw Object.assign(error, {assetPath:file}); }
     this.checked.add(file);
   }
-  dispose(){
+  releaseDependencyLookup() {
+    this.#externalResolver?.close();
+    this.#externalResolver = undefined;
     this.#dependencyResolver?.free();
     this.#dependencyResolver = undefined;
+    this.#paths.clear();
     this.#spriteIndex?.free();
     this.#spriteIndex = undefined;
+  }
+  dispose(){
+    this.releaseDependencyLookup();
     for(const atlas of this.#atlases.values())atlas.dispose?.();
     for(const emitter of this.particleEmitters)emitter.free();
     if (this.pool) for (const lease of this.#imageLeases.values()) lease.release();

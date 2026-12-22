@@ -91,7 +91,7 @@ async function loadArmatureImages(model,deps,particles) {
   for (const {bone, display} of armatureDisplays(model)) {
     if (display.type === 0) displays.push({bone, display});
     if (display.type === 2 && !deps.inspect) {
-      const {emitter, image} = particles.get(deps.resolve(display.plist ?? display.name));
+      const {emitter, image} = particles.get(await deps.resolveForUse(display.plist ?? display.name));
       display.particle = {emitter, image};
     }
   }
@@ -114,7 +114,7 @@ async function loadDependencies(model,deps,particles) {
   await deps.initialize();
   if (model.kind === "armature") {
     for (const reference of model.particleReferences) {
-      const file = deps.resolve(reference);
+      const file = await deps.resolveForUse(reference);
       if (!file) throw Object.assign(animationDependencyError(deps.file, reference, "Unresolved animation particle plist"),
         {assetPath:reference});
       await loadParticleFile(file, deps, particles);
@@ -125,7 +125,7 @@ async function loadDependencies(model,deps,particles) {
   const plistReferences = new Set([...dependencies.atlases, ...(model.particleReferences ?? [])]
     .map(reference => reference.replaceAll("\\", "/").toLowerCase()));
   const references = [...dependencies.atlases, ...dependencies.images];
-  const resolved = deps.resolveBatch(references);
+  const resolved = await deps.resolveBatchForUse(references);
   // Consume results in authored order so earlier file errors keep their precedence.
   for (const [index, outcome] of resolved.entries()) {
     let path;
@@ -142,7 +142,7 @@ async function loadDependencies(model,deps,particles) {
         if (!path && /\.(png|jpg)$/i.test(references[index])) {
           const paired = references[index].replace(/\.(png|jpg)$/i, ".plist");
           if (plistReferences.has(paired.replaceAll("\\", "/").toLowerCase())) {
-            const plist = deps.resolve(paired);
+            const plist = await deps.resolveForUse(paired);
             if (plist && deps.embeddedPlists.has(plist)) continue;
           }
         }
@@ -290,6 +290,7 @@ async function prepareAnimation(data, assets, loaded, pool) {
   };
   try {
     const widget = await prepareAnimationModel(data, model, deps);
+    deps.releaseDependencyLookup();
     evaluate = widget ? widgetRuntime(widget) : armatureMovement(model.armatures.get(selected), data.key);
     await verifyStructure(data, model, loaded.bytes, deps);
     data.signal?.throwIfAborted();
@@ -320,6 +321,7 @@ async function prepareDisplayModelFromBytes(file, assets, signal, {bytes, hash})
   const deps = new AnimationDependencies(file, assets, false, signal);
   try {
     await prepareAnimationModel({file}, model, deps);
+    deps.releaseDependencyLookup();
     signal?.throwIfAborted();
     const structureSha256 = await structureFingerprint(file,model,bytes,deps);
     signal?.throwIfAborted();

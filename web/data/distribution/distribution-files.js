@@ -74,7 +74,8 @@ export async function staticInventory(cache, version, baseUrl, {recorded = false
 
 export async function cacheFile(cache, entry, baseUrl) {
   if (!entry) throw new Error("必須の起動ファイルが配布目録にありません。");
-  const attempt = await boundary(() => verifyCachedStaticFile(cache, new URL("./" + entry.path, baseUrl), entry, "static"));
+  const attempt = await boundary(() => verifyCachedStaticFile(cache, new URL("./" + entry.path, baseUrl), entry, "static",
+    {asBlob:entry.kind === "wasm"}));
   const result = attempt.ok ? attempt.value : attempt;
   if (!result.ok) {
     const message = result.kind === "missing" ? "起動ファイルがありません: " : "起動ファイルの照合に失敗しました: ";
@@ -118,21 +119,27 @@ export function indexedScenePaths(index, files) {
   return new Map(JSON.parse(text).scenes.map(entry => [entry.scene_name, entry.path.slice(2)]));
 }
 
-export async function verifyCachedStaticFile(cache, url, entry, kind, {missing = "missing_cached_file", signal, verifyOnly = false} = {}) {
+export async function verifyCachedStaticFile(cache, url, entry, kind, {missing = "missing_cached_file", signal, verifyOnly = false, asBlob = false} = {}) {
   signal?.throwIfAborted();
   const response = await cache.match(url);
   signal?.throwIfAborted();
   if (!response) return missingData(kind, entry.path, missing);
-  return verifyCachedStaticResponse(response, entry, kind, signal, verifyOnly);
+  return verifyCachedStaticResponse(response, entry, kind, signal, verifyOnly, asBlob);
 }
 
-export async function verifyCachedStaticResponse(response, entry, kind, signal, verifyOnly = false) {
+export async function verifyCachedStaticResponse(response, entry, kind, signal, verifyOnly = false, asBlob = false) {
   if (!response.ok) {
     void response.body?.cancel().catch(() => {});
     return {...corruptData(kind, entry.path, "cached_http_error"),
       logContext:{stage:"read_cached_file", source:"cache", http_status:response.status}};
   }
   if (verifyOnly) return verifyCachedStream(response, entry, kind, signal);
+  // Candidate WASM must not first be accumulated in the host WASM's linear memory.
+  if (asBlob) {
+    const checked = await verifiedBytes(await response.blob(), entry, kind);
+    signal?.throwIfAborted();
+    return checked;
+  }
   const read = await readBoundedBody(response, entry.size_bytes, undefined, signal);
   if (!read.ok) return {...corruptData(kind, entry.path, read.diagnostic),
     logContext:{stage:"read_cached_file", source:"cache", expected_size:entry.size_bytes, actual_size:read.actualSize}};

@@ -90,7 +90,7 @@ export async function syncActiveBuildDictionary(build, signal) {
 async function logInterruptedBuild(interrupted) {
   const logged = reportError("CLIENT_BUILD_UPDATE_FAILED", {
     component:"distribution", operation:"rollback_interrupted_client_build",
-    detail:{stage:"verify_candidate_startup", path:interrupted.path ?? "index.html",
+    detail:{stage:interrupted.stage ?? "verify_candidate_startup", path:interrupted.path ?? "index.html",
       diagnostic:interrupted.diagnostic ?? "candidate_startup_interrupted",
       expected_build_id:interrupted.oldId, actual_build_id:interrupted.newId,
       expected_sha256:interrupted.oldHash, actual_sha256:interrupted.newHash,

@@ -1,14 +1,51 @@
 import {SceneAssets} from "../../scene/scene-assets.js";
+import {rustCore} from "../../shared/rust-core.js";
 
 const dictionaryExtensions = new Set(["png", "jpg", "hca", "usm", "plist", "exportjson"]);
 
 export function serveTrialAssets(port, source, release = () => {}) {
   let closed = false;
   let reading = 0;
+  let nextResolver = 0;
+  const resolvers = new Map();
+  const releaseAll = () => {
+    for (const resolver of resolvers.values()) resolver.free();
+    resolvers.clear();
+    release();
+  };
   const operations = {
     async paths(extension) {
       if (!dictionaryExtensions.has(extension)) throw new Error("Unsupported trial dictionary extension");
       return [...await source.paths(extension)];
+    },
+    async canonicalPath(argument) {
+      const {requested, extension, optional} = JSON.parse(argument);
+      if (typeof requested !== "string" || !dictionaryExtensions.has(extension) || typeof optional !== "boolean")
+        throw new Error("Invalid trial asset reference");
+      return await source.canonicalAssetPath(requested, extension, optional) ?? null;
+    },
+    async openAnimationResolver(base) {
+      const paths = [];
+      for (const extension of ["plist", "png", "jpg"]) {
+        for (const path of await source.paths(extension, true)) paths.push("./assets/" + path);
+      }
+      const resolver = new (rustCore().AnimationDependencyCore)(base, paths);
+      const id = ++nextResolver;
+      resolvers.set(id, resolver);
+      return id;
+    },
+    async resolveAnimationBatch(argument) {
+      const {id, references} = JSON.parse(argument);
+      const resolver = resolvers.get(id);
+      if (!resolver || !Array.isArray(references) || references.some(reference => typeof reference !== "string"))
+        throw new Error("Invalid trial animation dependency request");
+      return JSON.parse(resolver.resolve_batch(references));
+    },
+    async closeAnimationResolver(argument) {
+      const id = Number(argument);
+      resolvers.get(id)?.free();
+      resolvers.delete(id);
+      return null;
     },
     file:path => source.file(path),
     bytes:path => source.bytes(path),
@@ -30,14 +67,14 @@ export function serveTrialAssets(port, source, release = () => {}) {
         supportCode:error.supportCode, assetPath:error.assetPath, causeName:error.cause?.name});
     } finally {
       reading--;
-      if (closed && reading === 0) release();
+      if (closed && reading === 0) releaseAll();
     }
   };
   return () => {
     if (closed) return;
     closed = true;
     port.close();
-    if (reading === 0) release();
+    if (reading === 0) releaseAll();
   };
 }
 

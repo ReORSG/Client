@@ -32,7 +32,8 @@ async function verifyFallback(wasm, trial, files, cache, scope) {
   requireSuccess(await decodeFile(wasm, {...entry, path:CHARACTER_FALLBACK, kind:"fallback_asset"}, bytes, {}));
 }
 
-async function inspectTrial(trial) {
+async function inspectTrial(trial, progress) {
+  progress("candidate_host_wasm");
   const wasm = await import("../../pkg/reorsg_client.js");
   await wasm.default();
   setRustCore(wasm);
@@ -40,6 +41,7 @@ async function inspectTrial(trial) {
   if (deletion.pending) throw new Error("保存データの削除を完了してから更新してください。");
 
   const {cacheName, manifestHash} = trial.active;
+  progress("candidate_title_manifest");
   if (!await caches.has(cacheName)) throw new Error("試験起動用の配布データがありません。");
   const cache = await caches.open(cacheName);
   const scope = (await navigator.serviceWorker.getRegistration())?.scope;
@@ -50,14 +52,17 @@ async function inspectTrial(trial) {
   const indexText = new TextDecoder("utf-8", {fatal:true}).decode(await cacheFile(cache, files.get(indexPath), scope));
   const title = requireSuccess(await readVerifiedScene(cache, files, scope, indexedScenePaths(indexText, files).get("title")));
   const index = JSON.parse(indexText);
-  const modules = await loadTrialModules(cache, files, scope);
-  const candidateWasm = await cacheFile(cache, files.get("pkg/reorsg_client_bg.wasm"), scope);
+  progress("candidate_module_graph");
+  const input = {manifestHash, generation:trial.active.dictionary.generation_id, index, title,
+    modules:await loadTrialModules(cache, files, scope), reportProgress:true};
+  progress("candidate_wasm_bytes");
+  input.wasm = await cacheFile(cache, files.get("pkg/reorsg_client_bg.wasm"), scope);
+  progress("candidate_dictionary");
   const channel = await openTrialAssets(trial.active.dictionary);
   try {
     const url = new URL(`__build_probe/${manifestHash}/title.html`, scope).href;
-    const result = await runIsolatedTitleTrial(url, {
-      manifestHash, generation:trial.active.dictionary.generation_id, index, title, modules, wasm:candidateWasm,
-    }, channel.port);
+    progress("candidate_title_frame");
+    const result = await runIsolatedTitleTrial(url, input, channel.port, progress);
     if (!result?.ok) throw Object.assign(new Error("候補Buildのタイトルを描画できませんでした。"), {
       diagnostic:result?.diagnostic ?? "candidate_title_render_failed",
       path:result?.path,
@@ -72,7 +77,12 @@ export async function runClientBuildTrial(trialId) {
     const trial = await requestBuildWorker("client-build-status");
     if (!trial?.ok || !trial.pending || trial.trialId !== trialId || !trial.active?.id)
       throw new Error("試験起動の対象を確認できません。");
-    await inspectTrial(trial);
+    const progress = stage => {
+      try { navigator.serviceWorker?.controller?.postMessage({type:"client-build-trial-progress", trialId, buildId:trial.active.id, stage}); }
+      catch { /* Diagnostic messages never extend the trial deadline. */ }
+    };
+    await inspectTrial(trial, progress);
+    progress("candidate_title_confirm");
     requireSuccess(await confirmStartupBuild(trial));
     location.replace(new URL("./", location.href).href);
   } catch (exception) {
