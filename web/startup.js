@@ -1,26 +1,31 @@
 import {reportError, startErrorLog} from "./shared/error-log.js";
 import {bootstrapRecoveryUrl, distributionBaseUrl} from "./shared/distribution-url.js";
 
-// The layout viewport can retain its previous height after rotating a mobile browser.
-// Match the visible viewport at normal zoom while leaving browser pinch zoom available.
+// Mobile Safari can retain viewport dimensions and offsets from before rotation.
+// Keep the fixed layout at its origin and refresh the visible dimensions at normal zoom.
+const VIEWPORT_SETTLE_MS = 500;
 const main = document.querySelector("main");
 const visualViewport = window.visualViewport;
 if (main && visualViewport) {
   const syncViewport = () => {
     const normalZoom = visualViewport.scale === 1;
     const bounds = {
-      left:visualViewport.offsetLeft, top:visualViewport.offsetTop,
       width:visualViewport.width, height:visualViewport.height,
     };
     for (const [edge, value] of Object.entries(bounds)) {
       const property = "--viewport-" + edge;
-      if (normalZoom && Number.isFinite(value) && (edge !== "width" && edge !== "height" || value > 0))
+      if (normalZoom && Number.isFinite(value) && value > 0)
         main.style.setProperty(property, `${value}px`);
       else main.style.removeProperty(property);
     }
+    window.dispatchEvent(new Event("reorsg-viewport-synchronized"));
   };
   let pendingFrame;
+  let settleTimer;
   const scheduleViewport = () => {
+    clearTimeout(settleTimer);
+    // Safe-area and visual viewport measurements can settle after the rotation event.
+    settleTimer = setTimeout(syncViewport, VIEWPORT_SETTLE_MS);
     if (pendingFrame !== undefined) return;
     pendingFrame = requestAnimationFrame(() => {
       pendingFrame = undefined;
@@ -31,6 +36,7 @@ if (main && visualViewport) {
   visualViewport.addEventListener("resize", scheduleViewport);
   visualViewport.addEventListener("scroll", scheduleViewport);
   window.addEventListener("resize", scheduleViewport);
+  window.addEventListener("orientationchange", scheduleViewport);
   window.addEventListener("pageshow", scheduleViewport);
   window.screen?.orientation?.addEventListener?.("change", scheduleViewport);
   document.addEventListener("fullscreenchange", scheduleViewport);

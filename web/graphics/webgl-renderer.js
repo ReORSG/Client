@@ -42,7 +42,8 @@ export class WebGLRenderer {
     this.observer = new ResizeObserver(() => this.draw());
     this.observer.observe(canvas);
     // Insets can move between edges without changing the observed Canvas dimensions.
-    this.viewportEvents = [[window, "resize"], [window.visualViewport, "resize"],
+    this.viewportEvents = [[window, "resize"], [window, "reorsg-viewport-synchronized"],
+      [window, "orientationchange"], [window.visualViewport, "resize"],
       [window.visualViewport, "scroll"], [window.screen?.orientation, "change"], [document, "fullscreenchange"]];
     for (const [target, event] of this.viewportEvents)
       target?.addEventListener?.(event, this.onViewportChange);
