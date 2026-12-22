@@ -255,6 +255,9 @@ def published_dictionary_root(root):
     version = manifest.get("dictionary_version") if isinstance(manifest, dict) else None
     if type(version) is not int or not 1 <= version < 1 << 53:
         raise ValueError("Invalid published dictionary version")
+    if (type(manifest.get("dictionary_schema_version")) is not int
+            or manifest["dictionary_schema_version"] != managed_assets.DICTIONARY_SCHEMA_VERSION):
+        raise ValueError("Published dictionary must use directory-index Schema 2")
     fixed = root / "dictionaries" / str(version)
     if (fixed / latest.name).read_bytes() != latest.read_bytes():
         raise ValueError("Latest and fixed dictionary manifests differ")

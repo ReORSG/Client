@@ -3,6 +3,7 @@ import hashlib
 import json
 import pathlib
 import tempfile
+from managed_assets import DICTIONARY_SCHEMA_VERSION
 
 MANIFEST = "static_manifest.json"
 SCENE_INDEX = "assets/scene/scene_index.json"
@@ -75,7 +76,7 @@ def build_manifest(version, identifier, commit, static_files, managed_inventory)
         "client_version": version,
         "client_build_id": identifier,
         "game_assets_commit_sha": commit,
-        "supported_dictionary_schema_versions": [1],
+        "supported_dictionary_schema_versions": [DICTIONARY_SCHEMA_VERSION],
         "files": [{**entries[path], "path": "./" + path} for path in sorted(entries)],
     }
 

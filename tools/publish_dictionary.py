@@ -9,7 +9,7 @@ import tempfile
 
 from build import ROOT, unique_object, validate_publication_manifest
 from distribution_packages import expand_packages, stage_packages
-from managed_assets import dictionary_paths, validate_dictionary_names, validate_dictionary_size
+from managed_assets import DICTIONARY_SCHEMA_VERSION, dictionary_paths, validate_dictionary_names, validate_dictionary_size
 
 EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "plist", "png", "usm")
 MANIFEST = "asset_dictionary_manifest.json"
@@ -39,7 +39,7 @@ def previous_dictionary_version(raw):
     previous_version = previous.get("dictionary_version") if isinstance(previous, dict) else None
     if (not isinstance(previous, dict)
             or type(previous.get("schema_version")) is not int or previous["schema_version"] not in (1, 2)
-            or type(previous.get("dictionary_schema_version")) is not int or previous["dictionary_schema_version"] != 1
+            or type(previous.get("dictionary_schema_version")) is not int or previous["dictionary_schema_version"] not in (1, 2)
             or type(previous_version) is not int or not 1 <= previous_version <= MAX_SAFE_INTEGER):
         raise ValueError("Invalid previous dictionary manifest")
     return previous_version
@@ -65,7 +65,7 @@ def publish_dictionary(output, repository, commit, version, previous_manifest=No
     manifest = {
         "schema_version": 1,
         "dictionary_version": version,
-        "dictionary_schema_version": 1,
+        "dictionary_schema_version": DICTIONARY_SCHEMA_VERSION,
         "source_commit_sha": commit,
         "files": [{"path":path, "size_bytes":len(raw), "sha256":hashlib.sha256(raw).hexdigest()}
                   for path, raw in files],
@@ -99,6 +99,8 @@ def reuse_dictionary(output, source, version, previous_manifest=None):
     data = marker.read_bytes()
     check_previous_manifest(data, version, data)
     manifest = json.loads(data, object_pairs_hook=unique_object)
+    if manifest.get("dictionary_schema_version") != DICTIONARY_SCHEMA_VERSION:
+        raise ValueError("Published dictionary must use directory-index Schema 2")
     if manifest.get("schema_version") == 2:
         expected = [f"{extension}/assets_dict.json" for extension in EXTENSIONS]
         entries = manifest.get("files")

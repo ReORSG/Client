@@ -16,7 +16,7 @@ import tempfile
 import urllib.parse
 
 from publish_build import BOOTSTRAP_FILES, QUEST_RECOVERY_MODULE, require_separate_publication_root
-from managed_assets import validate_dictionary_size
+from managed_assets import DICTIONARY_SCHEMA_VERSION, validate_dictionary_size
 
 CLIENT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_PORT = 8443
@@ -130,7 +130,8 @@ def verify_fixed_distribution(root, latest, raw):
         raise ValueError(f"{DICTIONARY_MANIFEST} の辞書世代が不正です。")
     schemas = latest.get("supported_dictionary_schema_versions")
     dictionary_schema = dictionary.get("dictionary_schema_version")
-    if type(dictionary_schema) is not int or not isinstance(schemas, list) or dictionary_schema not in schemas:
+    if (type(dictionary_schema) is not int or dictionary_schema != DICTIONARY_SCHEMA_VERSION
+            or not isinstance(schemas, list) or dictionary_schema not in schemas):
         raise ValueError("Build が使用中の辞書 Schema に対応していません。")
     directory = f"dictionaries/{version}"
     if required_file(root, f"{directory}/{DICTIONARY_MANIFEST}").read_bytes() != dictionary_bytes:

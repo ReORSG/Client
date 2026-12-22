@@ -8,6 +8,7 @@ import subprocess
 MAX_SAFE = 9007199254740991
 # Matches the Rust Client's JSON parser ceiling.
 DICTIONARY_JSON_MAX_BYTES = 8_000_000
+DICTIONARY_SCHEMA_VERSION = 2
 DICTIONARY_PATHS = {f"{ext}/assets_dict.json" for ext in
                     ("png", "jpg", "hca", "usm", "plist", "exportjson")}
 CHARACTER_FALLBACK = "./assets/fallback_assets/character.png"
@@ -200,9 +201,74 @@ def dictionary_digests(expected_path, unique_object):
     return digests
 
 
+def directory_indexes(values, count):
+    if (not isinstance(values, list) or not values
+            or any(type(index) is not int or not 0 <= index < count for index in values)
+            or any(left >= right for left, right in zip(values, values[1:]))):
+        raise ValueError("Invalid dictionary directory indexes")
+    return values
+
+
+def expand_directory_index(document, extension):
+    if not isinstance(document, dict) or set(document) != {"directories", "files", "hash_groups"}:
+        raise ValueError("Invalid directory-index dictionary object")
+    directories, files, hashes = (document[key] for key in ("directories", "files", "hash_groups"))
+    if (not isinstance(directories, list) or any(not isinstance(path, str) for path in directories)
+            or directories != sorted(set(directories), key=lambda path: path.encode("utf-8"))
+            or not isinstance(files, dict) or not isinstance(hashes, dict) or not hashes.keys() <= files.keys()):
+        raise ValueError("Invalid directory-index dictionary fields")
+    relative = []
+    for directory in directories:
+        if directory == "./assets":
+            relative.append("")
+            continue
+        if not directory.startswith("./assets/"):
+            raise ValueError("Invalid dictionary directory: " + directory)
+        path = directory[len("./assets/"):]
+        # Validate even unused directories using the existing destination rules.
+        probe = "validation." + extension
+        dictionary_paths({probe: {"path": path + "/" + probe, "paths": {}}})
+        relative.append(path)
+    names = {}
+    for name, values in files.items():
+        if not re.fullmatch(r"[A-Za-z0-9_().\x20\-]+\." + extension, name, re.IGNORECASE | re.ASCII):
+            raise ValueError(f"[ASSET_DICTIONARY_FILENAME_INVALID] 素材辞書のファイル名が不正です: {name}")
+        names.setdefault(name.lower(), []).append((name, directory_indexes(values, len(relative))))
+    result = {}
+    for key, registrations in names.items():
+        total = sum(len(values) for _, values in registrations)
+        single, groups = "", {}
+        for name, values in registrations:
+            def destination(index):
+                return (relative[index] + "/" if relative[index] else "") + name
+            if total == 1 and name not in hashes:
+                single = destination(values[0])
+                continue
+            mapped = hashes.get(name)
+            if not isinstance(mapped, dict) or not mapped:
+                raise ValueError("Missing dictionary hash groups: " + name)
+            seen = set()
+            for sha256, indexes in mapped.items():
+                if not re.fullmatch("[0-9a-f]{64}", sha256):
+                    raise ValueError("Invalid dictionary hash group: " + name)
+                indexes = directory_indexes(indexes, len(relative))
+                if not set(indexes) <= set(values) or seen.intersection(indexes):
+                    raise ValueError("Invalid dictionary hash group indexes: " + name)
+                seen.update(indexes)
+                groups.setdefault(sha256, []).extend(map(destination, indexes))
+            if seen != set(values):
+                raise ValueError("Incomplete dictionary hash groups: " + name)
+            if total == 1:
+                single = destination(values[0])
+                groups.clear()
+        result[key] = {"path": single, "paths": groups}
+    return result
+
+
 def validate_dictionary_names(raw, path, unique_object):
     entries = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
     extension = path.split("/")[0]
+    entries = expand_directory_index(entries, extension)
     names = set()
     if not isinstance(entries, dict):
         raise ValueError("Invalid dictionary object: " + path)

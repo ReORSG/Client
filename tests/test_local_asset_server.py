@@ -97,6 +97,15 @@ class AssetRouting(unittest.TestCase):
         managed.validate_dictionary_size(path, 8_000_000)
         with self.assertRaisesRegex(ValueError, "8,000,000"):
             publish_dictionary.validate_dictionary_file(b" " * 8_000_001, path)
+        compact = {"directories": ["./assets", "./assets/img"],
+                   "files": {"Icon.PNG": [0], "icon.png": [1]},
+                   "hash_groups": {"Icon.PNG": {"a" * 64: [0]}, "icon.png": {"b" * 64: [1]}}}
+        publish_dictionary.validate_dictionary_file(json.dumps(compact).encode(), path)
+        with self.assertRaises(ValueError):
+            publish_dictionary.validate_dictionary_file(b"{}", path)
+        compact["files"]["icon.png"] = [1, 1]
+        with self.assertRaisesRegex(ValueError, "directory indexes"):
+            publish_dictionary.validate_dictionary_file(json.dumps(compact).encode(), path)
 
     def test_fixed_build_requires_its_independent_dictionary_manifest(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -104,7 +113,7 @@ class AssetRouting(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "独立辞書の目録"):
                 build.published_dictionary_root(root)
             marker = "asset_dictionary_manifest.json"
-            content = '{"dictionary_version":7}'
+            content = '{"dictionary_version":7,"dictionary_schema_version":2}'
             fixed = root / "dictionaries" / "7"
             fixed.mkdir(parents=True)
             (root / marker).write_text(content, encoding="utf-8")
@@ -210,23 +219,24 @@ class AssetRouting(unittest.TestCase):
             fixed_files.append({"path":"./pkg/reorsg_client_bg.wasm", "size_bytes":4,
                                 "sha256":hashlib.sha256(b"wasm").hexdigest()})
             build_manifest = json.dumps({"schema_version": 3, "client_build_id": 7,
-                                         "supported_dictionary_schema_versions": [1], "files": fixed_files})
+                                         "supported_dictionary_schema_versions": [2], "files": fixed_files})
             write("static_manifest.json", build_manifest)
             write("builds/7/static_manifest.json", build_manifest)
             fixed_entry = root / "builds/7/index.html"
-            dictionary_entries = [{"path":f"{extension}/assets_dict.json", "size_bytes":2,
-                                   "sha256":hashlib.sha256(b"{}").hexdigest()}
+            raw_dictionary = '{"directories":[],"files":{},"hash_groups":{}}'
+            dictionary_entries = [{"path":f"{extension}/assets_dict.json", "size_bytes":len(raw_dictionary),
+                                   "sha256":hashlib.sha256(raw_dictionary.encode()).hexdigest()}
                                   for extension in server.DICTIONARY_EXTENSIONS]
             dictionary = json.dumps({"schema_version": 1, "dictionary_version": 9,
-                                     "dictionary_schema_version": 1, "files":dictionary_entries})
+                                     "dictionary_schema_version": 2, "files":dictionary_entries})
             write("asset_dictionary_manifest.json", dictionary)
             pinned = write("dictionaries/9/asset_dictionary_manifest.json", dictionary)
             for extension in server.DICTIONARY_EXTENSIONS:
-                write(f"dictionaries/9/{extension}/assets_dict.json", "{}")
+                write(f"dictionaries/9/{extension}/assets_dict.json", raw_dictionary)
 
             self.assertEqual(server.required_distribution_manifest(root), (7, 9))
             # Both dictionary manifests agree; only compatibility with the Build differs.
-            unsupported = json.dumps({**json.loads(dictionary), "dictionary_schema_version": 2})
+            unsupported = json.dumps({**json.loads(dictionary), "dictionary_schema_version": 1})
             for manifest_path in (root / server.DICTIONARY_MANIFEST, pinned):
                 manifest_path.write_text(unsupported, encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "Build が使用中の辞書 Schema に対応していません"):
@@ -363,7 +373,7 @@ class AssetRouting(unittest.TestCase):
             root = pathlib.Path(folder)
             previous = root / "dictionaries/1" / server.DICTIONARY_MANIFEST
             latest = root / server.DICTIONARY_MANIFEST
-            files = [(extension + "/assets_dict.json", b"{}") for extension in publish_dictionary.EXTENSIONS]
+            files = [(extension + "/assets_dict.json", b'{"directories":[],"files":{},"hash_groups":{}}') for extension in publish_dictionary.EXTENSIONS]
             with patch.object(publish_dictionary, "dictionary_input", return_value=files):
                 publish_dictionary.publish_dictionary(root, root / "fixture", "a" * 40, None)
                 original = previous.read_bytes()
@@ -378,7 +388,7 @@ class AssetRouting(unittest.TestCase):
         paths = ["dict/" + path for path in managed.DICTIONARY_PATHS] + ["extra/raw", "extra/project.js", "out/tool.json"]
         objects = {f"{index:040x}": path for index, path in enumerate(paths, 1)}
         tree = b"".join(f"100644 blob {oid}\t{path}\0".encode() for oid, path in objects.items())
-        plist = b'{"tc_ef_pvp_base_low_enemy_parts00 2.plist":{"path":"effects/tc_ef_pvp_base_low_enemy_parts00 2.plist","paths":{}}}'
+        plist = b'{"directories":["./assets/effects"],"files":{"tc_ef_pvp_base_low_enemy_parts00 2.plist":[0]},"hash_groups":{}}'
 
         def git(command):
             operation, *args = command[3:]
@@ -391,7 +401,7 @@ class AssetRouting(unittest.TestCase):
             if args[0] == "-e":
                 return b""
             self.assertNotEqual(objects[args[-1]], "out/tool.json")
-            return {"extra/raw": b"\x00\xff", "dict/plist/assets_dict.json": plist}.get(objects[args[-1]], b"{}")
+            return {"extra/raw": b"\x00\xff", "dict/plist/assets_dict.json": plist}.get(objects[args[-1]], b'{"directories":[],"files":{},"hash_groups":{}}')
 
         with patch.object(managed.subprocess, "check_output", side_effect=git):
             source, files, manifest, digests = managed.prepare_repository(
@@ -417,17 +427,15 @@ class AssetRouting(unittest.TestCase):
             listing.write_text(json.dumps({"files": records[:-1]}), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "all six"):
                 managed.dictionary_digests(listing, build.unique_object)
-        with self.assertRaisesRegex(ValueError, "Duplicate dictionary asset name"):
-            managed.validate_dictionary_names(b'{"Sample.PNG":{},"sample.png":{}}',
+        with self.assertRaisesRegex(ValueError, "Missing dictionary hash groups"):
+            managed.validate_dictionary_names(b'{"directories":["./assets"],"files":{"Sample.PNG":[0],"sample.png":[0]},"hash_groups":{}}',
                                               "png/assets_dict.json", build.unique_object)
-        raw_plist = b'{"tc_ef_pvp_base_low_enemy_parts00 2.plist":{}," A  B .PLIST":{}}'
-        self.assertIn(" A  B .PLIST", managed.validate_dictionary_names(
-            raw_plist, "plist/assets_dict.json", build.unique_object))
-        self.assertIn("Chart.min.js", managed.validate_dictionary_names(
-            b'{"Chart.min.js":{}}', "js/assets_dict.json", build.unique_object))
+        raw_plist = b'{"directories":["./assets"],"files":{"tc_ef_pvp_base_low_enemy_parts00 2.plist":[0]," A  B .PLIST":[0]},"hash_groups":{}}'
+        self.assertEqual(managed.validate_dictionary_names(raw_plist, "plist/assets_dict.json", build.unique_object)[" a  b .plist"]["path"], " A  B .PLIST")
+        self.assertEqual(managed.validate_dictionary_names(b'{"directories":["./assets"],"files":{"Chart.min.js":[0]},"hash_groups":{}}', "js/assets_dict.json", build.unique_object)["chart.min.js"]["path"], "Chart.min.js")
         for name in ("a\tb.plist", "a\nb.plist", "a\u3000b.plist"):
             with self.assertRaisesRegex(ValueError, "ASSET_DICTIONARY_FILENAME_INVALID"):
-                managed.validate_dictionary_names(json.dumps({name: {}}).encode(),
+                managed.validate_dictionary_names(json.dumps({"directories":["./assets"],"files":{name:[0]},"hash_groups":{}}).encode(),
                                                   "plist/assets_dict.json", build.unique_object)
 
     def test_build_identity_is_embedded_in_html_and_worker_before_hashing(self):
@@ -527,7 +535,7 @@ class AssetRouting(unittest.TestCase):
             repo = root / "fixture"
             commit = "a" * 40
             other_commit = "b" * 40
-            files = [(extension + "/assets_dict.json", b"{}") for extension in publish_dictionary.EXTENSIONS]
+            files = [(extension + "/assets_dict.json", b'{"directories":[],"files":{},"hash_groups":{}}') for extension in publish_dictionary.EXTENSIONS]
             with patch.object(publish_dictionary, "dictionary_input", return_value=files):
                 publish_dictionary.publish_dictionary(root / "deployed", repo, commit, 9)
                 previous = root / "deployed" / publish_dictionary.MANIFEST
@@ -547,7 +555,7 @@ class AssetRouting(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
             initial = root / "previous"
-            files = [(extension + "/assets_dict.json", b"{}") for extension in publish_dictionary.EXTENSIONS]
+            files = [(extension + "/assets_dict.json", b'{"directories":[],"files":{},"hash_groups":{}}') for extension in publish_dictionary.EXTENSIONS]
             with patch.object(publish_dictionary, "dictionary_input", return_value=files):
                 publish_dictionary.publish_dictionary(initial, root / "fixture", "a" * 40, 9)
             source = initial / "dictionaries/9"
@@ -565,7 +573,7 @@ class AssetRouting(unittest.TestCase):
             self.assertEqual((installed / publish_dictionary.MANIFEST).read_bytes(), raw)
             self.assertEqual((installed / "dictionaries/9" / publish_dictionary.MANIFEST).read_bytes(), raw)
             with zipfile.ZipFile(installed / "dictionaries/9/packages/png.zip") as package:
-                self.assertEqual(package.read("png/assets_dict.json"), b"{}")
+                self.assertEqual(package.read("png/assets_dict.json"), b'{"directories":[],"files":{},"hash_groups":{}}')
             self.assertFalse((installed / "dictionaries/9/png/assets_dict.json").exists())
             self.assertFalse((root / "corrupt" / publish_dictionary.MANIFEST).exists())
 
