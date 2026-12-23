@@ -14,13 +14,13 @@ export function installOfflineItemView(runtime, {current, itemIcon}) {
     const assets = runtime.gameAssets;
     const revision = assets.questCatalogRevision;
     content.replaceChildren();
-    status.textContent = "保存済みの残高を確認しています。";
+    status.textContent = "読み込み中…";
     const loaded = await boundary(() => assets.itemInventory());
     if (!visible || !current() || ticket !== request) return;
     if (assets !== runtime.gameAssets || revision !== assets.questCatalogRevision) return refresh();
     const result = loaded.ok ? loaded.value : loaded;
     if (!result.ok) { status.textContent = result.error; return; }
-    if (!result.value) { status.textContent = "オフライン経済は未初期化です。"; return; }
+    if (!result.value) { status.textContent = "所持モードを確定してください。"; return; }
     status.textContent = "";
     for (const entry of result.value) {
       const item = document.createElement("li");

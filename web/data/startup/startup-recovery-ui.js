@@ -60,9 +60,7 @@ export function showStartupRecovery(outcome, {
   retry.textContent = reopen ? "起動ページを開き直す"
     : outcome.initialTitlePending ? "タイトル表示を再試行"
     : outcome.setup ? "初回準備を再試行" : "起動を再試行";
-  recoveryDescription.textContent = outcome.setup
-    ? "初回準備が完了するとタイトルが開きます。以下の案内を確認してください。"
-    : "タイトルを準備できませんでした。";
+  recoveryDescription.textContent = "";
   message.textContent = outcome.setup && !outcome.error && !outcome.kind
     ? "初回の準備"
     : cancelled

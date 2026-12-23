@@ -48,6 +48,7 @@ main:has(#boot-progress-scene[data-loading-assets-ready]) #boot-install-cancel:n
   margin-block: 0.5rem;
   overflow-wrap: anywhere;
 }
+p[role="status"]:empty, p[data-error-log-status]:empty, p[data-error-log-result]:empty { display: none; }
 
 #boot-asset-picker, #boot-asset-folder-picker, #boot-asset-zip-picker, #boot-asset-save, #boot-asset-cancel {
   min-height: 44px;

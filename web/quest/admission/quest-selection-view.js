@@ -47,10 +47,9 @@ export class QuestSelectionView {
     const options = entries.map((entry, index) => {
       const option = this.list.ownerDocument.createElement("option");
       option.value = String(index);
-      const waves = entry.wave_count == null ? "Wave数未取得" : `${entry.wave_count} Wave`;
-      const availability = entry.readiness.ok ? "選択可能"
-        : entry.readiness.diagnostic ?? entry.readiness.error ?? "利用不可";
-      option.textContent = `Quest ${entry.quest_id} | ${waves} | ${availability}`;
+      const waves = entry.wave_count == null ? null : `${entry.wave_count} Wave`;
+      const availability = entry.readiness.ok ? null : entry.readiness.error ?? "利用不可";
+      option.textContent = [`Quest ${entry.quest_id}`, waves, availability].filter(Boolean).join(" | ");
       option.disabled = !entry.readiness.ok;
       return option;
     });
@@ -100,7 +99,7 @@ export class QuestSelectionView {
     this.status.textContent = !available
       ? ["利用できるクエストデータがありません。", unavailable?.error ?? unavailable?.diagnostic, unavailable?.path]
         .filter(Boolean).join("\n")
-      : !entry ? issue?.error ?? "クエストを選択してください。"
+      : !entry ? issue?.error ?? ""
       : !entry.readiness.ok ? [entry.readiness.error, entry.readiness.diagnostic].filter(Boolean).join("\n")
         : !visit.canStart ? "この配布にはクエスト戦闘画面の設定がありません。" : "";
   }

@@ -138,7 +138,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     inventoryRetry.disabled = true;
     if (scene === CHARACTER_LIST_SCENE) {
       inventoryReadRetry.disabled = true;
-      inventoryStatus.textContent = "確定済みの所持データを確認しています。";
+      inventoryStatus.textContent = "読み込み中…";
     }
     repair.disabled = true;
     const receiptId = readingDrawReceipt = pendingDrawReceipt;
@@ -276,7 +276,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
         renderEconomy(ok({inventory:ok(null), latestDraw:null}));
       }
       if (scene === CHARACTER_LIST_SCENE) {
-        inventoryStatus.textContent = "確定済みの所持データを確認しています。";
+        inventoryStatus.textContent = "読み込み中…";
       }
       if (scene === "gacha/gacha_top" || scene === CHARACTER_LIST_SCENE) {
         queueMicrotask(async () => {

@@ -175,7 +175,7 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
   usePrepared.hidden = true;
   repair.hidden = true;
   replacementApply.hidden = true;
-  replacementApply.textContent = "検証した Build を適用";
+  replacementApply.textContent = "取得済み更新を適用";
   replacement = null;
   questRecovery.hidden = true;
   questRetry.hidden = true;
@@ -221,12 +221,12 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
         const questRequested = forceRecovery && requestedRecovery === "quest";
         const verifiedCacheFile = ["opfs_manifest_unverified", "opfs_shell_file_unverified"].includes(state.reason);
         const recoveryMessage = state.reason === "legacy_build_requires_recovery" || (state.ready && !state.fixedBuildId)
-          ? "旧形式の配布データが保存されています。復旧から現行の固定Buildを確認してください。"
+          ? "旧形式のデータが保存されています。修正版を確認してください。"
           : questRequested ? "戦闘の表示を復旧できませんでした。保存済みのクエストを確認できます。"
-          : state.reason === "download_required" ? "起動に必要な配布データが端末に揃っていません。接続した状態で使用中のBuildを修復してください。"
-          : verifiedCacheFile ? "起動ファイルの検証済みコピーが端末のキャッシュにあります。使用中のBuildを修復すると、保存済みのコピーから先に復元します。"
-          : state.path ? "起動に必要な配布ファイルを検証できませんでした。使用中のBuildを修復してください。"
-          : "使用中の配布データを固定世代から修復できます。";
+          : state.reason === "download_required" ? "起動に必要なデータが不足しています。通信できる状態で修復してください。"
+          : verifiedCacheFile ? "保存済みのデータから修復できます。"
+          : state.path ? "起動に必要なデータを確認できませんでした。修復してください。"
+          : "";
         status.textContent = [recoveryMessage, questRequested ? null : state.path].filter(Boolean).join("\n");
         questRecovery.textContent = "クエストの保存データを確認";
         if (state.ready) retry.textContent = "タイトル再試行";
@@ -246,7 +246,7 @@ async function boot(forceRecovery = ["build", "quest", "assets"].includes(reques
       if (state.initialInterrupted) {
         initialAcquisitionPending = false;
         install.textContent = "初回データの取得を再開";
-        status.textContent = "初回データの取得が途中です。再開すると取得済みデータを検証します。";
+        status.textContent = "初回ダウンロードが途中です。";
         refreshInstall.hidden = false;
       } else {
         status.textContent = "この端末で初めて起動するには、配布データが必要です。";
@@ -365,7 +365,7 @@ async function acquire(repairing, allowPartial = false, startupCheck = false, re
       replacement = result.value;
       replacementApply.textContent = "取得済み更新を適用";
       replacementApply.hidden = false;
-      status.textContent = `使用中の Build ${replacement.previousId} を保持しています。候補 Build ${replacement.id} の配布データを検証しました。`;
+      status.textContent = "更新を適用できます。";
       return;
     }
     initialPrepared = null;
@@ -470,7 +470,7 @@ async function applyReplacement(approval) {
   document.body.inert = true;
   replacementApply.disabled = true;
   try {
-    status.textContent = "候補 Build の適用条件を確認しています…";
+    status.textContent = "更新を確認しています…";
     const applied = await candidate.apply(approval);
     if (!applied.ok) {
       if (applied.kind !== "deferred" || applied.diagnostic === "save_compatibility_unverified" ||

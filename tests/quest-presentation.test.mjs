@@ -694,8 +694,8 @@ test("Quest selection disables unavailable entries and starts only the selected 
   const revision = controls.get("#offline-quest-check-revision");
   assert.equal(list.selectedIndex, 0);
   assert.equal(list.children[1].disabled, true);
-  assert.match(list.children[1].textContent, /Wave数未取得.*データ不足/);
-  assert.match(list.children[2].textContent, /Quest 9.*2 Wave.*選択可能/);
+  assert.equal(list.children[1].textContent, "Quest 7 | データ不足");
+  assert.equal(list.children[2].textContent, "Quest 9 | 2 Wave");
   assert.equal(start.disabled,true);
   assert.equal(controls.get("[role=status]").textContent,"データ不足");
   await start.onclick();
@@ -737,7 +737,7 @@ test("Quest selection disables unavailable entries and starts only the selected 
   assert.equal(revision.textContent,"再ダウンロード");
   assert.equal(revision.hidden,false);
   assert.equal(controls.get("[role=status]").textContent,"SHA-256 不一致");
-  assert.match(list.children[2].textContent, /Wave数未取得/);
+  assert.equal(list.children[2].textContent, "Quest 9 | SHA-256 不一致");
   failOnDownload = true;
   await revision.onclick();
   assert.equal(downloads,2);
@@ -755,7 +755,7 @@ test("Quest selection disables unavailable entries and starts only the selected 
   assert.equal(list.selectedIndex,0);
   assert.equal(list.children[2].disabled,false);
   assert.equal(revision.hidden,true);
-  assert.equal(controls.get("[role=status]").textContent,"クエストを選択してください。");
+  assert.equal(controls.get("[role=status]").textContent,"");
   delayedStart = null;
   failOnStart = false;
   view.refresh(ready,true,"third");

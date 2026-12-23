@@ -28,7 +28,7 @@
 <p id="startup-progress-bytes" hidden></p>
 <button id="startup-download-cancel" type="button" hidden>ダウンロードを中止</button>
 <div id="recovery" hidden>
-<p id="recovery-description">タイトルを準備できませんでした。保存済みデータは削除していません。</p>
+<p id="recovery-description" role="status"></p>
 <a id="startup-asset-import" class="recovery-action-link" href="../../?repair=assets">素材を取り込む</a>
 <p id="startup-distribution-status" hidden></p>
 <details id="startup-error-context" hidden><summary>起動エラーの詳細</summary><p></p></details>
@@ -81,8 +81,7 @@
 <h2 id="initial-ownership-heading">初回の所持モード</h2>
 <p>確定したモードは、ゲーム進行全体を初期化するまで変更できません。</p>
 <form>
-<fieldset>
-<legend>所持モードを選択</legend>
+<fieldset aria-label="所持モードを選択">
 <p><label><input type="radio" name="mode" value="standard" required> スタンダードモード（初期キャラクター3体）</label></p>
 <p><label><input type="radio" name="mode" value="ur_ssr_complete"> UR・SSRコンプリートモード（UR・SSRと初期キャラクター3体）</label></p>
 <p><label><input type="radio" name="mode" value="full_complete"> フルコンプリートモード（全キャラクター）</label></p>
@@ -102,8 +101,7 @@
 <button type="submit" disabled>ストーリー全開放を確定</button>
 <p role="status"></p>
 </form>
-<p id="active-client-version">Client バージョン未確定</p>
-<p>パーティクル演出はGravityモードの簡易描画に対応しています。</p>
+<p id="active-client-version">バージョン確認中</p>
 <div class="recovery-actions">
 <button id="settings-distribution-repair" type="button">ゲームデータを再ダウンロード</button>
 <button id="settings-dictionary-repair" type="button">使用中の辞書を再取得</button>
@@ -187,7 +185,7 @@
 </dialog>
 <dialog id="scene-asset-import" aria-labelledby="scene-asset-import-heading">
   <h2 id="scene-asset-import-heading">ゲーム素材の取り込み</h2>
-  <p>お持ちのゲーム素材を選んでください。元ファイルは変更せず、外部に送信しません。</p>
+  <p>元ファイルは変更せず、外部に送信しません。</p>
   <button id="boot-asset-zip-picker" type="button">ZIPを選ぶ</button>
   <input id="boot-asset-zip" type="file" accept=".zip,application/zip" hidden>
   <button id="boot-asset-folder-picker" type="button">フォルダーを選ぶ</button>
@@ -228,7 +226,6 @@
 <button id="offline-quest-repair-alternative" type="button" hidden></button>
 </section>
 <section id="offline-story-list" aria-label="開放済みストーリー" hidden>
-  <p role="status">開放済みストーリー（閲覧機能は準備中）</p>
   <ol></ol>
 </section>
 <section id="offline-quest-assist" aria-label="助っ人選択" hidden>

@@ -129,7 +129,7 @@ async function initialize(networkOnly = false, titleRetry = false, manualUpdate 
   setActiveClientBuild.pauseAutomatic?.();
   reopenStartupPage = false;
   setErrorLogClientIdentity(null);
-  document.querySelector("#active-client-version").textContent = "Client バージョン未確定";
+  document.querySelector("#active-client-version").textContent = "バージョン確認中";
   retry.textContent = "タイトルを再試行";
   retry.disabled = false;
   redownload.hidden = false;
@@ -195,7 +195,7 @@ async function initialize(networkOnly = false, titleRetry = false, manualUpdate 
       const redownloadWasDisabled = redownload.disabled;
       redownload.disabled = true;
       const description = recoveryDescription.textContent;
-      recoveryDescription.textContent = description + " 前の起動処理が停止するまでお待ちください。";
+      recoveryDescription.textContent = "前の起動処理が停止するまでお待ちください。";
       void work.then(() => {
         if (drainingStartup !== work) return;
         drainingStartup = null;
@@ -482,7 +482,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   if (!distribution.ok) return distribution;
   const {clientVersion} = distribution.value;
   recordActiveClientVersion(versioned.id, clientVersion);
-  document.querySelector("#active-client-version").textContent = `Client バージョン ${clientVersion}`;
+  document.querySelector("#active-client-version").textContent = `バージョン ${clientVersion}`;
   const activeBuild = {
     id: pageId,
     manifestHash: distribution.value.version,
@@ -733,7 +733,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     sortieChoices.replaceChildren();
     sortieHome.hidden = !selection.homeOffered;
     const session = selection.session;
-    sortieStatus.textContent = `助っ人 ${session.helper.player_name}・保存済みパーティを選択してください。`;
+    sortieStatus.textContent = `助っ人 ${session.helper.player_name}`;
     const cards = new Map();
     for (const party of session.parties) {
       const button = document.createElement("button");
@@ -766,7 +766,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   function renderAssistCandidates(selection) {
     assistCandidates.replaceChildren();
     assistHome.hidden = !selection.homeOffered;
-    assistStatus.textContent = selection.candidates.length ? "助っ人を1体選択してください。" : "助っ人候補を確認しています。";
+    assistStatus.textContent = selection.candidates.length ? "" : "助っ人候補を確認しています。";
     for (const [index, candidate] of selection.candidates.entries()) {
       const button = assistPanel.ownerDocument.createElement("button");
       button.type = "button";
