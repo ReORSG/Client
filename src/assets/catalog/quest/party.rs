@@ -319,6 +319,7 @@ impl Catalog {
                 let instance = owned["owned_instance_id"].as_u64().filter(|id| *id != 0)?;
                 let mut character = (*characters.get(&owned["character_id"].as_u64()?)?).clone();
                 character["owned_instance_id"] = json!(instance);
+                character["limit_break"] = owned["limit_break"].clone();
                 Some(character)
             })
             .collect();
@@ -337,7 +338,7 @@ impl Catalog {
             .collect();
         choices["candidate_grid"] = json!({
             "columns": CANDIDATE_COLUMNS,
-            "scene": "quest/quest_edit_formation",
+            "scene": "user/unit/formation/quest",
             "frame": "ui.window.unit_single",
             "remove": {"reference": "ui.button.select_remove_unit_single", "row": 0, "column": 0},
             "candidates": slots,

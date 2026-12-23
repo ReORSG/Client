@@ -3224,9 +3224,9 @@ test("a guarded Scene transition prepares the field before committing once", asy
 });
 
 test("normal Scene navigation uses the authored destination without a business binding", async () => {
-  const button = navButton({mode:"conditional", routes:[{condition:"ready", scene:"edit_quest_formation"}]});
+  const button = navButton({mode:"conditional", routes:[{condition:"ready", scene:"user/unit/formation/quest"}]});
   const back = navButton({mode:"back"});
-  const scenes = ["edit_quest_formation", "user/home", "hud", "picker"].map(scene_name => ({
+  const scenes = ["user/unit/formation/quest", "user/home", "hud", "picker"].map(scene_name => ({
     scene_name, path:"./assets/scene/" + scene_name + ".json", scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0, 12), 16),
   }));
   let permitted = true;
@@ -3249,8 +3249,8 @@ test("normal Scene navigation uses the authored destination without a business b
   }, async scene => ({ok:true, value:new TextEncoder().encode(wireSceneText({
     version:2, scene, overlays:scene === "user/home" ? ["hud", "picker"] : scene === "hud" ? [overlayCycle ? "user/home" : "picker"] : [],
     assets:{bgm:{}, se:{}, background:scene === "user/home" ? {main:{file:"./assets/background.png",button:{transition:button.transition}}} : {}, animation:{}, ui:{
-      image:{}, button:["user/home","picker"].includes(scene) ? {navigate:button} : scene === "edit_quest_formation" ? {back} : {}, "toggle button":{}, window:{},
-    }}, asset_order:["user/home","picker"].includes(scene) ? ["ui.button.navigate"] : scene === "edit_quest_formation" ? ["ui.button.back"] : [], critical:[], prefetch:[],
+      image:{}, button:["user/home","picker"].includes(scene) ? {navigate:button} : scene === "user/unit/formation/quest" ? {back} : {}, "toggle button":{}, window:{},
+    }}, asset_order:["user/home","picker"].includes(scene) ? ["ui.button.navigate"] : scene === "user/unit/formation/quest" ? ["ui.button.back"] : [], critical:[], prefetch:[],
   }))}));
   assert.equal(runtime.setIndex({scenes}).ok, true);
   assert.equal(runtime.registerCondition("ready", () => true).ok, true);
@@ -3262,23 +3262,23 @@ test("normal Scene navigation uses the authored destination without a business b
   assert.equal(runtime.active.scene, "user/home");
   permitted = true;
   assert.equal((await runtime.activate("background.main", {activationId:2, version:"version", generation:1})).ok, true);
-  assert.equal(runtime.active.scene, "edit_quest_formation");
-  assert.deepEqual(requests, ["user/home", "edit_quest_formation", "edit_quest_formation"]);
+  assert.equal(runtime.active.scene, "user/unit/formation/quest");
+  assert.deepEqual(requests, ["user/home", "user/unit/formation/quest", "user/unit/formation/quest"]);
   assert.equal((await runtime.transition("user/home", "version", 1)).ok, true);
   assert.equal((await runtime.activate("3/ui.button.navigate", {activationId:3, version:"version", generation:1})).ok,false);
   assert.equal(runtime.active.scene,"user/home");
   assert.equal((await activate(4)).ok,true);
-  assert.equal(runtime.active.scene,"edit_quest_formation");
+  assert.equal(runtime.active.scene,"user/unit/formation/quest");
   permitted = false;
   const activateBack = activationId => runtime.activate("ui.button.back", {activationId, version:"version", generation:1});
   assert.equal((await activateBack(5)).error,"Unsaved changes");
-  assert.equal(runtime.active.scene,"edit_quest_formation");
+  assert.equal(runtime.active.scene,"user/unit/formation/quest");
   permitted = true;
   assert.equal((await activateBack(6)).ok,true);
   assert.equal(runtime.active.scene,"user/home");
   assert.equal((await runtime.popScene("version",1)).code,"SCENE_RETURN_FRAME_MISSING");
   assert.equal((await activate(7)).ok,true);
-  assert.equal(runtime.active.scene,"edit_quest_formation");
+  assert.equal(runtime.active.scene,"user/unit/formation/quest");
   assert.equal((await runtime.transition("picker", "version", 1)).ok,true);
   permitted = false;
   assert.equal((await runtime.returnToScene("user/home", "version", 1)).error,"Unsaved changes");
@@ -3288,18 +3288,18 @@ test("normal Scene navigation uses the authored destination without a business b
   assert.equal(runtime.active.scene,"user/home");
   assert.equal((await runtime.popScene("version",1)).code,"SCENE_RETURN_FRAME_MISSING");
   assert.equal((await activate(8)).ok,true);
-  assert.equal(runtime.active.scene,"edit_quest_formation");
+  assert.equal(runtime.active.scene,"user/unit/formation/quest");
   overlayCycle = true;
   const failed = await runtime.transition("user/home", "version", 1);
   assert.equal(failed.ok, false);
   assert.deepEqual(failed.overlayPath, ["user/home", "hud", "user/home"]);
-  assert.equal(runtime.active.scene, "edit_quest_formation");
+  assert.equal(runtime.active.scene, "user/unit/formation/quest");
   runtime.clearSceneStack();
   assert.equal((await runtime.popScene("version",1)).code,"SCENE_RETURN_FRAME_MISSING");
   overlayCycle = false;
   assert.equal(runtime.setIndex({scenes:scenes.filter(entry => entry.scene_name !== "picker")}).ok,true);
   assert.equal((await runtime.transition("user/home", "version", 1)).code,"SCENE_DATA_MISSING");
-  assert.equal(runtime.active.scene,"edit_quest_formation");
+  assert.equal(runtime.active.scene,"user/unit/formation/quest");
 });
 
 test("Scene Action prevents unauthorized or duplicate authored transitions", () => {
@@ -3434,13 +3434,13 @@ test("Gacha activates only exact buttons within the active Gacha Scene", async (
   });
   runtime.registerOfflineSceneActions({});
   const saveParty = actions.get("save_quest_party");
-  assert.equal(saveParty.scene,"quest/quest_edit_formation");
+  assert.equal(saveParty.scene,"user/unit/formation/quest");
   assert.equal(actions.has("open_quest_party"),false);
   assert.equal(actions.has("open_quest_select"),false);
   assert.equal(actions.has("return_home"),false);
   runtime.active = {scene:"quest/quest_select"};
   assert.equal((await saveParty.execute({})).ok,false);
-  runtime.active = {scene:"quest/quest_edit_formation"};
+  runtime.active = {scene:"user/unit/formation/quest"};
   assert.equal((await saveParty.execute({})).ok,true);
   assert.equal(actions.has("normal_gacha"),false);
   const draws = [];

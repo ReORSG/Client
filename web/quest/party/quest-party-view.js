@@ -150,6 +150,19 @@ export class QuestPartyView {
   }
 
   get editing() { return this.#edit !== null; }
+  switchParty(delta) {
+    const edit = this.#edit;
+    if (!edit?.collection || edit.saving || edit.conflict) return;
+    const next = edit.collection.parties.find(party => party.party_id === edit.draft.party_id + delta);
+    if (!next) return;
+    this.slot.value = String(next.party_id);
+    this.slot.onchange();
+  }
+  removeSelectedMember() {
+    const edit = this.#edit;
+    if (!edit?.draft || edit.selectedPosition === undefined) return;
+    this.#apply({type:"remove", position:edit.selectedPosition});
+  }
 
   discardUnconfirmed() {
     if (this.picker.open) this.picker.close();
@@ -233,6 +246,7 @@ export class QuestPartyView {
       return;
     }
     this.#edit.draft = {...party};
+    this.#edit.selectedPosition = undefined;
     this.#edit.original = this.#edit.draft;
     options(this.formation, this.#edit.formations.map(item => [item.formation_id, item.name]),
       party.formation_id, {value:"",label:"陣形を選択"});
@@ -251,12 +265,12 @@ export class QuestPartyView {
     this.#stopCardReads();
     this.pickerOptions.classList?.toggle("party-character-cards", characterCards);
     const cards = new Map();
-    this.pickerOptions.replaceChildren(...choices.map(({id, title, detail, characterId, disabled}) => {
+    this.pickerOptions.replaceChildren(...choices.map(({id, title, detail, characterId, awakenings, disabled}) => {
       const button = this.pickerOptions.ownerDocument.createElement("button");
       button.type = "button";
       button.textContent = detail ? `${title} — ${detail}` : title;
       button.disabled = Boolean(disabled);
-      if (characterId !== undefined) cards.set(button, characterId);
+      if (characterId !== undefined) cards.set(button, [characterId, awakenings]);
       button.onclick = () => {
         this.#stopCardReads();
         this.picker.close();
@@ -269,9 +283,9 @@ export class QuestPartyView {
     const observer = new IntersectionObserver(entries => {
       for (const {target, isIntersecting} of entries) {
         if (!isIntersecting) continue;
-        const characterId = cards.get(target);
+        const card = cards.get(target);
         observer.unobserve(target);
-        void boundary(() => this.readCard(characterId)).then(result => {
+        void boundary(() => this.readCard(...card)).then(result => {
           if (!result.ok || !result.value) return;
           const image = result.value;
           try {
@@ -346,6 +360,7 @@ export class QuestPartyView {
     const rows = [...positions, ...invalid].map(positionNo => {
       const member = draft.members.find(member => member.position_no === positionNo);
       const row = document.createElement("fieldset");
+      row.addEventListener("click", () => { if (this.#edit) this.#edit.selectedPosition = positionNo; });
       const legend = document.createElement("legend");
       const available = positions.includes(positionNo);
       legend.textContent = available ? `位置 ${positionNo}` : `位置 ${positionNo}（解除のみ）`;
@@ -366,7 +381,7 @@ export class QuestPartyView {
           pick.onclick = () => this.#pick([
             {id:null,title:"解除",disabled:!member},
             ...characters.map(character => ({id:character, title:character.label ?? `Character ID ${character.character_id}`,
-              characterId:character.character_id})),
+              characterId:character.character_id, awakenings:character.limit_break})),
           ], chosen => chosen === null ? this.#apply({type:"remove", position:positionNo}) :
             this.#apply({type:"add", position:positionNo, character:chosen.character_id, instance:chosen.owned_instance_id}), true);
           row.append(pick);
@@ -388,6 +403,18 @@ export class QuestPartyView {
       const name = document.createElement("span");
       name.textContent = actor?.label ?? `Character ID ${member.character_id}`;
       row.append(name);
+      if (this.readCard && actor?.limit_break !== undefined) {
+        const edit = this.#edit;
+        void boundary(() => this.readCard(actor.character_id, actor.limit_break)).then(result => {
+          if (!result.ok || !result.value) return;
+          try {
+            if (this.#edit === edit && name.isConnected && edit.revision === this.catalogRevision())
+              prependCard(name, result.value);
+          } finally {
+            result.value.close?.();
+          }
+        });
+      }
       const canEditEquipment = !this.#edit.placementOnly || this.#edit.equipment?.[member.owned_instance_id] !== undefined;
       const equipped = abilitiesFor(this.#edit, member);
       if (available && canEditEquipment) equipped.forEach((ability, slot) => {

@@ -425,6 +425,7 @@ export class SceneView {
     const root = buildSceneNodes(this, state, visible, pressedReference, pendingEffects);
     const {nodes} = root;
     this.characterList?.frame(state, nodes);
+    this.questPartyScene?.frame(state, nodes);
     let running = root.running;
     for(const [ref,item] of this.dynamic){nodes.splice(Math.min(item.layer,nodes.length),0,{...item.node,ref});}
     if (this.questField) nodes.splice(this.questField.layer, 0, ...this.questField.nodes);
@@ -650,6 +651,7 @@ export class SceneView {
     this.dynamic.clear();
     this.questField = null;
     this.characterList?.dispose();
+    this.questPartyScene?.dispose();
     this.input.destroy();
     for (const state of this.#preparations) this.dispose(state);
     if (this.current) this.dispose(this.current);

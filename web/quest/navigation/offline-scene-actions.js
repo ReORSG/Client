@@ -45,7 +45,7 @@ export function createOfflineSceneVisit() {
         questSelection.close();
         homeVisit = name === "user/home" ? Symbol() : null;
         if (name === "quest/quest_select") showQuestSelection();
-        if (name === "quest/quest_edit_formation") void partyView.open();
+        if (name === "user/unit/formation/quest") void partyView.open();
         clearCandidate();
         showQuestRecovery(null);
         rewardView.show(null);
@@ -79,7 +79,7 @@ export function installOfflineSceneActions(runtime, {
     };
     const handlers = [
       ["start_game", "title", navigate("user/home")],
-      ["save_quest_party", "quest/quest_edit_formation", () => partyView.saveParty(), true],
+      ["save_quest_party", "user/unit/formation/quest", () => partyView.saveParty(), true],
       ["start_quest", "select_party", ({continueTransition}) =>
         runtime.startSelectedOfflineSortie(continueTransition && ((scene, authorization, stage) =>
           continueTransition(scene, authorization ?? questSceneTransition, stage)))],

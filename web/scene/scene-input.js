@@ -180,6 +180,7 @@ export class SceneInput {
       catch (error) { report(error.message, "AUDIO_PLAYBACK_FAILED"); }
     };
     try {
+      if (view.questPartyScene?.activate(pointer.ref)) return;
       const action = view.activate?.(pointer.ref, activationId, playEffect);
       Promise.resolve(action).then(result => {
         if (result && !result.ok) report(result.error, result.code, result);
