@@ -153,8 +153,10 @@ export class QuestPartyView {
   switchParty(delta) {
     const edit = this.#edit;
     if (!edit?.collection || edit.saving || edit.conflict) return;
-    const next = edit.collection.parties.find(party => party.party_id === edit.draft.party_id + delta);
-    if (!next) return;
+    const parties = edit.collection.parties;
+    const index = parties.findIndex(party => party.party_id === edit.draft.party_id);
+    if (index < 0) return;
+    const next = parties[(index + delta + parties.length) % parties.length];
     this.slot.value = String(next.party_id);
     this.slot.onchange();
   }
