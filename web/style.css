@@ -6,6 +6,8 @@ main {
   top: 0;
   width: var(--viewport-width, 100%);
   height: var(--viewport-height, 100dvh);
+  max-width: 100dvw;
+  max-height: 100dvh;
 }
 body { background: #151b28; color: #f1f2f4; font: 16px system-ui, sans-serif; }
 canvas { width: 100%; height: 100%; display: block; touch-action: none; }
@@ -32,6 +34,8 @@ canvas[data-loading-assets-preview] {
   top: 0 !important;
   width: var(--viewport-width, 100dvw) !important;
   height: var(--viewport-height, 100dvh) !important;
+  max-width: 100dvw !important;
+  max-height: 100dvh !important;
   aspect-ratio: auto !important;
   background: #000;
   z-index: 3;

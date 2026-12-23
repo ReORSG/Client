@@ -33,6 +33,8 @@ if (main && visualViewport) {
     });
   };
   syncViewport();
+  // Initial Safari measurements can precede the browser chrome's final layout.
+  scheduleViewport();
   visualViewport.addEventListener("resize", scheduleViewport);
   visualViewport.addEventListener("scroll", scheduleViewport);
   window.addEventListener("resize", scheduleViewport);
