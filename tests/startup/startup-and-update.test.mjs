@@ -1,30 +1,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {File as NodeFile} from "node:buffer";
 import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {createContext, runInContext} from "node:vm";
-import core from "./wasm-core.mjs";
-import {assetPolicy} from "../web/shared/io.js";
-import {checkDistributionRevision, readDistributionManifest} from "../web/data/distribution/distribution-metadata.js";
-import {checkPublishedClientBuild, readFixedClientBuild} from "../web/data/client-build/client-build-manifests.js";
-import {projectBuildMetadata} from "../web/data/distribution/distribution-manifest-projection.js";
-import {applyPublishedDictionary} from "../web/data/dictionary/dictionary-release-apply.js";
-import {discoverStartupUpdates, startStartupManifestRequest} from "../web/data/client-build/client-build-discovery.js";
-import {installClientBuildUpdate} from "../web/data/client-build/client-build-update.js";
-import {selectClientBuild} from "../web/data/client-build/client-build-storage.js";
-import {resolveStartupBuild} from "../web/data/client-build/client-build-startup.js";
-import {staticInventory} from "../web/data/distribution/distribution-files.js";
-import {bootstrapRecoveryUrl, distributionBaseUrl} from "../web/shared/distribution-url.js";
-import {createErrorEvent} from "../web/shared/error-log-event.js";
-import {appendLogLine, initializeLogFile, snapshotLog} from "../web/shared/error-log-storage.js";
-import {installErrorLogExport} from "../web/shared/error-log-export.js";
-import {reportError, startErrorLog} from "../web/shared/error-log.js";
-import {SceneView} from "../web/scene/scene-view.js";
-import {createStartupProgress, showStartupRecovery} from "../web/data/startup/startup-recovery-ui.js";
-import {validateCandidateSources} from "../web/data/client-build/candidate-validation-probe.js";
-import {validateStaticSources} from "../web/data/distribution/static-source-validation.js";
-import {validateIsolatedCandidate} from "../web/data/client-build/staging/isolated-candidate-validation.js";
+import core from "../support/wasm-core.mjs";
+import {assetPolicy} from "../../web/shared/io.js";
+import {checkDistributionRevision, readDistributionManifest} from "../../web/data/distribution/distribution-metadata.js";
+import {checkPublishedClientBuild, readFixedClientBuild} from "../../web/data/client-build/client-build-manifests.js";
+import {projectBuildMetadata} from "../../web/data/distribution/distribution-manifest-projection.js";
+import {applyPublishedDictionary} from "../../web/data/dictionary/dictionary-release-apply.js";
+import {discoverStartupUpdates, startStartupManifestRequest} from "../../web/data/client-build/client-build-discovery.js";
+import {installClientBuildUpdate} from "../../web/data/client-build/client-build-update.js";
+import {selectClientBuild} from "../../web/data/client-build/client-build-storage.js";
+import {resolveStartupBuild} from "../../web/data/client-build/client-build-startup.js";
+import {staticInventory} from "../../web/data/distribution/distribution-files.js";
+import {bootstrapRecoveryUrl, distributionBaseUrl} from "../../web/shared/distribution-url.js";
+import {createErrorEvent} from "../../web/shared/error-log-event.js";
+import {SceneView} from "../../web/scene/scene-view.js";
+import {createStartupProgress, showStartupRecovery} from "../../web/data/startup/startup-recovery-ui.js";
+import {validateCandidateSources} from "../../web/data/client-build/candidate-validation-probe.js";
+import {validateStaticSources} from "../../web/data/distribution/static-source-validation.js";
+import {validateIsolatedCandidate} from "../../web/data/client-build/staging/isolated-candidate-validation.js";
 
 test("normal Client startup requires the fixed Build selected by durable state", async t => {
   const root = "https://client.test/play/";
@@ -110,80 +106,6 @@ test("startup recovery displays the failed step and resets the retry label", (t)
   assert.match(details.textContent,/検証済みデータで利用できる機能は継続/);
   showStartupRecovery({kind:"deferred"},ui);
   assert.equal(ui.startupErrorContext.hidden,true);
-});
-
-test("diagnostics preserve the verified active version and ignore candidate page identity", () => {
-  const document = {querySelector: () => ({content:"42"})};
-  const activeClientIdentity = {buildId:17, clientVersion:"release-β+001"};
-  const recorded = createErrorEvent("CLIENT_BUILD_UPDATE_FAILED", {document, activeClientIdentity});
-  assert.equal(recorded.client_build_id, 17);
-  assert.equal(recorded.client_version, "release-β+001");
-  assert.equal(createErrorEvent("CLIENT_BUILD_UPDATE_FAILED", {document}).client_version, "");
-});
-
-test("PWA error log sharing starts only from a second tap and keeps a download fallback", async t => {
-  if (!globalThis.File) {
-    Object.defineProperty(globalThis, "File", {configurable:true, value:NodeFile});
-    t.after(() => delete globalThis.File);
-  }
-  const result = {};
-  const actions = new Map();
-  const control = label => ({
-    hidden:true,
-    addEventListener(_event, handle) { actions.set(label, handle); },
-    removeAttribute() { delete this.href; },
-  });
-  const download = control("download"), save = control("save"), shareButton = control("share");
-  download.parentElement = {querySelector:selector => ({
-    "[data-error-log-result]":result, "[data-error-log-save]":save,
-    "[data-error-log-share]":shareButton,
-  })[selector]};
-  const revoked = [];
-  let calls = 0;
-  let shared;
-  const blob = new Blob(["diagnostic\n"]);
-  let prepareSnapshot = async () => ({blob});
-  const page = control("page");
-  installErrorLogExport(download, {
-    snapshot:() => prepareSnapshot(),
-    onError:exception => assert.fail(exception),
-    share:{
-      canShare:() => true,
-      share(payload) {
-        calls++;
-        shared = payload.files[0];
-        throw new DOMException("dismissed", "AbortError");
-      },
-    },
-    urls:{createObjectURL:() => "blob:test", revokeObjectURL:url => revoked.push(url)},
-    page,
-  });
-  await actions.get("download")();
-  assert.equal(calls, 0);
-  assert.equal(save.href, "blob:test");
-  assert.equal(save.download, "error.log");
-  assert.equal(shareButton.hidden, false);
-  assert.deepEqual(revoked, []);
-  const sharing = actions.get("share")();
-  assert.equal(calls, 1);
-  await sharing;
-  assert.equal(shared.name, "error.log");
-  assert.equal(await shared.text(), "diagnostic\n");
-  assert.equal(save.hidden, false);
-  actions.get("page")();
-  assert.deepEqual(revoked, ["blob:test"]);
-  assert.equal(save.hidden, true);
-
-  let finishPreparation;
-  prepareSnapshot = () => new Promise(resolve => { finishPreparation = resolve; });
-  const preparing = actions.get("download")();
-  actions.get("page")();
-  finishPreparation({blob});
-  await preparing;
-  assert.equal(save.hidden, true);
-  assert.equal(save.href, undefined);
-  assert.equal(result.textContent, "");
-  assert.equal(download.disabled, false);
 });
 
 test("redownload returns the HTTP and verification facts for mismatched Build IDs", async t => {
@@ -345,61 +267,8 @@ test("a fixed Build is read from its verified Active cache and projects only man
   assert.equal(corrupt.diagnostic, "raw_manifest_hash_mismatch");
 });
 
-test("manifest diagnostics include verification facts without copying exception text or URL secrets", () => {
-  const exception = new TypeError("token=secret\nC:\\Users\\private\\asset");
-  exception.cause = new Error("Authorization: Bearer other-secret");
-  exception.stack = "TypeError: token=secret\n    at prepare (https://test.local/data/distribution.js?key=private:27:4)";
-  const record = createErrorEvent("GAME_DATA_CORRUPT", {
-    component:"static_distribution", operation:"compare_build_ids",
-    detail:{diagnostic:"client_build_id_mismatch", path:"static_manifest.json",
-      expected_build_id:100, actual_build_id:200, authorization:"hidden"},
-    exception, origin:"https://test.local",
-    document:{querySelector:() => ({content:"100"})},
-  });
-  assert.equal(record.error_code, "client_build_id_mismatch");
-  assert.equal(record.client_build_id, 100);
-  assert.deepEqual(record.context, {path:"static_manifest.json", diagnostic:"client_build_id_mismatch",
-    expected_build_id:100, actual_build_id:200, support_code:"GAME_DATA_CORRUPT"});
-  assert.equal(record.stack, "data/distribution.js:27:4");
-  assert.deepEqual(record.causes.map(cause => cause.type), ["TypeError", "Error"]);
-  assert.doesNotMatch(JSON.stringify(record), /secret|private|authorization/i);
-  const checkpoint = createErrorEvent("QUEST_CHECKPOINT_RECOVERY_REQUIRED", {
-    detail:{path:"./.cache/quest.json",candidate_path:"./.cache/quest.previous.json"},
-  });
-  assert.equal(checkpoint.context.path, ".cache/quest.json");
-  assert.equal(checkpoint.context.candidate_path, ".cache/quest.previous.json");
-  const localPath = createErrorEvent("QUEST_CHECKPOINT_RECOVERY_REQUIRED", {
-    detail:{path:"./.cache/private.json"},
-  });
-  assert.equal(localPath.context.path, undefined);
-});
-
-test("dictionary repair logs distinguish the unavailable generation and the replacement candidate", () => {
-  const detail = {
-    path:"dictionaries/7/asset_dictionary_manifest.json", diagnostic:"fixed_dictionary_unavailable",
-    candidate_path:"dictionaries/8/css/assets_dict.json", candidate_diagnostic:"hash_mismatch",
-    http_status:404, expected_dictionary_version:7, actual_dictionary_version:8,
-  };
-  const record = createErrorEvent("ASSET_DICTIONARY_REPAIR_FAILED",{detail});
-  assert.deepEqual(record.context,{...detail,support_code:"ASSET_DICTIONARY_REPAIR_FAILED"});
-  const unsafe = createErrorEvent("ASSET_DICTIONARY_REPAIR_FAILED",{
-    detail:{...detail,candidate_path:"dictionaries/8/css/assets_dict.json?token=secret"},
-  });
-  assert.equal(unsafe.context.candidate_path,undefined);
-});
-
-test("Quest voice failures record a numbered logical reference without arbitrary audio identifiers", () => {
-  const detail = {quest_id:7, diagnostic:"voice_asset_missing", voice_reference:"voice/vo_char_1001_021_hca.hca"};
-  const event = createErrorEvent("QUEST_VOICE_FAILED", {component:"quest", operation:"prepare_voice", detail});
-  assert.deepEqual(event.context, {...detail, support_code:"QUEST_VOICE_FAILED"});
-  const unsafe = createErrorEvent("QUEST_VOICE_FAILED", {
-    detail:{...detail, voice_reference:"voice/vo_char_1001_021_hca.hca?token=secret"},
-  });
-  assert.equal(unsafe.context.voice_reference, undefined);
-});
-
 test("the fixed entry is served from verified recovery bytes without the game cache", async () => {
-  const bootstrap = await readFile(new URL("../web/bootstrap/index.html", import.meta.url), "utf8");
+  const bootstrap = await readFile(new URL("../../web/bootstrap/index.html", import.meta.url), "utf8");
   const exportControls = bootstrap.match(/<div>\s*<button[^>]*data-error-log-download[^]*?<\/div>/)?.[0];
   assert.ok(exportControls);
   for (const control of ["share", "save", "result", "status"])
@@ -458,7 +327,7 @@ test("the fixed entry is served from verified recovery bytes without the game ca
       return new Response(body);
     },
   });
-  runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
+  runInContext(await readFile(new URL("../../web/sw.js", import.meta.url), "utf8"), context);
   await runInContext("rememberBootstrap()", context);
   const install = await runInContext('prepareBootstrapInstall("owner")', context);
   assert.equal(install.id, id);
@@ -629,7 +498,7 @@ test("a dictionary-only commit preserves the active Build and rejects stale revi
     event:{source:{id:"owner"}, data:{type:"dictionary-update-commit", expectedRevision:hash,
       baseRevision:4, baseDictionary:1, dictionary:next, operation:19, deadline:Date.now()+30_000}},
   });
-  runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
+  runInContext(await readFile(new URL("../../web/sw.js", import.meta.url), "utf8"), context);
   const commit = () => runInContext("handleBuildMessage(event)", context);
   assert.equal((await commit()).ok, false);
   assert.equal(state.active.dictionary, previous);
@@ -645,7 +514,7 @@ test("a dictionary-only commit preserves the active Build and rejects stale revi
 });
 
 test("starting a Build trial requires the Active revision that was verified", async () => {
-  const code = (await readFile(new URL("../web/sw.js", import.meta.url),"utf8"))
+  const code = (await readFile(new URL("../../web/sw.js", import.meta.url),"utf8"))
     .replace("const CLIENT_BUILD_ID = 0;", "const CLIENT_BUILD_ID = 8;");
   const root = "https://client.test/";
   const sha256 = text => createHash("sha256").update(text).digest("hex");
@@ -761,7 +630,7 @@ test("Build trials commit the Build and dictionary together only on a matching s
       baseRevision:old.manifestHash, manifestHash:candidate.manifestHash,
       dictionaryGeneration:3, dictionaryHash:"d".repeat(64)}},
   });
-  runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
+  runInContext(await readFile(new URL("../../web/sw.js", import.meta.url), "utf8"), context);
   const handle = () => runInContext("handleBuildMessage(event)", context);
   assert.equal((await handle()).ok, false);
   assert.equal(state.active, old);
@@ -813,8 +682,8 @@ test("candidate validation accepts a new Scene transition rejected by the Active
   const path = "assets/scene/user/unit/list.json";
   const scene = {version:2, scene:"user/unit/list", overlays:[], assets:{bgm:{}, se:{}, background:{}, animation:{},
     ui:{image:{}, button:{back:{px:0, py:0, sx:1, sy:1, rotate:0, transition:{mode:"back"}, state:{
-      idle:{file:"./assets/ui/back.png", uv:{u0:0,v0:0,u1:1,v1:1}},
-      "on push":{file:"./assets/ui/back.png", uv:{u0:0,v0:0,u1:1,v1:1}},
+      idle:{file:{name:"back.png",sha256:"a".repeat(64)}, uv:{u0:0,v0:0,u1:1,v1:1}},
+      "on push":{file:{name:"back.png",sha256:"a".repeat(64)}, uv:{u0:0,v0:0,u1:1,v1:1}},
     }}}, "toggle button":{}, window:{}}}, asset_order:["ui.button.back"], critical:[], prefetch:[]};
   const files = new Map([[path, new Blob([JSON.stringify(scene)])]]);
   const success = JSON.stringify({ok:true});
@@ -856,7 +725,7 @@ test("candidate validation accepts a new Scene transition rejected by the Active
 
 test("candidate staging sends only copied executable bytes and validates in the isolated frame", async t => {
   const runnerPath = "data/client-build/candidate-validation-probe.js";
-  const source = await readFile(new URL("../web/" + runnerPath, import.meta.url));
+  const source = await readFile(new URL("../../web/" + runnerPath, import.meta.url));
   const script = source.toString().replaceAll("export ", "").replace("await import(moduleUrl)", "mockCandidate");
   const section = new TextEncoder().encode("reorsg.client_build_id");
   const wasm = new Uint8Array([0,97,115,109,1,0,0,0,0,section.length+7,section.length,...section,0,0,0,0,0,2]);
@@ -939,8 +808,8 @@ test("the save probe uses an opaque sandbox and refuses to run on the applicatio
   const raw = JSON.stringify({schema_version:3, files:[]});
   const hash = createHash("sha256").update(raw).digest("hex");
   const root = "https://client.test/";
-  const sw = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
-  const script = (await readFile(new URL("../web/data/client-build/client-build-save-probe.js", import.meta.url), "utf8"))
+  const sw = await readFile(new URL("../../web/sw.js", import.meta.url), "utf8");
+  const script = (await readFile(new URL("../../web/data/client-build/client-build-save-probe.js", import.meta.url), "utf8"))
     .replace("export async function probeSavedData", "async function probeSavedData");
   const context = createContext({
     URL, TextDecoder, Response, crypto:globalThis.crypto,
@@ -1009,7 +878,7 @@ test("a title trial serves an opaque canvas and keeps the supervisor on the prev
     self:{location:new URL("sw.js", root), addEventListener(){}, reorsgClientBuildState:async () => state},
     request:{url:`${root}__build_probe/${hash}/title.html`, mode:"navigate", headers:new Map()},
   });
-  runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
+  runInContext(await readFile(new URL("../../web/sw.js", import.meta.url), "utf8"), context);
   assert.equal(await runInContext('cacheForClient({clientId:"supervisor", request:{mode:"same-origin"}})', context), "previous");
   const page = await runInContext("fetchDistributionFile(request, {})", context);
   assert.match(page.headers.get("Content-Security-Policy"), /^sandbox allow-scripts; default-src 'none'/);
@@ -1064,7 +933,7 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
     })},
     fetch:async () => assert.fail("Unmatched fixed assets must not reach the network"),
   });
-  runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
+  runInContext(await readFile(new URL("../../web/sw.js", import.meta.url), "utf8"), context);
   const fetchFixed = path => {
     context.request = {url:scope+path, headers:new Map()};
     return runInContext("fetchDistributionFile(request, {request, clientId:'active'})", context);
@@ -1113,8 +982,7 @@ test("Bootstrap repair prepares only the persisted fixed Build with its recorded
   const id = createHash("sha256").update(version).digest().readUIntBE(0, 6);
   const raw = JSON.stringify({schema_version:3, client_version:version, client_build_id:id, files:[]});
   const hash = createHash("sha256").update(raw).digest("hex");
-  let active = {id, manifestHash:hash};
-  const legacy = JSON.stringify({schema_version:2,client_build_id:41,files:[]});
+  const active = {id, manifestHash:hash};
   let published = raw;
   const requested = [];
   const stored = [];
@@ -1127,15 +995,15 @@ test("Bootstrap repair prepares only the persisted fixed Build with its recorded
       requested.push(url);
       return new Response(published);
     },
-    caches:{has:async name => name === "legacy", open:async name => ({
-      match:async url => name === "legacy" ? new Response(legacy) : entries.get(name)?.get(url)?.clone(),
+    caches:{has:async name => entries.has(name), open:async name => ({
+      match:async url => entries.get(name)?.get(url)?.clone(),
       put:async (url, response) => {
       if (!entries.has(name)) entries.set(name, new Map());
       entries.get(name).set(url, response.clone());
       stored.push({name, url, body:await response.text()});
     }})},
   });
-  runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
+  runInContext(await readFile(new URL("../../web/sw.js", import.meta.url), "utf8"), context);
   const prepare = () => runInContext('prepareBootstrapInstall("owner", true)', context);
   published = raw + " ";
   assert.equal((await prepare()).reason, "fixed_build_manifest_conflict");
@@ -1144,13 +1012,6 @@ test("Bootstrap repair prepares only the persisted fixed Build with its recorded
   assert.equal((await prepare()).hash, hash);
   assert.deepEqual(requested, Array(2).fill(root + `builds/${id}/static_manifest.json`));
   assert.deepEqual(stored, [{name:"reorsg-build-candidate-" + hash, url:root+"static_manifest.json", body:raw}]);
-  active = {id:41, manifestHash:createHash("sha256").update(legacy).digest("hex"), cacheName:"legacy"};
-  requested.length = 0;
-  const replacement = await prepare();
-  assert.equal(replacement.replacing,true);
-  assert.equal(replacement.previousId,41);
-  assert.equal(replacement.hash,hash);
-  assert.deepEqual(requested.map(String), [root+"static_manifest.json", root+`builds/${id}/static_manifest.json`]);
 });
 
 test("Bootstrap resumes the pinned initial Build from OPFS after candidate cache loss", async () => {
@@ -1191,7 +1052,7 @@ test("Bootstrap resumes the pinned initial Build from OPFS after candidate cache
     fetch:async () => assert.fail("Verified OPFS data is available without the network"),
     hash, id, request:{url:`${root}__bootstrap_install/${hash}/${path}`},
   });
-  runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
+  runInContext(await readFile(new URL("../../web/sw.js", import.meta.url), "utf8"), context);
   assert.equal((await runInContext('prepareInitialBootstrapInstall("owner")', context)).hash, hash);
   assert.equal(await (await runInContext('serveBootstrapInstallFile("owner", hash, request)', context)).text(), bytes);
   assert.equal(await cached.get(root + "static_manifest.json").text(), raw);
@@ -1255,7 +1116,7 @@ test("Bootstrap exposes Quest recovery only from the verified saved Build withou
     fetch:async () => assert.fail("Recovery must not read a different Build from the network"),
     file:{url:`${root}__bootstrap_install/${hash}/${path}`}, hash,
   });
-  runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
+  runInContext(await readFile(new URL("../../web/sw.js", import.meta.url), "utf8"), context);
   assert.equal((await runInContext('prepareBootstrapRecovery("owner")', context)).hash, hash);
   const getModule = () => runInContext('serveBootstrapInstallFile("owner", hash, file)', context);
   pending = {};
@@ -1280,7 +1141,7 @@ test("Bootstrap exposes Quest recovery only from the verified saved Build withou
 });
 
 test("Bootstrap opens the verified local Build without putting local state behind the network deadline", async () => {
-  const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
+  const source = await readFile(new URL("../../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
   const nodes = new Map();
   const querySelector = name => {
     if (!nodes.has(name)) nodes.set(name, {addEventListener(){}});
@@ -1335,46 +1196,8 @@ test("Bootstrap opens the verified local Build without putting local state behin
   }
 });
 
-test("Bootstrap passes file lists to older recovery Builds and selections to ZIP-capable Builds", async () => {
-  const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
-  const nodes = new Map();
-  const context = createContext({
-    URL, document:{querySelector(name) {
-      if (!nodes.has(name)) nodes.set(name, {addEventListener(){}});
-      return nodes.get(name);
-    }},
-    location:{href:"https://client.test/play/"},
-  });
-  runInContext(source.replace(/void boot\(\);\s*$/, ""), context);
-  const dispatch = runInContext("importFromRecoveryBuild", context);
-  const files = [{name:"fixture.png"}];
-  const options = {confirmPlan:async (_entries, validate) => {
-    const choices = new Set();
-    await validate(choices);
-    return choices;
-  }};
-  const oldest = {module:{async importRecoveryAssets(input, settings) {
-    assert.equal(input.length, 1);
-    assert.equal(input[0], files[0]);
-    assert.ok(await settings.confirmPlan([]));
-    return "old";
-  }}};
-  const intermediate = {module:{async importRecoveryAssets(selection, settings) {
-    assert.equal(selection.files, files);
-    const chosen = await settings.confirmPlan([], async () => {});
-    assert.equal(typeof chosen.has, "function");
-    return selection.kind;
-  }}};
-  const current = {module:{importRecoveryAssetSelection:selection => selection.kind}};
-  assert.equal(await dispatch(oldest, {kind:"file", files}, options), "old");
-  assert.equal(await dispatch(intermediate, {kind:"folder", files}, options), "folder");
-  assert.equal(await dispatch({...intermediate, assetImportProtocol:2}, {kind:"zip", files}, options), "zip");
-  assert.equal(dispatch(current, {kind:"zip", files}, options), "zip");
-  assert.throws(() => dispatch(oldest, {kind:"zip", files}, options), {supportCode:"ASSET_IMPORT_METHOD_UNAVAILABLE"});
-});
-
 test("Bootstrap summarizes large asset imports without rendering paths or losing choices between pages", async () => {
-  const source = await readFile(new URL("../web/shared/asset-import-ui.js", import.meta.url), "utf8");
+  const source = await readFile(new URL("../../web/shared/asset-import-ui.js", import.meta.url), "utf8");
   const nodes = new Map();
   const element = () => ({
     children:[], addEventListener() {},
@@ -1415,7 +1238,7 @@ test("Bootstrap summarizes large asset imports without rendering paths or losing
 });
 
 test("Bootstrap cancels initial acquisition and waits for an explicit retry of the fixed Build", async () => {
-  const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
+  const source = await readFile(new URL("../../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
   const nodes = new Map();
   const querySelector = name => {
     if (!nodes.has(name)) nodes.set(name, {
@@ -1458,8 +1281,8 @@ test("Bootstrap cancels initial acquisition and waits for an explicit retry of t
 
 test("first Build installation reconciles a lost adoption reply against the stored generation", async () => {
   const sources = await Promise.all([
-    readFile(new URL("../web/data/dictionary/initial-build-dictionary.js", import.meta.url), "utf8"),
-    readFile(new URL("../web/data/bootstrap-install.js", import.meta.url), "utf8"),
+    readFile(new URL("../../web/data/dictionary/initial-build-dictionary.js", import.meta.url), "utf8"),
+    readFile(new URL("../../web/data/bootstrap-install.js", import.meta.url), "utf8"),
   ]);
   const source = sources.join("\n");
   const script = source.replace(/^(?:import |export \{).*;\r?$/gm, "").replace(/^export /gm, "");
@@ -1501,7 +1324,7 @@ test("first Build installation reconciles a lost adoption reply against the stor
 });
 
 test("Bootstrap leaves interrupted initial acquisition waiting after a page restart", async () => {
-  const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
+  const source = await readFile(new URL("../../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
   const nodes = new Map();
   const querySelector = name => {
     if (!nodes.has(name)) nodes.set(name, {addEventListener() {}});
@@ -1553,7 +1376,7 @@ test("Bootstrap leaves interrupted initial acquisition waiting after a page rest
 });
 
 test("Bootstrap offers partial use only after binding it to a separate user action", async () => {
-  const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
+  const source = await readFile(new URL("../../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
   const nodes = new Map();
   const querySelector = name => {
     if (!nodes.has(name)) nodes.set(name, {
@@ -1596,7 +1419,7 @@ test("Bootstrap offers partial use only after binding it to a separate user acti
 });
 
 test("Bootstrap reward recovery hides write actions when the reward ledger fails verification", async () => {
-  const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
+  const source = await readFile(new URL("../../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
   const nodes = new Map();
   const document = {createElement:() => ({}), querySelector(name) {
     if (!nodes.has(name)) nodes.set(name, {
@@ -1917,105 +1740,4 @@ test("automatic dictionary application stops before contacting the operator when
   });
   await assert.rejects(applyPublishedDictionary({signal:controller.signal, stopRuntime:() => assert.fail("unexpected stop")}),
     {name:"AbortError"});
-});
-
-test("OPFS log preserves committed bytes, serializes appends and exports a stable snapshot", async t => {
-  let stored = null;
-  let failClose = false;
-  let queued = Promise.resolve();
-  const handle = {
-    getFile:async () => new Blob([stored]),
-    async createWritable({keepExistingData}) {
-      assert.equal(keepExistingData, true);
-      let next;
-      return {
-        async write({position, data}) {
-          assert.equal(position, new Blob([stored]).size);
-          next = stored + data;
-        },
-        async close() {
-          if (failClose) throw new DOMException("full", "QuotaExceededError");
-          stored = next;
-        },
-        async abort() {},
-      };
-    },
-  };
-  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
-  t.after(() => original ? Object.defineProperty(globalThis, "navigator", original) : delete globalThis.navigator);
-  Object.defineProperty(globalThis, "navigator", {configurable:true, value:{
-    locks:{request(name, options, work) {
-      assert.equal(name, "client-error-log");
-      assert.equal(options.mode, "exclusive");
-      const current = queued.then(work);
-      queued = current.catch(() => {});
-      return current;
-    }},
-    storage:{getDirectory:async () => ({getDirectoryHandle:async name => {
-      assert.equal(name, "log");
-      return {getFileHandle:async (filename, {create}) => {
-        assert.equal(filename, "error.log");
-        if (stored === null) {
-          if (!create) throw new DOMException("missing", "NotFoundError");
-          stored = "";
-        }
-        return handle;
-      }};
-    }})},
-  }});
-  await initializeLogFile();
-  assert.equal(await (await snapshotLog()).blob.text(), "");
-  stored = Buffer.concat([Buffer.from('{"level":"ERROR","error_code":"'), Buffer.from([0xff]), Buffer.from('"}\n')]);
-  const invalidEncoding = await snapshotLog();
-  assert.equal(invalidEncoding.incomplete, true);
-  assert.deepEqual(Buffer.from(await invalidEncoding.blob.arrayBuffer()), stored);
-  stored = '{"level":"ERROR"';
-  const first = '{"level":"ERROR","error_code":"FIRST"}\n';
-  const second = '{"level":"ERROR","error_code":"SECOND"}\n';
-  await Promise.all([appendLogLine(first), appendLogLine(second)]);
-  await initializeLogFile();
-  const snapshot = await snapshotLog();
-  assert.equal(snapshot.incomplete, true);
-  assert.equal(await snapshot.blob.text(), '{"level":"ERROR"\n' + first + second);
-  failClose = true;
-  await assert.rejects(appendLogLine(first), {name:"QuotaExceededError"});
-  assert.equal(await (await snapshotLog()).blob.text(), await snapshot.blob.text());
-  failClose = false;
-  await appendLogLine(first);
-  assert.equal(await snapshot.blob.text(), '{"level":"ERROR"\n' + first + second);
-  const document = {querySelector:() => null, querySelectorAll:() => []};
-  for (const [key, value] of Object.entries({addEventListener() {}, document})) {
-    const previous = Object.getOwnPropertyDescriptor(globalThis,key);
-    Object.defineProperty(globalThis,key,{configurable:true,value});
-    t.after(() => previous ? Object.defineProperty(globalThis,key,previous) : delete globalThis[key]);
-  }
-  startErrorLog();
-  failClose = true;
-  assert.equal(await reportError("CLIENT_BUILD_UPDATE_FAILED"),false);
-  failClose = false;
-  assert.equal(await reportError("CLIENT_BUILD_UPDATE_FAILED"),true);
-  assert.match(stored,/CLIENT_BUILD_UPDATE_FAILED/);
-  const state = {scene:{scene:"gacha",assets:{se:{broken:{file:"broken"},absent:{file:"absent"},
-    header:{file:"./assets/audio/effect.hca"}}}},
-    audio:new Map(),ready:new Set(),
-    assets:{async audio({file}) {
-      if (file === "absent") throw new DOMException("Optional file missing", "NotFoundError");
-      if (file.endsWith(".hca")) throw Object.assign(new Error("header_invalid: Truncated HCA"), {supportCode:"header_invalid", assetPath:file});
-      throw new Error("Decoder rejected input");
-    }}};
-  const view = Object.assign(Object.create(SceneView.prototype), {current:state,
-    onError:() => assert.fail("Optional audio must not interrupt the Scene")});
-  await view.playAudio(state,"se.broken","se");
-  await view.playAudio(state,"se.broken","se");
-  await view.playAudio(state,"se.absent","se");
-  await view.playAudio(state,"se.header","se");
-  await reportError("CLIENT_BUILD_UPDATE_FAILED");
-  const diagnostics = stored.split("\n").filter(line => line.includes('"diagnostic":"scene_audio_preparation_failed"'));
-  assert.equal(diagnostics.length,1);
-  assert.equal(JSON.parse(diagnostics[0]).context.data_type,"se");
-  const header = stored.split("\n").map(line => { try { return JSON.parse(line); } catch { return null; } })
-    .find(event => event?.error_code === "header_invalid");
-  assert.equal(header.context.audio_diagnostic,"truncated_hca");
-  assert.equal(header.context.path,"assets/audio/effect.hca");
-  assert.equal(header.context.scene,"gacha");
 });

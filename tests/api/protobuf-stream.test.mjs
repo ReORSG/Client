@@ -1,7 +1,7 @@
-import "./wasm-core.mjs";
+import "../support/wasm-core.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import {protobufFrames} from "../web/api/protobuf-stream.js";
+import {protobufFrames} from "../../web/api/protobuf-stream.js";
 
 function body(chunks) {
   let released = false, cancelled = false;

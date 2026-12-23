@@ -1,13 +1,13 @@
-import "./wasm-core.mjs";
+import "../support/wasm-core.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import {ApiSession} from "../web/api/api-session.js";
-import {httpsOrigin} from "../web/api/api-policy.js";
-import {PublicApi} from "../web/api/public-api.js";
-import {ProtobufCodec} from "../web/api/protobuf-codec.js";
-import {AuthorizationFlow} from "../web/api/api-authorization.js";
-import {clientDataUrl,download,expectedManifest} from "../web/data/game-assets/asset-source.js";
-import {assetPolicy,readBoundedBody} from "../web/shared/io.js";
+import {ApiSession} from "../../web/api/api-session.js";
+import {httpsOrigin} from "../../web/api/api-policy.js";
+import {PublicApi} from "../../web/api/public-api.js";
+import {ProtobufCodec} from "../../web/api/protobuf-codec.js";
+import {AuthorizationFlow} from "../../web/api/api-authorization.js";
+import {clientDataUrl,download,expectedManifest} from "../../web/data/game-assets/asset-source.js";
+import {assetPolicy,readBoundedBody} from "../../web/shared/io.js";
 
 test("static body buffering cancels a stream when it exceeds its manifest size", async () => {
   let cancelled = false;

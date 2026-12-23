@@ -1,34 +1,34 @@
-import "./wasm-core.mjs";
+import "../support/wasm-core.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import {createErrorEvent} from "../web/shared/error-log-event.js";
-import {QuestPresentation} from "../web/quest/battle/quest-presentation.js";
-import {buildQuestFieldNodes} from "../web/quest/battle/quest-field-drawing.js";
-import {presentNormalAction} from "../web/quest/battle/quest-normal-motion.js";
-import {presentQuestSkill} from "../web/quest/battle/quest-skill-motion.js";
-import {prepareNormalEffect, prepareQuestNormalEffects, startNormalEffect} from "../web/quest/battle/quest-effect.js";
-import {SceneAssets} from "../web/scene/scene-assets.js";
-import {presentQuestRetirement} from "../web/quest/battle/quest-retirement.js";
-import {QuestBattleController} from "../web/quest/battle/quest-battle-controller.js";
-import {installQuestResults} from "../web/quest/results/quest-results.js";
-import {QuestDefeatView} from "../web/quest/results/quest-defeat-view.js";
-import {QuestRewardView} from "../web/quest/results/quest-reward-view.js";
-import {QuestPartyView} from "../web/quest/party/quest-party-view.js";
-import {QuestSelectionView} from "../web/quest/admission/quest-selection-view.js";
-import {QuestBattleHud} from "../web/quest/battle/quest-battle-hud.js";
-import {QuestFieldVisuals} from "../web/quest/battle/quest-field-visuals.js";
-import {prepareQuestDisplayModels} from "../web/quest/battle/quest-display-preparation.js";
-import {enterQuestSession, questBattleEntry} from "../web/quest/admission/quest-entry.js";
-import {questAdmissionLoading, waitForQuestAdmissionStage} from "../web/quest/admission/quest-admission-loading.js";
-import {installOfflineQuestEntry} from "../web/quest/admission/offline-quest-entry.js";
-import {questWeekday} from "../web/quest/storage/quest-storage.js";
-import {installQuestBattleLifecycle} from "../web/quest/battle/quest-battle-lifecycle.js";
-import {createQuestRecovery} from "../web/quest/results/quest-recovery.js";
-import {createQuestRecoveryUI, installQuestRecoveryActions} from "../web/quest/results/quest-recovery-ui.js";
-import {QuestVoiceController} from "../web/quest/battle/quest-voice.js";
-import {prepareQuestVoices} from "../web/quest/battle/quest-voice-preparation.js";
+import {createErrorEvent} from "../../web/shared/error-log-event.js";
+import {QuestPresentation} from "../../web/quest/battle/quest-presentation.js";
+import {buildQuestFieldNodes} from "../../web/quest/battle/quest-field-drawing.js";
+import {presentNormalAction} from "../../web/quest/battle/quest-normal-motion.js";
+import {presentQuestSkill} from "../../web/quest/battle/quest-skill-motion.js";
+import {prepareNormalEffect, prepareQuestNormalEffects, startNormalEffect} from "../../web/quest/battle/quest-effect.js";
+import {SceneAssets} from "../../web/scene/scene-assets.js";
+import {presentQuestRetirement} from "../../web/quest/battle/quest-retirement.js";
+import {QuestBattleController} from "../../web/quest/battle/quest-battle-controller.js";
+import {installQuestResults} from "../../web/quest/results/quest-results.js";
+import {QuestDefeatView} from "../../web/quest/results/quest-defeat-view.js";
+import {QuestRewardView} from "../../web/quest/results/quest-reward-view.js";
+import {QuestPartyView} from "../../web/quest/party/quest-party-view.js";
+import {QuestSelectionView} from "../../web/quest/admission/quest-selection-view.js";
+import {QuestBattleHud} from "../../web/quest/battle/quest-battle-hud.js";
+import {QuestFieldVisuals} from "../../web/quest/battle/quest-field-visuals.js";
+import {prepareQuestDisplayModels} from "../../web/quest/battle/quest-display-preparation.js";
+import {enterQuestSession, questBattleEntry} from "../../web/quest/admission/quest-entry.js";
+import {questAdmissionLoading, waitForQuestAdmissionStage} from "../../web/quest/admission/quest-admission-loading.js";
+import {installOfflineQuestEntry} from "../../web/quest/admission/offline-quest-entry.js";
+import {questWeekday} from "../../web/quest/storage/quest-storage.js";
+import {installQuestBattleLifecycle} from "../../web/quest/battle/quest-battle-lifecycle.js";
+import {createQuestRecovery} from "../../web/quest/results/quest-recovery.js";
+import {createQuestRecoveryUI, installQuestRecoveryActions} from "../../web/quest/results/quest-recovery-ui.js";
+import {QuestVoiceController} from "../../web/quest/battle/quest-voice.js";
+import {prepareQuestVoices} from "../../web/quest/battle/quest-voice-preparation.js";
 import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrder,
-  bodyHit, nearestFace, attackDestination, hitDelay, attackEffect} from "../web/quest/battle/quest-geometry.js";
+  bodyHit, nearestFace, attackDestination, hitDelay, attackEffect} from "../../web/quest/battle/quest-geometry.js";
 
 const origin = {x: 0, y: 0};
 
@@ -778,6 +778,7 @@ test("Quest selection disables unavailable entries and starts only the selected 
 test("Quest party editor loads a saved Formation and preserves the second Ability slot", async () => {
   const document = {createElement: () => ({
     ownerDocument:document, children:[], selectedIndex:0,
+    addEventListener() {},
     append(...nodes) { this.children.push(...nodes); },
     replaceChildren(...nodes) { this.children = nodes; },
   })};
@@ -1739,7 +1740,6 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   runtime.questPresentation = {ensureWave:() => ({ok:true})};
   runtime.attachQuestBattle = session => session;
   let homeReady = false;
-  runtime.clearSceneStack = () => { events.push("stack cleared"); };
   installOfflineQuestEntry(runtime, {
     partyView:{editing:false}, current:() => true, getHomeVisit:() => null, getGeneration:() => 1,
     readStartSettings:async () => ({}), acquireSelection:async () => { events.push("leased"); return {ok:true,value:storage}; },
@@ -1792,7 +1792,7 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   assert.deepEqual(events.slice(fallbackEventStart),["leased","collection checked","selection opened"]);
   homeReady = true;
   assert.equal((await invalidFrame.value.returnHome()).ok,true);
-  assert.deepEqual(events.splice(fallbackEventStart),["leased","collection checked","selection opened","stack cleared","released"]);
+  assert.deepEqual(events.splice(fallbackEventStart),["leased","collection checked","selection opened","released"]);
   runtime.active = select;
   homeReady = false;
   const startupFallback = await runtime.prepareOfflineQuestSortie("exact route",open);

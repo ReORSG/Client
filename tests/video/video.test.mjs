@@ -1,11 +1,11 @@
-import "./wasm-core.mjs";
+import "../support/wasm-core.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import {demuxUsm, utfTable} from "../web/video/usm-demux.js";
-import {vp9Frames, h264Packet, inspectVideoPacket} from "../web/video/usm-video-codec.js";
-import {unmaskVideo} from "../web/video/usm-video-mask.js";
-import {createUsmPacketReader} from "../web/video/usm-packet-reader.js";
-import {UsmPlayer} from "../web/video/usm-player.js";
+import {demuxUsm, utfTable} from "../../web/video/usm-demux.js";
+import {vp9Frames, h264Packet, inspectVideoPacket} from "../../web/video/usm-video-codec.js";
+import {unmaskVideo} from "../../web/video/usm-video-mask.js";
+import {createUsmPacketReader} from "../../web/video/usm-packet-reader.js";
+import {UsmPlayer} from "../../web/video/usm-player.js";
 
 test("late USM audio results only release resources from their own playback", async t => {
   const workers = [];

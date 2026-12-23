@@ -1,9 +1,9 @@
-import core from "./wasm-core.mjs";
+import core from "../support/wasm-core.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import {AudioSystem, HcaWorker} from "../web/audio/audio-system.js";
-import {verifyTrialAudio} from "../web/audio/trial-audio.js";
-import {setRustCore} from "../web/shared/rust-core.js";
+import {AudioSystem, HcaWorker} from "../../web/audio/audio-system.js";
+import {verifyTrialAudio} from "../../web/audio/trial-audio.js";
+import {setRustCore} from "../../web/shared/rust-core.js";
 
 test("ADX audio prepares PCM without touching the HCA key cache or save state", async t => {
   const globals = {

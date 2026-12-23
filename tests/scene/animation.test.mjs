@@ -1,17 +1,17 @@
-import core from "./wasm-core.mjs";
+import core from "../support/wasm-core.mjs";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {gzipSync} from "node:zlib";
 import test from "node:test";
-import {parseExportJson, pose, prepareArmaturePose, easing, hitTiming, multiply, multiplyBatch} from "../web/graphics/animation/sprite-animation.js";
-import {parseWidgets, prepareWidgetPose, widgetPose} from "../web/graphics/animation/widget-animation.js";
-import {parsePlist} from "../web/graphics/atlas/plist.js";
-import {restoreSprite} from "../web/graphics/atlas/bitmap.js";
-import {dictionaryPaths} from "../web/scene/scene-assets.js";
-import {AnimationDependencies, confirmAnimationFiles, decodeAnimation, describeDisplayModel} from "../web/graphics/animation-assets.js";
-import {SceneAssets} from "../web/scene/scene-assets.js";
-import {confirmPlistSpriteFiles, decodePlistSprite} from "../web/graphics/atlas/plist-sprite.js";
-import {createCriticalSceneFileCheck} from "../web/scene/startup/critical-assets.js";
+import {parseExportJson, pose, prepareArmaturePose, easing, hitTiming, multiply, multiplyBatch} from "../../web/graphics/animation/sprite-animation.js";
+import {parseWidgets, prepareWidgetPose, widgetPose} from "../../web/graphics/animation/widget-animation.js";
+import {parsePlist} from "../../web/graphics/atlas/plist.js";
+import {restoreSprite} from "../../web/graphics/atlas/bitmap.js";
+import {dictionaryPaths} from "../../web/scene/scene-assets.js";
+import {AnimationDependencies, confirmAnimationFiles, decodeAnimation, describeDisplayModel} from "../../web/graphics/animation-assets.js";
+import {SceneAssets} from "../../web/scene/scene-assets.js";
+import {confirmPlistSpriteFiles, decodePlistSprite} from "../../web/graphics/atlas/plist-sprite.js";
+import {createCriticalSceneFileCheck} from "../../web/scene/startup/critical-assets.js";
 
 test("batched affine composition exactly matches individual WASM calls", () => {
   let seed = 12345;

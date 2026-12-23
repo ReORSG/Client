@@ -12,13 +12,13 @@ import zipfile
 from argparse import Namespace
 from unittest.mock import patch
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "tools"))
 spec = importlib.util.spec_from_file_location(
-    "serve_https", pathlib.Path(__file__).resolve().parents[1] / "tools" / "serve_https.py")
+    "serve_https", pathlib.Path(__file__).resolve().parents[2] / "tools" / "serve_https.py")
 server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
 data_spec = importlib.util.spec_from_file_location(
-    "managed_assets", pathlib.Path(__file__).resolve().parents[1] / "tools" / "managed_assets.py")
+    "managed_assets", pathlib.Path(__file__).resolve().parents[2] / "tools" / "managed_assets.py")
 managed = importlib.util.module_from_spec(data_spec)
 data_spec.loader.exec_module(managed)
 import build
