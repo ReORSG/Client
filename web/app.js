@@ -1,42 +1,43 @@
 import {ServerRuntime} from "./api/server-runtime.js";
-import {installSettingsPanel} from "./scene/settings-panel.js";
-import {installSceneRetry} from "./scene/scene-retry.js";
-import {installSceneAssetImport} from "./scene/asset-import-dialog.js";
+import {installSettingsPanel} from "./settings/settings-panel.js";
+import {installSceneRetry} from "./scene/runtime/scene-retry.js";
+import {installSceneAssetImport} from "./asset-import/asset-import-dialog.js";
 import {prepareSceneRuntime} from "./scene/startup/scene-startup.js";
-import {prepareStartupBuild} from "./data/startup/startup-build.js";
+import {prepareStartupBuild} from "./startup/startup-build.js";
 import {boundary, fail, ok} from "./shared/io.js";
 import {bootstrapRecoveryUrl, fixedBuildScope} from "./shared/distribution-url.js";
-import {prepareDistribution} from "./data/distribution/distribution.js";
-import {createStartupManifestRequest} from "./data/client-build/client-build-discovery.js";
-import {automaticUpdatesEnabled} from "./data/dictionary/dictionary-update-policy.js";
-import {titlePreparation} from "./data/startup/title-preparation.js";
-import {cleanupRetiredScenes} from "./data/client-build/client-build-scene-cleanup.js";
-import {installStorageWaitUI} from "./data/storage/storage-wait-ui.js";
+import {prepareDistribution} from "./distribution/distribution.js";
+import {createStartupManifestRequest} from "./distribution/build/update/client-build-discovery.js";
+import {automaticUpdatesEnabled} from "./game-data/dictionary/release/dictionary-update-policy.js";
+import {titlePreparation} from "./startup/title-preparation.js";
+import {cleanupRetiredScenes} from "./distribution/build/update/client-build-scene-cleanup.js";
+import {installStorageWaitUI} from "./storage/storage-wait-ui.js";
 import {displayActiveValidationProgress, withActiveValidationProgress} from "./scene/startup/initial-progress-scene.js";
-import {installClientBuildUpdate} from "./data/client-build/client-build-update.js";
-import {recordActiveClientVersion} from "./data/client-build/client-build-startup.js";
+import {installClientBuildUpdate} from "./distribution/build/update/client-build-update.js";
+import {recordActiveClientVersion} from "./distribution/build/runtime/client-build-startup.js";
 import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
-import {GameAssets} from "./data/game-assets/game-assets.js";
-import {showMasterDiagnostics} from "./data/game-assets/game-data-diagnostics.js";
-import {checkInitialSceneResourceFiles, checkSavedTitle, initialResourceFailure, prepareStartupGameData} from "./data/game-assets/startup-game-data.js";
-import {installGameplayEntry} from "./scene/gameplay-entry.js";
-import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery} from "./data/startup/startup-recovery-ui.js";
-import {checkGameDataRevision as checkPublishedGameDataRevision} from "./data/game-assets/game-data-revision.js";
-import {createGameDataStatus} from "./data/game-assets/game-data-status.js";
-import {createGameDataPreparation} from "./data/game-assets/game-data-preparation.js";
-import {describeStartupDictionaryFailure, prepareStartupDictionaries, requireStartupDictionarySnapshot} from "./data/dictionary/startup-dictionaries.js";
-import {installDictionaryMaintenance} from "./data/dictionary/dictionary-maintenance-ui.js";
-import {installDictionarySettingsUI} from "./data/dictionary/dictionary-settings-ui.js";
-import {prepareStartupLocalAssets} from "./data/startup/startup-local-assets.js";
-import {installLocalOperationSession} from "./data/startup/local-operation-session.js";
-import {deletionPolicy, generation, offlineTransaction, verifyLocalOperationSession} from "./data/storage/offline-store.js";
+import {GameAssets} from "./game-data/catalog/game-assets.js";
+import {showMasterDiagnostics} from "./game-data/catalog/game-data-diagnostics.js";
+import {checkInitialSceneResourceFiles, checkSavedTitle, initialResourceFailure, prepareStartupGameData} from "./game-data/catalog/startup-game-data.js";
+import {installGameplayEntry} from "./scene/runtime/gameplay-entry.js";
+import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery} from "./startup/startup-recovery-ui.js";
+import {checkGameDataRevision as checkPublishedGameDataRevision} from "./game-data/catalog/game-data-revision.js";
+import {createGameDataStatus} from "./game-data/catalog/game-data-status.js";
+import {createGameDataPreparation} from "./game-data/catalog/game-data-preparation.js";
+import {describeStartupDictionaryFailure, prepareStartupDictionaries, requireStartupDictionarySnapshot} from "./game-data/dictionary/runtime/startup-dictionaries.js";
+import {installDictionaryMaintenance} from "./game-data/dictionary/settings/dictionary-maintenance-ui.js";
+import {installDictionarySettingsUI} from "./game-data/dictionary/settings/dictionary-settings-ui.js";
+import {prepareStartupLocalAssets} from "./startup/startup-local-assets.js";
+import {installLocalOperationSession} from "./startup/local-operation-session.js";
+import {deletionPolicy, offlineTransaction, verifyLocalOperationSession} from "./storage/offline-store.js";
 import {installOfflineEconomyUI} from "./economy/offline-economy-ui.js";
-import {CHARACTER_LIST_SCENE, createCharacterListScene} from "./economy/character-list-scene.js";
+import {createCharacterListScene} from "./economy/character-list-scene.js";
 import {sceneImagePool} from "./scene/assets/image-pool.js";
-import {setLeader, setOwnedSaleLocks, setQuestHelper} from "./economy/offline-economy.js";
+import {createUnitDetailView} from "./economy/unit-detail-view.js";
+import {requestInitialOwnership} from "./economy/initial-ownership-view.js";
 import {QuestPartyStorage} from "./quest/party/quest-party-storage.js";
 import {installQuestPartySceneView} from "./quest/party/quest-party-scene-view.js";
-import {renderSortieMembers} from "./quest/party/quest-party-view.js";
+import {installQuestSortieView} from "./quest/admission/quest-sortie-view.js";
 import {createQuestRecovery} from "./quest/results/quest-recovery.js";
 import {mountQuestRecoveryUI} from "./quest/results/quest-recovery-ui.js";
 import {mountQuestResultViews} from "./quest/results/quest-results.js";
@@ -44,8 +45,8 @@ import {QuestSelectionView} from "./quest/admission/quest-selection-view.js";
 import {QuestStartSettings} from "./quest/admission/quest-start-settings.js";
 import {installOfflineQuestEntry} from "./quest/admission/offline-quest-entry.js";
 import {prepareQuestAdmissionScene} from "./quest/admission/quest-admission-scene.js";
-import {decodeScene} from "./scene/scene-schema.js";
-import {installOfflineItemView} from "./quest/navigation/offline-item-view.js";
+import {decodeScene} from "./scene/runtime/scene-schema.js";
+import {installOfflineItemView} from "./economy/offline-item-view.js";
 import {installQuestBattleScene} from "./quest/battle/quest-battle-scene.js";
 import {installLocalControllers} from "./quest/local-controllers.js";
 import {createOfflineSceneVisit, installHomeRewardGate, installInitialOwnershipGate,
@@ -234,62 +235,6 @@ function stopActiveRuntime() {
   activeAudio?.destroy();
   activeAudio = null;
   resumeAudio.hidden = true;
-}
-
-function requestInitialOwnership(gameAssets, current, onCommitted, prepareEvidence) {
-  const open = document.querySelector("#open-initial-ownership");
-  const dialog = document.querySelector("#initial-ownership");
-  const form = dialog.querySelector("form");
-  const status = dialog.querySelector("[role=status]");
-  const cancel = dialog.querySelector("[data-cancel]");
-  const submit = form.querySelector("[type=submit]");
-  const fieldset = form.querySelector("fieldset");
-  const handlers = new AbortController();
-  const {signal} = handlers;
-  const show = () => { if (current() && !dialog.open) dialog.showModal(); };
-  const setSaving = saving => { fieldset.disabled = cancel.disabled = submit.disabled = saving; };
-  open.addEventListener("click", show, {signal});
-  cancel.addEventListener("click", () => dialog.close(), {signal});
-  dialog.addEventListener("cancel", event => { if (submit.disabled) event.preventDefault(); }, {signal});
-  form.addEventListener("submit", async event => {
-    event.preventDefault();
-    if (!current() || submit.disabled) return;
-    const mode = new FormData(form).get("mode");
-    if (typeof mode !== "string") return;
-    setSaving(true);
-    status.textContent = "初回配布を準備しています…";
-    const attempt = await boundary(async () => {
-      if (prepareEvidence) {
-        const prepared = await prepareEvidence(signal);
-        if (!prepared.ok) return prepared;
-      }
-      const epoch = await generation();
-      return gameAssets.commitInitialOwnership(mode, epoch, () => current() && dialog.open && !signal.aborted);
-    });
-    if (signal.aborted) return;
-    setSaving(false);
-    const saved = attempt.ok ? attempt.value : attempt;
-    if (!saved.ok) {
-      const recoveryHint = saved.initialResourcesInvalidated
-        ? "「後で選ぶ」で閉じ、設定からタイトルに戻って初回準備を再試行してください。"
-        : "";
-      status.textContent = [saved.error, saved.path ?? saved.logContext?.path, recoveryHint].filter(Boolean).join("\n");
-      return;
-    }
-    open.hidden = true;
-    dialog.close();
-    onCommitted();
-  }, {signal});
-  form.reset();
-  setSaving(false);
-  status.textContent = "";
-  open.hidden = false;
-  show();
-  return () => {
-    handlers.abort();
-    open.hidden = true;
-    if (dialog.open) dialog.close();
-  };
 }
 
 function openBuildRecovery(target) {
@@ -605,201 +550,13 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     (...args) => runtime.gameAssets.validateQuestPlacementChanges(...args),
     (...args) => runtime.gameAssets.prepareQuestPlacementAndEquipment(...args));
   installGameplayEntry(view, sceneAssets, gameAssets, () => runtime.server?.session);
-  let unitSelection = null;
-  let unitDetail = null;
+  const isCurrentRuntime = () => activeRuntime === runtime;
+  const sceneVersion = distribution.value.version;
   const checkGameplay = view.checkEntry;
-  let assistSelection = null;
   let storyEpisodes = null;
   const storyList = document.querySelector("#offline-story-list");
-  const assistPanel = document.querySelector("#offline-quest-assist");
-  const assistCandidates = assistPanel.querySelector("[data-assist-candidates]");
-  const assistStatus = assistPanel.querySelector("[role=status]");
-  const sortiePanel = document.querySelector("#offline-sortie-party");
-  const sortieChoices = sortiePanel.querySelector("[data-sortie-parties]");
-  const sortieStatus = sortiePanel.querySelector("[role=status]");
-  const sortieStart = sortiePanel.querySelector("[data-sortie-start]");
-  const sortieCancel = sortiePanel.querySelector("[data-sortie-cancel]");
-  const sortieHome = sortiePanel.querySelector("[data-sortie-home]");
-  const assistHome = assistPanel.querySelector("[data-assist-home]");
-  const isAssistCurrent = selection => isCurrentRuntime() && assistSelection === selection &&
-    gameAssets.questCatalogRevision === selection.revision && sceneAssets.dictionaryGenerationId === selection.generation;
-  const admitSortieInput = async selection => {
-    const admitted = await boundary(() => verifyLocalOperationSession(true));
-    return admitted.ok && isAssistCurrent(selection) ? ok(null)
-      : admitted.ok ? fail("出撃を選び直してください。") : admitted;
-  };
-  runtime.captureQuestSelection = route => ({
-    route, catalog_revision:gameAssets.questCatalogRevision,
-    dictionary_generation:sceneAssets.dictionaryGenerationId,
-    scroll:Array.from(view.current?.groups ?? [], ([name, group]) => ({name, x:group.x, y:group.y})),
-  });
-  runtime.restoreQuestSelection = result => {
-    const context = result?.return_context;
-    const selection = context?.selection;
-    if (runtime.active?.scene !== "quest/quest_select" || !selection || context.run_id !== result.quest_run_id ||
-        context.quest_id !== result.quest_id || selection.catalog_revision !== gameAssets.questCatalogRevision ||
-        selection.dictionary_generation !== sceneAssets.dictionaryGenerationId ||
-        typeof selection.route !== "string" || !Array.isArray(selection.scroll)) return;
-    const routes = gameAssets.questRoutes();
-    if (!routes.ok || routes.value[selection.route] !== result.quest_id) return;
-    for (const position of selection.scroll) {
-      if (!view.current?.groups.has(position?.name) || !Number.isFinite(position.x) || !Number.isFinite(position.y)) continue;
-      view.scroll(position.name, position.x, position.y);
-    }
-  };
-  runtime.openOfflineAssistSelection = async (route, questId, continueTransition, questName) => {
-    const origin = runtime.active;
-    if (origin?.scene !== "quest/quest_select" || assistSelection) return fail("クエストを選び直してください。");
-    const ready = gameAssets.questReady(questId);
-    if (!ready.ok) return ready;
-    const selection = {route, questId, revision:gameAssets.questCatalogRevision,
-      generation:sceneAssets.dictionaryGenerationId, candidates:[]};
-    assistSelection = selection;
-    const prepared = await runtime.prepareOfflineAssistSortie(route, async () => {
-      const opened = await (continueTransition ? continueTransition("quest/assist_select")
-        : runtime.transition("quest/assist_select", distribution.value.version, selection.generation));
-      if (!opened.ok) return opened;
-      if (!isAssistCurrent(selection) || runtime.active?.scene !== "quest/assist_select")
-        return fail("助っ人選択画面が変更されました。");
-      const candidates = await gameAssets.randomQuestHelpers(signal, questId);
-      if (!isAssistCurrent(selection) || runtime.active?.scene !== "quest/assist_select")
-        return fail("助っ人候補の準備中にゲームデータが変更されました。");
-      if (!candidates.ok) return candidates;
-      selection.candidates = candidates.value;
-      return ok({candidates:selection.candidates});
-    }, questName);
-    if (!prepared.ok) {
-      if (assistSelection === selection) {
-        assistSelection = null;
-        if (runtime.active?.scene === "quest/assist_select") assistStatus.textContent = prepared.error;
-      }
-      return prepared;
-    }
-    selection.session = prepared.value;
-    if (isAssistCurrent(selection)) renderAssistCandidates(selection);
-    return ok(null);
-  };
-  const cancelSortie = async () => {
-    const selection = assistSelection;
-    if (!selection) {
-      if (runtime.active?.scene === "quest/assist_select") {
-        const returned = await runtime.returnToScene("quest/quest_select", distribution.value.version, sceneAssets.dictionaryGenerationId);
-        if (!returned.ok) showError(returned.error, "クエスト選択へ戻れませんでした。");
-      }
-      return;
-    }
-    if (!selection.session || selection.busy) return;
-    selection.busy = true;
-    try {
-      const returned = await selection.session.cancel(() => runtime.returnToScene("quest/quest_select", distribution.value.version, selection.generation));
-      if (!returned.ok) {
-        if (returned.canReturnHome) {
-          selection.homeOffered = true;
-          sortieHome.hidden = false;
-          assistHome.hidden = false;
-        }
-        showError(returned.error, "クエスト選択へ戻れませんでした。");
-      } else if (runtime.active?.scene === "quest/quest_select" && assistSelection === selection) assistSelection = null;
-    } finally { selection.busy = false; }
-  };
-  assistPanel.querySelector("[data-assist-back]").onclick = cancelSortie;
-  sortieCancel.onclick = cancelSortie;
-  const returnSortieHome = async () => {
-    const selection = assistSelection;
-    if (!selection?.homeOffered || selection.busy) return;
-    selection.busy = true;
-    try {
-      const returned = await selection.session.returnHome();
-      if (returned.ok) assistSelection = null;
-      else showError(returned.error, "ホームへ戻れませんでした。");
-    } finally { selection.busy = false; }
-  };
-  sortieHome.onclick = returnSortieHome;
-  assistHome.onclick = returnSortieHome;
-  runtime.startSelectedOfflineSortie = async continueTransition => {
-    const selection = assistSelection;
-    if (!selection?.session || selection.busy || runtime.active?.scene !== "select_party") return fail("出撃を選び直してください。");
-    selection.busy = true;
-    try {
-      const admitted = await admitSortieInput(selection);
-      if (!admitted.ok) return admitted;
-      const result = await selection.session.startSelected(continueTransition);
-      if (!result.ok && isAssistCurrent(selection)) sortieStatus.textContent = result.error;
-      return result;
-    } finally { selection.busy = false; }
-  };
-  sortieStart.onclick = () => runtime.startSelectedOfflineSortie();
-  function renderSortieParties(selection) {
-    sortieChoices.replaceChildren();
-    sortieHome.hidden = !selection.homeOffered;
-    const session = selection.session;
-    sortieStatus.textContent = `助っ人 ${session.helper.player_name}`;
-    const cards = new Map();
-    for (const party of session.parties) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = party.party_name || `パーティ${party.party_id}`;
-      renderSortieMembers(button, party, id => sceneAssets.ownedCharacterCard(id), cards,
-        () => isAssistCurrent(selection) && runtime.active?.scene === "select_party",
-        error => { sortieStatus.textContent = error; });
-      button.disabled = !party.eligible;
-      button.setAttribute("aria-pressed", String(session.selectedPartyId === party.party_id));
-      button.onclick = async () => {
-        if (selection.busy || !isAssistCurrent(selection)) return;
-        selection.busy = true;
-        try {
-          const admitted = await admitSortieInput(selection);
-          if (!admitted.ok) { sortieStatus.textContent = admitted.error; return; }
-          const result = session.selectParty(party.party_id);
-          if (result.ok) {
-            for (const choice of sortieChoices.children)
-              choice.setAttribute("aria-pressed", String(choice === button));
-            sortieStart.disabled = !session.selectedPartyId;
-          }
-          else sortieStatus.textContent = result.error;
-        } finally { selection.busy = false; }
-      };
-      sortieChoices.append(button);
-    }
-    sortieStart.disabled = !session.selectedPartyId;
-  }
-  function renderAssistCandidates(selection) {
-    assistCandidates.replaceChildren();
-    assistHome.hidden = !selection.homeOffered;
-    assistStatus.textContent = selection.candidates.length ? "" : "助っ人候補を確認しています。";
-    for (const [index, candidate] of selection.candidates.entries()) {
-      const button = assistPanel.ownerDocument.createElement("button");
-      button.type = "button";
-      button.textContent = `${candidate.player_name}・Character ID ${candidate.character_id}・Lv ${candidate.level}・覚醒 ${candidate.awakening_count}${candidate.skill_allowed ? "" : "・Skill使用不可"}`;
-      button.setAttribute("aria-pressed", "false");
-      button.disabled = !selection.session || selection.homeOffered === true;
-      button.onclick = async () => {
-        if (!selection.session || selection.busy || !isAssistCurrent(selection) || runtime.active?.scene !== "quest/assist_select") return;
-        selection.busy = true;
-        try {
-          const admitted = await admitSortieInput(selection);
-          if (!admitted.ok) { assistStatus.textContent = admitted.error; return; }
-          const opened = await selection.session.chooseHelper(index, () =>
-            runtime.transition("select_party", distribution.value.version, selection.generation));
-          if (!opened.ok) {
-            if (runtime.active?.scene === "select_party") {
-              sortiePanel.hidden = false;
-              sortieChoices.replaceChildren();
-              sortieStart.disabled = true;
-              sortieHome.hidden = true;
-              sortieStatus.textContent = opened.error;
-            } else assistStatus.textContent = opened.error;
-            return;
-          }
-          if (isAssistCurrent(selection)) {
-            sortiePanel.hidden = false;
-            renderSortieParties(selection);
-          }
-        } finally { selection.busy = false; }
-      };
-      assistCandidates.append(button);
-    }
-  }
+  const sortieView = installQuestSortieView(runtime, view, {gameAssets, sceneAssets, sceneVersion, signal, isCurrentRuntime, showError});
+  const unitDetails = createUnitDetailView(runtime, {gameAssets, sceneAssets, sceneVersion, isCurrentRuntime, showError});
   view.readQuestRouteProgress = () => runtime.gameAssets.questRouteProgress();
   view.checkEntry = async (name, signal) => {
     if (name !== "title") {
@@ -829,28 +586,8 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
       storyEpisodes = episodes.value;
       return ready;
     }
-    if (name === "quest/assist_select") {
-      const selection = assistSelection;
-      if (!selection || !isAssistCurrent(selection) || runtime.active?.scene !== "quest/quest_select")
-        return fail("助っ人選択に対応するクエストを確認できません。");
-      const routes = gameAssets.questRoutes();
-      if (!routes.ok) return routes;
-      if (routes.value[selection.route] !== selection.questId) return fail("クエストを選び直してください。");
-      return ready;
-    }
-    if (name === "unit_detail") {
-      const selection = unitSelection;
-      if (!selection || runtime.active?.scene !== CHARACTER_LIST_SCENE)
-        return fail("一覧で選択した所持個体を確認できません。");
-      const [detail, rarity] = await Promise.all([
-        gameAssets.ownedDetail(selection),
-        gameAssets.characterRarity(selection.character_id, sceneAssets),
-      ]);
-      signal?.throwIfAborted();
-      if (unitSelection !== selection) return fail("選択した所持個体が変更されました。");
-      if (detail.ok) unitDetail = {...detail.value, rarity};
-      return detail;
-    }
+    if (name === "quest/assist_select") return sortieView.checkEntry(ready);
+    if (name === "unit_detail") return unitDetails.checkEntry(signal);
     if (name !== "quest/quest_select") return ready;
     const routes = runtime.gameAssets.questRoutes();
     if (!routes.ok) return {...routes, code:"QUEST_ROUTE_DICTIONARY_UNAVAILABLE"};
@@ -888,7 +625,6 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const {deletionUI} = localControllers;
   pendingDispose = runtime.disposeLocalControllers;
   const dataRetry = document.querySelector("#game-data-retry");
-  const isCurrentRuntime = () => activeRuntime === runtime;
   const dataStatus = createGameDataStatus({
     dataRetry, current: isCurrentRuntime, source,
     checkGameDataRevision: () => checkGameDataRevision(), redownload: () => prepareGameData(true),
@@ -898,17 +634,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     readCard: (id, awakenings, signal) => gameAssets.acquireCharacterListIcon(id, awakenings, sceneAssets, sceneImagePool(view, sceneAssets), signal),
     readNames: () => gameAssets.characterChoices(),
     readFallback: () => gameAssets.readCharacterFallbackImage(),
-    select: async selection => {
-      if (!isCurrentRuntime() || runtime.active?.scene !== CHARACTER_LIST_SCENE || runtime.loading || unitSelection) return;
-      unitSelection = selection;
-      try {
-        const opened = await runtime.transition("unit_detail", sceneVersion, sceneAssets.dictionaryGenerationId);
-        if (!opened.ok && isCurrentRuntime()) showError(opened.error, "キャラクター詳細を開けませんでした。");
-      } finally {
-        unitSelection = null;
-        if (runtime.active?.scene !== "unit_detail") unitDetail = null;
-      }
-    },
+    select: selection => unitDetails.select(selection),
   });
   const economyUI = installOfflineEconomyUI(runtime, {
     current: isCurrentRuntime, showError, sceneCards,
@@ -927,96 +653,6 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   });
   const {showQuestRecovery} = questRecoveryUI;
   const checkGameDataRevision = () => checkPublishedGameDataRevision(activeBuild);
-  const sceneVersion = distribution.value.version;
-  const detailPanel = document.querySelector("#offline-unit-detail");
-  const detailCard = detailPanel.querySelector("canvas");
-  const detailLock = detailPanel.querySelector("[data-unit-sale-lock]");
-  const detailHelper = detailPanel.querySelector("[data-unit-quest-helper]");
-  const detailLeader = detailPanel.querySelector("[data-unit-leader]");
-  const renderDetailLock = locked => {
-    detailLock.textContent = locked ? "売却ロックを解除" : "売却ロックを設定";
-    detailLock.setAttribute("aria-pressed", String(locked));
-  };
-  detailLock.onclick = async () => {
-    const detail = unitDetail;
-    const current = () => isCurrentRuntime() && unitDetail === detail && runtime.active?.scene === "unit_detail";
-    if (!detail || !current()) return;
-    detailLock.disabled = true;
-    const {owned_instance_id, character_id} = detail.owned;
-    const result = await boundary(() => setOwnedSaleLocks([{owned_instance_id, character_id, locked:detail.sale_locked}],
-      !detail.sale_locked, detail.inventory_revision, current));
-    if (!current()) return;
-    detailLock.disabled = false;
-    if (!result.ok) {
-      showError(result.error, "売却ロックを更新できませんでした。");
-      return;
-    }
-    detail.sale_locked = result.value.locked;
-    detail.inventory_revision = result.value.inventory_revision;
-    renderDetailLock(detail.sale_locked);
-  };
-  const renderDetailHelper = detail => {
-    const selected = detail.quest_helper?.owned_instance_id === detail.owned.owned_instance_id;
-    detailHelper.textContent = selected ? "助っ人設定中" : "助っ人に設定";
-    detailHelper.setAttribute("aria-pressed", String(selected));
-    detailHelper.disabled = selected || !detail.quest_helper;
-  };
-  detailHelper.onclick = async () => {
-    const detail = unitDetail;
-    const current = () => isCurrentRuntime() && unitDetail === detail && runtime.active?.scene === "unit_detail";
-    if (!detail || !current() || detailHelper.disabled) return;
-    detailHelper.disabled = true;
-    const {owned_instance_id, character_id} = detail.owned;
-    const result = await boundary(() => setQuestHelper({owned_instance_id, character_id},
-      detail.quest_helper, detail.inventory_revision, current));
-    if (!current()) return;
-    if (result.ok) detail.quest_helper = result.value;
-    else showError(result.error, "助っ人を設定できませんでした。");
-    renderDetailHelper(detail);
-  };
-  const renderDetailLeader = detail => {
-    const selected = detail.leader?.owned_instance_id === detail.owned.owned_instance_id;
-    detailLeader.textContent = selected ? "リーダー任命中" : "リーダーに任命";
-    detailLeader.setAttribute("aria-pressed", String(selected));
-    detailLeader.disabled = selected || !detail.leader;
-  };
-  detailLeader.onclick = async () => {
-    const detail = unitDetail;
-    const current = () => isCurrentRuntime() && unitDetail === detail && runtime.active?.scene === "unit_detail";
-    if (!detail || !current() || detailLeader.disabled) return;
-    detailLeader.disabled = true;
-    const {owned_instance_id, character_id} = detail.owned;
-    const result = await boundary(() => setLeader({owned_instance_id, character_id}, detail.leader, detail.inventory_revision, current));
-    if (!current()) return;
-    if (result.ok) detail.leader = result.value;
-    else showError(result.error, "リーダーを任命できませんでした。");
-    renderDetailLeader(detail);
-  };
-  async function showUnitCard(detail) {
-    const resolved = await boundary(() => sceneAssets.ownedCharacterCard(detail.owned.character_id));
-    const fallback = resolved.ok && resolved.value ? resolved : await gameAssets.readCharacterFallbackImage();
-    if (!fallback.ok) return;
-    const image = fallback.value;
-    try {
-      if (!isCurrentRuntime() || unitDetail !== detail || detailPanel.hidden) return;
-      const context = detailCard.getContext("2d");
-      if (!context) return;
-      // The thumbnail fits proportionally: scale = min(canvas width / image width, canvas height / image height).
-      const scale = Math.min(detailCard.width / image.width, detailCard.height / image.height);
-      const width = image.width * scale;
-      const height = image.height * scale;
-      context.clearRect(0, 0, detailCard.width, detailCard.height);
-      context.drawImage(image, (detailCard.width - width) / 2, (detailCard.height - height) / 2, width, height);
-      detailCard.hidden = false;
-    } finally {
-      image.close?.();
-    }
-  }
-  document.querySelector("#offline-unit-detail-back").onclick = async () => {
-    if (runtime.active?.scene !== "unit_detail" || !isCurrentRuntime()) return;
-    const returned = await runtime.popScene(sceneVersion, sceneAssets.dictionaryGenerationId);
-    if (!returned.ok && isCurrentRuntime()) showError(returned.error, "一覧へ戻れませんでした。");
-  };
   const {enterQuestScene, runAdmission} = prepareQuestAdmissionScene(runtime, view, sceneAssets,
     {sceneVersion, questSceneTransition, showError});
   const returnToQuestSelect = () => runtime.transition("quest/quest_select", sceneVersion, sceneAssets.dictionaryGenerationId);
@@ -1047,8 +683,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const partyView = installQuestPartySceneView(runtime, view, () => economyUI.canLeave());
   const canLeaveSortie = view.canTransition;
   view.canTransition = (name, authorization) => {
-    if (["quest/assist_select", "select_party"].includes(runtime.active?.scene) &&
-        assistSelection && !assistSelection.busy)
+    if (sortieView.blocksTransition())
       return fail("出撃選択の操作を完了するか、キャンセルしてください。");
     return canLeaveSortie(name, authorization);
   };
@@ -1137,44 +772,8 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
         episodes.append(item);
       }
     } else storyEpisodes = null;
-    assistPanel.hidden = name !== "quest/assist_select" || assistSelection === null;
-    if (!assistPanel.hidden) renderAssistCandidates(assistSelection);
-    else { assistCandidates.replaceChildren(); }
-    sortiePanel.hidden = name !== "select_party" || !assistSelection?.session?.helper;
-    if (!sortiePanel.hidden) renderSortieParties(assistSelection);
-    if (assistSelection && !["quest/assist_select", "select_party"].includes(name) && !assistSelection.busy) {
-      const abandoned = assistSelection;
-      assistSelection = null;
-      if (abandoned.session) void boundary(() => abandoned.session.release(true));
-    }
-    detailPanel.hidden = name !== "unit_detail" || unitDetail === null;
-    detailCard.hidden = true;
-    if (!detailPanel.hidden) {
-      detailLock.disabled = false;
-      renderDetailLock(unitDetail.sale_locked);
-      renderDetailHelper(unitDetail);
-      renderDetailLeader(unitDetail);
-      const {owned, master, name, episode_pt, episode_level, rarity} = unitDetail;
-      const identity = `${name ?? "Character"} ID ${owned.character_id}・所持個体 ${owned.owned_instance_id}`;
-      const stats = master ? `属性 ${master.attribute}・BP ${master.bp}・HP ${master.hp}・攻撃 ${master.attack}・防御 ${master.defense}・速度 ${master.speed}`
-        : "Master未収録";
-      const rank = ["NORMAL", "RARE", "SUPER RARE", "SUPER SUPER RARE", "ULTRA RARE"][rarity];
-      detailPanel.querySelector("[data-unit-detail-status]").textContent =
-        `${identity}・Lv ${owned.level}・限界突破 ${owned.limit_break}・EpLv ${episode_level}（${episode_pt} Pt）・${stats}${rank ? "・" + rank : ""}`;
-      const icons = detailPanel.querySelector("[data-unit-detail-icons]");
-      icons.replaceChildren();
-      for (const filename of unitDetail.icon_filenames ?? []) {
-        const slot = document.createElement("span");
-        icons.append(slot);
-        void sceneAssets.prependItemIcon(slot, filename);
-      }
-      void showUnitCard(unitDetail).catch(error => {
-        if (isCurrentRuntime() && runtime.active?.scene === "unit_detail")
-          showError(error.message, "キャラクター画像を表示できませんでした。");
-      });
-    } else {
-      unitDetail = null;
-    }
+    sortieView.commit(name);
+    unitDetails.commit(name);
   };
   installCommit(view, {
     partyView, questSelection,
@@ -1219,9 +818,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     partyView.discardUnconfirmed();
     settingsPanel.discardUnconfirmed();
     assetImportDialog?.discardUnconfirmed();
-    if (assistSelection && runtime.active?.scene === "quest/assist_select") {
-      renderAssistCandidates(assistSelection);
-    }
+    sortieView.refresh();
   });
   pendingDispose=null;
   document.querySelector("#startup").hidden = true;

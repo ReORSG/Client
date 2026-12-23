@@ -7,9 +7,9 @@ import {parseExportJson, pose, prepareArmaturePose, easing, hitTiming, multiply,
 import {parseWidgets, prepareWidgetPose, widgetPose} from "../../web/graphics/animation/widget-animation.js";
 import {parsePlist} from "../../web/graphics/atlas/plist.js";
 import {restoreSprite} from "../../web/graphics/atlas/bitmap.js";
-import {dictionaryPaths} from "../../web/scene/scene-assets.js";
-import {AnimationDependencies, confirmAnimationFiles, decodeAnimation, describeDisplayModel} from "../../web/graphics/animation-assets.js";
-import {SceneAssets} from "../../web/scene/scene-assets.js";
+import {dictionaryPaths} from "../../web/scene/assets/scene-assets.js";
+import {AnimationDependencies, confirmAnimationFiles, decodeAnimation, describeDisplayModel} from "../../web/graphics/animation/animation-assets.js";
+import {SceneAssets} from "../../web/scene/assets/scene-assets.js";
 import {confirmPlistSpriteFiles, decodePlistSprite} from "../../web/graphics/atlas/plist-sprite.js";
 import {createCriticalSceneFileCheck} from "../../web/scene/startup/critical-assets.js";
 

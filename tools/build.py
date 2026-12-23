@@ -20,19 +20,7 @@ DIST = ROOT / "dist"
 ENTRY_SCENE = "title"
 SCENE_INDEX = "assets/scene/scene_index.json"
 BUILD_ID_BYTES = 6
-RETIRED_IMPORT_MODULE = re.compile(
-    r"data/(?:asset-(?:import|ready|repair|direct-placement)[\w-]*|pending-assets?[\w-]*"
-    r"|asset-operation-(?:recovery|replacement)|asset-preferences)\.js",
-    re.ASCII,
-)
-IMPORT_MODULES = {
-    "asset-import-batches.js", "asset-import-candidate-names.js", "asset-import-confirmation.js",
-    "asset-import-controller.js", "asset-import-dictionaries.js", "asset-import-format.js",
-    "asset-import-payloads.js", "asset-import-plans.js", "asset-import-records.js",
-    "direct-placement/asset-direct-placement-files.js", "direct-placement/asset-direct-placement-repair.js",
-    "direct-placement/asset-direct-placement.js", "direct-placement/recovery-dictionary.js",
-    "input/asset-import-directory.js",
-}
+
 
 def unique_object(pairs):
     result = {}
@@ -217,8 +205,7 @@ def copy_web_files(web_root, output):
     for source in sorted(path for path in web_root.rglob("*") if path.is_file()):
         relative = source.relative_to(web_root)
         path = relative.as_posix()
-        if (path.startswith("data/legacy-import/") and path.removeprefix("data/legacy-import/") not in IMPORT_MODULES
-                or RETIRED_IMPORT_MODULE.fullmatch(path)):
+        if path.startswith("asset-import/legacy/"):
             continue
         if relative.parts[0].lower() == "assets":
             raise ValueError("Managed assets must come from the verified GameAssets input: " + path)

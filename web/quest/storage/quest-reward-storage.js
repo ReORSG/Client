@@ -1,7 +1,7 @@
 import {boundary, fail, ok} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
 import {acquireQuestLease, expiredRewardAction} from "./quest-storage.js";
-import {generation} from "../../data/storage/offline-store.js";
+import {generation} from "../../storage/offline-store.js";
 
 export async function updateQuestReward(runId, acknowledge, confirmedRecovery = null, current = () => true,
   expectedGeneration) {

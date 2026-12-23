@@ -126,7 +126,7 @@ Client `2ac6229` では、公開用BuildとHTTPS配信を固定世代に揃え�
 - [Rustの公開入口](../src/lib.rs)、[入力データ](../src/assets/)、[Quest](../src/quest/)
 - [WASM境界](../src/platform/)、[表示計算](../src/presentation/)、[共通シリアライズ](../src/serialization/)
 - [Web起動入口](../web/app.js)、[Scene](../web/scene/)、[描画](../web/graphics/)
-- [通信](../web/api/)、[データ管理](../web/data/)、[Quest表示・保存](../web/quest/)
+- [通信](../web/api/)、[配布管理](../web/distribution/)、[ゲームデータ](../web/game-data/)、[ローカル保存](../web/storage/)、[Quest表示・保存](../web/quest/)
 - [音声](../web/audio/)、[動画](../web/video/)、[共通I/O](../web/shared/)
 
 実装の変更時にこの一覧を更新してください。実装済みの部品と、実ブラウザー・実サービスでの結合検証完了を区別します。

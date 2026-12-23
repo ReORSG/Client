@@ -1,5 +1,5 @@
 import {boundary, fail} from "../../shared/io.js";
-import {generation} from "../../data/storage/offline-store.js";
+import {generation} from "../../storage/offline-store.js";
 import {readCharacterDisplaySettings, removeCharacterDisplaySelection, saveCharacterDisplaySelection}
   from "./character-display-settings.js";
 import {readEnemyDisplaySettings, removeEnemyDisplaySelection, saveEnemyDisplaySelection}

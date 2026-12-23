@@ -1,5 +1,5 @@
 import {assetPolicy, boundary, digest, fail, ok, opfsDirectory, writeFile} from "../../shared/io.js";
-import {deletionPolicy, offlineTransaction} from "../../data/storage/offline-store.js";
+import {deletionPolicy, offlineTransaction} from "../../storage/offline-store.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {reportError} from "../../shared/error-log.js";
 

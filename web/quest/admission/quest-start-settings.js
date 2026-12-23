@@ -1,8 +1,8 @@
 import {boundary} from "../../shared/io.js";
 import {storageError} from "../../shared/user-error.js";
 import {rustCore} from "../../shared/rust-core.js";
-import {generation, guardedWrite, verifyLocalOperationSession} from "../../data/storage/offline-store.js";
-import {readSettingText, writeValidatedSetting} from "../../data/storage/settings-file.js";
+import {generation, guardedWrite, verifyLocalOperationSession} from "../../storage/offline-store.js";
+import {readSettingText, writeValidatedSetting} from "../../storage/settings-file.js";
 
 const FILE = "quest_start.json";
 const TEMPORARY = "quest_start.pending.json";

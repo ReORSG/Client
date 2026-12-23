@@ -5,22 +5,22 @@ import {readFile} from "node:fs/promises";
 import {createContext, runInContext} from "node:vm";
 import core from "../support/wasm-core.mjs";
 import {assetPolicy} from "../../web/shared/io.js";
-import {checkDistributionRevision, readDistributionManifest} from "../../web/data/distribution/distribution-metadata.js";
-import {checkPublishedClientBuild, readFixedClientBuild} from "../../web/data/client-build/client-build-manifests.js";
-import {projectBuildMetadata} from "../../web/data/distribution/distribution-manifest-projection.js";
-import {applyPublishedDictionary} from "../../web/data/dictionary/dictionary-release-apply.js";
-import {discoverStartupUpdates, startStartupManifestRequest} from "../../web/data/client-build/client-build-discovery.js";
-import {installClientBuildUpdate} from "../../web/data/client-build/client-build-update.js";
-import {selectClientBuild} from "../../web/data/client-build/client-build-storage.js";
-import {resolveStartupBuild} from "../../web/data/client-build/client-build-startup.js";
-import {staticInventory} from "../../web/data/distribution/distribution-files.js";
+import {checkDistributionRevision, readDistributionManifest} from "../../web/distribution/manifest/distribution-metadata.js";
+import {checkPublishedClientBuild, readFixedClientBuild} from "../../web/distribution/build/runtime/client-build-manifests.js";
+import {projectBuildMetadata} from "../../web/distribution/manifest/distribution-manifest-projection.js";
+import {applyPublishedDictionary} from "../../web/game-data/dictionary/release/dictionary-release-apply.js";
+import {discoverStartupUpdates, startStartupManifestRequest} from "../../web/distribution/build/update/client-build-discovery.js";
+import {installClientBuildUpdate} from "../../web/distribution/build/update/client-build-update.js";
+import {selectClientBuild} from "../../web/distribution/build/runtime/client-build-storage.js";
+import {resolveStartupBuild} from "../../web/distribution/build/runtime/client-build-startup.js";
+import {staticInventory} from "../../web/distribution/cache/distribution-files.js";
 import {bootstrapRecoveryUrl, distributionBaseUrl} from "../../web/shared/distribution-url.js";
 import {createErrorEvent} from "../../web/shared/error-log-event.js";
-import {SceneView} from "../../web/scene/scene-view.js";
-import {createStartupProgress, showStartupRecovery} from "../../web/data/startup/startup-recovery-ui.js";
+import {SceneView} from "../../web/scene/rendering/scene-view.js";
+import {createStartupProgress, showStartupRecovery} from "../../web/startup/startup-recovery-ui.js";
 import {validateCandidateSources} from "../../web/data/client-build/candidate-validation-probe.js";
-import {validateStaticSources} from "../../web/data/distribution/static-source-validation.js";
-import {validateIsolatedCandidate} from "../../web/data/client-build/staging/isolated-candidate-validation.js";
+import {validateStaticSources} from "../../web/distribution/static-source-validation.js";
+import {validateIsolatedCandidate} from "../../web/distribution/build/staging/isolated-candidate-validation.js";
 
 test("normal Client startup requires the fixed Build selected by durable state", async t => {
   const root = "https://client.test/play/";
@@ -1281,7 +1281,7 @@ test("Bootstrap cancels initial acquisition and waits for an explicit retry of t
 
 test("first Build installation reconciles a lost adoption reply against the stored generation", async () => {
   const sources = await Promise.all([
-    readFile(new URL("../../web/data/dictionary/initial-build-dictionary.js", import.meta.url), "utf8"),
+    readFile(new URL("../../web/game-data/dictionary/release/initial-build-dictionary.js", import.meta.url), "utf8"),
     readFile(new URL("../../web/data/bootstrap-install.js", import.meta.url), "utf8"),
   ]);
   const source = sources.join("\n");

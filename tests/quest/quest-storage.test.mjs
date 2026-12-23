@@ -7,16 +7,16 @@ import {QuestPartyStorage} from "../../web/quest/party/quest-party-storage.js";
 import {acquireQuestLease, acquireQuestSelectionLease, discardUnavailableCheckpoint, questBlocksDataSwitch,
   readQuestRecovery, resumeQuestCheckpoint} from "../../web/quest/storage/quest-storage.js";
 import {updateQuestReward} from "../../web/quest/storage/quest-reward-storage.js";
-import {GameAssets} from "../../web/data/game-assets/game-assets.js";
-import {QuestFieldVisuals} from "../../web/quest/battle/quest-field-visuals.js";
+import {GameAssets} from "../../web/game-data/catalog/game-assets.js";
+import {QuestFieldVisuals} from "../../web/quest/battle/field/quest-field-visuals.js";
 import {QuestBattleController} from "../../web/quest/battle/quest-battle-controller.js";
 import {QuestClock} from "../../web/quest/battle/quest-clock.js";
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../../web/quest/display-settings/enemy-display-settings.js";
 import {installDisplayModelSettings} from "../../web/quest/display-settings/display-model-settings-ui.js";
-import {SceneAssets} from "../../web/scene/scene-assets.js";
-import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../../web/data/storage/offline-store.js";
+import {SceneAssets} from "../../web/scene/assets/scene-assets.js";
+import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../../web/storage/offline-store.js";
 import {backupPath, importDestinations, pendingRecoveryImports, persistRecoveryImport,
-  recoverInterruptedImports} from "../../web/data/storage/recovery-import-journal.js";
+  recoverInterruptedImports} from "../../web/storage/recovery-import-journal.js";
 import {browser} from "../support/storage-fixtures.mjs";
 
 test("a Wave with failed clock initialization is never ticked", () => {

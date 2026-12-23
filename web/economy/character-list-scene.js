@@ -1,5 +1,5 @@
 import {imageGeometry, renderGeometry} from "../graphics/scene-geometry.js";
-import {rasterizeSceneLabel} from "../scene/scene-text.js";
+import {rasterizeSceneLabel} from "../scene/rendering/scene-text.js";
 import {boundary} from "../shared/io.js";
 
 export const CHARACTER_LIST_SCENE = "user/unit/character_list";

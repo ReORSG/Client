@@ -1,5 +1,5 @@
 import {fail, ok} from "../../shared/io.js";
-import {assetHash} from "../../data/storage/asset-blob.js";
+import {assetHash} from "../../storage/asset-blob.js";
 
 export function captureAdmissionAssets(signal, {isRevisionCurrent, isUseCurrent, readPhysicalAsset, forget}) {
   const files = new Map();

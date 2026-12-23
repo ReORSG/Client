@@ -1,5 +1,5 @@
 import {fail, ok} from "../../shared/io.js";
-import {QUEST_RUN_LOCK} from "../../data/storage/offline-store.js";
+import {QUEST_RUN_LOCK} from "../../storage/offline-store.js";
 
 export async function acquireQuestRunLock(createStorage, name = QUEST_RUN_LOCK, signal) {
   if (typeof navigator.locks?.request !== "function")

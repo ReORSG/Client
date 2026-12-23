@@ -2,15 +2,15 @@ import core from "../support/wasm-core.mjs";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
-import {LocalDeletion} from "../../web/data/local-deletion/local-deletion.js";
-import {installDictionarySettingsUI} from "../../web/data/dictionary/dictionary-settings-ui.js";
-import {prepareStartupLocalAssets} from "../../web/data/startup/startup-local-assets.js";
-import {allocateLocalId,assetImportTransaction,bindLocalOperationSession,deletionPolicy,generation,guardedWrite,localOperationSession,offlineTransaction,OFFLINE_SAVE_CHANNEL,verifyLocalOperationSession} from "../../web/data/storage/offline-store.js";
+import {LocalDeletion} from "../../web/storage/deletion/local-deletion.js";
+import {installDictionarySettingsUI} from "../../web/game-data/dictionary/settings/dictionary-settings-ui.js";
+import {prepareStartupLocalAssets} from "../../web/startup/startup-local-assets.js";
+import {allocateLocalId,assetImportTransaction,bindLocalOperationSession,deletionPolicy,generation,guardedWrite,localOperationSession,offlineTransaction,OFFLINE_SAVE_CHANNEL,verifyLocalOperationSession} from "../../web/storage/offline-store.js";
 import {QuestPartyStorage} from "../../web/quest/party/quest-party-storage.js";
-import {applyClientBuild} from "../../web/data/client-build/client-build-apply.js";
+import {applyClientBuild} from "../../web/distribution/build/update/client-build-apply.js";
 import {checkOfflineDrawStorage, normalizeInitialInventory, prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt, readOfflineHomeProgress,
   saveOfflineDraw} from "../../web/economy/offline-economy.js";
-import {appendImportItems, completeImportEnumeration, createImportJob, finishImportJob, listWaitingImportJobs} from "../../web/data/legacy-import/asset-import-records.js";
+import {appendImportItems, completeImportEnumeration, createImportJob, finishImportJob, listWaitingImportJobs} from "../../web/asset-import/storage/asset-import-records.js";
 import {browser} from "../support/storage-fixtures.mjs";
 
 test("checkpoint-only reset journals an unreadable snapshot without deleting other save files", async t => {
@@ -442,7 +442,7 @@ test("partial deletion survives a new controller, blocks stale writes and keeps 
     env.readbacks.delete(path);
     assert.equal((await editor.read()).value.formation_id,1);
     assert.equal((await guardedWrite(epoch,()=>({ok:true}))).ok,false);
-    const {syncResetParties} = await import("../../web/data/local-deletion/local-deletion-files.js");
+    const {syncResetParties} = await import("../../web/storage/deletion/local-deletion-files.js");
     const broken = "broken party";
     env.files.set(path, broken);
     const item = {path, size:Buffer.byteLength(broken), sha256:createHash("sha256").update(broken).digest("hex")};

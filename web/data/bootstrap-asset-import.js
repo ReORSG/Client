@@ -1,26 +1,26 @@
 import init, * as wasm from "../pkg/reorsg_client.js";
-import {SceneAssets} from "../scene/scene-assets.js";
+import {SceneAssets} from "../scene/assets/scene-assets.js";
 import {setRustCore} from "../shared/rust-core.js";
 import {QUEST_IDLE_ASSET_WRITE_LOCKS, deletionPolicy, generation as deletionGeneration, offlineTransaction,
-  verifyLocalOperationSession, withLocks} from "./storage/offline-store.js";
-import {requireSettledAssetOperations} from "./storage/asset-operation-guard.js";
-import {beginAssetWriterRecovery, verifyAssetWriterStopped} from "./storage/asset-writer-state.js";
-import {matchesClientBuild, selectClientBuild, selectedClientBuild} from "./client-build/client-build-storage.js";
-import {managedAssetPathKeys} from "./managed-assets/managed-asset-paths.js";
-import {createAssetImportDictionaries} from "./legacy-import/asset-import-dictionaries.js";
-import {MAX_BATCH_ITEMS} from "./legacy-import/asset-import-records.js";
-import {recoverDirectImportBatches} from "./legacy-import/direct-placement/asset-direct-placement.js";
-import {requestBuildWorker} from "./distribution/distribution-worker.js";
-import {installDictionarySettingsUI} from "./dictionary/dictionary-settings-ui.js";
-import {verifyPublishedDictionary} from "./dictionary/published-dictionary.js";
-import {updateManifestChecks} from "./client-build/client-build-discovery.js";
-import {saveOperatorPolicy} from "./dictionary/dictionary-update-policy.js";
-import {countImportDirectory} from "./legacy-import/input/asset-import-directory.js";
+  verifyLocalOperationSession, withLocks} from "../storage/offline-store.js";
+import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
+import {beginAssetWriterRecovery, verifyAssetWriterStopped} from "../storage/asset-writer-state.js";
+import {matchesClientBuild, selectClientBuild, selectedClientBuild} from "../distribution/build/runtime/client-build-storage.js";
+import {managedAssetPathKeys} from "../game-data/managed/managed-asset-paths.js";
+import {createAssetImportDictionaries} from "../asset-import/planning/asset-import-dictionaries.js";
+import {MAX_BATCH_ITEMS} from "../asset-import/storage/asset-import-records.js";
+import {recoverDirectImportBatches} from "../asset-import/direct/asset-direct-placement.js";
+import {requestBuildWorker} from "../distribution/distribution-worker.js";
+import {installDictionarySettingsUI} from "../game-data/dictionary/settings/dictionary-settings-ui.js";
+import {verifyPublishedDictionary} from "../game-data/dictionary/release/published-dictionary.js";
+import {updateManifestChecks} from "../distribution/build/update/client-build-discovery.js";
+import {saveOperatorPolicy} from "../game-data/dictionary/release/dictionary-update-policy.js";
+import {countImportDirectory} from "../asset-import/input/asset-import-directory.js";
 import {recoverZipStages, verifyRecoveryCapacity, withRecoveryZip} from "./recovery-zip-import.js";
 import {groupRecoveryDestinations, inspectRecoveryDestinations, planRecoverySource,
-  conflictingChoices} from "./recovery-import-plan.js";
-import {placeRecoveryBatch} from "./recovery-import-placement.js";
-import {importDestinations, pendingRecoveryImports, recoverInterruptedImports} from "./storage/recovery-import-journal.js";
+  conflictingChoices} from "../asset-import/recovery/recovery-import-plan.js";
+import {placeRecoveryBatch} from "../asset-import/recovery/recovery-import-placement.js";
+import {importDestinations, pendingRecoveryImports, recoverInterruptedImports} from "../storage/recovery-import-journal.js";
 import "../build-state.js";
 
 

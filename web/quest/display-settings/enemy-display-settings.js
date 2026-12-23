@@ -1,4 +1,4 @@
-import {readSettingText} from "../../data/storage/settings-file.js";
+import {readSettingText} from "../../storage/settings-file.js";
 import {updateDisplaySelection} from "./display-selection-file.js";
 import {rustCore} from "../../shared/rust-core.js";
 

@@ -1,6 +1,6 @@
 import {fail, ok} from "../../shared/io.js";
 import {questBattleEntry} from "../admission/quest-entry.js";
-import {presentQuestSkill} from "./quest-skill-motion.js";
+import {presentQuestSkill} from "./actions/quest-skill-motion.js";
 
 export function installQuestBattleScene(runtime, {sceneIndex, enterScene, currentScene}) {
   runtime.registerQuestBattleScene = ({scene, layout, fallbackNode, allyOrientation, display, normal, skill}) => {

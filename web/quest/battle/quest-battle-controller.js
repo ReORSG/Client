@@ -1,5 +1,5 @@
 import {boundary, fail, ok} from "../../shared/io.js";
-import {hasBoundOperationSession, verifyLocalOperationSession} from "../../data/storage/offline-store.js";
+import {hasBoundOperationSession, verifyLocalOperationSession} from "../../storage/offline-store.js";
 
 export const QUEST_WAVE_TRANSITION_TIMEOUT_MS = 30_000;
 

@@ -5,18 +5,18 @@ import {readFile} from "node:fs/promises";
 import {runInNewContext} from "node:vm";
 import {webcrypto, createHash} from "node:crypto";
 import {displayInitialProgressScene} from "../../web/scene/startup/initial-progress-scene.js";
-import {confirmCriticalSceneFiles, SceneView} from "../../web/scene/scene-view.js";
-import {loadSceneModel} from "../../web/scene/scene-resources.js";
-import {createGameDataPreparation} from "../../web/data/game-assets/game-data-preparation.js";
-import {titlePreparation} from "../../web/data/startup/title-preparation.js";
-import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../../web/data/distribution/distribution.js";
-import {createDistributionScenes} from "../../web/data/distribution/distribution-scenes.js";
-import {collectDistributionFiles} from "../../web/data/distribution/distribution-downloads.js";
-import {validateStaticSources} from "../../web/data/distribution/static-source-validation.js";
-import {connectTrialAssets, serveTrialAssets} from "../../web/data/client-build/trial-asset-channel.js";
-import {allocateLocalId, assetWriterTransaction} from "../../web/data/storage/offline-store.js";
-import {collectTrialModules, rewriteTrialImports} from "../../web/data/client-build/trial-module-graph.js";
-import {selectClientBuild, selectedClientBuild} from "../../web/data/client-build/client-build-storage.js";
+import {confirmCriticalSceneFiles, SceneView} from "../../web/scene/rendering/scene-view.js";
+import {loadSceneModel} from "../../web/scene/assets/scene-resources.js";
+import {createGameDataPreparation} from "../../web/game-data/catalog/game-data-preparation.js";
+import {titlePreparation} from "../../web/startup/title-preparation.js";
+import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../../web/distribution/distribution.js";
+import {createDistributionScenes} from "../../web/distribution/distribution-scenes.js";
+import {collectDistributionFiles} from "../../web/distribution/distribution-downloads.js";
+import {validateStaticSources} from "../../web/distribution/static-source-validation.js";
+import {connectTrialAssets, serveTrialAssets} from "../../web/distribution/build/trial/trial-asset-channel.js";
+import {allocateLocalId, assetWriterTransaction} from "../../web/storage/offline-store.js";
+import {collectTrialModules, rewriteTrialImports} from "../../web/distribution/build/trial/trial-module-graph.js";
+import {selectClientBuild, selectedClientBuild} from "../../web/distribution/build/runtime/client-build-storage.js";
 
 test("only the latest game-data preparation updates progress and saved party", async () => {
   const reports = [];
@@ -49,7 +49,7 @@ test("the isolated title module graph resolves all static Scene dependencies fro
     readFile(new URL("../../web/" + path, import.meta.url), "utf8")));
   assert.ok(modules.has("reorsg-trial/graphics/webgl-renderer.js"));
   assert.ok(modules.has("reorsg-trial/audio/trial-audio.js"));
-  assert.ok(modules.has("reorsg-trial/data/client-build/trial-asset-channel.js"));
+  assert.ok(modules.has("reorsg-trial/distribution/build/trial/trial-asset-channel.js"));
   for (const source of modules.values())
     assert.doesNotMatch(source, /(^[ \t]*import[ \t]*|\bfrom[ \t]+)["']\.\.?\//m);
   assert.throws(() => rewriteTrialImports("scene/trial-scene-renderer.js", 'import "https://example.test/remote.js";'),
@@ -60,16 +60,18 @@ test("the isolated title module graph resolves all static Scene dependencies fro
 });
 
 test("published Client entry points resolve static dependencies without retired import modules", async () => {
-  const roots = ["app.js", "data/bootstrap-install.js", "data/bootstrap-quest-recovery.js",
-    "data/client-build/client-build-trial.js", "data/client-build/client-build-startup.js"];
+  const roots = ["app.js", "data/bootstrap-install.js", "data/bootstrap-quest-recovery.js", "data/bootstrap-asset-import.js",
+    "distribution/build/trial/client-build-trial.js", "distribution/build/runtime/client-build-startup.js"];
   const modules = new Map(await collectTrialModules(roots, path => {
-    assert.ok(!path.startsWith("data/legacy-import/"), `Published Client depends on ${path}`);
+    assert.ok(!path.startsWith("asset-import/legacy/"), `Published Client depends on ${path}`);
     const source = path === "pkg/reorsg_client.js" ? "../../target/contract-wasm/reorsg_client.js" : "../../web/" + path;
     return readFile(new URL(source, import.meta.url), "utf8");
   }));
-  for (const path of ["data/storage/offline-store.js", "data/distribution/distribution.js",
-    "data/dictionary/dictionary-release.js", "data/local-deletion/local-deletion.js",
-    "quest/admission/quest-entry.js", "quest/battle/quest-battle-controller.js"]) {
+  for (const path of ["storage/offline-store.js", "distribution/distribution.js",
+    "game-data/dictionary/release/dictionary-release.js", "storage/deletion/local-deletion.js",
+    "quest/admission/quest-entry.js", "quest/battle/quest-battle-controller.js",
+    "asset-import/recovery/recovery-import-plan.js", "asset-import/direct/asset-direct-placement.js",
+    "quest/admission/quest-sortie-view.js", "economy/unit-detail-view.js", "economy/initial-ownership-view.js"]) {
     assert.ok(modules.has(`reorsg-trial/${path}`), `Missing dependency ${path}`);
   }
 });

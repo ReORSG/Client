@@ -32,12 +32,13 @@ CIでの検査・キャッシュ・WASMサイズ制限は[workflow](../.github/w
 
 | ディレクトリ | 担当 |
 | --- | --- |
-| `web/data/client-build/` | 固定Buildの取得、試験起動、切替、起動確認 |
-| `web/data/distribution/` | 配布目録、ファイル検証、キャッシュの確定と復旧 |
-| `web/data/dictionary/`、`web/data/game-assets/` | 独立辞書とゲームデータそれぞれの取得、検証、修復 |
-| `web/data/managed-assets/`、`web/data/startup/` | 管理対象素材の公開・保存先解決、起動時の素材準備と復旧画面 |
-| `web/data/storage/`、`web/data/local-deletion/` | IndexedDB・OPFS、排他制御、復旧記録、利用者操作による削除 |
-| `web/data/legacy-import/` | 旧版の取込処理を扱う既存テスト用のモジュール。配布ビルドに含めない |
+| `web/distribution/build/` | 固定Buildの取得、試験起動、切替、起動確認 |
+| `web/distribution/` | 配布目録、ファイル検証、キャッシュの確定と復旧 |
+| `web/game-data/` | 独立辞書、ゲームデータ、管理対象素材の取得・検証・修復 |
+| `web/startup/`、`web/settings/` | 起動時の素材準備、復旧画面、設定 |
+| `web/storage/` | IndexedDB・OPFS、排他制御、復旧記録、利用者操作による削除 |
+| `web/asset-import/` | 利用者素材の取込、入力、配置、復旧。`legacy/` は既存テスト用で配布対象外 |
+| `web/data/` | Bootstrap・Service Workerが固定URLで参照する入口と配布パッケージWorker |
 | `web/economy/` | 常設ガチャ、所持一覧、確定結果照会の画面と保存の接続 |
 | `web/quest/admission/`、`battle/`、`results/` | Quest入場、戦闘表示・入力、結果・再開の各ブラウザー接続 |
 | `web/quest/party/`、`display-settings/` | 編成と表示モデル設定の編集・保存 |

@@ -2,11 +2,12 @@ import {boundary, digest, fail, ok, opfsDirectory, readFileIfPresent} from "../.
 import {reportError} from "../../shared/error-log.js";
 
 import {rustCore} from "../../shared/rust-core.js";
-import {assetHash} from "../../data/storage/asset-blob.js";
-import {cancelStoryViewing, clearAcknowledgedStoryRecovery, readKuuClocks, renewStoryViewing, saveStoryViewing} from "../../economy/offline-economy.js";
+import {assetHash} from "../../storage/asset-blob.js";
+import {readKuuClocks} from "../../economy/offline-economy.js";
+import {cancelStoryViewing, clearAcknowledgedStoryRecovery, renewStoryViewing, saveStoryViewing} from "./story-viewing-storage.js";
 
 import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, QUEST_RUN_LOCK, offlineTransaction, deletionPolicy, generation,
-  guardedWrite} from "../../data/storage/offline-store.js";
+  guardedWrite} from "../../storage/offline-store.js";
 
 import {hasActiveQuestCheckpoint as hasQuestCheckpoint, requireCheckpointSize, checkpointDecoder, checkpointName, checkpointWriteJournal, checkpointRecoveryFailure, expiredCheckpointWrite,
   optionalCheckpointBytes, readBoundedCheckpointBytes, readCheckpointBytes, readCheckpointText, recoverCheckpointWrite, removeCheckpointFileAndVerifyAbsent,

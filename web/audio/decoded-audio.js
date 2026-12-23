@@ -1,7 +1,7 @@
 import {rustCore} from "../shared/rust-core.js";
 import {boundary, opfsDirectory, readDirectoryFile, writeFile} from "../shared/io.js";
 import {reportError} from "../shared/error-log.js";
-import {generation, guardedWrite} from "../data/storage/offline-store.js";
+import {generation, guardedWrite} from "../storage/offline-store.js";
 import {HcaWorker} from "./decode-worker-client.js";
 
 const CACHE_PATH = ["cache", "temp", "decode"];

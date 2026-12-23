@@ -1,4 +1,4 @@
-import {selectedClientBuild} from "../../data/client-build/client-build-storage.js";
+import {selectedClientBuild} from "../../distribution/build/runtime/client-build-storage.js";
 import {reportError} from "../../shared/error-log.js";
 import {ok} from "../../shared/io.js";
 import {questAdmissionLoading} from "./quest-admission-loading.js";

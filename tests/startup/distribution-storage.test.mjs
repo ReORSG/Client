@@ -3,42 +3,42 @@ import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {importSelectedAsset, recoverAssetOperations, repairCommittedImportedAsset, repairCommittedImportedAssets,
-  requireSettledAssetOperations, withAssetImportJob} from "../../web/data/legacy-import/asset-operation-recovery.js";
-import {LocalDeletion} from "../../web/data/local-deletion/local-deletion.js";
-import {storeStaticFile, verifyCachedStaticFile} from "../../web/data/distribution/distribution-files.js";
-import {stageClientBuild} from "../../web/data/client-build/client-build-candidate.js";
-import {checkDictionaryRelease, stageDictionaryRelease} from "../../web/data/dictionary/dictionary-release.js";
-import {repairSavedDictionaryRelease} from "../../web/data/dictionary/dictionary-release-repair.js";
-import {checkSavedTitle, prepareStartupGameData} from "../../web/data/game-assets/startup-game-data.js";
-import {checkGameplayEntry} from "../../web/scene/gameplay-entry.js";
-import {prepareStartupDictionaries} from "../../web/data/dictionary/startup-dictionaries.js";
-import {allocateLocalId,assetImportTransaction,bindLocalOperationSession,deletionPolicy,generation,guardedWrite,localOperationSession,offlineTransaction,OFFLINE_SAVE_CHANNEL,verifyLocalOperationSession} from "../../web/data/storage/offline-store.js";
+  requireSettledAssetOperations, withAssetImportJob} from "../../web/asset-import/legacy/asset-operation-recovery.js";
+import {LocalDeletion} from "../../web/storage/deletion/local-deletion.js";
+import {storeStaticFile, verifyCachedStaticFile} from "../../web/distribution/cache/distribution-files.js";
+import {stageClientBuild} from "../../web/distribution/build/update/client-build-candidate.js";
+import {checkDictionaryRelease, stageDictionaryRelease} from "../../web/game-data/dictionary/release/dictionary-release.js";
+import {repairSavedDictionaryRelease} from "../../web/game-data/dictionary/release/dictionary-release-repair.js";
+import {checkSavedTitle, prepareStartupGameData} from "../../web/game-data/catalog/startup-game-data.js";
+import {checkGameplayEntry} from "../../web/scene/runtime/gameplay-entry.js";
+import {prepareStartupDictionaries} from "../../web/game-data/dictionary/runtime/startup-dictionaries.js";
+import {allocateLocalId,assetImportTransaction,bindLocalOperationSession,deletionPolicy,generation,guardedWrite,localOperationSession,offlineTransaction,OFFLINE_SAVE_CHANNEL,verifyLocalOperationSession} from "../../web/storage/offline-store.js";
 import {acquireQuestLease, acquireQuestSelectionLease, discardUnavailableCheckpoint, questBlocksDataSwitch,
   readQuestRecovery, resumeQuestCheckpoint} from "../../web/quest/storage/quest-storage.js";
 import {updateQuestReward} from "../../web/quest/storage/quest-reward-storage.js";
-import {GameAssets} from "../../web/data/game-assets/game-assets.js";
-import {selectClientBuild, selectedClientBuild} from "../../web/data/client-build/client-build-storage.js";
+import {GameAssets} from "../../web/game-data/catalog/game-assets.js";
+import {selectClientBuild, selectedClientBuild} from "../../web/distribution/build/runtime/client-build-storage.js";
 import {QuestBattleController} from "../../web/quest/battle/quest-battle-controller.js";
 import {enterQuestSession, questBattleEntry} from "../../web/quest/admission/quest-entry.js";
 import {QuestRewardView} from "../../web/quest/results/quest-reward-view.js";
-import {publishVerifiedAssets, replaceVerifiedAssets} from "../../web/data/managed-assets/managed-asset-publication.js";
-import {activateStagedDistribution} from "../../web/data/distribution/distribution.js";
-import {gameDataError} from "../../web/data/game-assets/game-data-diagnostics.js";
-import {collectDistributionFiles} from "../../web/data/distribution/distribution-downloads.js";
+import {publishVerifiedAssets, replaceVerifiedAssets} from "../../web/game-data/managed/managed-asset-publication.js";
+import {activateStagedDistribution} from "../../web/distribution/distribution.js";
+import {gameDataError} from "../../web/game-data/catalog/game-data-diagnostics.js";
+import {collectDistributionFiles} from "../../web/distribution/distribution-downloads.js";
 import {assetPolicy, opfsDirectory} from "../../web/shared/io.js";
-import {projectBuildMetadata} from "../../web/data/distribution/distribution-manifest-projection.js";
+import {projectBuildMetadata} from "../../web/distribution/manifest/distribution-manifest-projection.js";
 import {checkOfflineDrawStorage, normalizeInitialInventory, prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt, readOfflineHomeProgress,
   saveOfflineDraw} from "../../web/economy/offline-economy.js";
 import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../../web/quest/display-settings/character-display-settings.js";
-import {activateDictionaryGeneration} from "../../web/data/dictionary/dictionary-activation.js";
+import {activateDictionaryGeneration} from "../../web/game-data/dictionary/generation/dictionary-activation.js";
 import {activeDictionaryMatchesManifest, prepareDictionaryFromRevision,
-  repairActiveDictionaryGeneration} from "../../web/data/dictionary/dictionary-generation.js";
-import {planStaticDictionaryReplacement} from "../../web/data/dictionary/dictionary-replacement-plan.js";
-import {syncDictionaryPointer} from "../../web/data/dictionary/dictionary-pointer.js";
-import {readAssetVerification, recordAssetVerification} from "../../web/data/storage/asset-verification.js";
-import {SceneAssets} from "../../web/scene/scene-assets.js";
-import {trackDestinationWrites, verifyAssetWriterStopped} from "../../web/data/storage/asset-writer-state.js";
-import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../../web/data/storage/offline-store.js";
+  repairActiveDictionaryGeneration} from "../../web/game-data/dictionary/generation/dictionary-generation.js";
+import {planStaticDictionaryReplacement} from "../../web/game-data/dictionary/generation/dictionary-replacement-plan.js";
+import {syncDictionaryPointer} from "../../web/game-data/dictionary/generation/dictionary-pointer.js";
+import {readAssetVerification, recordAssetVerification} from "../../web/storage/asset-verification.js";
+import {SceneAssets} from "../../web/scene/assets/scene-assets.js";
+import {trackDestinationWrites, verifyAssetWriterStopped} from "../../web/storage/asset-writer-state.js";
+import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../../web/storage/offline-store.js";
 import {browser, dictionaryFixture, emptyDictionary} from "../support/storage-fixtures.mjs";
 
 test("cancelling a static distribution write preserves the previous committed file", async t => {

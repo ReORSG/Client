@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {readFile} from "node:fs/promises";
 import {webcrypto, createHash} from "node:crypto";
-import {projectScene} from "../../web/scene/scene-schema.js";
-import {SceneAssets} from "../../web/scene/scene-assets.js";
-import {verifyBuildDictionaryCompatibility} from "../../web/data/dictionary/build-dictionary-compatibility.js";
+import {projectScene} from "../../web/scene/runtime/scene-schema.js";
+import {SceneAssets} from "../../web/scene/assets/scene-assets.js";
+import {verifyBuildDictionaryCompatibility} from "../../web/game-data/dictionary/runtime/build-dictionary-compatibility.js";
 import {validateCandidateDictionary} from "../../web/data/client-build/candidate-validation-probe.js";
-import {checkDictionaryRelease, stageDictionaryRelease} from "../../web/data/dictionary/dictionary-release.js";
-import {repairSavedDictionaryRelease} from "../../web/data/dictionary/dictionary-release-repair.js";
-import {selectClientBuild, selectedClientBuild} from "../../web/data/client-build/client-build-storage.js";
+import {checkDictionaryRelease, stageDictionaryRelease} from "../../web/game-data/dictionary/release/dictionary-release.js";
+import {repairSavedDictionaryRelease} from "../../web/game-data/dictionary/release/dictionary-release-repair.js";
+import {selectClientBuild, selectedClientBuild} from "../../web/distribution/build/runtime/client-build-storage.js";
 
 import {emptyDictionaryText, dictionaryText, wireSceneText} from "../support/scene-fixtures.mjs";
 

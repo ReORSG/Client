@@ -4,26 +4,26 @@ import {deflateRawSync} from "node:zlib";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {importSelectedAsset, recoverAssetOperations, repairCommittedImportedAsset, repairCommittedImportedAssets,
-  requireSettledAssetOperations, withAssetImportJob} from "../../web/data/legacy-import/asset-operation-recovery.js";
-import {LocalDeletion} from "../../web/data/local-deletion/local-deletion.js";
-import {allocateLocalId,assetImportTransaction,bindLocalOperationSession,deletionPolicy,generation,guardedWrite,localOperationSession,offlineTransaction,OFFLINE_SAVE_CHANNEL,verifyLocalOperationSession} from "../../web/data/storage/offline-store.js";
+  requireSettledAssetOperations, withAssetImportJob} from "../../web/asset-import/legacy/asset-operation-recovery.js";
+import {LocalDeletion} from "../../web/storage/deletion/local-deletion.js";
+import {allocateLocalId,assetImportTransaction,bindLocalOperationSession,deletionPolicy,generation,guardedWrite,localOperationSession,offlineTransaction,OFFLINE_SAVE_CHANNEL,verifyLocalOperationSession} from "../../web/storage/offline-store.js";
 import {activeDictionaryMatchesManifest, prepareDictionaryFromRevision,
-  repairActiveDictionaryGeneration} from "../../web/data/dictionary/dictionary-generation.js";
-import {appendImportItems, completeImportEnumeration, createImportJob, finishImportJob, listWaitingImportJobs} from "../../web/data/legacy-import/asset-import-records.js";
-import {commitDirectImportBatch, prepareDirectImportBatch} from "../../web/data/legacy-import/asset-import-batches.js";
-import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "../../web/data/legacy-import/asset-import-controller.js";
-import {placeWaitingAssetJob} from "../../web/data/legacy-import/asset-ready-placement.js";
-import {stageImportPayloads} from "../../web/data/legacy-import/asset-import-payloads.js";
-import {readAssetVerification, recordAssetVerification} from "../../web/data/storage/asset-verification.js";
-import {readZipEntries, streamZipEntry} from "../../web/data/legacy-import/input/asset-import-zip.js";
+  repairActiveDictionaryGeneration} from "../../web/game-data/dictionary/generation/dictionary-generation.js";
+import {appendImportItems, completeImportEnumeration, createImportJob, finishImportJob, listWaitingImportJobs} from "../../web/asset-import/storage/asset-import-records.js";
+import {commitDirectImportBatch, prepareDirectImportBatch} from "../../web/asset-import/storage/asset-import-batches.js";
+import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "../../web/asset-import/direct/asset-import-controller.js";
+import {placeWaitingAssetJob} from "../../web/asset-import/legacy/asset-ready-placement.js";
+import {stageImportPayloads} from "../../web/asset-import/storage/asset-import-payloads.js";
+import {readAssetVerification, recordAssetVerification} from "../../web/storage/asset-verification.js";
+import {readZipEntries, streamZipEntry} from "../../web/asset-import/legacy/input/asset-import-zip.js";
 import {createZipReader} from "../../web/data/distribution/packages/user-zip-reader.js";
-import {SceneAssets} from "../../web/scene/scene-assets.js";
-import {trackDestinationWrites, verifyAssetWriterStopped} from "../../web/data/storage/asset-writer-state.js";
-import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../../web/data/storage/offline-store.js";
+import {SceneAssets} from "../../web/scene/assets/scene-assets.js";
+import {trackDestinationWrites, verifyAssetWriterStopped} from "../../web/storage/asset-writer-state.js";
+import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../../web/storage/offline-store.js";
 import {backupPath, importDestinations, pendingRecoveryImports, persistRecoveryImport,
-  recoverInterruptedImports} from "../../web/data/storage/recovery-import-journal.js";
-import {groupRecoveryDestinations, inspectRecoveryDestinations, planRecoverySource} from "../../web/data/recovery-import-plan.js";
-import {placeRecoveryBatch} from "../../web/data/recovery-import-placement.js";
+  recoverInterruptedImports} from "../../web/storage/recovery-import-journal.js";
+import {groupRecoveryDestinations, inspectRecoveryDestinations, planRecoverySource} from "../../web/asset-import/recovery/recovery-import-plan.js";
+import {placeRecoveryBatch} from "../../web/asset-import/recovery/recovery-import-placement.js";
 import {browser, dictionaryFixture} from "../support/storage-fixtures.mjs";
 
 test("asset overwrite approval expires when a destination changes", async t => {

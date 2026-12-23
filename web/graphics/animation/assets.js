@@ -6,7 +6,7 @@ import {plan, planValue} from "./asset-policy.js";
 import {AnimationDependencies, animationDependencyError} from "./dependencies.js";
 import {animationPlistKind, inspectParticleSource, prepareParticleAsset, verifyParticleTexture} from "../atlas/plist.js";
 import {embeddedImage} from "../atlas/bitmap.js";
-import {rasterizeSceneLabel} from "../../scene/scene-text.js";
+import {rasterizeSceneLabel} from "../../scene/rendering/scene-text.js";
 
 async function loadParticleFile(file, deps, loaded, embedded = false, source) {
   if (loaded.has(file)) return;

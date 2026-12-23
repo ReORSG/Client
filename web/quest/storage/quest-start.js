@@ -1,5 +1,5 @@
 import {boundary, fail, ok} from "../../shared/io.js";
-import {DECODER, readVerifiedCatalogManifest} from "../../data/game-assets/game-assets-files.js";
+import {DECODER, readVerifiedCatalogManifest} from "../../game-data/catalog/game-assets-files.js";
 import {QUEST_DATA_CHANGED, readCatalogQuestInputs} from "./catalog-quest-inputs.js";
 import {acquireQuestLease, checkStoryQuestProgress} from "./quest-storage.js";
 

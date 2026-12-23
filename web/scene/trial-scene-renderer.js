@@ -1,9 +1,9 @@
-import {connectTrialAssets} from "../data/client-build/trial-asset-channel.js";
+import {connectTrialAssets} from "../distribution/build/trial/trial-asset-channel.js";
 import {fail, ok} from "../shared/io.js";
 import {setRustCore} from "../shared/rust-core.js";
-import {setSceneIndex} from "./scene-schema.js";
+import {setSceneIndex} from "./runtime/scene-schema.js";
 import {prepareSceneRuntime} from "./startup/scene-startup.js";
-import {TrialSceneAssets} from "./trial-scene-assets.js";
+import {TrialSceneAssets} from "./trial/trial-scene-assets.js";
 
 function requireSuccess(result, diagnostic) {
   if (!result.ok) {

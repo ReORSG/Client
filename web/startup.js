@@ -48,11 +48,11 @@ const trialId = new URL(location.href).searchParams.get("client_trial");
 if (trialId === null) startErrorLog();
 else document.body.inert = true;
 const program = trialId === null ? import("./app.js")
-  : import("./data/client-build/client-build-trial.js").then(module => module.runClientBuildTrial(trialId));
+  : import("./distribution/build/trial/client-build-trial.js").then(module => module.runClientBuildTrial(trialId));
 program.catch(async error => {
   const code = "STARTUP_MODULE_LOAD_FAILED";
   reportError(code, {component:"startup", operation:"import_app", exception:error, occurrence:error});
-  const restored = await import("./data/client-build/client-build-startup.js")
+  const restored = await import("./distribution/build/runtime/client-build-startup.js")
     .then(module => module.rollbackStartupBuild({exception:error}))
     .catch(() => false);
   if (restored) return;

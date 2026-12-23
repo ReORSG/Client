@@ -1,6 +1,6 @@
 import {boundary, fail, ok} from "../../shared/io.js";
-import {corruptData, missingData} from "../../data/distribution/distribution-errors.js";
-import {DECODER, readCatalogEntryBytes, readVerifiedCatalogManifest} from "../../data/game-assets/game-assets-files.js";
+import {corruptData, missingData} from "../../distribution/manifest/distribution-errors.js";
+import {DECODER, readCatalogEntryBytes, readVerifiedCatalogManifest} from "../../game-data/catalog/game-assets-files.js";
 
 export const QUEST_DATA_CHANGED = "Questの検証済みデータが更新されました。";
 const verificationUnavailable = failure => ({...failure, exception:failure.exception, kind:"checkpoint_verification_failed"});

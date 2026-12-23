@@ -1,4 +1,4 @@
-import {offlineTransaction} from "../../data/storage/offline-store.js";
+import {offlineTransaction} from "../../storage/offline-store.js";
 
 const FRAME_SIZE = 144;
 const COLUMNS = 4;

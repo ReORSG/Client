@@ -6,7 +6,7 @@ import {createErrorEvent} from "../../web/shared/error-log-event.js";
 import {appendLogLine, initializeLogFile, snapshotLog} from "../../web/shared/error-log-storage.js";
 import {installErrorLogExport} from "../../web/shared/error-log-export.js";
 import {reportError, startErrorLog} from "../../web/shared/error-log.js";
-import {SceneView} from "../../web/scene/scene-view.js";
+import {SceneView} from "../../web/scene/rendering/scene-view.js";
 
 test("diagnostics preserve the verified active version and ignore candidate page identity", () => {
   const document = {querySelector: () => ({content:"42"})};

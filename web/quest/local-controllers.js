@@ -1,13 +1,13 @@
-import {installHomeVoice} from "../scene/home-voice.js";
-import {audioErrorMessages} from "../data/game-assets/game-data-diagnostics.js";
-import {QuestPresentation} from "./battle/quest-presentation.js";
-import {QuestBattleHud} from "./battle/quest-battle-hud.js";
-import {installQuestFieldController} from "./battle/quest-field-controller.js";
+import {installHomeVoice} from "../scene/media/home-voice.js";
+import {audioErrorMessages} from "../game-data/catalog/game-data-diagnostics.js";
+import {QuestPresentation} from "./battle/presentation/quest-presentation.js";
+import {QuestBattleHud} from "./battle/presentation/quest-battle-hud.js";
+import {installQuestFieldController} from "./battle/field/quest-field-controller.js";
 import {installQuestBattleLifecycle} from "./battle/quest-battle-lifecycle.js";
-import {QuestVoiceController} from "./battle/quest-voice.js";
+import {QuestVoiceController} from "./battle/voice/quest-voice.js";
 import {installQuestForeground} from "./battle/quest-foreground.js";
-import {installLocalDataUI} from "../data/local-deletion/local-data-ui.js";
-import {hasBoundOperationSession, verifyLocalOperationSession} from "../data/storage/offline-store.js";
+import {installLocalDataUI} from "../storage/deletion/local-data-ui.js";
+import {hasBoundOperationSession, verifyLocalOperationSession} from "../storage/offline-store.js";
 
 export function installLocalControllers(runtime, view, audio, showError, {openSettings, assetSettings, repairResultScene, beforeSettingsManagement, verifyForeground}) {
   runtime.questPresentation = new QuestPresentation();

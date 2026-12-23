@@ -6,7 +6,7 @@ import {httpsOrigin} from "../../web/api/api-policy.js";
 import {PublicApi} from "../../web/api/public-api.js";
 import {ProtobufCodec} from "../../web/api/protobuf-codec.js";
 import {AuthorizationFlow} from "../../web/api/api-authorization.js";
-import {clientDataUrl,download,expectedManifest} from "../../web/data/game-assets/asset-source.js";
+import {clientDataUrl,download,expectedManifest} from "../../web/game-data/catalog/asset-source.js";
 import {assetPolicy,readBoundedBody} from "../../web/shared/io.js";
 
 test("static body buffering cancels a stream when it exceeds its manifest size", async () => {

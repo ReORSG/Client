@@ -1,5 +1,5 @@
-import {guardedWrite, QUEST_IDLE_ASSET_WRITE_LOCKS} from "../../data/storage/offline-store.js";
-import {readSettingText, writeValidatedSetting} from "../../data/storage/settings-file.js";
+import {guardedWrite, QUEST_IDLE_ASSET_WRITE_LOCKS} from "../../storage/offline-store.js";
+import {readSettingText, writeValidatedSetting} from "../../storage/settings-file.js";
 
 export function updateDisplaySelection({file, temporary, empty, validate}, generation, change, current = () => true) {
   return guardedWrite(generation, async () => {

@@ -127,24 +127,20 @@ class AssetRouting(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
             web, output = root / "web", root / "output"
-            (web / "data").mkdir(parents=True)
-            for name in ("asset-import-worker", "asset-direct-placement", "asset-operation-recovery"):
-                (web / "data" / (name + ".js")).write_text("// fixture", encoding="utf-8")
-            storage = web / "data/storage"
-            storage.mkdir()
+            storage = web / "storage"
+            storage.mkdir(parents=True)
             for name in ("asset-operation-guard", "legacy-import-journal"):
                 (storage / (name + ".js")).write_text("// fixture", encoding="utf-8")
-            retired = web / "data/legacy-import"
-            retired.mkdir()
+            retired = web / "asset-import/legacy"
+            retired.mkdir(parents=True)
             (retired / "asset-import-worker.js").write_text("// fixture", encoding="utf-8")
-            inputs = retired / "input"
+            inputs = web / "asset-import/input"
             inputs.mkdir()
             (inputs / "asset-import-directory.js").write_text("// fixture", encoding="utf-8")
             published = build.copy_web_files(web, output)
-            self.assertEqual(published, ["data/legacy-import/input/asset-import-directory.js",
-                                         "data/storage/asset-operation-guard.js", "data/storage/legacy-import-journal.js"])
-            self.assertFalse((output / "data/asset-import-worker.js").exists())
-            self.assertFalse((output / "data/legacy-import/asset-import-worker.js").exists())
+            self.assertEqual(published, ["asset-import/input/asset-import-directory.js",
+                                         "storage/asset-operation-guard.js", "storage/legacy-import-journal.js"])
+            self.assertFalse((output / "asset-import/legacy").exists())
             local_assets = web / "Assets"
             local_assets.mkdir()
             (local_assets / "fixture.json").write_text("{}", encoding="utf-8")

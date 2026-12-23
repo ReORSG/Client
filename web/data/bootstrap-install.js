@@ -1,19 +1,19 @@
 import init, * as wasm from "../pkg/reorsg_client.js";
 import {setRustCore} from "../shared/rust-core.js";
 import {assetPolicy, boundary, fail, ok} from "../shared/io.js";
-import {readFixedClientBuild} from "./client-build/client-build-manifests.js";
-import {stageClientBuild} from "./client-build/client-build-candidate.js";
-import {clearInitialDictionaryCache} from "./dictionary/dictionary-release.js";
-import {stageInitialBuildDictionary} from "./dictionary/initial-build-dictionary.js";
-import {checkedDictionaryReplacement} from "./dictionary/dictionary-activation.js";
-import {syncDictionaryPointer} from "./dictionary/dictionary-pointer.js";
-import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./storage/offline-store.js";
-import {requireSettledAssetOperations} from "./storage/asset-operation-guard.js";
-import {requestBuildWorker} from "./distribution/distribution-worker.js";
-import {verifyBuildDictionaryCompatibility} from "./dictionary/build-dictionary-compatibility.js";
+import {readFixedClientBuild} from "../distribution/build/runtime/client-build-manifests.js";
+import {stageClientBuild} from "../distribution/build/update/client-build-candidate.js";
+import {clearInitialDictionaryCache} from "../game-data/dictionary/release/dictionary-release.js";
+import {stageInitialBuildDictionary} from "../game-data/dictionary/release/initial-build-dictionary.js";
+import {checkedDictionaryReplacement} from "../game-data/dictionary/generation/dictionary-activation.js";
+import {syncDictionaryPointer} from "../game-data/dictionary/generation/dictionary-pointer.js";
+import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
+import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
+import {requestBuildWorker} from "../distribution/distribution-worker.js";
+import {verifyBuildDictionaryCompatibility} from "../game-data/dictionary/runtime/build-dictionary-compatibility.js";
 import {reportError} from "../shared/error-log.js";
 import {displayInitialProgressScene} from "../scene/startup/initial-progress-scene.js";
-import {fetchDictionaryPolicy, saveOperatorPolicy} from "./dictionary/dictionary-update-policy.js";
+import {fetchDictionaryPolicy, saveOperatorPolicy} from "../game-data/dictionary/release/dictionary-update-policy.js";
 
 export {repairInstalledBuild, prepareReplacementBuild} from "./client-build/bootstrap-build-recovery.js";
 

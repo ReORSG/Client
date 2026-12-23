@@ -1,7 +1,7 @@
 import {boundary, fail, ok} from "../../shared/io.js";
-import {QUEST_IDLE_ASSET_WRITE_LOCKS, withLocks} from "../../data/storage/offline-store.js";
-import {readSettingText} from "../../data/storage/settings-file.js";
-import {describeDisplayModel} from "../../graphics/animation-assets.js";
+import {QUEST_IDLE_ASSET_WRITE_LOCKS, withLocks} from "../../storage/offline-store.js";
+import {readSettingText} from "../../storage/settings-file.js";
+import {describeDisplayModel} from "../../graphics/animation/animation-assets.js";
 
 export class DisplayModelSessions {
   #displayModels;

@@ -1,12 +1,12 @@
 import {AudioSystem} from "../../audio/audio-system.js";
 import {WebGLRenderer} from "../../graphics/webgl-renderer.js";
 import {boundary, fail, ok} from "../../shared/io.js";
-import {SceneAssets} from "../scene-assets.js";
-import {SceneRuntime} from "../scene-runtime.js";
-import {SceneView} from "../scene-view.js";
-import {rasterizeSceneLabel} from "../scene-text.js";
-import {readCachedRepairClientBuild} from "../../data/client-build/client-build-manifests.js";
-import {readVerifiedFixedDistributionFile} from "../../data/distribution/distribution-downloads.js";
+import {SceneAssets} from "../assets/scene-assets.js";
+import {SceneRuntime} from "../runtime/scene-runtime.js";
+import {SceneView} from "../rendering/scene-view.js";
+import {rasterizeSceneLabel} from "../rendering/scene-text.js";
+import {readCachedRepairClientBuild} from "../../distribution/build/runtime/client-build-manifests.js";
+import {readVerifiedFixedDistributionFile} from "../../distribution/distribution-downloads.js";
 
 const PREVIEW_RENDER_FAILURES = new Set([
   "GRAPHICS_INTERRUPTED", "GRAPHICS_RESTORE_FAILED", "GRAPHICS_DRAW_FAILED", "SCENE_ANIMATION_FAILED",

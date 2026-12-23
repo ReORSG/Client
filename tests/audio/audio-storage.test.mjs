@@ -2,11 +2,11 @@ import core from "../support/wasm-core.mjs";
 import {setRustCore} from "../../web/shared/rust-core.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import {LocalDeletion} from "../../web/data/local-deletion/local-deletion.js";
+import {LocalDeletion} from "../../web/storage/deletion/local-deletion.js";
 import {installAudioSettings, readAudioSettings} from "../../web/audio/audio-settings.js";
-import {allocateLocalId,assetImportTransaction,bindLocalOperationSession,deletionPolicy,generation,guardedWrite,localOperationSession,offlineTransaction,OFFLINE_SAVE_CHANNEL,verifyLocalOperationSession} from "../../web/data/storage/offline-store.js";
+import {allocateLocalId,assetImportTransaction,bindLocalOperationSession,deletionPolicy,generation,guardedWrite,localOperationSession,offlineTransaction,OFFLINE_SAVE_CHANNEL,verifyLocalOperationSession} from "../../web/storage/offline-store.js";
 import {prepareDecodedAudio} from "../../web/audio/decoded-audio.js";
-import {SceneAssets} from "../../web/scene/scene-assets.js";
+import {SceneAssets} from "../../web/scene/assets/scene-assets.js";
 import {browser} from "../support/storage-fixtures.mjs";
 
 test("audio preparation evicts a cached key only after explicit key verification failure", async t => {

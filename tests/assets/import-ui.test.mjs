@@ -1,10 +1,10 @@
 import core from "../support/wasm-core.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import {createImportProgress, describeDirectImport, describeStagedImport, importSummary} from "../../web/data/legacy-import/asset-import-results.js";
-import {createAssetImportScreen} from "../../web/data/legacy-import/asset-import-screen.js";
-import {describeImportInterruption, importPausedMessage} from "../../web/data/legacy-import/asset-import-errors.js";
-import {runPlannedImportPhases, savePlannedImports, selectImportCandidates} from "../../web/data/legacy-import/asset-import-plan.js";
+import {createImportProgress, describeDirectImport, describeStagedImport, importSummary} from "../../web/asset-import/legacy/asset-import-results.js";
+import {createAssetImportScreen} from "../../web/asset-import/legacy/asset-import-screen.js";
+import {describeImportInterruption, importPausedMessage} from "../../web/asset-import/legacy/asset-import-errors.js";
+import {runPlannedImportPhases, savePlannedImports, selectImportCandidates} from "../../web/asset-import/legacy/asset-import-plan.js";
 
 test("material import progress displays separate read and placement counts", () => {
   const elements = new Map();

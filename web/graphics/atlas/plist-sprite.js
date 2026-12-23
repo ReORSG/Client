@@ -2,7 +2,7 @@ import {parsePlistAtlas} from "./plist.js";
 import {embeddedImage, restoreSprite} from "./bitmap.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {decodeAssetBytes} from "../../shared/io.js";
-import {RUNTIME_DICTIONARY_EXTENSIONS} from "../../data/dictionary/runtime-dictionary.js";
+import {RUNTIME_DICTIONARY_EXTENSIONS} from "../../game-data/dictionary/runtime/runtime-dictionary.js";
 function plan(method,...args) {
   const result=JSON.parse(rustCore().image_source(method,JSON.stringify(args)));
   if(!result.ok)throw new Error(result.error);

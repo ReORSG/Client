@@ -1,7 +1,7 @@
 import {opfsDirectory} from "../shared/io.js";
-import {allocateLocalId} from "./storage/offline-store.js";
-import {verifyAssetWriterStopped, trackDestinationWrites} from "./storage/asset-writer-state.js";
-import {streamImportBlob, writeImportBytes} from "./storage/recovery-import-journal.js";
+import {allocateLocalId} from "../storage/offline-store.js";
+import {verifyAssetWriterStopped, trackDestinationWrites} from "../storage/asset-writer-state.js";
+import {streamImportBlob, writeImportBytes} from "../storage/recovery-import-journal.js";
 import {createZipReader} from "./distribution/packages/user-zip-reader.js";
 import {rustCore} from "../shared/rust-core.js";
 

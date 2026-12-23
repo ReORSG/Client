@@ -1,6 +1,6 @@
 import {boundary, fail, ok} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
-import {finishStoryQuestReturn} from "../../economy/offline-economy.js";
+import {finishStoryQuestReturn} from "../storage/story-viewing-storage.js";
 import {readQuestContinueQuote} from "../storage/quest-storage.js";
 import {waitForQuestAdmissionStage} from "../admission/quest-admission-loading.js";
 import {QuestDefeatView} from "./quest-defeat-view.js";

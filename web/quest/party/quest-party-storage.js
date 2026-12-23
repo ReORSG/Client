@@ -1,10 +1,10 @@
 import {assetPolicy, boundary, digest, fail, ok, opfsDirectory, writeFile} from "../../shared/io.js";
 
 import {rustCore} from "../../shared/rust-core.js";
-import {assetHash, assetMatches} from "../../data/storage/asset-blob.js";
+import {assetHash, assetMatches} from "../../storage/asset-blob.js";
 
 import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, QUEST_RUN_LOCK, deletionPolicy, generation, guardedWrite,
-  offlineTransaction, requireBuildWritesAllowed, withLocks} from "../../data/storage/offline-store.js";
+  offlineTransaction, requireBuildWritesAllowed, withLocks} from "../../storage/offline-store.js";
 
 const FILE = "quest_party.json";
 const PARTY_FILE_PATH = "./settings/" + FILE;

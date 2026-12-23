@@ -1,11 +1,11 @@
 import init, * as wasm from "../../pkg/reorsg_client.js";
 import {setRustCore} from "../../shared/rust-core.js";
 import {fail, ok} from "../../shared/io.js";
-import {readFixedClientBuild, readPreparedClientBuild, readRepairClientBuild} from "./client-build-manifests.js";
-import {stageClientBuild} from "./client-build-candidate.js";
-import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
-import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
-import {applyClientBuild} from "./client-build-apply.js";
+import {readFixedClientBuild, readPreparedClientBuild, readRepairClientBuild} from "../../distribution/build/runtime/client-build-manifests.js";
+import {stageClientBuild} from "../../distribution/build/update/client-build-candidate.js";
+import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../../storage/offline-store.js";
+import {requireSettledAssetOperations} from "../../storage/asset-operation-guard.js";
+import {applyClientBuild} from "../../distribution/build/update/client-build-apply.js";
 import {withActiveValidationProgress} from "../../scene/startup/initial-progress-scene.js";
 import {reportError} from "../../shared/error-log.js";
 
