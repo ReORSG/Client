@@ -217,7 +217,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
                 "placement": {"px": HOME_LEADER_X, "py": HOME_LEADER_Y, "sx": 1, "sy": 1, "rotate": 0}
             }))
         }
-        "homeLeaderVoiceNumber" | "characterListIcon" => {
+        "homeLeaderVoiceNumber" => {
             let collection: Value = crate::serialization::json::parse(
                 a[0].as_str().ok_or("Missing leader collection")?,
             )
@@ -226,20 +226,22 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
                 .as_u64()
                 .and_then(|number| u32::try_from(number).ok())
                 .ok_or("Invalid leader collection charaNo")?;
-            if method == "characterListIcon" {
-                if number == 0 {
-                    return Err("Invalid character collection charaNo");
-                }
-                let awakenings = a[1]
-                    .as_u64()
-                    .filter(|count| *count <= crate::quest::character_growth::MAX_AWAKENINGS)
-                    .ok_or("Invalid owned character awakening count")?;
-                // The card filename level equals the owned awakening count + 1.
-                let card_level = awakenings + 1;
-                Ok(json!(format!("card_n_{number}_{card_level}.png")))
-            } else {
-                Ok(json!(number))
-            }
+            Ok(json!(number))
+        }
+        "characterListIcon" => {
+            let id = a[0]
+                .as_u64()
+                .and_then(|id| u32::try_from(id).ok())
+                .filter(|id| *id != 0 && *id != u32::MAX)
+                .ok_or("Invalid Character ID")?;
+            let base = super::character_source::base_character_id(id);
+            let awakenings = a[1]
+                .as_u64()
+                .filter(|count| *count <= crate::quest::character_growth::MAX_AWAKENINGS)
+                .ok_or("Invalid owned character awakening count")?;
+            // The card filename level equals the owned awakening count + 1.
+            let card_level = awakenings + 1;
+            Ok(json!(format!("card_n_{base}_{card_level}.png")))
         }
         "characterRarityPath" => {
             let id = a[0]

@@ -150,16 +150,15 @@ export class GameAssets {
   async characterRarity(characterId, sceneAssets) {
     return (await readCharacterRarities(sceneAssets, [characterId])).get(characterId);
   }
-  async #characterListIcon(characterId, awakenings, sceneAssets, signal) {
-    const collections = await readInitialOwnershipCollections(sceneAssets, [characterId], {signal});
-    return assetPolicy("characterListIcon", collections[characterId], awakenings);
+  #characterListIcon(characterId, awakenings) {
+    return assetPolicy("characterListIcon", characterId, awakenings);
   }
   async acquireCharacterListIcon(characterId, awakenings, sceneAssets, pool, signal) {
-    const icon = await this.#characterListIcon(characterId, awakenings, sceneAssets, signal);
+    const icon = this.#characterListIcon(characterId, awakenings);
     return icon.ok ? sceneAssets.acquireImageByOriginalName(icon.value, pool, {signal}) : null;
   }
   async readCharacterListIcon(characterId, awakenings, sceneAssets) {
-    const icon = await this.#characterListIcon(characterId, awakenings, sceneAssets);
+    const icon = this.#characterListIcon(characterId, awakenings);
     return icon.ok ? sceneAssets.imageByOriginalName(icon.value) : null;
   }
   async ownedDetail({owned_instance_id, character_id}) {

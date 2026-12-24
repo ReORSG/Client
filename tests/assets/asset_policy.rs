@@ -912,7 +912,7 @@ fn character_rarity_uses_the_base_id_and_preserves_unresolved_rank() {
                 .is_null()
         );
     }
-    let collection = r#"{"charaNo":2007}"#;
+    let character_id = 1_302_007;
     for (count, name) in [
         (0, "card_n_2007_1.png"),
         (1, "card_n_2007_2.png"),
@@ -920,16 +920,17 @@ fn character_rarity_uses_the_base_id_and_preserves_unresolved_rank() {
         (3, "card_n_2007_4.png"),
     ] {
         assert_eq!(
-            dispatch("characterListIcon", &json!([collection, count])).unwrap(),
+            dispatch("characterListIcon", &json!([character_id, count])).unwrap(),
             name
         );
     }
     for count in [json!(null), json!(-1), json!(4), json!(1.5)] {
-        assert!(dispatch("characterListIcon", &json!([collection, count])).is_err());
+        assert!(dispatch("characterListIcon", &json!([character_id, count])).is_err());
     }
+    assert!(dispatch("characterListIcon", &json!([0, 0])).is_err());
     assert_eq!(
-        dispatch("homeLeaderVoiceNumber", &json!([collection])).unwrap(),
-        2007
+        dispatch("homeLeaderVoiceNumber", &json!([r#"{"charaNo":3008}"#])).unwrap(),
+        3008
     );
 }
 
