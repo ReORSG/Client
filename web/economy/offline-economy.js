@@ -1,6 +1,6 @@
 import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
-import {QUEST_RUN_LOCK, QUEST_PARTY_LOCK, ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, requireBuildWritesAllowed, verifyLocalOperationSession, withLocks} from "../storage/offline-store.js";
+import {partyEditJournal, QUEST_RUN_LOCK, QUEST_PARTY_LOCK, ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, requireBuildWritesAllowed, verifyLocalOperationSession, withLocks} from "../storage/offline-store.js";
 import {hasSavedQuestParties, readSavedQuestPlacementText, requireSettledQuestPartyEdit, synchronizeInitialQuestParties} from "../quest/party/quest-party-storage.js";
 import {hasActiveQuestCheckpoint, hasQuestCheckpointEvidence} from "../quest/storage/checkpoint-files.js";
 
@@ -294,7 +294,7 @@ export function observeSavedKuuAccess() {
   return boundary(async () => {
     const canObserve = (state, control) => state?.kuu_access != null &&
       state.quest_entry_pending == null && state.story_defeat_decline_pending == null &&
-      state.quest_party_edit_pending == null && control.pending == null;
+      !partyEditJournal("pending", state) && control.pending == null;
     const ready = () => offlineTransaction((state, control) => ({answer:canObserve(state, control)}),
       false, {existingOnly:true});
     if (!await ready()) return;

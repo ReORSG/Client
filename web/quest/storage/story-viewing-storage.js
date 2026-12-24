@@ -1,6 +1,6 @@
 import {boundary, fail, ok} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
-import {QUEST_RUN_LOCK, QUEST_PARTY_LOCK, ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, withLocks} from "../../storage/offline-store.js";
+import {partyEditJournal, QUEST_RUN_LOCK, QUEST_PARTY_LOCK, ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, withLocks} from "../../storage/offline-store.js";
 import {readSavedQuestPlacementText, requireSettledQuestPartyEdit, verifySavedPlacementNames, classifySavedPlacementFailure} from "../party/quest-party-storage.js";
 import {hasActiveQuestCheckpoint} from "./checkpoint-files.js";
 
@@ -130,7 +130,7 @@ export function finishStoryQuestReturn(generation, runId, questId) {
 export async function clearAcknowledgedStoryRecovery({storageLocked = false} = {}) {
   const cleanup = (state, control) => {
     if (state === undefined || control.pending || state.quest_entry_pending != null ||
-        state.story_defeat_decline_pending != null || state.quest_party_edit_pending != null) return {};
+        state.story_defeat_decline_pending != null || partyEditJournal("pending", state)) return {};
     const generation = deletionPolicy("guard", control, null);
     const cleaned = JSON.parse(rustCore().clear_acknowledged_story_recovery(
       JSON.stringify(state), JSON.stringify(generation)));

@@ -20,9 +20,40 @@ struct PartyEditJournal {
     party_payload: Value,
 }
 
-pub fn validate_party_edit_journal(economy: &Value, generation: u64) -> Result<Value, String> {
+const EDIT_PENDING: &str = "quest_party_edit_pending";
+
+pub fn edit_journal(mut economy: Value, operation: &str, args: &Value) -> Result<Value, String> {
+    let pending = !economy[EDIT_PENDING].is_null();
+    match operation {
+        "pending" => Ok(json!(pending)),
+        "guard" if pending => Err("未完了のクエスト編成保存を復旧してください。".into()),
+        "guard" => Ok(Value::Null),
+        "read" if !pending => Ok(Value::Null),
+        "read" | "finish" => {
+            let generation = args[0].as_u64().ok_or("Invalid deletion generation")?;
+            let journal = if pending {
+                validate_party_edit_journal(&economy, generation)?
+            } else {
+                Value::Null
+            };
+            if operation == "read" {
+                return Ok(journal);
+            }
+            if !pending || journal != args[1] {
+                return Err("編成の復旧記録が変更されました。".into());
+            }
+            if let Some(state) = economy.as_object_mut() {
+                state.remove(EDIT_PENDING);
+            }
+            Ok(economy)
+        }
+        _ => Err("Unknown Quest party edit journal operation".into()),
+    }
+}
+
+fn validate_party_edit_journal(economy: &Value, generation: u64) -> Result<Value, String> {
     const INVALID: &str = "クエスト編成の復旧記録が不正です。";
-    let journal = &economy["quest_party_edit_pending"];
+    let journal = &economy[EDIT_PENDING];
     let record = PartyEditJournal::deserialize(journal).map_err(|_| INVALID)?;
     let party = SavedPlacementCollection::parse(&record.party_payload.to_string())?;
     if record.generation != generation

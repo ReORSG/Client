@@ -4,7 +4,7 @@ import {rustCore} from "../../shared/rust-core.js";
 import {assetHash, assetMatches} from "../../storage/asset-blob.js";
 
 import {ASSET_STORAGE_WRITE_LOCKS, QUEST_PARTY_LOCK, QUEST_RUN_LOCK, deletionPolicy, generation, guardedWrite,
-  offlineTransaction, requireBuildWritesAllowed, withLocks} from "../../storage/offline-store.js";
+  offlineTransaction, partyEditJournal, requireBuildWritesAllowed, withLocks} from "../../storage/offline-store.js";
 
 const FILE = "quest_party.json";
 const PARTY_FILE_PATH = "./settings/" + FILE;
@@ -14,16 +14,11 @@ const PARTY_EDIT_RECOVERY = {questPartyEditRecovery:true};
 const PARTY_EDIT_RECOVERY_REQUIRED = "QUEST_PARTY_EDIT_RECOVERY_REQUIRED";
 
 export function requireSettledQuestPartyEdit(state) {
-  if (state?.quest_party_edit_pending != null)
-    throw Object.assign(new Error("未完了のクエスト編成保存を復旧してください。"),
-      {supportCode:PARTY_EDIT_RECOVERY_REQUIRED});
+  partyEditJournal("guard", state);
 }
 
 function checkedEditJournal(state, epoch) {
-  if (state?.quest_party_edit_pending == null) return null;
-  const checked = JSON.parse(rustCore().validate_quest_party_edit_journal(JSON.stringify(state), JSON.stringify(epoch)));
-  if (!checked.ok) throw new Error(checked.error);
-  return checked.value;
+  return partyEditJournal("read", state, epoch);
 }
 
 async function synchronizePartyEdit(journal) {
@@ -34,15 +29,12 @@ async function synchronizePartyEdit(journal) {
   await synchronizeInitialQuestParties(journal.party_payload, journal.previous_sha256);
   await offlineTransaction((state, control) => {
     const epoch = deletionPolicy("guard", control, journal.generation);
-    if (JSON.stringify(checkedEditJournal(state, epoch)) !== JSON.stringify(journal))
-      throw new Error("編成の復旧記録が変更されました。");
-    delete state.quest_party_edit_pending;
-    return {state};
+    return {state:partyEditJournal("finish", state, epoch, journal)};
   }, true, PARTY_EDIT_RECOVERY);
 }
 
 export function recoverQuestPartyEdit(signal) {
-  const read = () => offlineTransaction((state, control) => ({answer:state?.quest_party_edit_pending == null ? null
+  const read = () => offlineTransaction((state, control) => ({answer:!partyEditJournal("pending", state) ? null
     : checkedEditJournal(state, deletionPolicy("guard", control, null))}), false, {initialOwnershipRecovery:true});
   return boundary(async () => {
     if (!await read()) return;
@@ -322,7 +314,7 @@ export class QuestPartyStorage {
       const state = await offlineTransaction((state, control) => {
         deletionPolicy("guard", control, edit.epoch);
         if (state?.quest_entry_pending != null || state?.story_defeat_decline_pending != null ||
-            state?.quest_party_edit_pending != null)
+            partyEditJournal("pending", state))
           throw new Error("未完了のクエスト保存を復旧してください。");
         return {answer:state};
       }, false, {existingOnly:true});

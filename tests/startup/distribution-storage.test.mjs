@@ -18,6 +18,8 @@ import {acquireQuestLease, acquireQuestSelectionLease, discardUnavailableCheckpo
 import {updateQuestReward} from "../../web/quest/storage/quest-reward-storage.js";
 import {GameAssets} from "../../web/game-data/catalog/game-assets.js";
 import {selectClientBuild, selectedClientBuild} from "../../web/distribution/build/runtime/client-build-storage.js";
+import {retrySavedQuest} from "../../web/quest/storage/quest-retry.js";
+import {recoverQuestPartyEdit} from "../../web/quest/party/quest-party-storage.js";
 import {QuestBattleController} from "../../web/quest/battle/quest-battle-controller.js";
 import {enterQuestSession, questBattleEntry} from "../../web/quest/admission/quest-entry.js";
 import {QuestRewardView} from "../../web/quest/results/quest-reward-view.js";
@@ -1615,6 +1617,14 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       assert.equal(recoveredDefeat.value.result.quest_run_id,retried.quest_run_id);
       assert.equal((await newBuild.resumeQuestWave(recoveredDefeat.checkpointDigest)).ok,false);
       const nextRetryId = env.records.get("state").next_run_id;
+      const retryDigest = recoveredDefeat.checkpointDigest;
+      const stale = await newBuild.retrySavedQuest("0".repeat(64));
+      assert.equal(stale.error,"再挑戦する保存データが更新されました。");
+      let checks = 0;
+      const expired = await newBuild.retrySavedQuest(retryDigest, () => ++checks < 3);
+      assert.equal(expired.error,"クエストの再挑戦操作が更新されました。");
+      assert.equal(env.records.get("state").next_run_id,nextRetryId);
+      assert.deepEqual(await readQuestRecovery(),recoveredDefeat);
       const prepareRetry = questBattleEntry({
         scene:"quest/quest_battle", currentScene:() => ({scene:"user/home"}),
         enterScene:async () => ({ok:false,error:"BGM preparation failed"}),
@@ -1650,6 +1660,8 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       assert.equal((await newBuild.retrySavedQuest(recoveredDefeat.checkpointDigest)).ok,false);
       const verifiedRetry = await readQuestRecovery();
       assert.equal(verifiedRetry.value.kind,"resume_confirmation");
+      const ineligible = await newBuild.retrySavedQuest(verifiedRetry.checkpointDigest);
+      assert.equal(ineligible.error,"再挑戦する保存データが更新されました。");
       const next = JSON.parse(verifiedRetry.value.checkpoint);
       assert.ok(next.quest_run_id > retried.quest_run_id);
       assert.deepEqual(next,{...retried,quest_run_id:next.quest_run_id});
@@ -1672,6 +1684,63 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     else delete globalThis.location;
     env.restore();
   }
+});
+
+test("saved Quest retry rejects stale or unavailable recovery and releases its lease", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const digest = "a".repeat(64);
+  const identity = {quest_run_id:1, quest_id:100001, wave_index:1};
+  const action = (kind, observed) => JSON.parse(core.quest_recovery_action("retry",
+    JSON.stringify([{kind, result:identity}, observed, digest])));
+  assert.deepEqual(action("defeat_confirmation", digest), {ok:true,value:identity});
+  assert.deepEqual(action("paid_continue", digest), {ok:true,value:identity});
+  const changed = "再挑戦する保存データが更新されました。";
+  assert.equal(action("defeat_confirmation", "b".repeat(64)).error, changed);
+  assert.equal(action("resume_confirmation", digest).error, changed);
+
+  await offlineTransaction(() => ({state:{initialized:true, balances:{}, results:{}, applied_runs:[],
+    quest_clear_flags:{}, story_read_flags:{}, quest_checkpoint:null}}), true);
+  const context = {readMarker:() => "current"};
+  let checks = 0;
+  const expired = await retrySavedQuest(context, digest, () => ++checks < 3);
+  assert.equal(expired.error,"クエストの再挑戦操作が更新されました。");
+  assert.equal(env.held.size,0);
+  assert.equal((await retrySavedQuest(context, digest)).error, changed);
+  assert.equal(env.held.size,0);
+});
+
+test("party recovery clears only the journal verified after the OPFS write", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const hash = text => createHash("sha256").update(text).digest("hex");
+  const path = "settings/quest_party.json";
+  const previous = "{}";
+  const party_payload = {
+    parties:Array.from({length:8}, (_, index) => ({formation_id:1, members:[], party_id:index+1, party_name:""})),
+    revision:2, schema_version:core.quest_party_collection_schema_version(),
+  };
+  const record = {generation:await generation(), previous_revision:1, owned_unit_settings_revision:1,
+    previous_sha256:hash(previous), party_sha256:hash(JSON.stringify(party_payload)), party_payload};
+  const state = {next_owned_instance_id:1, owned_unit_settings_revision:1, owned_unit_settings:{},
+    owned_characters:Array(9999).fill({owned_instance_id:0, character_id:0, level:0, limit_break:0}),
+    quest_party_edit_pending:record};
+  env.records.set("state", state);
+  env.files.set(path, previous);
+  await assert.rejects(offlineTransaction(() => assert.fail("Pending party recovery must block writes"),true),
+    {supportCode:"QUEST_PARTY_EDIT_RECOVERY_REQUIRED"});
+
+  const replacement = {...record, previous_sha256:"0".repeat(64)};
+  env.beforeWrites.set(path, () => env.records.set("state", {...state, quest_party_edit_pending:replacement}));
+  const rejected = await recoverQuestPartyEdit();
+  assert.equal(rejected.error,"編成の復旧記録が変更されました。");
+  assert.deepEqual(env.records.get("state").quest_party_edit_pending,replacement);
+  assert.equal(env.held.size,0);
+
+  env.beforeWrites.delete(path);
+  assert.equal((await recoverQuestPartyEdit()).ok,true);
+  assert.equal(Object.hasOwn(env.records.get("state"), "quest_party_edit_pending"),false);
+  assert.deepEqual(JSON.parse(await new Blob([env.files.get(path)]).text()),party_payload);
 });
 
 test("managed data switch waits for checkpoints and unacknowledged Quest rewards", async () => {

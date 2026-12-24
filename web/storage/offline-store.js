@@ -3,6 +3,15 @@ import {boundary, isClientBuildTrial, requireNormalClientStorage} from "../share
 import {reportError} from "../shared/error-log.js";
 import "../build-state.js";
 
+export function partyEditJournal(operation, state, ...args) {
+  const input = operation === "pending" || operation === "guard"
+    ? {quest_party_edit_pending:state?.quest_party_edit_pending} : state;
+  const result = JSON.parse(rustCore().quest_party_edit_journal(JSON.stringify(input ?? null), operation, JSON.stringify(args)));
+  if (!result.ok) throw Object.assign(new Error(result.error), operation === "guard"
+    ? {supportCode:"QUEST_PARTY_EDIT_RECOVERY_REQUIRED"} : {});
+  return result.value;
+}
+
 export const ASSET_STORAGE_WRITE_LOCKS = Object.freeze(["asset-storage-owner", "asset-storage-io"]);
 export const QUEST_RUN_LOCK = "reorsg-quest-run";
 export const QUEST_PARTY_LOCK = "reorsg-quest-party";
@@ -197,7 +206,7 @@ async function operationSessionTransaction(method, expected) {
           const state = stateRequest.result;
           const control = controlRequest.result === undefined ? deletionPolicy("initial") : controlRequest.result;
           deletionPolicy("guard", control, null);
-          if (state === null || state?.initial_party_pending !== undefined || ["quest_party_edit_pending", "quest_entry_pending",
+          if (state === null || state?.initial_party_pending !== undefined || partyEditJournal("pending", state) || ["quest_entry_pending",
             "story_defeat_decline_pending"].some(key => state?.[key] != null))
             throw new Error("未完了の保存処理を復旧してから操作権を引き継いでください。");
         }
@@ -401,9 +410,7 @@ export async function offlineTransaction(change,write=false,{
         if (write && stateRequest.result?.story_defeat_decline_pending != null && !storyDefeatDeclineRecovery)
           throw Object.assign(new Error("未完了のクエスト撤退を復旧してください。"),
             {supportCode:"STORY_DEFEAT_DECLINE_RECOVERY_REQUIRED"});
-        if (write && stateRequest.result?.quest_party_edit_pending != null && !questPartyEditRecovery)
-          throw Object.assign(new Error("未完了のクエスト編成保存を復旧してください。"),
-            {supportCode:"QUEST_PARTY_EDIT_RECOVERY_REQUIRED"});
+        if (write && !questPartyEditRecovery) partyEditJournal("guard", stateRequest.result);
         const control=controlRequest.result===undefined?deletionPolicy("initial"):controlRequest.result;
         const result=change(stateRequest.result,control,economyRequest.result);
         answer=result.answer;

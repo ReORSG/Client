@@ -2,11 +2,11 @@ use super::GameAssetsCore;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
-pub fn validate_quest_party_edit_journal(state: &str, generation: &str) -> String {
+pub fn quest_party_edit_journal(state: &str, operation: &str, args: &str) -> String {
     let result = (|| {
         let economy = crate::serialization::json::parse_value(state)?;
-        let generation = crate::serialization::json::parse(generation)?;
-        crate::quest::party_equipment::validate_party_edit_journal(&economy, generation)
+        let args = crate::serialization::json::parse_value(args)?;
+        crate::quest::party_equipment::edit_journal(economy, operation, &args)
     })();
     crate::platform::response(result)
 }
