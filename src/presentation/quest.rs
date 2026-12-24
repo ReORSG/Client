@@ -25,6 +25,27 @@ impl Default for QuestPresentation {
     }
 }
 impl QuestPresentation {
+    fn observe_drawn_movement(&mut self, args: &Value) -> Outcome {
+        let (id, request, name, serial, event) = (&args[0], &args[1], &args[2], &args[3], &args[4]);
+        let current = self.characters.movement_current(id, request, name, serial);
+        let next = match (current, event.is_null()) {
+            (true, false) if serial.is_null() => {
+                self.characters.movement_event(id, request, name, event)?
+            }
+            (true, false) => self.characters.motion_command(
+                id,
+                request,
+                "complete",
+                &json!({"serial":serial,"name":name,"event":event}),
+            )?,
+            (false, true) => self.characters.visual_snapshot(id)?,
+            _ => return Ok(Value::Null),
+        };
+        let next = (!serial.is_null() && next["visible"] == true && next["serial"] != *serial)
+            .then_some(next);
+        Ok(json!({"next":next}))
+    }
+
     pub fn camera(&self) -> Value {
         json!(self.camera.transform)
     }
@@ -158,6 +179,7 @@ impl QuestPresentation {
             "movementCurrent" => Ok(json!(
                 self.characters.movement_current(&a[0], &a[1], &a[2], &a[3])
             )),
+            "observeDrawnMovement" => self.observe_drawn_movement(a),
             "requestCurrent" => Ok(json!(self.characters.request_current(&a[0], &a[1]))),
             "continueAttack" => self.characters.continue_attack(&a[0], &a[1]),
             "scheduleDamage" => self.characters.schedule_damage(&a[0], &a[1], &a[2]),

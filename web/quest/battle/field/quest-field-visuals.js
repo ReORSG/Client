@@ -255,26 +255,17 @@ export class QuestFieldVisuals {
     this.#mounted = true;
     this.#releaseRetired();
     for (const {visual,event} of completed) {
-      if (event === undefined) {
-        if (this.presentation.movementCurrent(visual.movement)) continue;
-        const actor = this.presentation.characterVisual(visual.movement.id);
-        if (!actor.ok) return actor;
-        visual.completed = true;
-        this.#continueMovement(visual.movement, actor.value);
-        continue;
-      }
-      if (!this.presentation.movementCurrent(visual.movement)) continue;
-      const delivered = this.presentation.completeMovement(visual.movement, event);
-      if (!delivered.ok) return delivered;
+      const observed = this.presentation.observeDrawnMovement(visual.movement, event);
+      if (!observed.ok) return observed;
+      if (observed.value === null) continue;
       visual.completed = true;
-      this.#continueMovement(visual.movement, delivered.value);
+      this.#continueMovement(visual.movement, observed.value.next);
     }
     return rendered;
   }
 
   #continueMovement(movement, next) {
-    if (movement.serial == null || !next?.visible || next.serial === movement.serial ||
-        this.#pending.has(movement.id)) return;
+    if (!next || this.#pending.has(movement.id)) return;
     const {id, request} = movement;
     void this.playMovement({id, request, name:next.name, serial:next.serial, complete:next.locked})
       .then(result => { if (!result.ok && !this.#closed) this.#motionFailure = result; });

@@ -111,6 +111,9 @@ export class QuestPresentation {
     return serial === null ? this.missingAttackMovement(id, request, name)
       : this.motionCommand(id, request, "missingMovement", {serial, name});
   }
+  observeDrawnMovement({id, request, name, serial = null}, event = null) {
+    return JSON.parse(this.#core.call("observeDrawnMovement", JSON.stringify([id, request, name, serial, event])));
+  }
   completeMovement({id, request, name, serial = null}, event) {
     return serial === null ? this.movementEvent(id, request, name, event)
       : this.motionCommand(id, request, "complete", {serial, name, event});

@@ -2916,7 +2916,8 @@ test("Quest damage presentation drains confirmed hits once in scheduling order",
   const motion = view.presentBattleDamage(records[1]).value;
   assert.equal(motion.name,"damage");
   assert.equal(view.waveEndReadiness().living_units_idle,false);
-  const dead = view.completeMovement(motion,1).value;
+  const dead = view.observeDrawnMovement(motion,1).value.next;
+  assert.equal(view.observeDrawnMovement(motion,1).value,null);
   assert.equal(dead.name,"dead");
   assert.equal(view.waveEndReadiness().living_units_idle,false);
   assert.equal(view.completeMovement({...motion,name:dead.name,serial:dead.serial},1).value.visible,false);
