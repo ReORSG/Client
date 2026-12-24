@@ -217,8 +217,7 @@
 <p id="game-data-task" hidden></p>
 <span id="game-data-progress-count" hidden></span>
 <p id="game-data-status" role="status" hidden></p>
-<section id="offline-quest-selection" aria-labelledby="offline-quest-selection-title" hidden>
-<h2 id="offline-quest-selection-title">クエスト選択</h2>
+<section id="offline-quest-selection" aria-label="クエスト選択" hidden>
 <label>クエスト <select></select></label>
 <p role="status"></p>
 <button id="offline-quest-start" type="button">開始</button>
@@ -236,13 +235,10 @@
 </section>
 <section id="offline-sortie-party" aria-label="出撃パーティ選択" hidden>
 <p role="status"></p>
-<div data-sortie-parties></div>
-<button data-sortie-start type="button">出撃</button>
 <button data-sortie-cancel type="button">キャンセル</button>
 <button data-sortie-home type="button" hidden>ホームへ戻る</button>
 </section>
-<section id="offline-quest-party" aria-labelledby="offline-quest-party-title" hidden>
-<h3 id="offline-quest-party-title">クエスト編成</h3>
+<section id="offline-quest-party" aria-label="クエスト編成" hidden>
 <label>陣形 <select></select></label>
 <button data-party-formation-picker type="button" hidden>陣形を変更</button>
 <select data-party-slot aria-label="パーティ" hidden></select>
@@ -267,7 +263,7 @@
 <button id="offline-quest-recovery-delete" type="button">保存データを削除</button>
 </section>
 <section id="offline-quest-reward" aria-labelledby="offline-quest-reward-title" hidden>
-<h2 id="offline-quest-reward-title">Quest 報酬</h2>
+<h2 id="offline-quest-reward-title"></h2>
 <p id="offline-quest-reward-status" role="status"></p>
 <ul id="offline-quest-reward-items"></ul>
 <section id="offline-quest-reward-reductions" aria-labelledby="offline-quest-reward-reductions-title" hidden>
@@ -277,8 +273,7 @@
 <button id="offline-quest-reward-action" type="button">閉じる</button>
 <button id="offline-quest-reward-home" type="button" hidden>ホームへ戻る</button>
 </section>
-<section id="offline-quest-defeat" aria-labelledby="offline-quest-defeat-title" hidden>
-<h2 id="offline-quest-defeat-title">クエスト失敗</h2>
+<section id="offline-quest-defeat" aria-label="クエスト失敗" hidden>
 <p role="status"></p>
 <button id="offline-quest-defeat-retry" type="button">コンティニュー（聖王石1個）</button>
 <button id="offline-quest-defeat-decline" type="button">撤退</button>
@@ -292,8 +287,7 @@
 <p data-gacha-recovery-status role="status" hidden></p>
 <button id="offline-inventory-retry" type="button" hidden>所持データの同期を再試行</button>
 </section>
-<section id="offline-gacha-inventory" aria-labelledby="offline-inventory-title" hidden>
-<h2 id="offline-inventory-title">所持キャラクター</h2>
+<section id="offline-gacha-inventory" aria-label="所持キャラクター" hidden>
 <p role="status"></p>
 <p>詳細を見るにはカードを1秒長押ししてください。</p>
 <details id="offline-unit-order">

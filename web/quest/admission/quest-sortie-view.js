@@ -1,6 +1,5 @@
 import {boundary, fail, ok} from "../../shared/io.js";
 import {verifyLocalOperationSession} from "../../storage/offline-store.js";
-import {renderSortieMembers} from "../party/quest-party-view.js";
 
 export function installQuestSortieView(runtime, view, {gameAssets, sceneAssets, sceneVersion, signal, isCurrentRuntime, showError}) {
   let assistSelection = null;
@@ -8,9 +7,7 @@ export function installQuestSortieView(runtime, view, {gameAssets, sceneAssets, 
   const assistCandidates = assistPanel.querySelector("[data-assist-candidates]");
   const assistStatus = assistPanel.querySelector("[role=status]");
   const sortiePanel = document.querySelector("#offline-sortie-party");
-  const sortieChoices = sortiePanel.querySelector("[data-sortie-parties]");
   const sortieStatus = sortiePanel.querySelector("[role=status]");
-  const sortieStart = sortiePanel.querySelector("[data-sortie-start]");
   const sortieCancel = sortiePanel.querySelector("[data-sortie-cancel]");
   const sortieHome = sortiePanel.querySelector("[data-sortie-home]");
   const assistHome = assistPanel.querySelector("[data-assist-home]");
@@ -121,45 +118,14 @@ export function installQuestSortieView(runtime, view, {gameAssets, sceneAssets, 
       return result;
     } finally { selection.busy = false; }
   };
-  sortieStart.onclick = () => runtime.startSelectedOfflineSortie();
-  function renderSortieParties(selection) {
-    sortieChoices.replaceChildren();
+  function refreshSortieStatus(selection) {
     sortieHome.hidden = !selection.homeOffered;
-    const session = selection.session;
-    sortieStatus.textContent = `助っ人 ${session.helper.player_name}`;
-    const cards = new Map();
-    for (const party of session.parties) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = party.party_name || `パーティ${party.party_id}`;
-      renderSortieMembers(button, party, id => sceneAssets.ownedCharacterCard(id), cards,
-        () => isAssistCurrent(selection) && runtime.active?.scene === "select_party",
-        error => { sortieStatus.textContent = error; });
-      button.disabled = !party.eligible;
-      button.setAttribute("aria-pressed", String(session.selectedPartyId === party.party_id));
-      button.onclick = async () => {
-        if (selection.busy || !isAssistCurrent(selection)) return;
-        selection.busy = true;
-        try {
-          const admitted = await admitSortieInput(selection);
-          if (!admitted.ok) { sortieStatus.textContent = admitted.error; return; }
-          const result = session.selectParty(party.party_id);
-          if (result.ok) {
-            for (const choice of sortieChoices.children)
-              choice.setAttribute("aria-pressed", String(choice === button));
-            sortieStart.disabled = !session.selectedPartyId;
-          }
-          else sortieStatus.textContent = result.error;
-        } finally { selection.busy = false; }
-      };
-      sortieChoices.append(button);
-    }
-    sortieStart.disabled = !session.selectedPartyId;
+    sortieStatus.textContent = "";
   }
   function renderAssistCandidates(selection) {
     assistCandidates.replaceChildren();
     assistHome.hidden = !selection.homeOffered;
-    assistStatus.textContent = selection.candidates.length ? "" : "助っ人候補を確認しています。";
+    assistStatus.textContent = "";
     for (const [index, candidate] of selection.candidates.entries()) {
       const button = assistPanel.ownerDocument.createElement("button");
       button.type = "button";
@@ -177,8 +143,6 @@ export function installQuestSortieView(runtime, view, {gameAssets, sceneAssets, 
           if (!opened.ok) {
             if (runtime.active?.scene === "select_party") {
               sortiePanel.hidden = false;
-              sortieChoices.replaceChildren();
-              sortieStart.disabled = true;
               sortieHome.hidden = true;
               sortieStatus.textContent = opened.error;
             } else assistStatus.textContent = opened.error;
@@ -186,7 +150,7 @@ export function installQuestSortieView(runtime, view, {gameAssets, sceneAssets, 
           }
           if (isAssistCurrent(selection)) {
             sortiePanel.hidden = false;
-            renderSortieParties(selection);
+            refreshSortieStatus(selection);
           }
         } finally { selection.busy = false; }
       };
@@ -212,7 +176,7 @@ export function installQuestSortieView(runtime, view, {gameAssets, sceneAssets, 
       if (!assistPanel.hidden) renderAssistCandidates(assistSelection);
       else { assistCandidates.replaceChildren(); }
       sortiePanel.hidden = name !== "select_party" || !assistSelection?.session?.helper;
-      if (!sortiePanel.hidden) renderSortieParties(assistSelection);
+      if (!sortiePanel.hidden) refreshSortieStatus(assistSelection);
       if (assistSelection && !["quest/assist_select", "select_party"].includes(name) && !assistSelection.busy) {
         const abandoned = assistSelection;
         assistSelection = null;

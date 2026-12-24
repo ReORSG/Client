@@ -207,7 +207,6 @@ button:disabled { opacity: .5; cursor: wait; }
 #offline-unit-detail canvas { width: 96px; height: 96px; }
 .owned-unit-thumbnail-frame { display: inline-block; width: 40px; height: 40px; }
 .owned-unit-thumbnail { width: 100%; height: 100%; }
-.sortie-member { display: inline-flex; align-items: center; gap: .25em; margin-inline-start: .5em; }
 
 #scene {
   background-color: #000;

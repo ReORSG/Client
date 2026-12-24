@@ -49,8 +49,8 @@ export class QuestRewardView {
     this.#result = this.panel.hidden ? null : result;
     if (this.panel.hidden) return;
     this.title.textContent = typeof result.quest_name === "string" && result.quest_name.trim()
-      ? result.quest_name : Number.isInteger(result.quest_id) ? `Quest ID ${result.quest_id}` : "Quest 報酬";
-    this.status.textContent = "受取済み";
+      ? result.quest_name : Number.isInteger(result.quest_id) ? `Quest ID ${result.quest_id}` : "";
+    this.status.textContent = "";
     this.button.textContent = "閉じる";
     if (result.checkpointCleanupError) {
       this.status.textContent = userError("QUEST_REWARD_CHECKPOINT_CLEANUP_FAILED",

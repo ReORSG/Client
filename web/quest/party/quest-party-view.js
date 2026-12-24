@@ -21,36 +21,6 @@ function prependCard(target, image) {
   target.prepend(frame);
 }
 
-export function renderSortieMembers(button, party, readCard, cards, current, onError) {
-  if (party.formation_name) button.append("・" + party.formation_name);
-  for (const member of party.members) {
-    const slot = button.ownerDocument.createElement("span");
-    slot.className = "sortie-member";
-    slot.textContent = member.ability_names.join("・");
-    button.append(slot);
-    if (!member.character_id) continue;
-    let targets = cards.get(member.character_id);
-    if (!targets) {
-      targets = [];
-      cards.set(member.character_id, targets);
-      void boundary(async () => {
-        const image = await readCard(member.character_id);
-        if (!image) throw new Error("出撃パーティのキャラクター画像が見つかりません。");
-        try {
-          if (current()) {
-            for (const target of targets) if (target.isConnected) prependCard(target, image);
-          }
-        } finally {
-          image.close?.();
-        }
-      }).then(result => {
-        if (!result.ok && current() && button.isConnected) onError(result.error);
-      });
-    }
-    targets.push(slot);
-  }
-}
-
 function abilitiesFor(edit, member) {
   return edit.placementOnly ? edit.equipmentEdits.get(member.owned_instance_id) ??
     edit.equipment?.[member.owned_instance_id] ?? NO_DRAFT_ABILITIES : member.ability_ids;
