@@ -25,6 +25,7 @@ PRIVATE_NETWORKS = tuple(ipaddress.IPv4Network(network) for network in
                          ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 BUILD_MANIFEST = "static_manifest.json"
 DICTIONARY_MANIFEST = "asset_dictionary_manifest.json"
+BUILD_DIRECTORY_MARKER = ".reorsg-https-publication"
 DICTIONARY_EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "plist", "png", "usm")
 
 def dictionary_version_arguments(version):
@@ -319,12 +320,18 @@ def prepare_build(args, root):
                         "--dictionary-version", str(version)], check=True)
 
 
-def verify_build_destination(args, root):
+def prepare_build_destination(args, root):
     require_separate_publication_root(root, CLIENT_ROOT, args.managed_assets_root or CLIENT_ROOT / "assets")
     dictionary_version_arguments(args.dictionary_version)
+    marker = root / BUILD_DIRECTORY_MARKER
+    owned = marker.is_file() and not marker.is_symlink()
     if root.exists() and (not root.is_dir() or (
-            any(root.iterdir()) and not (root / DICTIONARY_MANIFEST).is_file())):
+            not owned and not (root / DICTIONARY_MANIFEST).is_file() and any(root.iterdir()))):
         raise ValueError("空のフォルダーか既存の固定世代の公開フォルダーを指定してください。")
+    if not owned:
+        root.mkdir(parents=True, exist_ok=True)
+        # Record ownership before any build step can leave a partial publication.
+        marker.touch(exist_ok=False)
 
 
 def main():
@@ -390,7 +397,7 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
         parser.error("[HTTPS_DICTIONARY_VERSION_UNUSED] --dictionary-version は --build と併用してください。")
     if args.build:
         try:
-            verify_build_destination(args, root)
+            prepare_build_destination(args, root)
         except ValueError as error:
             parser.error(f"[HTTPS_BUILD_DIRECTORY_CONFLICT] {error}")
         except OSError as error:

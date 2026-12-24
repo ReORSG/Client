@@ -259,10 +259,10 @@ class AssetRouting(unittest.TestCase):
                 server.required_distribution_manifest(root)
             write(wasm_path, "wasm")
             dictionary_path = "dictionaries/9/png/assets_dict.json"
-            write(dictionary_path, "[]")
+            write(dictionary_path, "x" * len(raw_dictionary))
             with self.assertRaisesRegex(ValueError, r"png/assets_dict\.json の SHA-256"):
                 server.required_distribution_manifest(root)
-            write(dictionary_path, "{}")
+            write(dictionary_path, raw_dictionary)
             path = "builds/7/shared/error-log-storage.js"
             (root / path).unlink()
             with self.assertRaisesRegex(ValueError, path):
@@ -313,9 +313,9 @@ class AssetRouting(unittest.TestCase):
                              character_fallback=None, scenes=None, api_config=None,
                              game_assets_config=None, game_assets_manifest=None, dictionary_digests=None)
             with patch.object(server, "CLIENT_ROOT", client):
-                server.verify_build_destination(args, root)
+                server.prepare_build_destination(args, root)
                 with self.assertRaisesRegex(ValueError, "dist"):
-                    server.verify_build_destination(args, client / "dist")
+                    server.prepare_build_destination(args, client / "dist")
                 commit = "a" * 40
                 dictionary_commit = "b" * 40
                 def run_publication(command, *, check):
@@ -330,10 +330,15 @@ class AssetRouting(unittest.TestCase):
                 ]) as git:
                     with patch.object(server.subprocess, "run", side_effect=run_publication) as run:
                         server.prepare_build(args, root)
-                root.mkdir()
-                (root / "unrelated.txt").write_text("user data", encoding="utf-8")
+                (root / server.BUILD_MANIFEST).write_text("partial build", encoding="utf-8")
+                self.assertFalse((root / server.DICTIONARY_MANIFEST).exists())
+                server.prepare_build_destination(args, root)
+                unrelated = temporary / "unrelated"
+                unrelated.mkdir()
+                (unrelated / "file.txt").write_text("user data", encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "空のフォルダー"):
-                    server.verify_build_destination(args, root)
+                    server.prepare_build_destination(args, unrelated)
+                self.assertFalse((unrelated / server.BUILD_DIRECTORY_MARKER).exists())
             self.assertEqual(git.call_count, 2)
             self.assertEqual(git.call_args_list[0].args[0], ["git", "-C", str(client), "rev-parse", "HEAD:assets"])
             self.assertEqual(git.call_args_list[1].args[0],
