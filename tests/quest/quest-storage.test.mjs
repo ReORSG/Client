@@ -213,7 +213,12 @@ test("Quest visuals resolve ally and enemy models separately and share one verif
     ensureWave: wave => { assert.equal(typeof wave.presentation_roster,"function"); return {ok:true}; },
     characterVisual: () => ({ok:true,value:{visible:true,name:"wait"}}),
     movementCurrent: ({request}) => request === activeRequest,
-    completeMovement: (movement,event) => { calls.push([movement.name,event]); return {ok:true}; },
+    observeDrawnMovement: (movement,event) => {
+      const active = movement.request === activeRequest;
+      if (event === undefined || !active) return {ok:true,value:null};
+      calls.push([movement.name,event]);
+      return {ok:true,value:{next:null}};
+    },
     markMissingMovement: () => ({ok:true}),
     prepareInitialField: () => ({ok:true}),
     preparedFieldNodes: nodes => nodes(1),
