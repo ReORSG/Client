@@ -65,27 +65,48 @@ export function installHomeVoice(runtime, view, audio) {
     }
   };
   const loadLeaderImage = async state => {
-    const signal = state.assetAbort.signal;
+    state.imageRead?.cancel();
+    const read = view.assets.trackAssetReads(state.assetAbort.signal);
+    state.imageRead = read;
+    const {signal} = read;
     let image;
+    let filename;
     try {
       const policy = assetPolicy("homeLeaderImage", state.leader.character_id);
       if (!policy.ok) throw new Error(policy.error);
-      const {filename, placement} = policy.value;
+      filename = policy.value.filename;
       image = await view.assets.imageByOriginalName(filename,{signal});
       if (!current(state) || signal.aborted) return;
-      if (!image) throw new Error("Missing home leader image: " + filename);
-      const node = {image, geometry:imageGeometry(image,{}), matrix:transform(placement), interactive:true};
+      if (!image) throw Object.assign(new Error("Missing home leader image: " + filename),
+        {supportCode:"HOME_LEADER_DICTIONARY_ENTRY_UNAVAILABLE"});
+      const node = {image, geometry:imageGeometry(image,{}), matrix:transform(policy.value.placement), interactive:true};
+      const previous = state.image;
       view.dynamic.set("home_leader",{after:"background.main",node});
       state.image = image;
       image = null;
+      if (previous) {
+        view.renderer.release(previous);
+        previous.close();
+      }
       view.refresh();
     } catch (exception) {
       if (current(state) && !signal.aborted) reportError("HOME_LEADER_IMAGE_FAILED", {
         component:"scene", operation:"prepare_home_leader_image", exception,
-        detail:{scene:"user/home"},
+        detail:{scene:"user/home", id:state.leader.character_id, dependency_reference:filename,
+          scene_reference:exception.assetPath ?? read.paths.values().next().value,
+          diagnostic:exception.supportCode ?? exception.reason ?? exception.name},
       });
-    } finally { image?.close(); }
+    } finally {
+      read.finish();
+      image?.close();
+    }
   };
+  const refreshLeaderImage = ({detail}) => {
+    const state = visit;
+    if (state && current(state) && detail.reason === "import_committed" &&
+        state.imageRead?.paths.has(detail.path)) void loadLeaderImage(state);
+  };
+  view.assets.assetEvents.addEventListener("asset_invalidated", refreshLeaderImage);
   const loadLeaderVoice = async state => {
     const signal = state.assetAbort.signal;
     try {
@@ -140,6 +161,7 @@ export function installHomeVoice(runtime, view, audio) {
     });
   };
   return () => {
+    view.assets.assetEvents.removeEventListener("asset_invalidated", refreshLeaderImage);
     disposeVisit();
     core.free();
   };
