@@ -2302,6 +2302,13 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   assert.equal(renderer.nodes[0],background);
   assert.equal(background.geometry.width,1280);
   assert.equal(background.geometry.height,720);
+  const leaderImage = imageHandle();
+  view.dynamic.set("home_leader", {after:"background.main", node:{image:leaderImage}});
+  view.refresh();
+  assert.deepEqual(renderer.nodes.slice(0, 2).map(node => node.ref), ["background.main", "home_leader"]);
+  assert.equal(renderer.nodes[1].image, leaderImage);
+  view.dynamic.delete("home_leader");
+  view.refresh();
   assert.equal(view.buttonData(revealed).sx,2);
   const revealNode = renderer.nodes.find(node=>node.ref===revealed);
   assert.deepEqual(revealNode.matrix,[2,0,0,0.5,80,0]);

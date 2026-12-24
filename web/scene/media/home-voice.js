@@ -74,9 +74,8 @@ export function installHomeVoice(runtime, view, audio) {
       image = await view.assets.imageByOriginalName(filename,{signal});
       if (!current(state) || signal.aborted) return;
       if (!image) throw new Error("Missing home leader image: " + filename);
-      const layer = view.renderer.nodes.findIndex(node => node.ref === "background.main") + 1;
       const node = {image, geometry:imageGeometry(image,{}), matrix:transform(placement), interactive:true};
-      view.dynamic.set("home_leader",{layer,node});
+      view.dynamic.set("home_leader",{after:"background.main",node});
       state.image = image;
       image = null;
       view.refresh();

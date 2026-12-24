@@ -427,7 +427,11 @@ export class SceneView {
     this.characterList?.frame(state, nodes);
     this.questPartyScene?.frame(state, nodes);
     let running = root.running;
-    for(const [ref,item] of this.dynamic){nodes.splice(Math.min(item.layer,nodes.length),0,{...item.node,ref});}
+    for (const [ref, item] of this.dynamic) {
+      const layer = item.after === undefined ? Math.min(item.layer, nodes.length)
+        : nodes.findIndex(node => node.ref === item.after) + 1;
+      nodes.splice(layer, 0, {...item.node, ref});
+    }
     if (this.questField) nodes.splice(this.questField.layer, 0, ...this.questField.nodes);
     for (const child of state.layers ?? []) {
       const prefix = `${child.layerIndex}/`;
