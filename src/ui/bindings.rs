@@ -1,4 +1,4 @@
-use crate::serialization::json::canonical_positive_safe_u64;
+use crate::serialization::json::{canonical_positive_safe_u64, canonical_u32};
 use scene_logic::bindings::{BindingError, Handler, InteractiveKind};
 use scene_logic::document::SceneDocument;
 use scene_logic::transition::SceneName;
@@ -105,8 +105,27 @@ pub(super) fn quest_route_issue(scene: &Value, routes: &Value) -> Result<Value, 
         .control_index()
         .map_err(|_| "Invalid Quest selection controls")?;
     let rows = routes.as_object().ok_or("Invalid Quest routes")?;
+    let mut fixed = Vec::new();
     // The active GameAssets catalog already checks each ID against its Quest files.
-    match controls.external_mapping(rows.iter().map(|(key, id)| (key.as_str(), id)), |id| {
+    for (key, id) in rows {
+        let Some(sid) = key.strip_prefix("story/") else {
+            fixed.push((key.as_str(), id));
+            continue;
+        };
+        if canonical_u32(sid)
+            .ok()
+            .is_none_or(|sid| id.as_u64() != Some(u64::from(sid)))
+        {
+            return Ok(json!({"name":key,"reason":"invalid_story_route"}));
+        }
+        if !matches!(
+            controls.external_button(key),
+            Err(BindingError::MissingControl(_))
+        ) {
+            return Ok(json!({"name":key,"reason":"story_route_collision"}));
+        }
+    }
+    match controls.external_mapping(fixed, |id| {
         id.as_u64().is_some_and(|id| u32::try_from(id).is_ok())
     }) {
         Ok(resolved) => {
