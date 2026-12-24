@@ -95,6 +95,18 @@ fn additional_item_deletion_freezes_the_master_and_saved_balance_union() {
 
 #[test]
 fn file_deletion_confirms_paths_and_recovers_only_unfinished_targets() {
+    let mut checkpoint = json!({"categories":["checkpoint"],"files":[],
+        "state":{"quest_checkpoint":"{}"}});
+    assert!(d::checkpoint_only(&checkpoint));
+    checkpoint["categories"] = json!(["checkpoint", "party"]);
+    assert!(!d::checkpoint_only(&checkpoint));
+    checkpoint["categories"] = json!(["checkpoint"]);
+    checkpoint["state"] = Value::Null;
+    checkpoint["files"] = json!([{"path":".cache/quest.json","category":"checkpoint"}]);
+    assert!(d::checkpoint_only(&checkpoint));
+    checkpoint["files"][0]["path"] = json!("settings/quest_party.json");
+    assert!(!d::checkpoint_only(&checkpoint));
+
     let allowed = json!(["assets/voice/a.hca", "assets/data/master.json"]);
     let files = json!([
         {"path":"assets/voice/a.hca","sha256":"a".repeat(64),"size":2},

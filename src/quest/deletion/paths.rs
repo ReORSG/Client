@@ -51,7 +51,7 @@ pub(super) fn category(path: &str, allowed: &BTreeSet<String>) -> Option<&'stati
     }
     if path == QUEST_PARTY_PATH {
         Some("party")
-    } else if path == ".cache/quest.json" {
+    } else if path == super::CHECKPOINT_FILE {
         Some("checkpoint")
     } else if SETTINGS.contains(&path) {
         Some("settings")

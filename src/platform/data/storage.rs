@@ -267,6 +267,7 @@ pub fn local_deletion(method: &str, input: &str) -> String {
             match method {
                 "initial" => Ok(d::initial_control()),
                 "options" => Ok(d::options()),
+                "checkpointOnly" => Ok(serde_json::json!(d::checkpoint_only(&a[0]))),
                 "clearedInventory" => d::cleared_inventory(&a[0]),
                 "resetInventory" => d::reset_inventory(&a[0], &a[1]),
                 "progressResetSelection" => Ok(d::progress_reset_selection()),

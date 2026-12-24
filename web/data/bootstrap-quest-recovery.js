@@ -252,8 +252,5 @@ function checkpointResetResult(outcome) {
 }
 
 function checkpointOnly(plan) {
-  return plan.categories?.length === 1 && plan.categories[0] === "checkpoint" &&
-    (plan.state?.quest_checkpoint !== undefined
-      ? plan.files?.length === 0 && typeof plan.state.quest_checkpoint === "string"
-      : plan.files?.length === 1 && plan.files[0].path === ".cache/quest.json" && plan.files[0].category === "checkpoint");
+  return deletionPolicy("checkpointOnly", plan);
 }

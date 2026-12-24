@@ -13,6 +13,25 @@ pub use journal::{finish, guard, initial_control, progress, resume, resume_with_
 pub use paths::file_category;
 use paths::{category, parse_asset_allowlist, safe_deletion_path};
 
+const CHECKPOINT_FILE: &str = ".cache/quest.json";
+
+pub fn checkpoint_only(plan: &Value) -> bool {
+    if plan["categories"] != json!(["checkpoint"]) {
+        return false;
+    }
+    let Some(files) = plan["files"].as_array() else {
+        return false;
+    };
+    match (
+        plan["state"].get(super::storage::QUEST_CHECKPOINT),
+        files.as_slice(),
+    ) {
+        (Some(checkpoint), []) => checkpoint.is_string(),
+        (None, [file]) => file["path"] == CHECKPOINT_FILE && file["category"] == "checkpoint",
+        _ => false,
+    }
+}
+
 pub fn cleared_inventory(state: &Value) -> Result<Value, &'static str> {
     let inventory = super::storage::owned_inventory(state)?;
     let empty = super::storage::empty_owned_slot();
