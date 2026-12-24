@@ -18,6 +18,8 @@ pub(super) use transactions::{
 const CURRENCY_SHORTAGE: &str = "Insufficient Gacha currency";
 const INVENTORY_SHORTAGE: &str = "Insufficient Gacha inventory slots";
 const PENDING_REWARD: &str = "先にQuestの報酬を確認してください";
+#[cfg(target_arch = "wasm32")]
+pub(crate) const CATALOG_QUOTE_CHANGED: &str = "確認した抽選条件が変わりました。";
 const QUOTE_CHANGED: &str = "ガチャの消費条件が変わりました。";
 
 #[cfg(target_arch = "wasm32")]
@@ -26,9 +28,26 @@ pub(crate) fn error_code(error: &str) -> Option<&'static str> {
         CURRENCY_SHORTAGE => Some("GACHA_CURRENCY_INSUFFICIENT"),
         INVENTORY_SHORTAGE => Some("GACHA_INVENTORY_FULL"),
         PENDING_REWARD => Some("GACHA_QUEST_REWARD_PENDING"),
-        QUOTE_CHANGED => Some("GACHA_QUOTE_CHANGED"),
+        QUOTE_CHANGED | CATALOG_QUOTE_CHANGED => Some("GACHA_QUOTE_CHANGED"),
         _ => None,
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn catalog_quote_capacity(input: &Value) -> Result<Value, &'static str> {
+    let quote = &input[0];
+    if quote["capacity"].is_null()
+        || quote["capacity"] == false
+        || quote["capacity"] == 0
+        || quote["capacity"] == ""
+        || quote["revision"] != input[1]
+        || quote["kind"] != input[2]
+        || quote["id"] != input[3]
+        || quote["draws"] != input[4]
+    {
+        return Err(CATALOG_QUOTE_CHANGED);
+    }
+    Ok(quote["capacity"].clone())
 }
 
 #[derive(Deserialize)]

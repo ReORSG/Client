@@ -1,4 +1,5 @@
 import {boundary, fail, ok} from "../shared/io.js";
+import {rustCore} from "../shared/rust-core.js";
 import {checkOfflineDrawStorage, saveOfflineDraw} from "./offline-economy.js";
 
 export async function quoteCatalogDraw(readCatalog, kind, id, draws) {
@@ -15,9 +16,8 @@ export async function quoteCatalogDraw(readCatalog, kind, id, draws) {
 export async function saveCatalogDraw(readCatalog, readPlayerId, kind, id, draws, quote, current, readRanks) {
   const {core, marker} = readCatalog();
   if (!marker) return fail("検証済みの抽選データがありません。");
-  if (!quote?.capacity || quote.revision !== marker.revision || quote.kind !== kind ||
-      quote.id !== id || quote.draws !== draws)
-    return {...fail("確認した抽選条件が変わりました。"), code:"GACHA_QUOTE_CHANGED"};
+  const capacity = JSON.parse(rustCore().gacha_catalog_quote(JSON.stringify([quote, marker.revision, kind, id, draws])));
+  if (!capacity.ok) return capacity;
   const input = JSON.parse(core.gacha_draw_input(kind, id, "null"));
   if (!input.ok) return input;
   const verifyTable = () => {
@@ -28,7 +28,7 @@ export async function saveCatalogDraw(readCatalog, readPlayerId, kind, id, draws
   const saved = await boundary(() => saveOfflineDraw({
     currency: input.value.currency,
     draws,
-    quote: quote.capacity,
+    quote: capacity.value,
     readPlayerId: () => readPlayerId() ?? "0",
     verifyTable,
     prepareDraw: async admission => {

@@ -226,3 +226,16 @@ impl GameAssetsCore {
         self.0.character_icon_filenames(id)
     }
 }
+
+#[wasm_bindgen]
+pub fn gacha_catalog_quote(input: &str) -> String {
+    use crate::quest::gacha_storage::{catalog_quote_capacity, error_code};
+    let result = crate::serialization::json::parse_value(input)
+        .and_then(|input| catalog_quote_capacity(&input).map_err(str::to_owned));
+    if let Err(error) = &result
+        && let Some(code) = error_code(error)
+    {
+        return serde_json::json!({"ok":false,"error":error,"code":code}).to_string();
+    }
+    crate::platform::response(result)
+}
