@@ -360,7 +360,9 @@ fn wheel(a: &Value) -> Outcome {
 }
 
 fn character_list_layout(a: &Value) -> Outcome {
-    const MAX_COLUMNS: usize = 6;
+    use scene_logic::geometry::SCENE_WIDTH;
+
+    const COLUMNS: usize = 6;
     let frame = &a[0];
     let [a11, a21, a12, a22, x, y]: [f64; 6] = parse(&frame["matrix"])?;
     let size: Size = parse(&frame["geometry"])?;
@@ -376,10 +378,14 @@ fn character_list_layout(a: &Value) -> Outcome {
     {
         return Err("Invalid character list geometry");
     }
-    // Lay out consecutive frames from the authored first card, constrained by the viewport and six columns.
-    let columns = (((clip.x + clip.width - (x - width / 2.0)) / width).floor() as usize)
-        .clamp(1, MAX_COLUMNS);
-    let rows = count.div_ceil(columns);
+    let scene_left = -SCENE_WIDTH / 2.0;
+    let scene_right = SCENE_WIDTH / 2.0;
+    let first_left = x - width / 2.0;
+    let first_right = x + width / 2.0;
+    // Mirror the first frame's right edge: x6 = L + (R - r1), then divide x6 - x1 into five steps.
+    let last_left = scene_left + (scene_right - first_right);
+    let column_step = (last_left - first_left) / (COLUMNS - 1) as f64;
+    let rows = count.div_ceil(COLUMNS);
     let top = y + height / 2.0;
     // Maximum upward translation brings the bottom of the last row to the clip bottom.
     let maximum = if rows == 0 {
@@ -394,12 +400,12 @@ fn character_list_layout(a: &Value) -> Outcome {
         .max(0.0) as usize)
         .min(rows);
     let end = (((top + offset - clip.y) / height).ceil().max(0.0) as usize).min(rows);
-    let cards: Vec<_> = (first * columns..(end * columns).min(count))
+    let cards: Vec<_> = (first * COLUMNS..(end * COLUMNS).min(count))
         .map(|index| {
             (
                 index,
-                (index % columns) as f64 * width,
-                offset - (index / columns) as f64 * height,
+                (index % COLUMNS) as f64 * column_step,
+                offset - (index / COLUMNS) as f64 * height,
             )
         })
         .collect();

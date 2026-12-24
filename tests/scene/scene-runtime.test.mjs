@@ -614,9 +614,11 @@ test("owned card details require a continuous one-second touch", async t => {
 
   const frame = {ref:"ui.image.card_frame", matrix:[1,0,0,1,-500,170],
     geometry:{width:180,height:180}, clip:{x:-640,y:-260,width:1280,height:520}, image:{width:360,height:360}};
-  const layout = (count, offset) => JSON.parse(core.render_geometry("characterListLayout", JSON.stringify([frame,count,offset]))).value;
-  assert.deepEqual(layout(9999,0).cards.slice(0,7).map(([index,x,y]) => [index,x,y]),
-    [[0,0,0],[1,180,0],[2,360,0],[3,540,0],[4,720,0],[5,900,0],[6,0,-180]]);
+  const layout = (count, offset, listFrame = frame) => JSON.parse(core.render_geometry("characterListLayout", JSON.stringify([listFrame,count,offset]))).value;
+  const firstRow = [[0,0,0],[1,200,0],[2,400,0],[3,600,0],[4,800,0],[5,1000,0]];
+  assert.deepEqual(layout(9999,0).cards.slice(0,7), [...firstRow,[6,0,-180]]);
+  assert.deepEqual(layout(8,0,{...frame,clip:{...frame.clip,width:1000}}).cards,
+    [...firstRow,[6,0,-180],[7,200,-180]]);
   assert.equal(layout(9999,1e9).cards.at(-1)[0],9998);
   assert.equal(layout(1,1e9).offset,0);
 
@@ -662,7 +664,7 @@ test("owned card details require a continuous one-second touch", async t => {
   assert.equal(portraits.length,layout(rows.length,0).cards.length);
   assert.ok(portraits.every(node => node.image === (Number(node.ref.split("-")[2]) % 2 ? sharedPortrait : awakenedPortrait)));
   assert.equal(sceneNodes.filter(node => node.ref === "owned-card-2-leader").length,1);
-  assert.deepEqual(sceneNodes.find(node => node.ref === "owned-card-2-leader").matrix,[1,0,0,1,-334,219]);
+  assert.deepEqual(sceneNodes.find(node => node.ref === "owned-card-2-leader").matrix,[1,0,0,1,-314,219]);
   assert.equal(sceneNodes.some(node => node.ref === "ui.image.leader"),false);
   function scenePointer(type,x,y) {
     const event = new Event(type,{cancelable:true});
