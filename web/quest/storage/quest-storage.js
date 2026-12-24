@@ -224,6 +224,11 @@ async function readQuestRecoveryLocked(includeStory, signal) {
   return closeQuestRecoveryLease(storage, attempt.ok ? attempt.value : attempt);
 }
 
+export function questRecoveryAction(action, recovery, expectedDigest) {
+  return JSON.parse(rustCore().quest_recovery_action(action,
+    JSON.stringify([recovery.value, recovery.checkpointDigest, expectedDigest])));
+}
+
 export async function resumeQuestCheckpoint(expectedDigest, restore, current = () => true, expectedGeneration) {
   if (typeof expectedDigest !== "string")
     return fail("再開するWaveの保存データを確認してください。");
@@ -237,9 +242,9 @@ export async function resumeQuestCheckpoint(expectedDigest, restore, current = (
     const recovery = await storage.recoveryState({expectedGeneration});
     if (!current()) return expired();
     if (!recovery.ok) return recovery;
-    if (recovery.value.kind !== "resume_confirmation" || recovery.checkpointDigest !== expectedDigest)
-      return fail("保存データが更新されました。再試行して確認してください。");
-    const restored = await restore(recovery.value.checkpoint, storage);
+    const checkpoint = questRecoveryAction("resume", recovery, expectedDigest);
+    if (!checkpoint.ok) return checkpoint;
+    const restored = await restore(checkpoint.value, storage);
     return restored.ok ? ok({wave: restored.value, storage}) : restored;
   });
   const resumed = attempt.ok ? attempt.value : attempt;
@@ -556,15 +561,9 @@ class QuestStorage {
         return receipt.ok ? this.#clearReceivedCheckpoint(state.value, receipt.value, false) : receipt;
       }
       if (continueFromDigest !== undefined) {
-        const journal = reduce(state.value, "pendingQuestEntry");
-        if (!journal.ok) return journal;
-        if (journal.value?.previous_sha256 === continueFromDigest) {
-          const {old_run_id, quest_id} = journal.value;
-          const {wave_index} = state.value.results[old_run_id];
-          return {...ok({kind:"paid_continue", result:{quest_run_id:old_run_id, quest_id, wave_index}}),
-            checkpointDigest:continueFromDigest};
-        }
-        if (journal.value) return ok({kind:"quest_entry_pending"});
+        const plan = reduce(state.value, "paidContinueRecovery", continueFromDigest);
+        if (!plan.ok) return plan;
+        if (plan.value !== null) return {ok:true, ...plan.value};
       }
       const entry = await this.#recoverEntry();
       if (!entry.ok) return entry;

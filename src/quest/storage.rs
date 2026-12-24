@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 mod entry;
 pub(super) use entry::kuu_access_times;
 mod resume;
+pub use resume::recovery_action;
 mod reward_capacity;
 mod rewards;
 pub(super) mod sale_locks;
@@ -392,7 +393,11 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
     let journal = entry::pending_entry(&state)?;
     if !state[super::progress::STORY_DEFEAT_DECLINE].is_null()
         && (matches!(operation, "retryCheckpoint" | "commitRetryCheckpoint")
-            || (journal.is_some() && matches!(operation, "pendingQuestEntry" | "finishQuestEntry")))
+            || (journal.is_some()
+                && matches!(
+                    operation,
+                    "pendingQuestEntry" | "paidContinueRecovery" | "finishQuestEntry"
+                )))
     {
         return Err("クエスト入場と撤退が競合しています。保存データは保持されています。".into());
     }
@@ -401,6 +406,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             operation,
             "pendingReward"
                 | "pendingQuestEntry"
+                | "paidContinueRecovery"
                 | "questRecoveryPrecedesStory"
                 | "finishQuestEntry"
                 | "questContinueQuote"
@@ -588,6 +594,16 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
                 || !state["story_defeat_decline_pending"].is_null()
         ),
         "readAppliedReward" => rewards::read_applied_reward(&state, &a[0], a[1] == true)?,
+        "paidContinueRecovery" => match journal {
+            Some(journal) if journal["previous_sha256"] == a[0] => {
+                let old_run = journal["old_run_id"].to_string();
+                json!({"value":{"kind":resume::PAID_CONTINUE,"result":{"quest_run_id":journal["old_run_id"],
+                    "quest_id":journal["quest_id"],"wave_index":state["results"][old_run]["wave_index"]}},
+                    "checkpointDigest":a[0]})
+            }
+            Some(_) => json!({"value":{"kind":"quest_entry_pending"}}),
+            None => Value::Null,
+        },
         "recovery" => resume::recovery(&state, a)?,
         "canSave" => resume::can_save(&state, a)?,
         "saveRunCheckpoint" => resume::save_run_checkpoint(&mut state, a)?,

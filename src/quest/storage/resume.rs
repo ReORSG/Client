@@ -8,6 +8,10 @@ use serde_json::{Value, json};
 pub(crate) const UNSUPPORTED_CHECKPOINT_SCHEMA: &str =
     "Unsupported checkpoint schema; saved data was preserved";
 
+const DEFEAT_CONFIRMATION: &str = "defeat_confirmation";
+const RESUME_CONFIRMATION: &str = "resume_confirmation";
+pub(super) const PAID_CONTINUE: &str = "paid_continue";
+
 fn parse_checkpoint(text: &Value) -> Result<Value, &'static str> {
     crate::serialization::json::parse(text.as_str().ok_or("不正な再開データです")?)
         .map_err(|_| "再開データが破損しています。保存データを保持しました。")
@@ -175,7 +179,7 @@ pub(super) fn recovery(state: &Value, a: &Value) -> Result<Value, String> {
                 return Err("確定した敗北結果と再開データのWaveが一致しません。".into());
             }
             validate_current_checkpoint(&snapshot, snapshot["schema_version"].as_u64())?;
-            json!({"kind":"defeat_confirmation","result":result,"checkpoint":a[0],
+            json!({"kind":DEFEAT_CONFIRMATION,"result":result,"checkpoint":a[0],
                 "wave_index":snapshot["resume_wave_index"],"party":{
                 "schema_version":party::SCHEMA_VERSION,"revision":snapshot["party_revision"],
                 "formation_id":snapshot["party_snapshot"]["formation_id"],"members":snapshot["party_snapshot"]["members"]
@@ -195,7 +199,7 @@ pub(super) fn recovery(state: &Value, a: &Value) -> Result<Value, String> {
             .as_u64()
             .ok_or("再開データが破損しています。保存データを保持しました。")?;
         validate_playable_checkpoint(&snapshot, Some(version))?;
-        json!({"kind":"resume_confirmation","checkpoint":a[0],"wave_index":snapshot["resume_wave_index"]})
+        json!({"kind":RESUME_CONFIRMATION,"checkpoint":a[0],"wave_index":snapshot["resume_wave_index"]})
     };
     Ok(answer)
 }
@@ -337,4 +341,34 @@ pub(super) fn remove_run_checkpoint(state: &mut Value, a: &Value) -> Result<Valu
     }
     state[QUEST_CHECKPOINT] = Value::Null;
     Ok(Value::Null)
+}
+
+pub fn recovery_action(
+    action: &str,
+    recovery: &Value,
+    observed_digest: Option<&str>,
+    expected_digest: &Value,
+) -> Result<Value, &'static str> {
+    let matches_digest = observed_digest.is_some_and(|digest| expected_digest == digest);
+    match action {
+        "retry" if matches_digest => match recovery["kind"].as_str() {
+            Some(DEFEAT_CONFIRMATION | PAID_CONTINUE) => {
+                let mut identity = recovery["result"]
+                    .as_object()
+                    .cloned()
+                    .ok_or("再挑戦する保存データが更新されました。")?;
+                if let Some(party) = recovery.get("party") {
+                    identity.insert("party".into(), party.clone());
+                }
+                Ok(Value::Object(identity))
+            }
+            _ => Err("再挑戦する保存データが更新されました。"),
+        },
+        "retry" => Err("再挑戦する保存データが更新されました。"),
+        "resume" if matches_digest && recovery["kind"] == RESUME_CONFIRMATION => {
+            Ok(recovery["checkpoint"].clone())
+        }
+        "resume" => Err("保存データが更新されました。再試行して確認してください。"),
+        _ => Err("Unknown Quest recovery action"),
+    }
 }

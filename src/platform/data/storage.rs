@@ -294,6 +294,22 @@ pub fn local_deletion(method: &str, input: &str) -> String {
 }
 
 #[wasm_bindgen]
+pub fn quest_recovery_action(action: &str, input: &str) -> String {
+    use serde_json::Value;
+    let result = (|| {
+        let (recovery, observed_digest, expected_digest): (Value, Option<String>, Value) =
+            crate::serialization::json::parse(input)?;
+        Ok::<_, String>(crate::quest::storage::recovery_action(
+            action,
+            &recovery,
+            observed_digest.as_deref(),
+            &expected_digest,
+        )?)
+    })();
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
 pub fn quest_storage(state: &str, operation: &str, args: &str) -> String {
     if operation == "recordStoryRead" {
         return crate::serialization::value::response(Err(

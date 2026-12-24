@@ -189,6 +189,28 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     assert_eq!(paid["next_run_id"], 3);
     assert_eq!(paid["balances"]["1"], 0);
     assert_eq!(paid["quest_entry_pending"], retry["answer"]);
+    let previous_hash = &retry["answer"]["previous_sha256"];
+    let plan = apply(
+        paid.clone(),
+        "paidContinueRecovery",
+        &json!([previous_hash]),
+    )
+    .unwrap();
+    assert_eq!(plan["answer"]["value"]["kind"], "paid_continue");
+    assert_eq!(plan["answer"]["value"]["result"], identity);
+    assert_eq!(plan["answer"]["checkpointDigest"], *previous_hash);
+    assert_eq!(plan["state"], paid);
+    let different = apply(
+        paid.clone(),
+        "paidContinueRecovery",
+        &json!(["0".repeat(64)]),
+    )
+    .unwrap();
+    assert_eq!(
+        different["answer"],
+        json!({"value":{"kind":"quest_entry_pending"}})
+    );
+    assert_eq!(different["state"], paid);
     assert!(apply(paid.clone(), "allocateRun", &capacity).is_err());
     let mut wrong_journal_run = paid.clone();
     wrong_journal_run["results"]["1"]["quest_run_id"] = json!(2);

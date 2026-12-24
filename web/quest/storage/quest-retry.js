@@ -1,6 +1,6 @@
 import {boundary, fail, ok} from "../../shared/io.js";
 import {QUEST_DATA_CHANGED} from "./catalog-quest-inputs.js";
-import {acquireQuestLease} from "./quest-storage.js";
+import {acquireQuestLease, questRecoveryAction} from "./quest-storage.js";
 
 export async function retrySavedQuest(context, expectedDigest, current = () => true, beforeAllocation, expectedGeneration) {
   const expired = () => fail("クエストの再挑戦操作が更新されました。");
@@ -16,10 +16,9 @@ export async function retrySavedQuest(context, expectedDigest, current = () => t
     if (!current()) return expired();
     if (marker !== context.readMarker()) return fail(QUEST_DATA_CHANGED);
     if (!saved.ok) return saved;
-    if (!["defeat_confirmation", "paid_continue"].includes(saved.value.kind) ||
-        saved.checkpointDigest !== expectedDigest)
-      return fail("再挑戦する保存データが更新されました。");
-    return saveQuestRetry(context, storage, {...saved.value.result, party:saved.value.party},
+    const identity = questRecoveryAction("retry", saved, expectedDigest);
+    if (!identity.ok) return identity;
+    return saveQuestRetry(context, storage, identity.value,
       marker, current, beforeAllocation);
   });
   const retried = attempt.ok ? attempt.value : attempt;
