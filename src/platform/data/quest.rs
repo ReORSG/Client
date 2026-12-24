@@ -37,6 +37,16 @@ pub fn quest_party_collection_schema_version() -> u32 {
 }
 
 #[wasm_bindgen]
+pub fn cycle_quest_party(ids: &str, current: u32, direction: i32) -> String {
+    let result = crate::serialization::json::parse::<Vec<u32>>(ids).map(|ids| {
+        json!(crate::quest::party_storage::cycle_party(
+            &ids, current, direction
+        ))
+    });
+    response(result)
+}
+
+#[wasm_bindgen]
 pub fn validate_saved_quest_placement(text: &str) -> String {
     response(
         crate::quest::party_storage::SavedPlacementCollection::parse(text).map(|_| json!(null)),

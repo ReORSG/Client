@@ -153,11 +153,10 @@ export class QuestPartyView {
   switchParty(delta) {
     const edit = this.#edit;
     if (!edit?.collection || edit.saving || edit.conflict) return;
-    const parties = edit.collection.parties;
-    const index = parties.findIndex(party => party.party_id === edit.draft.party_id);
-    if (index < 0) return;
-    const next = parties[(index + delta + parties.length) % parties.length];
-    this.slot.value = String(next.party_id);
+    const ids = edit.collection.parties.map(party => party.party_id);
+    const next = JSON.parse(rustCore().cycle_quest_party(JSON.stringify(ids), edit.draft.party_id, delta));
+    if (!next.ok || next.value === null) return;
+    this.slot.value = String(next.value);
     this.slot.onchange();
   }
   removeSelectedMember() {

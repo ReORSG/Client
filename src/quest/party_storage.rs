@@ -27,6 +27,20 @@ pub(super) const SAVED_PARTY_COUNT: u32 = 8;
 pub(crate) const PLACEMENT_SCHEMA_VERSION: u32 = 6;
 const MAX_PARTY_NAME_SCALARS: usize = 8;
 const EQUIPMENT_SLOT_COUNT: usize = 2;
+
+pub fn cycle_party(ids: &[u32], current: u32, direction: i32) -> Option<u32> {
+    let index = ids.iter().position(|&id| id == current)?;
+    // The next zero-based index is (index + direction) modulo the number of parties.
+    match direction {
+        -1 => Some(
+            index
+                .checked_sub(1)
+                .map_or(ids[ids.len() - 1], |previous| ids[previous]),
+        ),
+        1 => Some(ids.get(index + 1).copied().unwrap_or(ids[0])),
+        _ => None,
+    }
+}
 pub(super) const UNIT_SETTINGS_REVISION: &str = "owned_unit_settings_revision";
 
 #[derive(serde::Deserialize, serde::Serialize)]

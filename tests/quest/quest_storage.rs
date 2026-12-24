@@ -3,7 +3,11 @@ use serde_json::{Value, json};
 
 #[test]
 fn party_edits_require_the_current_revision() {
-    use reorsg_client::quest::party_storage::candidate;
+    use reorsg_client::quest::party_storage::{candidate, cycle_party};
+    let parties = [1, 2, 3, 4, 5, 6, 7, 8];
+    assert_eq!(cycle_party(&parties, 8, 1), Some(1));
+    assert_eq!(cycle_party(&parties, 1, -1), Some(8));
+    assert_eq!(cycle_party(&parties, 0, 1), None);
     let created = candidate(&Value::Null, &json!({"formation_id":7}), &json!(0)).unwrap();
     assert_eq!(created["revision"], 1);
     assert_eq!(created["schema_version"], 3);
