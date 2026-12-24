@@ -370,23 +370,32 @@ export class SceneAssets {
     const path = index.get(name);
     return path ? this.image({file:"./assets/" + path}) : null;
   }
-  async imageByOriginalName(name, {signal} = {}) {
-    const source = await this.#originalImageSource(name, signal);
+  async imageByOriginalName(name, {signal, required = false} = {}) {
+    const source = await this.#originalImageSource(name, signal, required);
     return source ? this.image(source, {signal}) : null;
   }
   async acquireImageByOriginalName(name, pool, {signal} = {}) {
     const source = await this.#originalImageSource(name, signal);
     return source ? this.acquireSceneImage(source, {signal, pool}) : null;
   }
-  async #originalImageSource(name, signal) {
+  async #originalImageSource(name, signal, required = false) {
     if (!name) return null;
     signal?.throwIfAborted();
     const extension = extensionOf(name);
     if (extension !== "png" && extension !== "jpg") return null;
-    await this.paths(extension, true);
+    await this.paths(extension, !required);
     signal?.throwIfAborted();
-    const index = this.dictionaries.get(extension)?.uniqueImageNames;
-    if (!index || !Object.hasOwn(index, name.toLowerCase())) return null;
+    const dictionary = this.dictionaries.get(extension);
+    const index = dictionary?.uniqueImageNames;
+    if (!index || !Object.hasOwn(index, name.toLowerCase())) {
+      if (required) {
+        const {count, hash} = JSON.parse(dictionary.references.name_content(name));
+        if (hash) return {file:await this.resolveSceneReference({name, sha256:hash}, signal)};
+        const code = count > 1 ? "ASSET_ORIGINAL_NAME_AMBIGUOUS" : "ASSET_ORIGINAL_NAME_MISSING";
+        throw Object.assign(new Error(code), {supportCode:code, logContext:{count}});
+      }
+      return null;
+    }
     return {file:"./assets/" + index[name.toLowerCase()]};
   }
   async prependItemIcon(element, name) {

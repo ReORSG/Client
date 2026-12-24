@@ -722,6 +722,20 @@ fn raw_dictionary_validation_rejects_duplicate_paths_before_resolution() {
     assert_eq!(plan["paths"], json!(["maps/icon.png"]));
     let mut shared = compact.clone();
     shared["hash_groups"]["icon.png"] = json!({("a".repeat(64)):[2]});
+    let index = |value: &serde_json::Value| {
+        reorsg_client::assets::browser_policy::SceneReferenceIndex::new(
+            &value.to_string(),
+            "png",
+            Some(2),
+        )
+        .unwrap()
+    };
+    assert_eq!(index(&compact).name_content("ICON.png"), (2, None));
+    assert_eq!(
+        index(&shared).name_content("ICON.png"),
+        (2, Some("a".repeat(64).as_str()))
+    );
+    assert_eq!(index(&shared).name_content("missing.png"), (0, None));
     let plan = dispatch(
         "dictionaryImportPlan",
         &json!([shared.to_string(), "icon.png", 1, "a".repeat(64), null, 2]),

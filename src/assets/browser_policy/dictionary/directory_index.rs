@@ -24,6 +24,26 @@ pub struct SceneReferenceIndex {
 }
 
 impl SceneReferenceIndex {
+    pub fn name_content(&self, name: &str) -> (usize, Option<&str>) {
+        let Some(entries) = self.names.get(dictionary_name_key(name).as_ref()) else {
+            return (0, None);
+        };
+        let count = entries.iter().map(|entry| entry.candidates.len()).sum();
+        // A name-only reference is unambiguous if one hash covers every registered path.
+        let same_hash = entries
+            .iter()
+            .find_map(|entry| entry.hashes.first_key_value().map(|(hash, _)| hash))
+            .filter(|hash| {
+                entries.iter().all(|entry| {
+                    entry
+                        .hashes
+                        .get(*hash)
+                        .is_some_and(|paths| paths.len() == entry.candidates.len())
+                })
+            });
+        (count, same_hash.map(String::as_str))
+    }
+
     pub fn new(text: &str, extension: &str, schema: Option<u32>) -> Result<Self, &'static str> {
         let value = crate::serialization::json::parse_value(text)
             .map_err(|_| "Invalid AssetDictionary JSON")?;

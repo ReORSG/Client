@@ -75,7 +75,7 @@ export function installHomeVoice(runtime, view, audio) {
       const policy = assetPolicy("homeLeaderImage", state.leader.character_id);
       if (!policy.ok) throw new Error(policy.error);
       filename = policy.value.filename;
-      image = await view.assets.imageByOriginalName(filename,{signal});
+      image = await view.assets.imageByOriginalName(filename,{signal, required:true});
       if (!current(state) || signal.aborted) return;
       if (!image) throw Object.assign(new Error("Missing home leader image: " + filename),
         {supportCode:"HOME_LEADER_DICTIONARY_ENTRY_UNAVAILABLE"});
@@ -93,6 +93,7 @@ export function installHomeVoice(runtime, view, audio) {
       if (current(state) && !signal.aborted) reportError("HOME_LEADER_IMAGE_FAILED", {
         component:"scene", operation:"prepare_home_leader_image", exception,
         detail:{scene:"user/home", id:state.leader.character_id, dependency_reference:filename,
+          count:exception.logContext?.count,
           scene_reference:exception.assetPath ?? read.paths.values().next().value,
           diagnostic:exception.supportCode ?? exception.reason ?? exception.name},
       });
