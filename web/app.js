@@ -1,5 +1,5 @@
 import {ServerRuntime} from "./api/server-runtime.js";
-import {installSettingsPanel} from "./settings/settings-panel.js";
+import {installSettingsPanel} from "./preferences/settings-panel.js";
 import {installSceneRetry} from "./scene/runtime/scene-retry.js";
 import {installSceneAssetImport} from "./asset-import/asset-import-dialog.js";
 import {prepareSceneRuntime} from "./scene/startup/scene-startup.js";
