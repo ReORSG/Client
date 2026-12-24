@@ -477,9 +477,7 @@ impl Runtime {
             HistoryChange::ReturnTo(
                 history_returning_to(&self.history, name).ok_or("復帰先の画面がありません。")?,
             )
-        } else if identity_changed
-            || matches!(name.as_str(), "home" | "user/home" | "quest/quest_battle")
-        {
+        } else if identity_changed || name.as_str() == "quest/quest_battle" {
             HistoryChange::Replace
         } else {
             HistoryChange::Enter
@@ -494,7 +492,11 @@ impl Runtime {
             self.transition.fail(&ticket);
             return Err("invalid Scene generation");
         }
-        self.pending_history = Some(history_change);
+        self.pending_history = Some(if name.as_str() == "user/home" {
+            HistoryChange::Replace
+        } else {
+            history_change
+        });
         if self.activating {
             self.activation_transition_issued = true;
             if quest_continuation && a[3] == true {
