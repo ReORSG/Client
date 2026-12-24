@@ -632,7 +632,6 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const sceneCards = view.characterList = createCharacterListScene(view, {
     showError,
     readCard: (id, awakenings, signal) => gameAssets.acquireCharacterListIcon(id, awakenings, sceneAssets, sceneImagePool(view, sceneAssets), signal),
-    readNames: () => gameAssets.characterChoices(),
     readFallback: () => gameAssets.readCharacterFallbackImage(),
     select: selection => unitDetails.select(selection),
   });

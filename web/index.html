@@ -287,33 +287,6 @@
 <p data-gacha-recovery-status role="status" hidden></p>
 <button id="offline-inventory-retry" type="button" hidden>所持データの同期を再試行</button>
 </section>
-<section id="offline-gacha-inventory" aria-label="所持キャラクター" hidden>
-<p role="status"></p>
-<p>詳細を見るにはカードを1秒長押ししてください。</p>
-<details id="offline-unit-order">
-<summary>並び替え・属性</summary>
-<div aria-label="並び順" data-unit-sort></div>
-<button type="button" data-unit-direction>昇順</button>
-<button type="button" data-unit-display>表示項目 名前</button>
-<div aria-label="属性">
-<button type="button" data-unit-attribute="all" aria-pressed="true">ALL</button>
-<button type="button" data-unit-attribute="0" aria-pressed="false">斬</button>
-<button type="button" data-unit-attribute="2" aria-pressed="false">打</button>
-<button type="button" data-unit-attribute="1" aria-pressed="false">突</button>
-<button type="button" data-unit-attribute="3" aria-pressed="false">遠</button>
-</div>
-</details>
-<details id="offline-unit-sale-locks">
-<summary>個体売却・売却ロックの一括操作</summary>
-<label>対象個体 <select multiple></select></label>
-<button type="button" data-sale-lock>ロックを設定</button>
-<button type="button" data-sale-unlock>ロックを解除</button>
-<button type="button" data-unit-sell>売却</button>
-<p role="status"></p>
-</details>
-<ol></ol>
-<button id="offline-unit-inventory-retry" type="button" hidden>所持データの同期を再試行</button>
-</section>
 <section id="offline-unit-detail" aria-label="キャラクター詳細" hidden>
 <canvas width="96" height="96" aria-hidden="true" hidden></canvas>
 <p data-unit-detail-status role="status"></p>

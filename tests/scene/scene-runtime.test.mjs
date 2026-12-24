@@ -15,7 +15,6 @@ import {loadSceneModel} from "../../web/scene/assets/scene-resources.js";
 import {buildSceneNodes} from "../../web/scene/rendering/scene-drawing.js";
 import {disposeSceneLabels, prepareSceneLabels} from "../../web/scene/rendering/scene-text.js";
 import {SceneInput} from "../../web/scene/input/scene-input.js";
-import {installUnitCardHold} from "../../web/economy/unit-card-hold.js";
 import {createCharacterListScene, CHARACTER_LIST_SCENE} from "../../web/economy/character-list-scene.js";
 import {installQuestForeground} from "../../web/quest/battle/quest-foreground.js";
 import {WebGLRenderer} from "../../web/graphics/webgl-renderer.js";
@@ -120,16 +119,19 @@ test("critical attached effects block Scene entry and toggle commit until prepar
 });
 test("the title hides economy controls and Gacha entry waits for verified receipts", async t => {
   const html = await readFile(new URL("../../web/index.html", import.meta.url), "utf8");
+  assert.doesNotMatch(html, /offline-gacha-inventory|offline-unit-order|offline-unit-sale-locks/);
   assert.doesNotMatch(html, /data-draw-action|data-gacha-code|id="offline-item-balances"|data-gacha-balances|data-gacha-fixed-options|offline-draw-result|offline-draw-history|offline-draw-awards|offline-draw-lookup/);
   const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
   t.after(() => saved ? Object.defineProperty(globalThis, "document", saved) : delete globalThis.document);
   const retry = {}, status = {};
   const nodes = new Map([["#offline-inventory-retry", retry]]);
-  const owned = {replaceChildren(...rows){ this.rows = rows; }};
-  const inventoryRetry = {}, inventoryStatus = {};
-  const inventory = {querySelector:selector => ({ol:owned, "[role=status]":inventoryStatus,
-    "#offline-unit-inventory-retry":inventoryRetry})[selector]};
-  nodes.set("#offline-gacha-inventory", inventory);
+  let displayed = [];
+  const inventoryErrors = [];
+  const sceneCards = {
+    clear() { displayed = []; },
+    setOffset() {},
+    setRecords(rows) { displayed = rows; },
+  };
   const enhancement = {};
   nodes.set("#offline-unit-enhancement-status", enhancement);
   const dataRepair = {}, repairStatus = {}, drawProgress = {};
@@ -159,23 +161,23 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   const repairRequests = [];
   const receiptRequests = new Map();
   let inventorySyncFailed = false;
-  const ui = installOfflineEconomyUI(runtime, {current:() => true,
+  const ui = installOfflineEconomyUI(runtime, {current:() => true, sceneCards,
+    readOwnedList:async () => ({ok:true,value:[
+      {character_id:1001,owned_instance_id:3},{character_id:1001,owned_instance_id:4}]}),
     readDrawReceipt:id => new Promise(resolve => receiptRequests.set(id, resolve)),
     readDrawHistory:async () => inventorySyncFailed
       ? {owned:null, inventory:{ok:false,error:"Cannot synchronize"}} : ({owned:[
       {owned_instance_id:0, character_id:0},{character_id:1001,owned_instance_id:3},{owned_instance_id:0, character_id:0},
       {character_id:1001,owned_instance_id:4}],inventory:{ok:true},receiptIds:[],latestDraw:null,recoveredDraw:null}),
-    showError:() => {},
+    showError:(error, _message, code) => inventoryErrors.push({error, code}),
     repairGameData:async redownload => {
       repairRequests.push(redownload);
       return {ok:true};
     }});
   ui.setScene("title");
-  assert.equal(inventory.hidden, true);
   assert.equal(gachaControls.hidden, true);
   assert.equal((await ui.drawFromScene("rare_gacha_1")).ok, false);
   ui.setScene("gacha/gacha_top");
-  assert.equal(inventory.hidden, true);
   assert.equal(gachaControls.hidden, false);
   assert.match(bindingStatus.textContent,/抽選ボタンを利用できません/);
   assert.equal(status.hidden,true);
@@ -262,24 +264,16 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   runtime.active = {scene:"user/unit/character_list"};
   ui.setScene("user/unit/character_list");
   await ui.refreshOfflineEconomy(null,true);
-  assert.equal(inventory.hidden,false);
-  assert.equal(inventoryStatus.textContent,"所持 2 / 4");
-  assert.deepEqual(owned.rows.map(row => row.children[0]),
-    ["Character ID 1001・所持個体 3","Character ID 1001・所持個体 4"]);
+  assert.deepEqual(displayed.map(row => row.owned_instance_id), [3,4]);
   inventorySyncFailed = true;
   await ui.refreshOfflineEconomy(null,true);
-  assert.match(inventoryStatus.textContent, /GACHA_INVENTORY_SYNC_FAILED/);
-  assert.equal(owned.rows.length,0);
-  assert.equal(inventoryRetry.hidden,false);
+  assert.match(inventoryErrors.at(-1).error, /GACHA_INVENTORY_SYNC_FAILED/);
+  assert.deepEqual(displayed, []);
   inventorySyncFailed = false;
-  const recoveringInventory = inventoryRetry.onclick();
-  assert.equal(inventoryRetry.disabled,true);
-  await recoveringInventory;
-  assert.equal(inventoryRetry.disabled,false);
-  assert.equal(inventoryRetry.hidden,true);
-  assert.equal(inventoryStatus.textContent,"所持 2 / 4");
+  await ui.refreshOfflineEconomy(null,true);
+  assert.deepEqual(displayed.map(row => row.owned_instance_id), [3,4]);
   ui.setScene("unit_enhance");
-  assert.equal(inventory.hidden,true);
+  assert.deepEqual(displayed, []);
   assert.equal(enhancement.hidden,false);
 });
 
@@ -565,27 +559,9 @@ test("concurrent Scene file reads start in shared plan order", async t => {
   await assert.rejects(schedule("images/required.png", () => assert.fail("Disposed read started")), {name:"AbortError"});
 });
 
-test("owned card details require a continuous one-second touch", async t => {
-  const list = new EventTarget();
-  const document = new EventTarget();
-  list.ownerDocument = document;
-  const card = () => ({isConnected:true, contains(target) { return target === this; }, closest() { return this; }});
-  const first = card(), second = card();
-  const identities = new Map([[first,{owned_instance_id:1,character_id:1001}], [second,{owned_instance_id:2,character_id:1001}]]);
-  let hit = first, time = 0, sequence = 0, current = true;
-  document.elementFromPoint = () => hit;
-  const pending = new Map(), selected = [];
-  const dispose = installUnitCardHold(list, identities, identity => selected.push(identity), () => current, {
-    now:() => time,
-    schedule(callback, delay) { const id = ++sequence; pending.set(id, {callback, due:time + delay}); return id; },
-    unschedule:id => pending.delete(id),
-  });
-  function pointer(type, target = hit, pointerType = "touch") {
-    const event = new Event(type);
-    for (const [key, value] of Object.entries({target,pointerType,button:0,pointerId:1,timeStamp:time,clientX:10,clientY:10}))
-      Object.defineProperty(event,key,{value});
-    list.dispatchEvent(event);
-  }
+test("owned Scene cards use game materials and require a continuous one-second touch", async () => {
+  let time = 0, sequence = 0;
+  const pending = new Map();
   function advance(ms) {
     time += ms;
     for (const [id, timer] of pending) {
@@ -594,24 +570,6 @@ test("owned card details require a continuous one-second touch", async t => {
       timer.callback();
     }
   }
-  try {
-    pointer("pointerdown"); advance(999); pointer("pointerup"); advance(1);
-    assert.deepEqual(selected,[]);
-    hit = second;
-    pointer("pointerdown"); advance(999);
-    assert.deepEqual(selected,[]);
-    advance(1);
-    assert.deepEqual(selected,[identities.get(second)]);
-    advance(1); pointer("pointerup"); pointer("click",second,"mouse");
-    for (const cancellation of ["scroll", "pointercancel", "lostpointercapture"]) {
-      pointer("pointerdown"); advance(999); pointer(cancellation); advance(1); pointer("pointerup");
-    }
-    pointer("pointerdown"); advance(500); hit = first; pointer("pointermove");
-    hit = second; advance(500); pointer("pointerup");
-    pointer("pointerdown"); current = false; advance(1000); pointer("pointerup");
-    assert.deepEqual(selected,[identities.get(second)]);
-  } finally { dispose(); }
-
   const frame = {ref:"ui.image.card_frame", matrix:[1,0,0,1,-500,170],
     geometry:{width:180,height:180}, clip:{x:-640,y:-260,width:1280,height:520}, image:{width:360,height:360}};
   const layout = (count, offset, listFrame = frame) => JSON.parse(core.render_geometry("characterListLayout", JSON.stringify([listFrame,count,offset]))).value;
@@ -622,17 +580,8 @@ test("owned card details require a continuous one-second touch", async t => {
   assert.equal(layout(9999,1e9).cards.at(-1)[0],9998);
   assert.equal(layout(1,1e9).offset,0);
 
-  const savedGlobal = new Map(["document","getComputedStyle"].map(name => [name,Object.getOwnPropertyDescriptor(globalThis,name)]));
-  t.after(() => { for (const [name, descriptor] of savedGlobal) {
-    if (descriptor) Object.defineProperty(globalThis,name,descriptor); else delete globalThis[name];
-  }});
-  document.body = {};
-  document.createElement = () => ({getContext:() => ({measureText:() => ({actualBoundingBoxLeft:5,actualBoundingBoxRight:5,
-    actualBoundingBoxAscent:8,actualBoundingBoxDescent:2}),fillText(){}})});
-  Object.defineProperty(globalThis,"document",{configurable:true,value:document});
-  Object.defineProperty(globalThis,"getComputedStyle",{configurable:true,value:() => ({fontSize:"16px",color:"white"})});
   const sceneCanvas = new EventTarget();
-  sceneCanvas.ownerDocument = document;
+  sceneCanvas.ownerDocument = new EventTarget();
   const sceneState = {scene:{scene:CHARACTER_LIST_SCENE}};
   const marker = {...frame,ref:"ui.image.leader",matrix:[1,0,0,1,-514,219],geometry:{width:20,height:20}};
   const viewport = {scale:1,cx:640,cy:360,left:0,top:0,width:1280,height:720};
@@ -650,8 +599,7 @@ test("owned card details require a continuous one-second touch", async t => {
   const controller = createCharacterListScene(view, {readCard:async (id, awakenings) => {
     assert.equal(id,1001);
     imageReads++; return {image:awakenings === 0 ? sharedPortrait : awakenedPortrait,release(){ imageReleases++; }};
-  }, readNames:async () => ({ok:true,value:[]}),
-    readFallback:async () => ({ok:true,value:null}), select:selection => sceneSelected.push(selection),
+  }, readFallback:async () => ({ok:true,value:null}), select:selection => sceneSelected.push(selection),
     showError:message => assert.fail(message), now:() => time,
     schedule(callback,delay) { const id = ++sequence; pending.set(id,{callback,due:time+delay}); return id; },
     unschedule:id => pending.delete(id)});
@@ -660,6 +608,7 @@ test("owned card details require a continuous one-second touch", async t => {
   controller.setRecords(rows);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(imageReads,2);
+  assert.equal(sceneNodes.some(node => node.ref.endsWith("-label")), false);
   const portraits = sceneNodes.filter(node => node.ref.endsWith("-portrait"));
   assert.equal(portraits.length,layout(rows.length,0).cards.length);
   assert.ok(portraits.every(node => node.image === (Number(node.ref.split("-")[2]) % 2 ? sharedPortrait : awakenedPortrait)));
@@ -677,6 +626,10 @@ test("owned card details require a continuous one-second touch", async t => {
     assert.deepEqual(sceneSelected,[]);
     scenePointer("pointerdown",320,190); advance(1000); scenePointer("pointerup",320,190);
     assert.deepEqual(sceneSelected,[{owned_instance_id:2,character_id:1001}]);
+    for (const cancellation of ["pointercancel", "lostpointercapture"]) {
+      scenePointer("pointerdown",320,190); advance(999); scenePointer(cancellation,320,190); advance(1);
+      assert.equal(sceneSelected.length,1);
+    }
     scenePointer("pointerdown",320,190); advance(500); scenePointer("pointermove",320,90); advance(500);
     scenePointer("pointerup",320,90);
     assert.equal(sceneSelected.length,1);

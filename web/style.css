@@ -177,33 +177,6 @@ dialog li, dialog label { overflow-wrap: anywhere; }
 #scene-asset-import #boot-asset-status, #scene-asset-import #boot-asset-results p { white-space: pre-line; overflow-wrap: anywhere; }
 button:disabled { opacity: .5; cursor: wait; }
 
-#offline-gacha-inventory ol {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 4px;
-  max-height: 38vh;
-  overflow-y: auto;
-  touch-action: pan-y;
-  list-style: none;
-  padding: 0;
-}
-#offline-gacha-inventory li > button {
-  width: 100%;
-  height: 100%;
-  padding: 4px;
-  overflow-wrap: anywhere;
-  -webkit-touch-callout: none;
-  user-select: none;
-}
-#game-data-panel:has(> #offline-gacha-inventory[data-scene-cards]:not([hidden])) {
-  background: transparent;
-  pointer-events: none;
-}
-#offline-gacha-inventory[data-scene-cards] > h2,
-#offline-gacha-inventory[data-scene-cards] > p:not([role]) { display: none; }
-#offline-gacha-inventory[data-scene-cards] details,
-#offline-gacha-inventory[data-scene-cards] button { pointer-events: auto; }
-#offline-gacha-inventory[data-scene-cards] details[open] { background: #151b28; }
 #offline-unit-detail canvas { width: 96px; height: 96px; }
 .owned-unit-thumbnail-frame { display: inline-block; width: 40px; height: 40px; }
 .owned-unit-thumbnail { width: 100%; height: 100%; }

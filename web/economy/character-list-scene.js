@@ -1,5 +1,4 @@
 import {imageGeometry, renderGeometry} from "../graphics/scene-geometry.js";
-import {rasterizeSceneLabel} from "../scene/rendering/scene-text.js";
 import {boundary} from "../shared/io.js";
 
 export const CHARACTER_LIST_SCENE = "user/unit/character_list";
@@ -18,23 +17,21 @@ function translated(node, x, y, ref, clip = node.clip) {
   return {...node, matrix, clip, ref, button:false, interactive:false};
 }
 
-function fittedImage(image, frame, height = frame.geometry.height) {
+function fittedImage(image, frame) {
   const geometry = imageGeometry(image, {});
   // Uniform scale = the smaller ratio of available width and height to image dimensions.
-  const scale = Math.min(frame.geometry.width / geometry.width, height / geometry.height);
+  const scale = Math.min(frame.geometry.width / geometry.width, frame.geometry.height / geometry.height);
   const matrix = frame.matrix.map((value, index) => index < 4 ? value * scale : value);
-  return {image, geometry, matrix, scale, clip:frame.clip, interactive:false, button:false};
+  return {image, geometry, matrix, clip:frame.clip, interactive:false, button:false};
 }
 
-export function createCharacterListScene(view, {readCard, readNames, readFallback, select, showError,
+export function createCharacterListScene(view, {readCard, readFallback, select, showError,
   now = () => performance.now(), schedule = setTimeout, unschedule = clearTimeout}) {
   const renderer = view.renderer;
   const canvas = renderer.canvas;
   const listeners = new AbortController();
-  let state, records = [], names = new Map(), offset = 0, targets = [], area, press, fallback;
+  let state, records = [], offset = 0, targets = [], area, press, fallback;
   const images = new Map();
-  const labels = new Map();
-  let namesRequest;
 
   const current = () => state && view.current === state && !state.disposed && !view.loading &&
     !view.layers().at(-1)?.layerIndex && !renderer.lost;
@@ -51,10 +48,8 @@ export function createCharacterListScene(view, {readCard, readNames, readFallbac
   }
   function clear() {
     cancel();
-    namesRequest = null;
     for (const item of images.values()) { item.abort.abort(); item.lease?.release(); }
-    for (const item of labels.values()) renderer.release(item.image);
-    images.clear(); labels.clear(); names.clear();
+    images.clear();
     releaseImage(fallback); fallback = null;
     state = null; records = []; targets = []; area = null;
   }
@@ -62,12 +57,6 @@ export function createCharacterListScene(view, {readCard, readNames, readFallbac
     if (!state || view.current !== state || state.disposed) return;
     try { view.refresh(); }
     catch (error) { view.onError(error.message, "GRAPHICS_DRAW_FAILED", {exception:error, scene:CHARACTER_LIST_SCENE}); }
-  }
-  async function loadNames(active) {
-    const result = await boundary(readNames);
-    if (state !== active || namesRequest !== active) return;
-    if (result.ok && result.value.ok) names = new Map(result.value.value.map(row => [row.character_id, row.name]));
-    refresh();
   }
   async function loadFallback(active) {
     const result = await boundary(readFallback);
@@ -81,8 +70,7 @@ export function createCharacterListScene(view, {readCard, readNames, readFallbac
     if (active?.scene.scene !== CHARACTER_LIST_SCENE) return;
     if (state !== active) {
       clear(); state = active;
-      namesRequest = active;
-      void loadNames(active); void loadFallback(active);
+      void loadFallback(active);
     }
     cancel(); records = rows; refresh();
   }
@@ -99,19 +87,9 @@ export function createCharacterListScene(view, {readCard, readNames, readFallbac
     }
     return images.get(key).lease?.image ?? fallback;
   }
-  function labelFor(text) {
-    if (!labels.has(text)) {
-      const style = getComputedStyle(canvas.ownerDocument.body);
-      labels.set(text, rasterizeSceneLabel({text, font_size:parseFloat(style.fontSize), color:style.color}, 0));
-    }
-    return labels.get(text).image;
-  }
-  function prune(visiblePortraits, visibleLabels) {
+  function prune(visiblePortraits) {
     for (const [key, item] of images) if (!visiblePortraits.has(key)) {
       item.abort.abort(); item.lease?.release(); images.delete(key);
-    }
-    for (const [text, item] of labels) if (!visibleLabels.has(text)) {
-      renderer.release(item.image); labels.delete(text);
     }
   }
   function frame(active, nodes) {
@@ -127,7 +105,7 @@ export function createCharacterListScene(view, {readCard, readNames, readFallbac
     const layout = renderGeometry("characterListLayout", {matrix:template.matrix,
       geometry:template.geometry, clip}, records.length, offset);
     offset = layout.offset;
-    const cards = [], visiblePortraits = new Set(), visibleLabels = new Set();
+    const cards = [], visiblePortraits = new Set();
     for (const [index, x, y] of layout.cards) {
       const row = records[index];
       const ref = `owned-card-${row.owned_instance_id}`;
@@ -135,28 +113,14 @@ export function createCharacterListScene(view, {readCard, readNames, readFallbac
       cards.push(card); targets.push({node:card, row});
       const portraitKey = `${row.character_id}:${row.limit_break}`;
       visiblePortraits.add(portraitKey);
-      const text = String(row.display_value === undefined ? names.get(row.character_id) ?? `ID ${row.character_id}` : row.display_value ?? "—");
-      visibleLabels.add(text);
-      const label = labelFor(text);
       const portrait = imageFor(row, portraitKey);
-      const labelNode = fittedImage(label, card, label.height);
-      // Reserve the rendered label height at the bottom of the frame for the selected display value.
-      const labelHeight = labelNode.geometry.height * labelNode.scale;
-      if (portrait) {
-        const portraitNode = fittedImage(portrait, card, Math.max(card.geometry.height - labelHeight, 0));
-        portraitNode.matrix[4] += labelHeight * card.matrix[2] / 2;
-        portraitNode.matrix[5] += labelHeight * card.matrix[3] / 2;
-        cards.push({...portraitNode, ref:ref+"-portrait"});
-      }
-      labelNode.matrix[4] -= (card.geometry.height - labelHeight) * card.matrix[2] / 2;
-      labelNode.matrix[5] -= (card.geometry.height - labelHeight) * card.matrix[3] / 2;
-      cards.push({...labelNode, ref:ref+"-label"});
+      if (portrait) cards.push({...fittedImage(portrait, card), ref:ref+"-portrait"});
       for (const mark of MARKS) {
         const source = authored.get(`ui.image.${mark}`);
         if (row.card_marks?.[mark] === true && source) cards.push(translated(source, x, y, ref+"-"+mark, clip));
       }
     }
-    prune(visiblePortraits, visibleLabels);
+    prune(visiblePortraits);
     nodes.splice(layer, 0, ...cards);
   }
   function inArea(event) { return current() && area && renderer.hit(area, event.clientX, event.clientY); }
