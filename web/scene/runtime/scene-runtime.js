@@ -297,9 +297,13 @@ export class SceneRuntime {
     const result = projection.value;
     if (!result.ok) return {...result, code:"SCENE_DATA_INVALID", path};
     const scene = result.value;
+    let questCatalogCurrent;
     if (!layerOnly && name === "quest/quest_select" && this.gameAssets) {
-      const questRoutes = this.gameAssets.questRoutes();
-      if (!questRoutes.ok) return questRoutes;
+      const gameAssets = this.gameAssets;
+      const revision = gameAssets.questCatalogRevision;
+      questCatalogCurrent = () => this.gameAssets === gameAssets && gameAssets.questCatalogRevision === revision;
+      const questRoutes = gameAssets.questRoutes();
+      if (!questRoutes.ok) return {...questRoutes, code:"QUEST_ROUTE_DICTIONARY_UNAVAILABLE"};
       const checked = this.#call("questRouteIssue", scene, questRoutes.value);
       if (!checked.ok || checked.value) {
         const issue = checked.value;
@@ -321,7 +325,7 @@ export class SceneRuntime {
       return {...fail(reason), code:"SCENE_DATA_INVALID", path,
         diagnostic:issue?.missingCondition ? "scene_transition_condition_missing" : "scene_transition_invalid"};
     }
-    return ok(scene);
+    return {...ok(scene), questCatalogCurrent};
   }
   async #loadOverlays(scene, signal, beforeDeadline) {
     if (!scene.overlays?.length) return ok([]);
@@ -350,6 +354,12 @@ export class SceneRuntime {
       const ready = await this.#adapters.validateCritical(loaded.value, undefined, {signal, overlays:overlays.value});
       signal?.throwIfAborted();
       if (!ready.ok) return ready;
+      if (loaded.questCatalogCurrent && this.gameAssets?.questRouteProgress) {
+        const progress = await this.gameAssets.questRouteProgress();
+        signal?.throwIfAborted();
+        if (!progress.ok) return progress;
+        if (!loaded.questCatalogCurrent()) return fail("Questデータが変更されました。");
+      }
       return this.#adapters.isCurrent(ticket) ? ok(null) : fail("Scene準備中に配布データが変更されました");
     });
     return checked.ok ? checked.value : checked;
@@ -373,7 +383,8 @@ export class SceneRuntime {
       initialVisible:timing !== null && timing !== undefined, timing});
     if (!prepared.ok) return prepared;
     const current = () => !!this.#core && !signal?.aborted && beforeDeadline() &&
-      this.#flag("isPending", ticket) && this.#adapters.isCurrent(ticket);
+      this.#flag("isPending", ticket) && this.#adapters.isCurrent(ticket) &&
+      (loaded.questCatalogCurrent?.() ?? true);
     let staged;
     let canCommit;
     let commitWithin;
@@ -393,6 +404,12 @@ export class SceneRuntime {
         canCommit = result.canCommit;
         commitWithin = result.commitWithin;
         if (!current()) return fail("Scene準備中に配布データが変更されました");
+      }
+      if (loaded.questCatalogCurrent && this.gameAssets?.questRouteProgress) {
+        const progress = await measureScenePhase(timing, "quest_route_progress", () => this.gameAssets.questRouteProgress());
+        signal?.throwIfAborted();
+        if (!progress.ok) return progress;
+        prepared.value.questRouteProgress = progress.value;
       }
       // The Scene and its prepared Controller resources become visible in the same commit.
       const drawCurrent = () => current() && (!canCommit || canCommit()) &&

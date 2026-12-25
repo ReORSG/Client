@@ -1372,12 +1372,18 @@ test("late Button events cannot invoke a business Action after the originating S
   let finishEvents;
   let generation = 1;
   let entryAllowed = true;
+  let preparedQuest;
+  const routeReads = [];
   const button = navButton();
   const runtime = new SceneRuntime(core, {assets:fixtureAssets,
     checkEntry:() => ({ok:true}), setLoading() {},
     isDistributionCurrent:ticket => ticket.generation === generation,
     isCurrent:ticket => ticket.generation === generation && (ticket.name === "user/home" || entryAllowed),
-    prepare:() => ({ok:true,value:{ready:new Set()}}), dispose() {}, commit:() => ({ok:true}),
+    prepare:() => ({ok:true,value:{ready:new Set()}}), dispose() {},
+    commit(prepared, previous) {
+      if (!previous) preparedQuest = prepared.questRouteProgress;
+      return {ok:true};
+    },
     buttonData:() => button,
     applyEvents:() => new Promise(resolve => { finishEvents = resolve; }),
   }, async scene => ({ok:true,value:new TextEncoder().encode(wireSceneText({
@@ -1395,8 +1401,20 @@ test("late Button events cannot invoke a business Action after the originating S
   const mismatchedStory = await runtime.transition("quest/quest_select","version",1);
   assert.equal(mismatchedStory.diagnostic,"quest_route_binding_invalid");
   assert.match(mismatchedStory.error,/invalid_story_route/);
-  runtime.gameAssets = {questRoutes:() => ({ok:true,value:{start:1,"story/111001":111001}})};
+  const progress = {start:{enabled:true}};
+  runtime.gameAssets = {
+    questRoutes:() => {
+      routeReads.push("routes");
+      return {ok:true,value:{start:1,"story/111001":111001}};
+    },
+    questRouteProgress:async () => {
+      routeReads.push("progress");
+      return {ok:true,value:progress};
+    },
+  };
   assert.equal((await runtime.transition("quest/quest_select","version",1)).ok,true);
+  assert.deepEqual(routeReads, ["routes", "progress"]);
+  assert.equal(preparedQuest, progress);
   let actions = 0;
   assert.equal(runtime.registerBinding(runtime.active,"ui.button.start", () => {
     actions++;

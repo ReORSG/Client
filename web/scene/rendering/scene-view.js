@@ -313,15 +313,6 @@ export class SceneView {
         return selected;
       }
       this.sync(state, this.logic(state, "initialize", scene));
-      if (!overlay && scene.scene === "quest/quest_select" && this.readQuestRouteProgress && !criticalOnly) {
-        const progress = await this.readQuestRouteProgress();
-        signal?.throwIfAborted();
-        if (!progress.ok) {
-          await this.dispose(state);
-          return progress;
-        }
-        state.questRouteProgress = progress.value;
-      }
       bindPreparation?.(state.core);
       signal?.throwIfAborted();
       const planArguments = [scene, selected.value, criticalOnly, overlay || this.requireVisibleAssets || initialVisible];

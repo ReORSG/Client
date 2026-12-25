@@ -557,7 +557,6 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const storyList = document.querySelector("#offline-story-list");
   const sortieView = installQuestSortieView(runtime, view, {gameAssets, sceneAssets, sceneVersion, signal, isCurrentRuntime, showError});
   const unitDetails = createUnitDetailView(runtime, {gameAssets, sceneAssets, sceneVersion, isCurrentRuntime, showError});
-  view.readQuestRouteProgress = () => runtime.gameAssets.questRouteProgress();
   view.checkEntry = async (name, signal) => {
     if (name !== "title") {
       const featureKinds = [];
@@ -589,11 +588,6 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     if (name === "quest/assist_select") return sortieView.checkEntry(ready);
     if (name === "unit_detail") return unitDetails.checkEntry(signal);
     if (name !== "quest/quest_select") return ready;
-    const routes = runtime.gameAssets.questRoutes();
-    if (!routes.ok) return {...routes, code:"QUEST_ROUTE_DICTIONARY_UNAVAILABLE"};
-    const progress = await runtime.gameAssets.questRouteProgress();
-    signal?.throwIfAborted();
-    if (!progress.ok) return progress;
     const saved = await (runtime.readSortieReturnPlacement?.() ?? runtime.questParty.readPlacementAvailability());
     signal?.throwIfAborted();
     if (!saved.ok) return {...saved, userMessage:questPartyMessages[saved.code],
