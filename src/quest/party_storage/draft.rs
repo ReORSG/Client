@@ -1,8 +1,11 @@
 use super::super::party;
 use super::{EQUIPMENT_SLOT_COUNT, MAX_REVISION, REVISION_CONFLICT};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 pub(crate) const LAST_PARTY_MEMBER: &str = "パーティの最後の1体は解除できません。";
+const HELPER_SLOT_CHARACTER_ID: u32 = 9_909_999;
+const UNASSIGNED_OWNED_INSTANCE_ID: u64 = 0;
 
 pub fn edit_members(input: &str) -> Result<Value, String> {
     let (mut party, action, positions): (Draft, Edit, Vec<u8>) =
@@ -16,6 +19,7 @@ pub fn edit_members(input: &str) -> Result<Value, String> {
     };
     match action {
         Edit::Formation { id } => {
+            relocate_members(&mut party.members, &positions)?;
             party.formation_id = Some(id);
         }
         Edit::Add {
@@ -79,6 +83,37 @@ pub fn edit_members(input: &str) -> Result<Value, String> {
         }
     }
     serde_json::to_value(party).map_err(|error| error.to_string())
+}
+
+fn relocate_members(members: &mut [DraftMember], positions: &[u8]) -> Result<(), String> {
+    if positions.is_empty()
+        || positions
+            .iter()
+            .any(|&position| game_logic::formation::Position::new(position).is_err())
+    {
+        return Err("配置可能な位置を確認できません。".into());
+    }
+    let valid: BTreeSet<_> = positions.iter().copied().collect();
+    let mut vacant = valid.clone();
+    let mut displaced = Vec::new();
+    for (index, member) in members.iter().enumerate() {
+        if !valid.contains(&member.position_no) {
+            let helper = member.character_id == HELPER_SLOT_CHARACTER_ID
+                && member.owned_instance_id == Some(UNASSIGNED_OWNED_INSTANCE_ID);
+            displaced.push((!helper, member.position_no, index));
+        } else {
+            vacant.remove(&member.position_no);
+        }
+    }
+    if vacant.len() < displaced.len() {
+        return Err("変更先の陣形にメンバーを配置できる空きがありません。".into());
+    }
+    // Pair displaced members, ordered by (helper first, old GridID), with vacant GridIDs in ascending order.
+    displaced.sort_unstable();
+    for ((_, _, index), position) in displaced.into_iter().zip(vacant) {
+        members[index].position_no = position;
+    }
+    Ok(())
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]

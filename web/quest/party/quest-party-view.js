@@ -305,6 +305,10 @@ export class QuestPartyView {
       JSON.stringify([{formation_id, members:draftMembers}, action, formation?.positions ?? []])));
     if (result.ok) {
       const edited = result.value;
+      if (action.type === "formation") {
+        const selected = members.findIndex(member => member.position_no === edit.selectedPosition);
+        edit.selectedPosition = selected < 0 ? undefined : edited.members[selected].position_no;
+      }
       if (edit.placementOnly && action.type === "equip") {
         const member = edited.members.find(unit => unit.position_no === action.position);
         const original = edit.equipment[member.owned_instance_id];

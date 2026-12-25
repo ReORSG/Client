@@ -20,6 +20,36 @@ fn party_edits_require_the_current_revision() {
 }
 
 #[test]
+fn changing_formation_keeps_valid_slots_and_relocates_helper_then_members() {
+    use reorsg_client::quest::party_storage::edit_members;
+    let members = json!([
+        {"owned_instance_id":3,"character_id":1003,"position_no":9,"ability_ids":[30,0]},
+        {"owned_instance_id":1,"character_id":1001,"position_no":4,"ability_ids":[10,0]},
+        {"owned_instance_id":2,"character_id":1002,"position_no":6,"ability_ids":[20,0]},
+        {"owned_instance_id":0,"character_id":9909999,"position_no":8,"ability_ids":[0,0]}
+    ]);
+    let change = |members: &Value, positions: &[u8]| {
+        edit_members(
+            &json!([{"formation_id":1,"members":members},
+            {"type":"formation","id":2}, positions])
+            .to_string(),
+        )
+    };
+    let edited = change(&members, &[7, 4, 3, 2, 1]).unwrap();
+    let mut expected = members.clone();
+    for (index, position) in [3, 4, 2, 1].into_iter().enumerate() {
+        expected[index]["position_no"] = json!(position);
+    }
+    assert_eq!(edited, json!({"formation_id":2,"members":expected}));
+    assert!(change(&members, &[1, 2, 4]).is_err());
+    let owned_only = json!([members[0], members[1], members[2]]);
+    let edited = change(&owned_only, &[7, 4, 3, 2, 1]).unwrap();
+    assert_eq!(edited["members"][0]["position_no"], 2);
+    assert_eq!(edited["members"][1]["position_no"], 4);
+    assert_eq!(edited["members"][2]["position_no"], 1);
+}
+
+#[test]
 fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     assert!(apply(Value::Null, "allocateRun", &json!([])).is_err());
     let initialized = json!({"initialized":true,"story_read_flags":{},"quest_clear_flags":{},"applied_runs":[],"next_run_id":1,"offline_balance_revision":0,
