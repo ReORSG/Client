@@ -112,17 +112,22 @@ export async function validateCandidateDictionary(candidate, {dictionary, dictio
       let text;
       try { text = decoder.decode(await source.arrayBuffer()); }
       catch { return failure(entry.path, "invalid_utf8"); }
-      const paths = policy(candidate, "dictionaryReleasePathEntries", text, extension, dictionary.dictionary_schema_version);
+      let index;
+      if (["png", "jpg", "hca", "usm", "plist", "exportjson"].includes(extension)) {
+        try {
+          index = new candidate.SceneReferenceIndex(text, extension, dictionary.dictionary_schema_version);
+          runtimeIndexes.set(extension, index);
+        } catch (error) { return failure(entry.path, error.message ?? "invalid_runtime_dictionary"); }
+      }
+      const paths = index?.path_entries
+        ? {ok:true, value:JSON.parse(index.path_entries())}
+        : policy(candidate, "dictionaryReleasePathEntries", text, extension, dictionary.dictionary_schema_version);
       if (!paths.ok) return failure(entry.path, paths.error);
       for (const [key, path] of paths.value) {
         if (keys.has(key)) return failure(entry.path, "invalid_or_duplicate_dictionary_path");
         if (knownPaths.has(key)) return failure(`./assets/${path}`, "dictionary_managed_path_conflict");
         keys.add(key);
       }
-      if (!["png", "jpg", "hca", "usm", "plist", "exportjson"].includes(extension)) continue;
-      try {
-        runtimeIndexes.set(extension, new candidate.SceneReferenceIndex(text, extension, dictionary.dictionary_schema_version));
-      } catch (error) { return failure(entry.path, error.message ?? "invalid_runtime_dictionary"); }
     }
     const bindings = [];
     for (const [name, path, source] of scenes) {

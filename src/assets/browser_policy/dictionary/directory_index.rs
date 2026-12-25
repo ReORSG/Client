@@ -11,24 +11,94 @@ struct DirectoryDictionary {
 }
 
 struct FileDirectories {
-    name: String,
-    candidates: Vec<usize>,
+    original_name: Option<String>,
+    candidates: CandidateDirectories,
     hashes: BTreeMap<String, Vec<usize>>,
+}
+
+enum CandidateDirectories {
+    Single(usize),
+    Multiple(Box<[usize]>),
+}
+
+impl CandidateDirectories {
+    fn as_slice(&self) -> &[usize] {
+        match self {
+            Self::Single(index) => std::slice::from_ref(index),
+            Self::Multiple(indexes) => indexes,
+        }
+    }
+}
+
+enum FileRegistrations {
+    Single(FileDirectories),
+    Multiple(Vec<FileDirectories>),
+}
+
+impl FileRegistrations {
+    fn as_slice(&self) -> &[FileDirectories] {
+        match self {
+            Self::Single(entry) => std::slice::from_ref(entry),
+            Self::Multiple(entries) => entries,
+        }
+    }
+
+    fn append(&mut self, entry: FileDirectories) {
+        match self {
+            Self::Multiple(entries) => entries.push(entry),
+            Self::Single(_) => {
+                let Self::Single(first) = std::mem::replace(self, Self::Multiple(Vec::new()))
+                else {
+                    unreachable!();
+                };
+                *self = Self::Multiple(vec![first, entry]);
+            }
+        }
+    }
 }
 
 /// Retains only dictionary names and directory indices between Scene transitions.
 pub struct SceneReferenceIndex {
     extension: String,
     directories: Vec<String>,
-    names: BTreeMap<String, Vec<FileDirectories>>,
+    names: BTreeMap<String, FileRegistrations>,
 }
 
 impl SceneReferenceIndex {
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn path_entries(&self) -> Value {
+        use super::asset_path_key;
+
+        let entries: Vec<_> = self
+            .names
+            .iter()
+            .flat_map(|(key, registrations)| {
+                registrations.as_slice().iter().flat_map(move |entry| {
+                    let name = entry.original_name.as_deref().unwrap_or(key);
+                    entry.candidates.as_slice().iter().map(move |index| {
+                        let directory = &self.directories[*index];
+                        let path = match directory.strip_prefix("./assets/") {
+                            Some(directory) => format!("{directory}/{name}"),
+                            None => name.to_owned(),
+                        };
+                        let key = asset_path_key(&path).into_owned();
+                        (key, path)
+                    })
+                })
+            })
+            .collect();
+        json!(entries)
+    }
+
     pub fn name_content(&self, name: &str) -> (usize, Option<&str>) {
         let Some(entries) = self.names.get(dictionary_name_key(name).as_ref()) else {
             return (0, None);
         };
-        let count = entries.iter().map(|entry| entry.candidates.len()).sum();
+        let entries = entries.as_slice();
+        let count = entries
+            .iter()
+            .map(|entry| entry.candidates.as_slice().len())
+            .sum();
         // A name-only reference is unambiguous if one hash covers every registered path.
         let same_hash = entries
             .iter()
@@ -38,7 +108,7 @@ impl SceneReferenceIndex {
                     entry
                         .hashes
                         .get(*hash)
-                        .is_some_and(|paths| paths.len() == entry.candidates.len())
+                        .is_some_and(|paths| paths.len() == entry.candidates.as_slice().len())
                 })
             });
         (count, same_hash.map(String::as_str))
@@ -55,17 +125,30 @@ impl SceneReferenceIndex {
     pub(super) fn from_validated(value: Value, extension: &str) -> Result<Self, &'static str> {
         let mut dictionary: DirectoryDictionary =
             serde_json::from_value(value).map_err(|_| "invalid_dictionary_object")?;
-        let mut names = BTreeMap::<String, Vec<FileDirectories>>::new();
+        use std::collections::btree_map::Entry;
+
+        let mut names = BTreeMap::<String, FileRegistrations>::new();
         for (name, candidates) in dictionary.files {
             let hashes = dictionary.hash_groups.remove(&name).unwrap_or_default();
-            names
-                .entry(dictionary_name_key(&name).into_owned())
-                .or_default()
-                .push(FileDirectories {
-                    name,
-                    candidates,
-                    hashes,
-                });
+            let (key, original_name) = match dictionary_name_key(&name) {
+                std::borrow::Cow::Borrowed(_) => (name, None),
+                std::borrow::Cow::Owned(key) => (key, Some(name)),
+            };
+            let candidates = match candidates.as_slice() {
+                [index] => CandidateDirectories::Single(*index),
+                _ => CandidateDirectories::Multiple(candidates.into_boxed_slice()),
+            };
+            let entry = FileDirectories {
+                original_name,
+                candidates,
+                hashes,
+            };
+            match names.entry(key) {
+                Entry::Vacant(slot) => {
+                    slot.insert(FileRegistrations::Single(entry));
+                }
+                Entry::Occupied(mut slot) => slot.get_mut().append(entry),
+            }
         }
         Ok(Self {
             extension: extension.to_owned(),
@@ -85,27 +168,29 @@ impl SceneReferenceIndex {
         {
             return Err("invalid_scene_asset_reference");
         }
-        let registrations = self
+        let (key, registrations) = self
             .names
-            .get(dictionary_name_key(reference.name).as_ref())
+            .get_key_value(dictionary_name_key(reference.name).as_ref())
             .ok_or("dictionary_scene_name_unavailable")?;
+        let registrations = registrations.as_slice();
         let single = registrations
             .iter()
-            .map(|entry| entry.candidates.len())
+            .map(|entry| entry.candidates.as_slice().len())
             .sum::<usize>()
             == 1;
         let mut paths = Vec::new();
         for entry in registrations {
             let candidates = if single {
-                Some(&entry.candidates)
+                Some(entry.candidates.as_slice())
             } else {
-                entry.hashes.get(reference.sha256)
+                entry.hashes.get(reference.sha256).map(Vec::as_slice)
             };
             if let Some(candidates) = candidates {
+                let name = entry.original_name.as_deref().unwrap_or(key);
                 paths.extend(
                     candidates
                         .iter()
-                        .map(|index| format!("{}/{}", self.directories[*index], entry.name)),
+                        .map(|index| format!("{}/{name}", self.directories[*index])),
                 );
             }
         }

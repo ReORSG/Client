@@ -48,6 +48,10 @@ pub struct SceneReferenceIndex(crate::assets::browser_policy::SceneReferenceInde
 
 #[wasm_bindgen]
 impl SceneReferenceIndex {
+    pub fn path_entries(&self) -> String {
+        self.0.path_entries().to_string()
+    }
+
     pub fn name_content(&self, name: &str) -> String {
         let (count, hash) = self.0.name_content(name);
         serde_json::json!({"count":count,"hash":hash}).to_string()
