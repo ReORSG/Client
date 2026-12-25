@@ -21,6 +21,7 @@ from managed_assets import DICTIONARY_EXTENSIONS, DICTIONARY_SCHEMA_VERSION, val
 CLIENT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_PORT = 8443
 LOOPBACK_HOST = "127.0.0.1"
+DEFAULT_LAN_PREFIX_LENGTH = 24
 PRIVATE_NETWORKS = tuple(ipaddress.IPv4Network(network) for network in
                          ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 BUILD_MANIFEST = "static_manifest.json"
@@ -183,11 +184,15 @@ def resolve_binding(mode, host=None, lan_network=None):
         if host not in (None, LOOPBACK_HOST) or lan_network is not None:
             raise ValueError("このPCだけでテストする場合は、--host と --lan-network を省略してください。")
         return LOOPBACK_HOST, ipaddress.IPv4Network("127.0.0.1/32")
-    if mode != "lan" or host is None or lan_network is None:
-        raise ValueError("同じネットワークの端末でテストするには、--host と --lan-network が必要です。")
+    if mode != "lan" or host is None:
+        raise ValueError("同じネットワークの端末でテストするには、LAN側のIPv4アドレスが必要です。")
     try:
         address = ipaddress.IPv4Address(host)
-        network = ipaddress.IPv4Network(lan_network, strict=True)
+        if lan_network is None or lan_network.startswith("/"):
+            prefix = DEFAULT_LAN_PREFIX_LENGTH if lan_network is None else lan_network[1:]
+            network = ipaddress.IPv4Network((address, prefix), strict=False)
+        else:
+            network = ipaddress.IPv4Network(lan_network, strict=True)
     except ValueError as error:
         raise ValueError("PCのIPv4アドレスと接続を許可する範囲を確認してください。入力例は 192.168.0.7 と 192.168.0.0/24 です。") from error
     if not any(network.subnet_of(private) for private in PRIVATE_NETWORKS):
@@ -203,9 +208,9 @@ def nic_ipv4_addresses():
                    "$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; "
                    "ConvertTo-Json -InputObject @(Get-NetIPInterface -AddressFamily IPv4 -ConnectionState Connected | "
                    "ForEach-Object { Get-NetIPAddress -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4 "
-                   "-AddressState Preferred } | Select-Object InterfaceAlias, IPAddress, PrefixLength) -Compress"]
+                   "-AddressState Preferred } | Select-Object InterfaceAlias, IPAddress) -Compress"]
         rows = json.loads(subprocess.check_output(command, encoding="utf-8-sig"))
-        return [(row["InterfaceAlias"], row["IPAddress"], row["PrefixLength"]) for row in rows]
+        return [(row["InterfaceAlias"], row["IPAddress"]) for row in rows]
     if sys.platform == "darwin":
         output = subprocess.check_output(["ifconfig", "-u"], text=True)
         rows = []
@@ -213,28 +218,26 @@ def nic_ipv4_addresses():
         for line in output.splitlines():
             if line and not line[0].isspace():
                 interface = line.split(":", 1)[0]
-            match = re.match(r"\s+inet (\S+) netmask (0x[\da-fA-F]+)", line)
+            match = re.match(r"\s+inet (\S+)", line)
             if match:
-                mask = ipaddress.IPv4Address(int(match[2], 16))
-                rows.append((interface, match[1], str(mask)))
+                rows.append((interface, match[1]))
         return rows
     rows = json.loads(subprocess.check_output(["ip", "-j", "-4", "address", "show", "up"], encoding="utf-8"))
-    return [(row["ifname"], address["local"], address["prefixlen"])
+    return [(row["ifname"], address["local"])
             for row in rows for address in row.get("addr_info", [])]
 
 
 def select_lan_binding(lan_network):
     if not sys.stdin.isatty():
-        raise ValueError("非対話でLAN配信する場合は --host と --lan-network を指定してください。")
+        raise ValueError("非対話でLAN配信する場合は --host を指定してください。")
     try:
         addresses = nic_ipv4_addresses()
     except (OSError, subprocess.SubprocessError, ValueError) as error:
-        raise ValueError("NICのIPv4アドレスを取得できません。--host と --lan-network を指定してください。") from error
+        raise ValueError("NICのIPv4アドレスを取得できません。--host を指定してください。") from error
     candidates = {}
-    for interface, address, prefix in addresses:
+    for interface, address in addresses:
         try:
-            network = lan_network if lan_network is not None else ipaddress.IPv4Interface((address, prefix)).network
-            binding = resolve_binding("lan", address, network)
+            binding = resolve_binding("lan", address, lan_network)
         except ValueError:
             continue
         candidates.setdefault(binding, interface)
@@ -447,7 +450,7 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     parser.add_argument("--mode", choices=("local", "lan"), default="local",
                         help="local: development machine only; lan: selected private subnet")
     parser.add_argument("--host", help="Development machine IPv4 address; omit to select a NIC address interactively")
-    parser.add_argument("--lan-network", help="Allowed client subnet; defaults to the selected NIC subnet during interactive selection")
+    parser.add_argument("--lan-network", help=f"Allowed client subnet, e.g. /23 or 192.168.0.0/23 (default: /{DEFAULT_LAN_PREFIX_LENGTH} around the host)")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--build", action="store_true", help="Build a fixed publication before serving (default)")
     parser.add_argument("--no-build", action="store_false", dest="build",

@@ -114,9 +114,9 @@ LANや独自の証明書などの設定を繰り返し使う場合は、ロー�
 
 `tools/serve_https_local.*`と`tools/serve_https_lan.*`は、起動前にScene入力から配布ビルドを実行する。ビルドに失敗した場合は配信を開始しない。`tools/serve_https.py`を直接実行した場合も既定で起動前にビルドする。既にビルド済みの出力だけを使うときは`--no-build`を指定する。Scene入力・配布設定は`--scenes`・`--api-config`・`--game-assets-config`で指定できる。起動先は`title`固定。
 
-対話端末で `python tools/serve_https.py --mode lan` を実行すると、接続中のNICからプライベートIPv4アドレスと接続許可範囲を表示する。番号で使用するアドレスを選ぶ。`--lan-network` を省略した場合は選んだNICのサブネットを許可範囲に使用する。範囲を明示した場合は、その範囲内にある候補だけを表示する。
+対話端末で `python tools/serve_https.py --mode lan` を実行すると、接続中のNICからプライベートIPv4アドレスと接続許可範囲を表示する。番号で使用するアドレスを選ぶ。既定の許可範囲はそのIPが属する `/24`。範囲だけを変更するには `--lan-network=/23` のようにプレフィックス長を指定する。完全なCIDR（例 `192.168.0.0/23`）を指定すると、その範囲内にある候補だけを表示する。
 
-選択なしで起動する場合は、実際のPCのアドレスを `--host` に、許可する接続元の範囲を `--lan-network` に指定する。
+選択なしで起動する場合は、実際のPCのアドレスを `--host` に指定する。許可範囲を変更する場合は `--lan-network` も指定する。
 
 ```powershell
 python tools/serve_https.py --build --mode lan --host 192.168.0.10 --lan-network 192.168.0.0/24 --cert C:\certs\server.crt --key C:\certs\server.key
