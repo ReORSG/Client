@@ -1,7 +1,7 @@
 import {boundary, fail, ok} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {partyEditJournal, QUEST_RUN_LOCK, QUEST_PARTY_LOCK, ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, withLocks} from "../../storage/offline-store.js";
-import {readSavedQuestPlacementText, requireSettledQuestPartyEdit, verifySavedPlacementNames, classifySavedPlacementFailure} from "../party/quest-party-storage.js";
+import {readSavedQuestPlacementText, verifySavedPlacementNames, classifySavedPlacementFailure} from "../party/quest-party-storage.js";
 import {hasActiveQuestCheckpoint} from "./checkpoint-files.js";
 
 async function requireNoQuestCheckpoint() {
@@ -63,13 +63,9 @@ export async function readStoryViewingRecovery(questRecovery, expectedGeneration
     const {story, economy} = await offlineTransaction((state, control) => {
       const epoch = deletionPolicy("guard", control, expectedGeneration);
       const economy = JSON.stringify(state ?? null);
-      if (state !== undefined) {
-        const quest = JSON.parse(rustCore().quest_recovery_precedes_story(economy));
-        if (!quest.ok) return {answer:{story:quest, economy}};
-        if (quest.value) return {answer:{story:ok({kind:"quest"}), economy}};
-      }
-      requireSettledQuestPartyEdit(state);
-      const story = JSON.parse(rustCore().read_offline_story_recovery(economy, JSON.stringify(epoch)));
+      const story = JSON.parse(rustCore().read_home_story_recovery(economy, BigInt(epoch), state !== undefined));
+      if (story.ok && story.value.kind === "party_edit_pending")
+        throw Object.assign(new Error(story.value.error), {supportCode:"QUEST_PARTY_EDIT_RECOVERY_REQUIRED"});
       return {answer:{story, economy}};
     }, false, {existingOnly:true});
     if (!story.ok || story.value.kind !== "story") return story;

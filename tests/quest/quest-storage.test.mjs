@@ -15,6 +15,7 @@ import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../../web/que
 import {installDisplayModelSettings} from "../../web/quest/display-settings/display-model-settings-ui.js";
 import {SceneAssets} from "../../web/scene/assets/scene-assets.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../../web/storage/offline-store.js";
+import {readStoryViewingRecovery} from "../../web/quest/storage/story-viewing-storage.js";
 import {backupPath, importDestinations, pendingRecoveryImports, persistRecoveryImport,
   recoverInterruptedImports} from "../../web/storage/recovery-import-journal.js";
 import {browser} from "../support/storage-fixtures.mjs";
@@ -324,6 +325,13 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
     wave_plans:[{wave_index:1},{wave_index:2}], drop_slot_count:1,
     drop_results:[{wave_index:1,enemy_position:1,item_id:2,count:1}],
     drop_evaluated_enemies:[{wave_index:1,enemy_position:1}]});
+  const storySave = env.records.get("state");
+  env.records.set("state", {...storySave, quest_party_edit_pending:{}});
+  const noTarget = () => assert.fail("A pending party save must block story recovery");
+  const home = {ok:true,value:{kind:"home"}};
+  assert.equal((await readStoryViewingRecovery(home, 0, noTarget)).code, "QUEST_PARTY_EDIT_RECOVERY_REQUIRED");
+  env.records.set("state", storySave);
+  assert.deepEqual(await readStoryViewingRecovery(home, 0, noTarget), {ok:true,value:{kind:"none"}});
   const lease = await acquireQuestLease();
   assert.equal(lease.ok, true, JSON.stringify(lease));
   const storage = lease.value;

@@ -22,12 +22,20 @@ struct PartyEditJournal {
 
 const EDIT_PENDING: &str = "quest_party_edit_pending";
 
+pub(crate) fn require_settled_edit(economy: &Value) -> Result<(), &'static str> {
+    if !economy[EDIT_PENDING].is_null() {
+        return Err("未完了のクエスト編成保存を復旧してください。");
+    }
+    Ok(())
+}
+
 pub fn edit_journal(mut economy: Value, operation: &str, args: &Value) -> Result<Value, String> {
     let pending = !economy[EDIT_PENDING].is_null();
     match operation {
         "pending" => Ok(json!(pending)),
-        "guard" if pending => Err("未完了のクエスト編成保存を復旧してください。".into()),
-        "guard" => Ok(Value::Null),
+        "guard" => require_settled_edit(&economy)
+            .map(|()| Value::Null)
+            .map_err(str::to_owned),
         "read" if !pending => Ok(Value::Null),
         "read" | "finish" => {
             let generation = args[0].as_u64().ok_or("Invalid deletion generation")?;

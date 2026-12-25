@@ -145,6 +145,21 @@ pub fn quest_recovery_precedes_story(state: &str) -> String {
 }
 
 #[wasm_bindgen]
+pub fn read_home_story_recovery(state: &str, generation: u64, save_present: bool) -> String {
+    use crate::quest::{party_equipment, progress, storage};
+    let result = crate::serialization::json::parse_value(state).and_then(|economy| {
+        if save_present && storage::recovery_precedes_story(&economy)? {
+            return Ok(serde_json::json!({"kind":"quest"}));
+        }
+        if let Err(error) = party_equipment::require_settled_edit(&economy) {
+            return Ok(serde_json::json!({"kind":"party_edit_pending","error":error}));
+        }
+        progress::inspect_story_viewing_recovery(&economy, generation)
+    });
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
 pub fn read_offline_story_recovery(state: &str, generation: &str) -> String {
     let result = (|| {
         let economy = crate::serialization::json::parse_value(state)?;
