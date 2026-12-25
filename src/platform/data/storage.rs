@@ -137,6 +137,16 @@ pub fn cancel_offline_story_viewing(
 }
 
 #[wasm_bindgen]
+pub fn quest_continue_quote(state: &str, quest_id: &str) -> String {
+    let result = (|| {
+        let state = crate::serialization::json::parse_value(state)?;
+        let quest_id = crate::serialization::json::parse_value(quest_id)?;
+        crate::quest::storage::read_continue_quote(&state, &quest_id)
+    })();
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
 pub fn quest_recovery_precedes_story(state: &str) -> String {
     let result = crate::serialization::json::parse_value(state)
         .and_then(|state| crate::quest::storage::recovery_precedes_story(&state))

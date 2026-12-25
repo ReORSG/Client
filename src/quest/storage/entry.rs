@@ -16,11 +16,12 @@ fn continue_costs() -> Value {
 
 pub(super) fn continue_quote(state: &Value, quest: &Value) -> Result<Value, &'static str> {
     if !quest.is_null() && is_grand_quest(continue_quest_id(quest)?) {
-        return Ok(json!({"unavailable_reason": GRAND_CONTINUE_UNAVAILABLE}));
+        return Ok(json!({"affordable":false,"unavailable_reason": GRAND_CONTINUE_UNAVAILABLE}));
     }
     let balance = integer(&state["balances"][CONTINUE_ITEM_ID.to_string()])
         .ok_or("聖王石の残高を確認できません。")?;
-    Ok(json!({"balance":balance,"cost":CONTINUE_ITEM_COST}))
+    Ok(json!({"balance":balance,"cost":CONTINUE_ITEM_COST,
+        "affordable":balance >= CONTINUE_ITEM_COST}))
 }
 
 fn digest(text: &str) -> String {

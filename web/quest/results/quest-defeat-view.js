@@ -30,7 +30,7 @@ export class QuestDefeatView {
     this.#busy = false;
     this.#deleted = false;
     this.#paidContinuePending = false;
-    const insufficient = choices !== null && quote != null && quote.balance < quote.cost;
+    const insufficient = choices !== null && quote?.affordable === false && !quote.unavailable_reason;
     this.#continueBlocked = insufficient || Boolean(quote?.unavailable_reason);
     this.panel.hidden = choices === null;
     const cost = quote ? `聖王石（所持 ${quote.balance} 個、必要 ${quote.cost} 個）` : "";

@@ -7,7 +7,7 @@ export const canDiscardQuestData = result =>
 const cannotPayContinue = result => {
   if (result?.kind !== "defeat_verified") return false;
   const quote = result.continueQuote;
-  return !quote?.ok || Boolean(quote.value.unavailable_reason) || quote.value.balance < quote.value.cost;
+  return !quote?.ok || !quote.value.affordable;
 };
 
 export function mountQuestRecoveryUI(runtime, {getBattleEntry}) {

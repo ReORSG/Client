@@ -401,6 +401,11 @@ pub(crate) fn recovery_precedes_story(state: &Value) -> Result<bool, String> {
         || !state[super::progress::STORY_DEFEAT_DECLINE].is_null())
 }
 
+pub fn read_continue_quote(state: &Value, quest: &Value) -> Result<Value, String> {
+    validated_entry(state)?;
+    Ok(entry::continue_quote(state, quest)?)
+}
+
 pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, String> {
     let journal = validated_entry(&state)?;
     if !state[super::progress::STORY_DEFEAT_DECLINE].is_null()
@@ -416,11 +421,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
     if journal.is_some()
         && !matches!(
             operation,
-            "pendingReward"
-                | "pendingQuestEntry"
-                | "paidContinueRecovery"
-                | "finishQuestEntry"
-                | "questContinueQuote"
+            "pendingReward" | "pendingQuestEntry" | "paidContinueRecovery" | "finishQuestEntry"
         )
     {
         return Err("未完了のクエスト入場を復旧してください。".into());
@@ -501,7 +502,6 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             }
             json!(id)
         }
-        "questContinueQuote" => entry::continue_quote(&state, &a[0])?,
         "retryCheckpoint" | "commitRetryCheckpoint" => {
             let (journal, balance, revision) = entry::prepare_continue(&state, &a[0], &a[1])?;
             let currency = entry::CONTINUE_ITEM_ID.to_string();

@@ -176,7 +176,7 @@ export function acquireQuestSelectionLease() {
 export function readQuestContinueQuote(expectedGeneration = null, questId) {
   return offlineTransaction((state, control) => {
     deletionPolicy("guard", control, expectedGeneration);
-    return {answer:reduce(state, "questContinueQuote", questId)};
+    return {answer:JSON.parse(rustCore().quest_continue_quote(JSON.stringify(state ?? null), JSON.stringify(questId ?? null)))};
   }, false, {existingOnly:true});
 }
 

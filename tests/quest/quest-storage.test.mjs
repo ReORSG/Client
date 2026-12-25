@@ -5,7 +5,7 @@ import test from "node:test";
 import {QuestStartSettings, readQuestStartSettings} from "../../web/quest/admission/quest-start-settings.js";
 import {QuestPartyStorage} from "../../web/quest/party/quest-party-storage.js";
 import {acquireQuestLease, acquireQuestSelectionLease, discardUnavailableCheckpoint, questBlocksDataSwitch,
-  readQuestRecovery, resumeQuestCheckpoint} from "../../web/quest/storage/quest-storage.js";
+  readQuestContinueQuote, readQuestRecovery, resumeQuestCheckpoint} from "../../web/quest/storage/quest-storage.js";
 import {updateQuestReward} from "../../web/quest/storage/quest-reward-storage.js";
 import {GameAssets} from "../../web/game-data/catalog/game-assets.js";
 import {QuestFieldVisuals} from "../../web/quest/battle/field/quest-field-visuals.js";
@@ -305,6 +305,12 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   env.records.set("state", {initialized:true,story_read_flags:{},quest_clear_flags:{}, balances:{1:1}, applied_runs:[], results:{},
     kuu_access:null, quest_entry_pending:null,
     episode_pt_by_character_id:{}, offline_balance_revision:0, next_run_id:3});
+  const savedState = env.records.get("state");
+  assert.deepEqual((await readQuestContinueQuote(null, 1)).value, {balance:1,cost:1,affordable:true});
+  env.records.set("state", {...savedState, balances:{1:0}});
+  assert.deepEqual((await readQuestContinueQuote(null, 1)).value, {balance:0,cost:1,affordable:false});
+  assert.equal((await readQuestContinueQuote(null, "invalid")).ok,false);
+  env.records.set("state", savedState);
   const path = ".cache/quest.json";
   const hash = "a".repeat(64);
   const actor = {state:{hp:"3f800000", remaining_wait_seconds:"00000000",
