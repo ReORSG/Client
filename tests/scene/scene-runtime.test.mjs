@@ -593,16 +593,21 @@ test("owned Scene cards use game materials and require a continuous one-second t
     sceneNodes = [frame,marker]; controller.frame(sceneState,sceneNodes);
   }};
   const sceneSelected = [];
-  let imageReads = 0, imageReleases = 0;
+  let imageReads = 0, imageReleases = 0, fallbackReads = 0;
   const sharedPortrait = {width:128,height:128};
   const awakenedPortrait = {width:128,height:128};
   const controller = createCharacterListScene(view, {readCard:async (id, awakenings) => {
     assert.equal(id,1001);
     imageReads++; return {image:awakenings === 0 ? sharedPortrait : awakenedPortrait,release(){ imageReleases++; }};
-  }, readFallback:async () => ({ok:true,value:null}), select:selection => sceneSelected.push(selection),
+  }, readFallback:async () => { fallbackReads++; return {ok:true,value:null}; },
+    readInitialRecords:async () => ({ok:true,value:[]}), select:selection => sceneSelected.push(selection),
     showError:message => assert.fail(message), now:() => time,
     schedule(callback,delay) { const id = ++sequence; pending.set(id,{callback,due:time+delay}); return id; },
     unschedule:id => pending.delete(id)});
+  await controller.prepare(sceneState, [frame]);
+  assert.equal(fallbackReads,0);
+  assert.equal(imageReads,0);
+  controller.disposePreparation(sceneState);
   const rows = Array.from({length:30},(_,index) => ({owned_instance_id:index+1,character_id:1001,limit_break:index % 2,
     card_marks:{leader:index === 1}}));
   controller.setRecords(rows);

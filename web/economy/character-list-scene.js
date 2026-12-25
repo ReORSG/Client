@@ -107,6 +107,7 @@ export function createCharacterListScene(view, {readCard, readFallback, readInit
     const portraits = new Map(layout.cards.map(([index]) => [portraitKeyFor(rows[index]), rows[index]]));
     const initial = {rows, offset:layout.offset, images:new Map(), fallback:null};
     active.initialCharacterList = initial;
+    if (portraits.size === 0) return;
     await Promise.all([
       ...[...portraits].map(async ([key, row]) => {
         const result = await boundary(() => readCard(row.character_id, row.limit_break, signal));
