@@ -45,7 +45,8 @@ export function buildSceneNodes(view, state, visible, pressedReference, pendingE
         button:entry.button, interactive:entry.interactive});
     }
     for (const [index, geometry] of (entry.labels ?? []).entries()) {
-      if (geometry && model.labels[index]) nodes.push({...model.labels[index], ...geometry, ref, button:false, interactive:false});
+      if (geometry && model.labels[index]) nodes.push({...model.labels[index], ...geometry, ref,
+        sceneText:true, button:false, interactive:false});
     }
   }
   return {nodes, running};

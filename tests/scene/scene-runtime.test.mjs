@@ -661,6 +661,21 @@ test("touch release activates once and releases browser capture", async () => {
     },onError:error=>errors.push(error)};
   const input=new SceneInput(view),event={pointerId:1,pointerType:"touch",button:0,clientX:0,clientY:0};
   try {
+    const button = view.renderer.nodes[0];
+    button.image = {};
+    for (const type of ["contextmenu", "dragstart"]) {
+      let prevented = false;
+      const operation = {...event, preventDefault() { prevented = true; }};
+      listeners.get(type)(operation);
+      assert.equal(prevented, true);
+      prevented = false;
+      view.renderer.nodes.push({image:{}, sceneText:true});
+      listeners.get(type)(operation);
+      assert.equal(prevented, false);
+      view.renderer.nodes.pop();
+      listeners.get(type)({...operation, clientX:20});
+      assert.equal(prevented, false);
+    }
     input.press(event);
     view.renderer.pointerLayoutCurrent = () => false;
     input.release(event);

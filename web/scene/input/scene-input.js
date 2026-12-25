@@ -16,6 +16,8 @@ export class SceneInput {
     this.canvas = view.renderer.canvas;
     this.pressedState = null;
     this.listeners = new Map();
+    this.listen("contextmenu", event => this.suppressImageOperation(event));
+    this.listen("dragstart", event => this.suppressImageOperation(event));
     this.listen("pointerdown", event => this.press(event));
     this.listen("pointermove", event => this.move(event));
     this.listen("pointerup", event => this.release(event));
@@ -34,6 +36,12 @@ export class SceneInput {
   listen(type, handler) {
     this.canvas.addEventListener(type, handler);
     this.listeners.set(type, handler);
+  }
+
+  suppressImageOperation(event) {
+    const renderer = this.view.renderer;
+    const node = renderer.nodes?.findLast(item => renderer.hit(item, event.clientX, event.clientY));
+    if (node?.image && !node.sceneText) event.preventDefault();
   }
 
   press(event) {
