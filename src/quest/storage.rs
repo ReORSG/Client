@@ -383,14 +383,26 @@ pub(crate) fn validate_quest_entry_record(state: &Value) -> Result<(), &'static 
     entry::pending_entry(state).map(|_| ())
 }
 
-pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, String> {
+fn validated_entry(state: &Value) -> Result<Option<&Value>, String> {
     if !state.is_object() || state["initialized"] != true || !state["balances"].is_object() {
         return Err("保存データが不正です".into());
     }
-    quest_clear_flags(&state)?;
-    story_read_flags(&state)?;
-    results(&state)?;
-    let journal = entry::pending_entry(&state)?;
+    quest_clear_flags(state)?;
+    story_read_flags(state)?;
+    results(state)?;
+    Ok(entry::pending_entry(state)?)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn recovery_precedes_story(state: &Value) -> Result<bool, String> {
+    let journal = validated_entry(state)?;
+    Ok(!rewards::pending_reward(state)?.is_null()
+        || journal.is_some()
+        || !state[super::progress::STORY_DEFEAT_DECLINE].is_null())
+}
+
+pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, String> {
+    let journal = validated_entry(&state)?;
     if !state[super::progress::STORY_DEFEAT_DECLINE].is_null()
         && (matches!(operation, "retryCheckpoint" | "commitRetryCheckpoint")
             || (journal.is_some()
@@ -407,7 +419,6 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             "pendingReward"
                 | "pendingQuestEntry"
                 | "paidContinueRecovery"
-                | "questRecoveryPrecedesStory"
                 | "finishQuestEntry"
                 | "questContinueQuote"
         )
@@ -588,11 +599,6 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
         "receiveRecovered" => rewards::receive_recovered(&mut state, &a[0], &a[1])?,
         "acknowledge" => rewards::acknowledge(&mut state, &a[0])?,
         "pendingReward" => rewards::pending_reward(&state)?,
-        "questRecoveryPrecedesStory" => json!(
-            !rewards::pending_reward(&state)?.is_null()
-                || journal.is_some()
-                || !state["story_defeat_decline_pending"].is_null()
-        ),
         "readAppliedReward" => rewards::read_applied_reward(&state, &a[0], a[1] == true)?,
         "paidContinueRecovery" => match journal {
             Some(journal) if journal["previous_sha256"] == a[0] => {

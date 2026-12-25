@@ -4,12 +4,16 @@ import {partyEditJournal, QUEST_RUN_LOCK, QUEST_PARTY_LOCK, ASSET_STORAGE_WRITE_
 import {readSavedQuestPlacementText, requireSettledQuestPartyEdit, verifySavedPlacementNames, classifySavedPlacementFailure} from "../party/quest-party-storage.js";
 import {hasActiveQuestCheckpoint} from "./checkpoint-files.js";
 
+async function requireNoQuestCheckpoint() {
+  if (await hasActiveQuestCheckpoint()) throw new Error("クエストの保存を先に復旧してください。");
+}
+
 // The selection request already owns both leases. Keep them active until IDB commits.
 export function saveStoryViewing(runLease, economyLease, target, completed, isCurrentStory) {
   if (typeof completed !== "boolean")
     return Promise.resolve(fail("ストーリー閲覧の完了状態を確認できません。"));
   return writeStoryViewing(runLease, economyLease, target, isCurrentStory, async () => {
-    if (await hasActiveQuestCheckpoint()) throw new Error("クエストの保存を先に復旧してください。");
+    await requireNoQuestCheckpoint();
     return (state, request) => rustCore().update_offline_story_viewing(state, request, completed);
   });
 }
@@ -22,12 +26,12 @@ export function cancelStoryViewing(runLease, economyLease, target, isCurrentStor
   });
 }
 
-function writeStoryViewing(runLease, economyLease, target, isCurrentStory, prepare) {
+function writeStoryViewing(runLease, economyLease, target, isCurrentStory, prepare, {renewal = false} = {}) {
   const request = JSON.stringify(target);
   const expectedGeneration = target.generation;
   const requireCurrent = () => {
     if (!isCurrentStory(target) || JSON.stringify(target) !== request)
-      throw new Error("ストーリーの閲覧操作が更新されました。");
+      throw new Error(renewal ? "ストーリーの再開操作が更新されました。" : "ストーリーの閲覧操作が更新されました。");
   };
   return runLease.perform(() => economyLease.perform(() => boundary(() =>
     withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
@@ -38,31 +42,16 @@ function writeStoryViewing(runLease, economyLease, target, isCurrentStory, prepa
         requireCurrent();
         const result = JSON.parse(reduce(JSON.stringify(state ?? null), request));
         if (!result.ok) throw new Error(result.error);
-        return {state:result.value, answer:true};
+        return renewal ? {state:result.value.state, answer:result.value.completed} : {state:result.value, answer:true};
       }, true);
     }))));
 }
 
 export function renewStoryViewing(runLease, economyLease, previous, target, isCurrentStory, expectedCompleted) {
-  const request = JSON.stringify(target);
-  const expectedGeneration = target.generation;
-  const requireCurrent = () => {
-    if (!isCurrentStory(target) || JSON.stringify(target) !== request)
-      throw new Error("ストーリーの再開操作が更新されました。");
-  };
-  return runLease.perform(() => economyLease.perform(() => boundary(() =>
-    withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
-      requireCurrent();
-      if (await hasActiveQuestCheckpoint()) throw new Error("クエストの保存を先に復旧してください。");
-      return offlineTransaction((state, control) => {
-        deletionPolicy("guard", control, expectedGeneration);
-        requireCurrent();
-        const result = JSON.parse(rustCore().renew_offline_story_viewing(
-          JSON.stringify(state ?? null), previous, request, expectedCompleted));
-        if (!result.ok) throw new Error(result.error);
-        return {state:result.value.state, answer:result.value.completed};
-      }, true);
-    }))));
+  return writeStoryViewing(runLease, economyLease, target, isCurrentStory, async () => {
+    await requireNoQuestCheckpoint();
+    return (state, request) => rustCore().renew_offline_story_viewing(state, previous, request, expectedCompleted);
+  }, {renewal:true});
 }
 
 export async function readStoryViewingRecovery(questRecovery, expectedGeneration, verifyTarget) {
@@ -75,9 +64,9 @@ export async function readStoryViewingRecovery(questRecovery, expectedGeneration
       const epoch = deletionPolicy("guard", control, expectedGeneration);
       const economy = JSON.stringify(state ?? null);
       if (state !== undefined) {
-        const quest = JSON.parse(rustCore().quest_storage(economy, "questRecoveryPrecedesStory", "[]"));
+        const quest = JSON.parse(rustCore().quest_recovery_precedes_story(economy));
         if (!quest.ok) return {answer:{story:quest, economy}};
-        if (quest.value.answer) return {answer:{story:ok({kind:"quest"}), economy}};
+        if (quest.value) return {answer:{story:ok({kind:"quest"}), economy}};
       }
       requireSettledQuestPartyEdit(state);
       const story = JSON.parse(rustCore().read_offline_story_recovery(economy, JSON.stringify(epoch)));

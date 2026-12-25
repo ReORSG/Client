@@ -140,7 +140,7 @@ export async function questBlocksDataSwitch() {
   if (await hasQuestCheckpoint()) return true;
   return offlineTransaction(state => {
     if (state === undefined) return {answer: false};
-    const pending = reduce(structuredClone(state), "questRecoveryPrecedesStory");
+    const pending = JSON.parse(rustCore().quest_recovery_precedes_story(JSON.stringify(state)));
     if (!pending.ok) throw new Error(pending.error);
     return {answer: pending.value};
   });

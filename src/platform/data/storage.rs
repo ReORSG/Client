@@ -137,6 +137,14 @@ pub fn cancel_offline_story_viewing(
 }
 
 #[wasm_bindgen]
+pub fn quest_recovery_precedes_story(state: &str) -> String {
+    let result = crate::serialization::json::parse_value(state)
+        .and_then(|state| crate::quest::storage::recovery_precedes_story(&state))
+        .map(serde_json::Value::Bool);
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
 pub fn read_offline_story_recovery(state: &str, generation: &str) -> String {
     let result = (|| {
         let economy = crate::serialization::json::parse_value(state)?;
