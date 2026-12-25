@@ -197,6 +197,69 @@ def resolve_binding(mode, host=None, lan_network=None):
     return str(address), network
 
 
+def nic_ipv4_addresses():
+    if sys.platform == "win32":
+        command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                   "$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+                   "ConvertTo-Json -InputObject @(Get-NetIPInterface -AddressFamily IPv4 -ConnectionState Connected | "
+                   "ForEach-Object { Get-NetIPAddress -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4 "
+                   "-AddressState Preferred } | Select-Object InterfaceAlias, IPAddress, PrefixLength) -Compress"]
+        rows = json.loads(subprocess.check_output(command, encoding="utf-8-sig"))
+        return [(row["InterfaceAlias"], row["IPAddress"], row["PrefixLength"]) for row in rows]
+    if sys.platform == "darwin":
+        output = subprocess.check_output(["ifconfig", "-u"], text=True)
+        rows = []
+        interface = ""
+        for line in output.splitlines():
+            if line and not line[0].isspace():
+                interface = line.split(":", 1)[0]
+            match = re.match(r"\s+inet (\S+) netmask (0x[\da-fA-F]+)", line)
+            if match:
+                mask = ipaddress.IPv4Address(int(match[2], 16))
+                rows.append((interface, match[1], str(mask)))
+        return rows
+    rows = json.loads(subprocess.check_output(["ip", "-j", "-4", "address", "show", "up"], encoding="utf-8"))
+    return [(row["ifname"], address["local"], address["prefixlen"])
+            for row in rows for address in row.get("addr_info", [])]
+
+
+def select_lan_binding(lan_network):
+    if not sys.stdin.isatty():
+        raise ValueError("非対話でLAN配信する場合は --host と --lan-network を指定してください。")
+    try:
+        addresses = nic_ipv4_addresses()
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        raise ValueError("NICのIPv4アドレスを取得できません。--host と --lan-network を指定してください。") from error
+    candidates = {}
+    for interface, address, prefix in addresses:
+        try:
+            network = lan_network if lan_network is not None else ipaddress.IPv4Interface((address, prefix)).network
+            binding = resolve_binding("lan", address, network)
+        except ValueError:
+            continue
+        candidates.setdefault(binding, interface)
+    if not candidates:
+        raise ValueError("LAN配信に使えるプライベートIPv4アドレスが見つかりません。NICと --lan-network を確認してください。")
+    print("LAN配信に使用するIPアドレスを選択してください。", file=sys.stderr)
+    for index, ((address, network), interface) in enumerate(candidates.items(), start=1):
+        print(f"  {index}. {address} ({interface}, 接続許可範囲: {network})", file=sys.stderr)
+    while True:
+        try:
+            print("番号 (qで終了): ", end="", file=sys.stderr, flush=True)
+            choice = input().strip()
+        except (EOFError, KeyboardInterrupt):
+            choice = "q"
+        if choice.lower() == "q":
+            raise ValueError("LAN配信を中止しました。")
+        try:
+            index = int(choice)
+        except ValueError:
+            index = 0
+        if 1 <= index <= len(candidates):
+            return list(candidates)[index - 1]
+        print("表示された番号を入力してください。", file=sys.stderr)
+
+
 class LocalNetworkServer(http.server.ThreadingHTTPServer):
     def __init__(self, address, handler, allowed_network):
         self.allowed_network = allowed_network
@@ -372,6 +435,7 @@ def main():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Examples (replace 192.168.0.10 with this PC's LAN IPv4 address):
   python tools/serve_https.py
+  python tools/serve_https.py --mode lan
   python tools/serve_https.py --build --directory ../test-publication --dictionary-version 1
   python tools/serve_https.py --build --mode lan --host 192.168.0.10 --lan-network 192.168.0.0/24 --cert C:/certs/server.crt --key C:/certs/server.key
 
@@ -382,8 +446,8 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
 """)
     parser.add_argument("--mode", choices=("local", "lan"), default="local",
                         help="local: development machine only; lan: selected private subnet")
-    parser.add_argument("--host", help="Development machine IPv4 address; required in LAN mode")
-    parser.add_argument("--lan-network", help="Allowed client subnet, for example 192.168.0.0/24")
+    parser.add_argument("--host", help="Development machine IPv4 address; omit to select a NIC address interactively")
+    parser.add_argument("--lan-network", help="Allowed client subnet; defaults to the selected NIC subnet during interactive selection")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--build", action="store_true", help="Build a fixed publication before serving (default)")
     parser.add_argument("--no-build", action="store_false", dest="build",
@@ -423,7 +487,15 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     args.cert = args.cert or certificate_directory / "server.crt"
     args.key = args.key or certificate_directory / "server.key"
     try:
-        host, allowed_network = resolve_binding(args.mode, args.host, args.lan_network)
+        if args.mode == "lan":
+            if args.host is None:
+                args.host = os.environ.get("REORSG_LAN_HOST") or None
+            if args.lan_network is None:
+                args.lan_network = os.environ.get("REORSG_LAN_NETWORK") or None
+        if args.mode == "lan" and args.host is None:
+            host, allowed_network = select_lan_binding(args.lan_network)
+        else:
+            host, allowed_network = resolve_binding(args.mode, args.host, args.lan_network)
     except ValueError as error:
         parser.error(f"[HTTPS_BINDING_INVALID] {error}")
     if args.dictionary_version is not None and not args.build:
