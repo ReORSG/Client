@@ -36,3 +36,6 @@ web-sys = { version = "0.3", features = ["Window", "Request", "RequestInit", "Re
 [build-dependencies]
 prost-build = "0.14"
 protoc-bin-vendored = "3"
+
+[profile.dev]
+debug = 0
