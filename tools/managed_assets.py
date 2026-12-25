@@ -9,6 +9,8 @@ MAX_SAFE = 9007199254740991
 # Matches the Rust Client's JSON parser ceiling.
 DICTIONARY_JSON_MAX_BYTES = 8_000_000
 DICTIONARY_SCHEMA_VERSION = 2
+DICTIONARY_EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "otf", "plist", "png", "ttc", "ttf", "usm")
+LOCAL_FONT_SUFFIXES = {".otf", ".ttc", ".ttf"}
 DICTIONARY_PATHS = {f"{ext}/assets_dict.json" for ext in
                     ("png", "jpg", "hca", "usm", "plist", "exportjson")}
 CHARACTER_FALLBACK = "./assets/fallback_assets/character.png"
@@ -64,6 +66,8 @@ def publication_kind(path, classifications):
         raise ValueError("GameAssets に配布できないパスがあります: " + path)
     kind = repository_kind(path, classifications)
     suffix = pathlib.PurePosixPath(path).suffix.lower()
+    if suffix in LOCAL_FONT_SUFFIXES:
+        raise ValueError("Font files must be imported locally: " + path)
     if suffix in {".pem", ".key"}:
         raise ValueError("GameAssets に配布できない素材または鍵があります: " + path)
     return kind

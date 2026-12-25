@@ -124,7 +124,9 @@ fn read_packages(
     packages: &[Package],
     dictionary: bool,
 ) -> Result<BTreeMap<&str, Option<u64>>, &'static str> {
-    if packages.is_empty() || dictionary && packages.len() != 10 {
+    if packages.is_empty()
+        || dictionary && packages.len() != super::release_manifests::DICTIONARY_PATHS.len()
+    {
         return Err("invalid_package_count");
     }
     let mut previous = "";

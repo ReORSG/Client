@@ -9,6 +9,7 @@ import tempfile
 import unicodedata
 import zipfile
 from collections import defaultdict
+from managed_assets import DICTIONARY_EXTENSIONS
 
 PACKAGE_TARGET_SIZE_BYTES = 8 * 1024 * 1024
 PACKAGE_MAX_SIZE_BYTES = 20 * 1024 * 1024
@@ -24,7 +25,6 @@ GROUPS = {
     "display_dictionary": "display",
 }
 MASTER_KINDS = {"ability_csv", "character_csv", "formation_csv", "offline_item_csv", "skill_csv", "tactics_csv"}
-DICTIONARY_EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "plist", "png", "usm")
 SHA256 = re.compile(r"[a-f0-9]{64}")
 
 

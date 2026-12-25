@@ -16,7 +16,7 @@ import tempfile
 import urllib.parse
 
 from publish_build import BOOTSTRAP_FILES, QUEST_RECOVERY_MODULE, require_separate_publication_root
-from managed_assets import DICTIONARY_SCHEMA_VERSION, validate_dictionary_size
+from managed_assets import DICTIONARY_EXTENSIONS, DICTIONARY_SCHEMA_VERSION, validate_dictionary_size
 
 CLIENT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_PORT = 8443
@@ -28,7 +28,6 @@ DICTIONARY_MANIFEST = "asset_dictionary_manifest.json"
 BUILD_DIRECTORY_MARKER = ".reorsg-https-publication"
 DEFAULT_PUBLICATION_ROOT = CLIENT_ROOT / "target" / "local-publication"
 LOCAL_ARGUMENTS = CLIENT_ROOT / "tools" / "serve_https.local.args"
-DICTIONARY_EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "plist", "png", "usm")
 
 
 class PublicationDirectoryConflict(ValueError):

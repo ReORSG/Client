@@ -137,11 +137,18 @@ fn independent_dictionary_entries_match_the_published_shape() {
         distribution_dictionary(&json!({}), "zip"),
         Err("unsupported_dictionary_extension")
     );
-    for extension in ["png", "json"] {
+    for extension in ["png", "json", "otf", "ttc", "ttf"] {
         let name = format!("asset.{extension}");
         let mut entries =
-            json!({"directories":["./assets/maps"],"files":{(name):[0]},"hash_groups":{}});
+            json!({"directories":["./assets/maps"],"files":{(name.as_str()):[0]},"hash_groups":{}});
         assert!(distribution_dictionary(&entries, extension).is_ok());
+        let index = super::DictionaryImportIndex::new(&entries.to_string(), extension).unwrap();
+        assert_eq!(
+            index
+                .preflight(&json!(name.to_ascii_uppercase()), &json!(1))
+                .unwrap(),
+            json!({"status":"matched","paths":[format!("maps/{name}")]})
+        );
         entries["unknown"] = json!("a".repeat(64));
         assert_eq!(
             distribution_dictionary(&entries, extension),

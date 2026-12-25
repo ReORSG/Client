@@ -23,7 +23,7 @@ pub(super) fn adopted_initial_build_matches(active: &Value, candidate: &Value) -
             .all(|key| active["dictionary"].get(*key) == candidate["dictionary"].get(*key))
 }
 
-const DICTIONARY_PATHS: [&str; 10] = [
+pub(super) const DICTIONARY_PATHS: [&str; 13] = [
     "css/assets_dict.json",
     "exportjson/assets_dict.json",
     "hca/assets_dict.json",
@@ -31,8 +31,11 @@ const DICTIONARY_PATHS: [&str; 10] = [
     "jpg/assets_dict.json",
     "js/assets_dict.json",
     "json/assets_dict.json",
+    "otf/assets_dict.json",
     "plist/assets_dict.json",
     "png/assets_dict.json",
+    "ttc/assets_dict.json",
+    "ttf/assets_dict.json",
     "usm/assets_dict.json",
 ];
 const SCENE_INDEX_PATH: &str = "assets/scene/scene_index.json";

@@ -98,7 +98,7 @@ function safePath(value) {
   // Only distribution and validated application paths are eligible.
   return /^(?:assets\/(?:scene|data|quest|gacha|dict|fallback_assets)\/|pkg\/|game\/)/.test(relative) ||
     /^(?:api|audio|data|economy|graphics|quest|scene|shared|video)\/[a-zA-Z0-9_./-]+\.(?:js|css)$/.test(relative) ||
-    /^(?:dictionaries\/[1-9][0-9]{0,15}\/)?(?:asset_dictionary_manifest\.json|(?:css|exportjson|hca|html|jpg|js|json|plist|png|usm)\/assets_dict\.json)$/.test(relative) ||
+    /^(?:dictionaries\/[1-9][0-9]{0,15}\/)?(?:asset_dictionary_manifest\.json|(?:css|exportjson|hca|html|jpg|js|json|otf|plist|png|ttc|ttf|usm)\/assets_dict\.json)$/.test(relative) ||
     /^builds\/[1-9][0-9]{0,15}\/static_manifest\.json$/.test(relative) ||
     /^(?:index\.html|app\.js|startup\.js|sw\.js|build-state\.js|config\.cfg|static_manifest\.json|runtime_config\.json|game_assets_source\.json|game_assets_manifest\.json|asset_dictionary_sha256\.json)$/.test(relative)
     ? relative : undefined;
@@ -109,7 +109,7 @@ function safeRuntimeAssetPath(value) {
   const relative = value.replace(/^\.\//, "");
   if (relative.length > 260 || !relative.startsWith("assets/") ||
       relative.split("/").some(part => !part || part.startsWith(".")) ||
-      !/^[a-zA-Z0-9_./ ()-]+\.(?:png|jpg|hca|usm|plist|exportjson|html|css|js|json)$/i.test(relative))
+      !/^[a-zA-Z0-9_./ ()-]+\.(?:png|jpg|hca|usm|plist|exportjson|html|css|js|json|otf|ttc|ttf)$/i.test(relative))
     return undefined;
   return relative;
 }

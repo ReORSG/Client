@@ -128,7 +128,7 @@ export class SceneAssets {
     extension = extension.toLowerCase();
     if (this.localAssetSource)
       throw new Error("素材取り込みに使用できない拡張子です: " + extension);
-    if (!RUNTIME_DICTIONARY_EXTENSIONS.includes(extension) && !["json", "html"].includes(extension))
+    if (!RUNTIME_DICTIONARY_EXTENSIONS.includes(extension) && !["json", "html", "otf", "ttc", "ttf"].includes(extension))
       throw Object.assign(new Error("素材取り込みに使用できない拡張子です: " + extension),
         {supportCode: "ASSET_IMPORT_FORMAT_UNSUPPORTED"});
     let active;

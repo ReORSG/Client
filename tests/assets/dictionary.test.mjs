@@ -116,10 +116,10 @@ test("local test assets resolve through the submodule endpoint and retain dictio
   } finally { globalThis.fetch=previous; }
 });
 
-test("published dictionaries verify all ten files before exposing the runtime snapshot", async t => {
+test("published dictionaries verify all thirteen files before exposing the runtime snapshot", async t => {
   const assets = new SceneAssets();
   const emptyDictionary = JSON.stringify({directories:[],files:{},hash_groups:{}});
-  const documents = new Map(["css","exportjson","hca","html","jpg","js","json","plist","png","usm"]
+  const documents = new Map(["css","exportjson","hca","html","jpg","js","json","otf","plist","png","ttc","ttf","usm"]
     .map(extension => [extension, emptyDictionary]));
   documents.set("json", JSON.stringify({directories:["./assets/custom"],files:{"options.json":[0]},hash_groups:{}}));
   const sha256 = text => createHash("sha256").update(text).digest("hex");
@@ -132,7 +132,7 @@ test("published dictionaries verify all ten files before exposing the runtime sn
     generation_id:12,active_revision:3,commit_sha:"a".repeat(40),release_tag:null,
     validation_level:"digest_verified",dictionary_version:7,dictionary_schema_version:2,
     manifest_sha256:sha256(manifest),
-    files:Object.fromEntries([...documents].filter(([extension]) => !["css","html","js","json"].includes(extension))
+    files:Object.fromEntries([...documents].filter(([extension]) => ["exportjson","hca","jpg","plist","png","usm"].includes(extension))
       .map(([extension,text]) => [extension,metadata(text)])),
   };
   let manifestText = manifest;
@@ -222,7 +222,7 @@ test("initial dictionary resume fetches only the recorded immutable manifest and
   const sha256 = text => createHash("sha256").update(text).digest("hex");
   const manifest = JSON.stringify({
     schema_version:1,dictionary_version:7,dictionary_schema_version:2,source_commit_sha:"a".repeat(40),
-    files:["css","exportjson","hca","html","jpg","js","json","plist","png","usm"]
+    files:["css","exportjson","hca","html","jpg","js","json","otf","plist","png","ttc","ttf","usm"]
       .map(extension => ({path:extension+"/assets_dict.json",size_bytes:Buffer.byteLength(emptyDictionaryText),sha256:sha256(emptyDictionaryText)})),
   });
   const requested = [];
@@ -315,7 +315,7 @@ test("fixed dictionary repair follows the IndexedDB Active generation and reject
     else delete globalThis.navigator;
   });
   const requestPaths = [];
-  const extensions = ["css","exportjson","hca","html","jpg","js","json","plist","png","usm"];
+  const extensions = ["css","exportjson","hca","html","jpg","js","json","otf","plist","png","ttc","ttf","usm"];
   const latest = JSON.stringify({
     schema_version:1,dictionary_version:8,dictionary_schema_version:2,source_commit_sha:"a".repeat(40),
     files:extensions.map(extension => ({path:extension+"/assets_dict.json",size_bytes:Buffer.byteLength(emptyDictionaryText),
@@ -346,7 +346,7 @@ test("fixed dictionary repair follows the IndexedDB Active generation and reject
   assert.equal(unavailable.candidateVersion,8);
   assert.equal(unavailable.candidateDiagnostic,"candidate_files_verified");
   assert.ok(requestPaths.slice(0,2).every(path => path.endsWith("/dictionaries/7/asset_dictionary_manifest.json")));
-  assert.equal(requestPaths.filter(path => path.endsWith("/assets_dict.json")).length,10);
+  assert.equal(requestPaths.filter(path => path.endsWith("/assets_dict.json")).length,extensions.length);
   corruptCandidate = true;
   const corrupt = await repairSavedDictionaryRelease();
   assert.equal(corrupt.ok,false);

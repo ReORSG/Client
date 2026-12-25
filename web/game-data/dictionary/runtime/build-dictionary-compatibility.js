@@ -87,7 +87,7 @@ async function verifyCandidateDictionary(build, scope, dictionary, {previous, un
   if (!Array.isArray(entries)) return incompatible("asset_dictionary_manifest.json", "invalid_dictionary_manifest_entry");
   for (const entry of entries) {
     signal?.throwIfAborted();
-    if (!entry || !/^(css|exportjson|hca|html|jpg|js|json|plist|png|usm)\/assets_dict\.json$/.test(entry.path))
+    if (!entry || !/^(css|exportjson|hca|html|jpg|js|json|otf|plist|png|ttc|ttf|usm)\/assets_dict\.json$/.test(entry.path))
       return incompatible("asset_dictionary_manifest.json", "invalid_dictionary_manifest_entry");
     const file = await readOpfsFileIfPresent([...root, ...entry.path.split("/")]);
     if (!file || !await assetMatches(file, entry.size_bytes, entry.sha256, signal))

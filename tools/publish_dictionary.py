@@ -9,9 +9,9 @@ import tempfile
 
 from build import ROOT, unique_object, validate_publication_manifest
 from distribution_packages import expand_packages, stage_packages
+from managed_assets import DICTIONARY_EXTENSIONS as EXTENSIONS
 from managed_assets import DICTIONARY_SCHEMA_VERSION, dictionary_paths, validate_dictionary_names, validate_dictionary_size
 
-EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "plist", "png", "usm")
 MANIFEST = "asset_dictionary_manifest.json"
 MAX_SAFE_INTEGER = (1 << 53) - 1
 

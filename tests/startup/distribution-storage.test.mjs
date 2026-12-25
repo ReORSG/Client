@@ -199,7 +199,7 @@ test("fixed dictionary repair downloads only files missing from the verified loc
     globalThis.fetch = fetch;
   });
   const hash = value => createHash("sha256").update(value).digest("hex");
-  const extensions = ["css","exportjson","hca","html","jpg","js","json","plist","png","usm"];
+  const extensions = ["css","exportjson","hca","html","jpg","js","json","otf","plist","png","ttc","ttf","usm"];
   const runtimeExtensions = ["exportjson","hca","jpg","plist","png","usm"];
   const metadata = {size_bytes:emptyDictionary.length, sha256:hash(emptyDictionary)};
   const manifest = JSON.stringify({schema_version:1, dictionary_version:7, dictionary_schema_version:2,

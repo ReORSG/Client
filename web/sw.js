@@ -1538,7 +1538,7 @@ async function fetchDistributionFile(request, event) {
   if (titleTrial) return request.mode === "navigate" ? buildTitleTrialFrame(titleTrial[1]) : Response.error();
   if (request.headers.get("X-ReORSG-Dictionary-Release") === "1") {
     const relative = request.url.slice(new URL("./", self.location).href.length);
-    const permitted = /^(?:asset_dictionary_manifest\.json|dictionaries\/[1-9][0-9]*\/(?:asset_dictionary_manifest\.json|(?:css|exportjson|hca|html|jpg|js|json|plist|png|usm)\/assets_dict\.json|packages\/(?:css|exportjson|hca|html|jpg|js|json|plist|png|usm)\.zip))$/;
+    const permitted = /^(?:asset_dictionary_manifest\.json|dictionaries\/[1-9][0-9]*\/(?:asset_dictionary_manifest\.json|(?:css|exportjson|hca|html|jpg|js|json|otf|plist|png|ttc|ttf|usm)\/assets_dict\.json|packages\/(?:css|exportjson|hca|html|jpg|js|json|otf|plist|png|ttc|ttf|usm)\.zip))$/;
     if (!request.url.startsWith(new URL("./", self.location).href) || !permitted.test(relative)) return Response.error();
     return fetch(request, {cache:"no-store", mode:"same-origin", redirect:"error"});
   }

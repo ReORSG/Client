@@ -3,14 +3,13 @@ import hashlib
 import json
 import pathlib
 import tempfile
-from managed_assets import DICTIONARY_SCHEMA_VERSION
+from managed_assets import DICTIONARY_EXTENSIONS, DICTIONARY_SCHEMA_VERSION
 
 MANIFEST = "static_manifest.json"
 SCENE_INDEX = "assets/scene/scene_index.json"
 PROGRAM_FILE_LIMIT = 25_000_000
 STATIC_FILE_LIMIT = 26_214_400
 PROGRAM_SUFFIXES = {".html", ".js", ".mjs", ".wasm"}
-DICTIONARY_EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "plist", "png", "usm")
 DICTIONARIES = {f"assets/dict/{extension}/assets_dict.json" for extension in DICTIONARY_EXTENSIONS}
 BOOTSTRAP_FILES = {
     "index.html": "bootstrap/index.html",
