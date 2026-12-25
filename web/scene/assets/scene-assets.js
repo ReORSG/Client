@@ -278,16 +278,16 @@ export class SceneAssets {
     if (admission) this.#admissionAssets.set(signal, admission);
     return {signal, paths, completed, finish, cancel() { abort(); finish(); }};
   }
-  async #resolveFile(file, signal) {
+  async #resolveFile(file, signal, reuse) {
     signal?.throwIfAborted();
     if (this.localAssetSource || this.#activationCandidate || this.#admissionAssets.get(signal)?.writerHeld)
       return this.#readSceneAsset(file, signal);
     if (!navigator.locks) throw new Error("排他保存に対応したブラウザーが必要です。");
     const options = {mode:"shared"};
     if (signal) options.signal = signal;
-    return navigator.locks.request("asset-storage-io", options, () => this.#readSceneAsset(file, signal));
+    return navigator.locks.request("asset-storage-io", options, () => this.#readSceneAsset(file, signal, reuse));
   }
-  async #readSceneAsset(file, signal) {
+  async #readSceneAsset(file, signal, reuse) {
     signal?.throwIfAborted();
     const [requested, key, extension] = sceneAssetReference(file);
     if(!RUNTIME_DICTIONARY_EXTENSIONS.includes(extension))throw new Error("Unsupported asset extension: "+extension);
@@ -300,6 +300,11 @@ export class SceneAssets {
       await requireSettledAssetOperations("./assets/" + path);
     signal?.throwIfAborted();
     try {
+      const lease = reuse?.(canonical);
+      if (lease) {
+        reads?.completed.add(canonical);
+        return {lease};
+      }
       // Only the physical read is batched. Each consumer keeps its lock and verification.
       const read = start => {
         const checked = () => {
@@ -525,12 +530,28 @@ export class SceneAssets {
       if (this.spriteDecoder === decodePlistSprite) return decodePlistSprite(data.source, this, signal, pool);
       return pool.own(await this.image(data, {signal}));
     }
-    return this.#validateUse("scene_image", signal, async () => {
-      const loaded = await this.#hashedBlob(data.file, signal);
-      return {...loaded, extension:extensionOf(data.file)};
-    }, loaded => {
+    const revision = this.#localChangeRevision;
+    const reuse = this.#admissionAssets.get(signal) ? undefined : path => {
+      if (revision !== this.#localChangeRevision) return null;
+      const hash = this.#contentHashes.get(path)?.hash;
+      if (!hash) return null;
+      const key = JSON.stringify(this.#runtimeKey(path, hash, "scene_image"));
+      const validated = this.#validation.get(key);
+      return validated?.state === "usable" && validated.local_change_revision === revision ? pool.acquireReady(key) : null;
+    };
+    const loaded = await this.#resolveFile(data.file, signal, reuse);
+    if (signal?.aborted || revision !== this.#localChangeRevision) {
+      loaded.lease?.release();
+      signal?.throwIfAborted();
+      throw new Error("Scene image changed during acquisition");
+    }
+    if (loaded.lease) return loaded.lease;
+    return this.#validateUse("scene_image", signal, async () => ({...loaded,
+      hash:loaded.hash ?? await assetHash(loaded.blob, signal), extension:extensionOf(data.file)}), loaded => {
       const key = JSON.stringify(this.#runtimeKey(loaded.assetPath, loaded.hash, "scene_image"));
-      return pool.acquire(key, async () => ({image:await decodeImage(data.file, await loaded.blob.arrayBuffer(), loaded.extension)}));
+      const reads = this.#assetReads.get(signal);
+      const decode = async () => ({image:await decodeImage(data.file, await loaded.blob.arrayBuffer(), loaded.extension)});
+      return pool.acquire(key, () => reads?.schedule?.decode ? reads.schedule.decode(reads.binding, decode) : decode());
     }, lease => lease.release());
   }
   async animation(data, pool) {

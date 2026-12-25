@@ -209,6 +209,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
         }
       }
     },
+    initialListOffset: () => scene === "unit_detail" ? listScroll : 0,
     setScene(name) {
       const visit = ++sceneVisit;
       const returningToList = scene === "unit_detail" && name === CHARACTER_LIST_SCENE;
@@ -217,8 +218,10 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       pendingDrawReceipt = null;
       displayedDraws.clear();
       scene = name;
-      sceneCards?.clear();
-      if (sceneCards) sceneCards.setOffset(returningToList ? listScroll : 0);
+      if (scene !== CHARACTER_LIST_SCENE || !sceneCards?.hasRecords?.()) {
+        sceneCards?.clear();
+        if (sceneCards) sceneCards.setOffset(returningToList ? listScroll : 0);
+      }
       repairStatus.textContent = "";
       showDrawProgress("");
       enhancementStatus.hidden = scene !== "unit_enhance";

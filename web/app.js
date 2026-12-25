@@ -632,7 +632,13 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
   const sceneCards = view.characterList = createCharacterListScene(view, {
     showError,
     readCard: (id, awakenings, signal) => gameAssets.acquireCharacterListIcon(id, awakenings, sceneAssets, sceneImagePool(view, sceneAssets), signal),
-    readFallback: () => gameAssets.readCharacterFallbackImage(),
+    readFallback: signal => gameAssets.readCharacterFallbackImage({signal}),
+    readInitialRecords: async signal => {
+      await gameAssets.normalizeInitialInventory();
+      signal?.throwIfAborted();
+      return gameAssets.ownedList({include_card_marks:true}, sceneAssets);
+    },
+    initialOffset: () => economyUI.initialListOffset(),
     select: selection => unitDetails.select(selection),
   });
   const economyUI = installOfflineEconomyUI(runtime, {

@@ -31,7 +31,7 @@ export class AudioSystem {
           throw Object.assign(exception, {assetPath, logContext:{stage:"prepare_audio", data_type:data.useKind,
             actual_sha256:hash, actual_size:bytes.byteLength, diagnostic:exception.supportCode}});
         });
-      return {...decoded, assetPath, isCurrentAsset};
+      return {...decoded, assetPath, isCurrentAsset, shareableSceneBgm:data.useKind === "bgm"};
     }, resource => resource.dispose());
   }
   async prepareBytes(bytes, hash, filename, codec = "hca", options) {

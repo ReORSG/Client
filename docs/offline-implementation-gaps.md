@@ -6,6 +6,7 @@
 
 | 項目 | 確認したいこと |
 | --- | --- |
+| 通常Scene遷移の実機受入 | 仕様 `1c0131d` のiPhone SE（第3世代）PWAでの計測が必要です。切替ごとに `reorsg-scene-transition-timing` イベントの `detail` から単調時計による開始・終了と各区間を取得できます。`first_draw` は描画処理の区間で、全体の終了時刻は入力解禁直後です。変更前後を同等条件で複数回実行して初回と再訪を分け、中央値・遅い試行・メモリピーク・読込とDecodeの回数、初回表示・BGM・入力の成立を照合して並行度を判断します。[通常遷移仕様](../../Specifications/design/client/scene_transition/02.md) |
 | フォント辞書の本番入力 | 仕様 `a5ad950` の13辞書を公開・検証・取込の対象にしました。現在のClient固定GameAssetsには `dict/otf`・`dict/ttc`・`dict/ttf` の3辞書がありません。フォントがない拡張子も正規の空辞書をToolsから出力したGameAssetsが必要です。現行固定コミットのままでは新しい辞書世代を公開できません。[辞書世代](../../Specifications/design/programming/client/distribution_generations/01.md) |
 | メモリ削減の残件と実機受入 | 仕様 `53efed7` のうち、アトラスの共有テクスチャからUVと頂点で直接描画する経路、および後続Waveと再生中の演出を保全したうえで終了Wave専用のデコード済み資源を解放する処理が残ります。回転・透明余白・アンカー・色にじみの比較と、描画・音声の最後の参照を判定できる寿命管理が必要です。辞書索引の常駐量・構築・検索時間を含む変更前後の実機測定も必要です。[アトラス](../../Specifications/design/client/sprite_animation_runtime/01.md) [Quest入場](../../Specifications/design/client/loading/04.md) [受入条件](../../Specifications/design/programming/test/test_design.md) |
 | Scene文字の選択とコピー | Webアプリケーション仕様 `d07ff1f` は画像上の文字を含むScene文字の選択・コピーを要求します。HTML文字はブラウザ標準の選択を維持し、明示的なSceneラベルは画像操作の抑止対象から外しました。現在のSceneラベルはCanvasにラスタライズされ、素材に焼き込まれた文字には文字列データがありません。選択可能な表示層と既存のタップ・長押し・スクロールの優先順位、および焼き込み文字に選択を適用する場合の文字列供給元を確定する必要があります。[Webアプリケーション仕様](../../Specifications/design/client/web_application.md) |

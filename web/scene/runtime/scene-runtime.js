@@ -1,6 +1,7 @@
 import {boundary, fail, ok} from "../../shared/io.js";
 import {resolveBindings} from "./scene-bindings.js";
 import {decodeScene, projectScene, setSceneIndex} from "./scene-schema.js";
+import {beginScenePhase, measureScenePhase} from "./scene-transition-timing.js";
 
 export const SCENE_TRANSITION_TIMEOUT_MS = 60_000;
 
@@ -153,6 +154,7 @@ export class SceneRuntime {
     return this.#adapters.switchBgm(name, signal);
   }
   async transition(name, version, generation, authorization, stage, historyMode) {
+    const operationAt = performance.now();
     if (!this.#core) return fail("Scene準備要求が失効しました");
     if (this.operationCheck) {
       const checked = await boundary(() => this.operationCheck());
@@ -185,10 +187,13 @@ export class SceneRuntime {
     const started = this.#call("beginTransition", name, version, generation, questContinuation, historyChange);
     if (!started.ok) return started;
     const ticket = started.value;
+    const timing = previous && !questAuthorized && !stage && !this.#trial
+      ? {from:previous.scene, to:name, request:ticket.request, start:operationAt,
+        phases:[{name:"guard", start:operationAt, end:performance.now()}]} : null;
     this.#adapters.setLoading(true, previous?.scene !== "loading");
     const result = (name !== "quest/quest_result" && (questAuthorized || stage)) || this.#trial
       ? await this.#prepareResult(ticket, stage, stage?.signal)
-      : await this.#prepareWithDeadline(ticket, acceptedAt, stage);
+      : await this.#prepareWithDeadline(ticket, acceptedAt, stage, timing);
     const finished = this.#call("finishTransition", ticket, result.ok);
     if (!finished.ok) {
       const cancelled = this.#call("finishTransition", ticket, false);
@@ -198,17 +203,22 @@ export class SceneRuntime {
     if (result.ok && !enteringBattle)
       this.#questLoadingOrigin = questAuthorized && name === "loading" ? previous?.scene : undefined;
     this.#adapters.setLoading(false);
+    if (timing && typeof CustomEvent === "function") {
+      const end = performance.now();
+      const detail = {...timing, end, ok:result.ok, phases:timing.phases.slice()};
+      globalThis.window?.dispatchEvent?.(new CustomEvent("reorsg-scene-transition-timing", {detail}));
+    }
     if (result.ok && this.operationAdmission) {
       const renewed = await boundary(() => this.operationAdmission());
       if (!renewed.ok) return renewed;
     }
     return result;
   }
-  async #prepareResult(ticket, stage, signal, beforeDeadline) {
-    const prepared = await boundary(() => this.#prepare(ticket, stage, signal ?? this.#lifetime.signal, beforeDeadline));
+  async #prepareResult(ticket, stage, signal, beforeDeadline, timing) {
+    const prepared = await boundary(() => this.#prepare(ticket, stage, signal ?? this.#lifetime.signal, beforeDeadline, timing));
     return prepared.ok ? prepared.value : prepared;
   }
-  async #prepareWithDeadline(ticket, acceptedAt, stage) {
+  async #prepareWithDeadline(ticket, acceptedAt, stage, timing) {
     const deadline = acceptedAt + SCENE_TRANSITION_TIMEOUT_MS;
     const controller = new AbortController();
     const sceneId = this.#index.get(ticket.name);
@@ -240,7 +250,7 @@ export class SceneRuntime {
       });
       visibility?.addEventListener?.("visibilitychange", expire);
       page?.addEventListener?.("pageshow", expire);
-      const prepared = this.#prepareResult(ticket, stage, controller.signal, beforeDeadline)
+      const prepared = this.#prepareResult(ticket, stage, controller.signal, beforeDeadline, timing)
         .then(result => {
           if (result.ok || beforeDeadline()) return result;
           controller.abort();
@@ -259,16 +269,16 @@ export class SceneRuntime {
   #drainFailure() {
     return {...fail("前の画面準備が終了するまでお待ちください。"), code:"SCENE_TRANSITION_DRAINING"};
   }
-  async #load(name, signal, beforeDeadline = () => true, layerOnly = false) {
+  async #load(name, signal, beforeDeadline = () => true, layerOnly = false, timing) {
     signal?.throwIfAborted();
     if (!this.#core) return fail("Scene準備要求が失効しました");
     const index = this.#index;
     if (!index.has(name)) return {...fail("Sceneが登録されていません: " + name), code:"SCENE_DATA_MISSING"};
-    const ready = layerOnly ? ok(null) : await this.#adapters.checkEntry(name, signal);
+    const ready = layerOnly ? ok(null) : await measureScenePhase(timing, "entry_guard", () => this.#adapters.checkEntry(name, signal));
     signal?.throwIfAborted();
     if (!this.#core || !beforeDeadline()) return fail("Scene準備要求が失効しました");
     if (!ready.ok) return ready;
-    const bytes = await this.#readScene(name, signal);
+    const bytes = await measureScenePhase(timing, "scene_read", () => this.#readScene(name, signal), name);
     signal?.throwIfAborted();
     if (!this.#core || !beforeDeadline()) return fail("Scene準備要求が失効しました");
     if (!bytes.ok) {
@@ -277,8 +287,9 @@ export class SceneRuntime {
         retryScene: name};
     }
     const path = this.#scenePaths.get(name);
-    const projection = await boundary(() => projectScene(this.#wasm, new TextDecoder("utf-8", {fatal:true}).decode(bytes.value), name,
-      reference => this.#adapters.assets.resolveSceneReference(reference, signal)));
+    const projection = await measureScenePhase(timing, "scene_parse", () => boundary(() =>
+      projectScene(this.#wasm, new TextDecoder("utf-8", {fatal:true}).decode(bytes.value), name,
+        reference => measureScenePhase(timing, "asset_resolution", () => this.#adapters.assets.resolveSceneReference(reference, signal), reference.name))), name);
     signal?.throwIfAborted();
     if (!this.#core || !beforeDeadline()) return fail("Scene準備要求が失効しました");
     if (!projection.ok) return {...projection, exception:projection.exception,
@@ -343,9 +354,9 @@ export class SceneRuntime {
     });
     return checked.ok ? checked.value : checked;
   }
-  async #prepare(ticket, stage, signal, beforeDeadline = () => true) {
+  async #prepare(ticket, stage, signal, beforeDeadline = () => true, timing) {
     signal?.throwIfAborted();
-    const loaded = await this.#load(ticket.name, signal, beforeDeadline);
+    const loaded = await this.#load(ticket.name, signal, beforeDeadline, false, timing);
     if (!loaded.ok) return loaded;
     const scene = loaded.value;
     const overlays = await this.#loadOverlays(scene, signal, beforeDeadline);
@@ -358,7 +369,8 @@ export class SceneRuntime {
       if (!this.#core || !beforeDeadline()) throw new Error("stale Scene completion");
       this.#core.bind_preparation(core, JSON.stringify(ticket));
     };
-    const prepared = await this.#adapters.prepare(scene, ticket, {bgm, signal, bindPreparation, overlays:overlays.value});
+    const prepared = await this.#adapters.prepare(scene, ticket, {bgm, signal, bindPreparation, overlays:overlays.value,
+      initialVisible:timing !== null && timing !== undefined, timing});
     if (!prepared.ok) return prepared;
     const current = () => !!this.#core && !signal?.aborted && beforeDeadline() &&
       this.#flag("isPending", ticket) && this.#adapters.isCurrent(ticket);
@@ -391,7 +403,10 @@ export class SceneRuntime {
         if (!verified.ok) return verified;
         if (!verified.value)
           return {...fail("Sceneの必須素材が準備できていません"), code: "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
-        const result = this.#adapters.commit(prepared.value, this.#active, drawCurrent);
+        const finish = beginScenePhase(timing, "first_draw");
+        let result;
+        try { result = this.#adapters.commit(prepared.value, this.#active, drawCurrent); }
+        finally { finish(); }
         if (typeof result?.ok !== "boolean") return fail("invalid Scene commit adapter");
         if (!result.ok) return result;
         committed = true;

@@ -2,6 +2,7 @@ import {backgroundGeometry, buttonGeometry, imageGeometry, windowGeometry, windo
 import {imageStateSources} from "./scene-image-source.js";
 import {sceneImagePool} from "./image-pool.js";
 import {disposeSceneLabels, prepareSceneLabels} from "../rendering/scene-text.js";
+import {beginScenePhase, measureScenePhase} from "../runtime/scene-transition-timing.js";
 
 export async function loadSceneModel(view, state, model, assets, schedule) {
   const images = [];
@@ -16,21 +17,29 @@ export async function loadSceneModel(view, state, model, assets, schedule) {
   model.assetReads = reads;
   const signal = reads?.signal ?? state.signal;
   const cancelled = () => state.disposed || signal?.aborted;
+  const prepareImages = images => {
+    const finish = beginScenePhase(state.timing, "texture_prepare", model.ref);
+    try { view.renderer.prepareImages(images); }
+    finally { finish(); }
+  };
   try {
     if (cancelled()) return;
     if (model.kind === "animation") {
-      animation = await assets.animation(signal ? {...model.data, signal} : model.data,
-        assets.acquireSceneImage ? pool : undefined);
+      animation = await measureScenePhase(state.timing, "visual_acquire", () =>
+        assets.animation(signal ? {...model.data, signal} : model.data, assets.acquireSceneImage ? pool : undefined), model.ref);
       if (cancelled()) return;
-      view.renderer.prepareImages(animation.images);
+      prepareImages(animation.images);
       state.animations.add(animation);
       model.animation = animation;
     } else {
       const read = async source => {
         if (cancelled()) return {};
         try {
-          const lease = assets.acquireSceneImage ? await assets.acquireSceneImage(source, {signal, pool})
-            : pool.own(await assets.image(source, {signal}));
+          const lease = assets.acquireSceneImage
+            ? await measureScenePhase(state.timing, "visual_acquire",
+              () => assets.acquireSceneImage(source, {signal, pool}), model.ref)
+            : pool.own(await measureScenePhase(state.timing, "visual_acquire",
+              () => assets.image(source, {signal}), model.ref));
           if (!accepting || cancelled()) {
             lease.release();
             return {};
@@ -57,7 +66,7 @@ export async function loadSceneModel(view, state, model, assets, schedule) {
         }
         sprites.set(key, spriteState(model, key, parts, surfaces));
       }
-      view.renderer.prepareImages(images);
+      prepareImages(images);
       for (const lease of decoded) state.images.add(lease);
       model.imageLeases = decoded;
       model.states = sprites;

@@ -1,6 +1,7 @@
 import {rustCore} from "../../shared/rust-core.js";
+import {measureScenePhase} from "../runtime/scene-transition-timing.js";
 
-export function sceneFileReadQueue(files, requiredBindings = new Set()) {
+export function sceneFileReadQueue(files, requiredBindings = new Set(), timing) {
   let order = new (rustCore().SceneFileReadOrderCore)(JSON.stringify([files, [...requiredBindings]]));
   let pending = [];
   const schedule = (path, start, binding) => new Promise((resolve, reject) => {
@@ -9,7 +10,9 @@ export function sceneFileReadQueue(files, requiredBindings = new Set()) {
       return;
     }
     if (!pending.length) queueMicrotask(flush);
-    pending.push({path, binding, start, resolve, reject});
+    const read = timing && requiredBindings.has(binding)
+      ? () => measureScenePhase(timing, "asset_io", start, binding) : start;
+    pending.push({path, binding, start:read, resolve, reject});
   });
   schedule.dispose = () => {
     if (!order) return;
@@ -19,6 +22,9 @@ export function sceneFileReadQueue(files, requiredBindings = new Set()) {
     pending = [];
     for (const {reject} of batch) reject(new DOMException("Scene file read queue disposed", "AbortError"));
   };
+  schedule.finishTiming = () => { timing = null; };
+  schedule.decode = (binding, work) => measureScenePhase(
+    requiredBindings.has(binding) ? timing : null, "image_decode", work, binding);
   return schedule;
 
   function flush() {

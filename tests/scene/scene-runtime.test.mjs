@@ -2103,6 +2103,15 @@ test("Scene invalidation reloads only visuals that read the affected asset", asy
     assert.equal(view.current,optional.value);
     await optional.value.models.get(refs[0]).pending;
     assert.ok(view.buttonData(refs[0]));
+    const timing = {phases:[]};
+    const normal = await view.prepare(withPrefetch,{}, {initialVisible:true, timing});
+    assert.equal(normal.ok,true);
+    assert.ok(normal.value.ready.has(refs[0]));
+    assert.ok(timing.phases.some(phase => phase.name === "texture_prepare" && phase.reference === refs[0]));
+    assets.assetEvents.dispatchEvent(invalidation);
+    assert.equal(view.commit(normal.value).ok,false);
+    assert.equal(view.current,optional.value);
+    await view.dispose(normal.value);
   } finally {
     view.destroy();
   }

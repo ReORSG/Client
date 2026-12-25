@@ -4,7 +4,8 @@ import {projectScene} from "../runtime/scene-schema.js";
 import {SceneInput} from "../input/scene-input.js";
 import {buildSceneNodes} from "./scene-drawing.js";
 import {playSceneVideo} from "../media/scene-video.js";
-import {fail, ok} from "../../shared/io.js";
+import {boundary, fail, ok} from "../../shared/io.js";
+import {measureScenePhase} from "../runtime/scene-transition-timing.js";
 import {sceneFileReadQueue} from "../assets/file-read-queue.js";
 import {activateSceneAudio, disposeSceneAudio, invalidateSceneAudio, invalidateSceneAudioReference, playSceneAudio, prepareSceneAudio,
   prepareSceneBgm, switchSceneBgm} from "../media/scene-audio.js";
@@ -70,9 +71,14 @@ export class SceneView {
       const {detail} = event;
       this.audio?.invalidateAsset?.(detail);
       for (const preparation of this.#preparations) {
+        if (preparation.homeLeaderPreparation?.imageRead?.completed.has(detail.path)) {
+          preparation.assetFailure ??= {...fail("Home leader image changed during preparation"),
+            scene:preparation.scene.scene, path:detail.path, code:"SCENE_REQUIRED_ASSET_UNAVAILABLE"};
+        }
         for (const reference of preparation.plannedReferences) {
           const reads = preparation.models.get(reference)?.assetReads ?? preparation.audioReads?.get(reference);
-          if (!reads?.completed?.has(detail.path)) continue;
+          const listReads = reference === this.characterList?.templateReference ? preparation.initialCardReads : null;
+          if (!reads?.completed?.has(detail.path) && !listReads?.completed?.has(detail.path)) continue;
           if (!preparation.requiredReferences.has(reference)) {
             preparation.stalePrefetch.set(reference, detail.path);
             continue;
@@ -297,7 +303,7 @@ export class SceneView {
     await this.dispose(child);
     return ok(null);
   }
-  async #prepareLayer(scene,ticket,{assets=this.assets,criticalOnly=false,bgm,signal,bindPreparation,overlay=false}={}) {
+  async #prepareLayer(scene,ticket,{assets=this.assets,criticalOnly=false,bgm,signal,bindPreparation,overlay=false,initialVisible=false,timing}={}) {
     const state={scene,ticket,assets,signal,core:new (rustCore().SceneViewCore)(),models:new Map(),ready:new Set(),images:new Set(),animations:new Set(),audio:new Map(),disposed:false,groups:new Map(),overrides:new Map(),plannedReferences:new Set()};
     try {
       signal?.throwIfAborted();
@@ -318,29 +324,36 @@ export class SceneView {
       }
       bindPreparation?.(state.core);
       signal?.throwIfAborted();
-      const planArguments = [scene, selected.value, criticalOnly, overlay || this.requireVisibleAssets];
+      const planArguments = [scene, selected.value, criticalOnly, overlay || this.requireVisibleAssets || initialVisible];
       const plan = this.logic(state, "loadPlan", ...planArguments);
       state.plannedReferences = new Set(plan.loadOrder);
       state.requiredReferences = new Set(plan.required);
       if (!criticalOnly && selected.value !== null) state.requiredReferences.add(selected.value);
-      state.fileReadQueue = sceneFileReadQueue(plan.declaredFiles ?? [], state.requiredReferences);
+      state.fileReadQueue = sceneFileReadQueue(plan.declaredFiles ?? [], state.requiredReferences, timing);
+      state.timing = timing;
       state.stalePrefetch = new Map();
       if (assets.assetEvents === this.assets.assetEvents) this.#preparations.add(state);
       if (plan.groupVisibility) state.groupVisibility = new Map(plan.groupVisibility);
       const startLoad = reference => {
         const model = state.models.get(reference);
         if (model) this.load(state, model);
-        else prepareSceneAudio(state, reference);
+        else prepareSceneAudio(state, reference, {previous:initialVisible ? this.current : undefined});
       };
+      const prepareBgm = () => prepareSceneBgm(state, selected.value, plan.required.includes(selected.value), this.audio, signal);
+      let bgmPreparation;
       for (const reference of plan.loadOrder) {
         if (!state.requiredReferences.has(reference)) continue;
         startLoad(reference);
+        if (initialVisible && !criticalOnly && reference === selected.value)
+          bgmPreparation = boundary(() => measureScenePhase(timing, "initial_bgm", prepareBgm, reference));
         if (this.boundedPreparation) {
           await (state.models.get(reference)?.pending ?? state.audio.get(reference));
           signal?.throwIfAborted();
           if (plan.required.includes(reference) && !state.ready.has(reference)) break;
         }
       }
+      const homePreparation = initialVisible && scene.scene === "user/home" && this.prepareHomeLeader
+        ? boundary(() => measureScenePhase(timing, "home_leader_prepare", () => this.prepareHomeLeader(state))) : null;
       for (const ref of plan.required) {
         await (state.models.get(ref)?.pending ?? state.audio.get(ref));
         signal?.throwIfAborted();
@@ -362,15 +375,32 @@ export class SceneView {
           logContext:audioError ? {stage:"prepare_audio", data_type:kind, diagnostic:audioError.supportCode, ...audioError.logContext} : failure?.logContext,
           code:failure?.supportCode ?? audioError?.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
       }
+      if (initialVisible && scene.scene === "user/unit/character_list" && this.characterList?.prepare) {
+        const reference = this.characterList.templateReference;
+        const {nodes} = buildSceneNodes(this, state, new Map([[reference, true]]));
+        const reads = assets.trackAssetReads?.(signal, state.fileReadQueue, reference);
+        state.initialCardReads = reads;
+        try {
+          await measureScenePhase(timing, "character_list_prepare", () =>
+            this.characterList.prepare(state, nodes, reads?.signal ?? signal));
+        } finally { reads?.finish(); }
+      }
+      if (homePreparation) {
+        const result = await homePreparation;
+        if (!result.ok) { await this.dispose(state); return result; }
+      }
       if (!criticalOnly && selected.value !== null) {
-        const prepared = await prepareSceneBgm(state, selected.value, plan.required.includes(selected.value),
-          this.audio, signal);
+        const attempt = bgmPreparation && await bgmPreparation;
+        const prepared = attempt ? (attempt.ok ? attempt.value : attempt) : await prepareBgm();
         if (!prepared.ok) {
           await this.dispose(state);
           return prepared;
         }
       }
-      if (!criticalOnly && !this.boundedPreparation) {
+      if (!criticalOnly && !this.boundedPreparation && initialVisible) {
+        const prefetch = this.logic(state, "loadPlan", scene, selected.value, false, false);
+        state.prefetchAfterCommit = new Set([...prefetch.loadOrder, ...Object.keys(scene.assets.se ?? {}).map(name => `se.${name}`)]);
+      } else if (!criticalOnly && !this.boundedPreparation) {
         for (const name of Object.keys(scene.assets.se ?? {})) {
           const reference = `se.${name}`;
           state.plannedReferences.add(reference);
@@ -382,7 +412,7 @@ export class SceneView {
         await this.dispose(state);
         return state.assetFailure;
       }
-      if (!this.boundedPreparation) for (const reference of plan.loadOrder) {
+      if (!this.boundedPreparation && !initialVisible) for (const reference of plan.loadOrder) {
         if (!state.requiredReferences.has(reference)) startLoad(reference);
       }
       return ok(state);
@@ -463,7 +493,7 @@ export class SceneView {
     if(state.disposed||this.renderer.lost)return fail("Scene is no longer drawable");
     const old=this.current,oldDynamic=this.dynamic,oldField=this.questField;
     const pendingEffects = [];
-    this.cancelPointer();this.current=state;this.dynamic=new Map();this.questField=state.questField ?? null;
+    this.cancelPointer();this.current=state;this.dynamic=new Map(state.initialDynamic);this.questField=state.questField ?? null;
     this.#previousDuringDraw = old;
     try {
       for (const layer of layers) {
@@ -499,7 +529,7 @@ export class SceneView {
       if (layer.stalePrefetch?.size) this.#queueAssetRefresh(state, layer.stalePrefetch.values());
     }
     if (state.scene.scene === "loading") state.firstDrawAt = performance.now();
-    for(const video of [...this.videos])video.stop();this.videos.clear();this.dynamic.clear();
+    for(const video of [...this.videos])video.stop();this.videos.clear();state.initialDynamic = null;
     old?.bgmRequest?.abort();
     this.#titleFadeAnimation?.cancel();
     // Black overlay alpha = 1 - clamp(elapsed / duration, 0, 1).
@@ -508,7 +538,18 @@ export class SceneView {
       : undefined;
     activateSceneAudio(this, state, pendingEffects.filter(effect => typeof effect === "string"));
     for (const effect of pendingEffects) if (typeof effect !== "string") this.playAudio(effect.state, effect.reference, "se");
+    this.characterList?.commitPreparation?.(state);
     this.onCommit(state.scene.scene);
+    state.timing = null;
+    state.fileReadQueue?.finishTiming();
+    for (const reference of state.prefetchAfterCommit ?? []) {
+      if (state.requiredReferences.has(reference)) continue;
+      state.plannedReferences.add(reference);
+      const model = state.models.get(reference);
+      if (model) this.load(state, model);
+      else prepareSceneAudio(state, reference);
+    }
+    state.prefetchAfterCommit = null;
     if(old)this.dispose(old);
     for (const model of state.models.values()) {
       if (model.error) this.onError(model.ref + ": " + model.error, "SCENE_ASSET_LOAD_FAILED",
@@ -523,6 +564,9 @@ export class SceneView {
     const children = (state.layers ?? []).map(child => this.dispose(child));
     try {
       state.preparedBgm?.dispose();
+      state.disposeInitialDynamic?.();
+      state.initialCardReads?.cancel();
+      this.characterList?.disposePreparation?.(state);
       disposeSceneVisuals(state, this.renderer);
       disposeSceneAudio(state);
     } finally {

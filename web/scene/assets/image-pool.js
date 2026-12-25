@@ -6,6 +6,13 @@ export class SceneImagePool {
 
   constructor(renderer) { this.renderer = renderer; }
 
+  acquireReady(key) {
+    const entry = this.#entries.get(key);
+    if (!entry?.resource) return null;
+    entry.references++;
+    return this.#lease(key, entry, entry.resource.image);
+  }
+
   async acquire(key, create) {
     let entry = this.#entries.get(key);
     if (!entry) {

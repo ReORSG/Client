@@ -10,13 +10,20 @@ function audioFailure(state, reference, error, stage = "prepare_audio") {
 
 export async function prepareSceneBgm(state, reference, required, audio, signal) {
   state.bgmReference = reference;
+  state.selectedBgmReference = reference;
   state.selectedBgm = await state.audio.get(reference);
   signal?.throwIfAborted();
+  if (state.disposed) return fail("Scene BGM preparation expired");
   state.bgmError = state.audioErrors?.get(reference);
   if (state.selectedBgm) {
     try {
-      state.preparedBgm = await audio?.prepareBgmPlayback?.(state.selectedBgm, signal,
+      const prepared = await audio?.prepareBgmPlayback?.(state.selectedBgm, signal,
         {initializeContext:state.scene.scene === "title"});
+      if (state.disposed || signal?.aborted) {
+        prepared?.dispose();
+        return fail("Scene BGM preparation expired");
+      }
+      state.preparedBgm = prepared;
     } catch (error) {
       signal?.throwIfAborted();
       if (required) return {...fail(reference + ": " + error.message),
@@ -115,7 +122,7 @@ export function playSceneAudio(view, state, reference, kind) {
   });
 }
 
-export function prepareSceneAudio(state, reference, {retry = false, schedule = state.fileReadQueue} = {}) {
+export function prepareSceneAudio(state, reference, {retry = false, schedule = state.fileReadQueue, previous} = {}) {
   if (state.disposed) return;
   if (retry && state.audioErrors?.has(reference)) invalidateSceneAudioReference(state, reference);
   if (state.audio.has(reference)) return state.audio.get(reference);
@@ -130,6 +137,16 @@ export function prepareSceneAudio(state, reference, {retry = false, schedule = s
   const signal = reads?.signal ?? state.signal;
   const current = () => !state.disposed && !signal?.aborted && state.audio.get(reference) === pending;
   const pending = Promise.resolve().then(() => {
+    const selected = previous?.selectedBgm;
+    const previousReference = previous?.bgmReference;
+    if (current() && kind === "bgm" && previous?.assets === state.assets && !previous.disposed &&
+        previousReference === previous.selectedBgmReference && selected?.shareableSceneBgm &&
+        selected.isCurrentAsset?.() && previous.scene.assets.bgm?.[previousReference.slice(dot + 1)]?.file === data.file) {
+      const previousRead = previous.audioReads?.get(previousReference);
+      for (const path of previousRead?.paths ?? []) reads?.paths.add(path);
+      for (const path of previousRead?.completed ?? []) reads?.completed.add(path);
+      return selected;
+    }
     if (current()) return state.assets.audio({...data, useKind:kind, signal, cacheEffect:kind === "se",
       ...(state.signal && {persistKey:false})});
   }).then(resource => {

@@ -59,14 +59,14 @@ export function installHomeVoice(runtime, view, audio) {
     if (!state) return;
     state.assetAbort.abort();
     if (state.image) {
-      view.dynamic.delete("home_leader");
+      if (view.dynamic.get("home_leader")?.node.image === state.image) view.dynamic.delete("home_leader");
       view.renderer.release(state.image);
       state.image.close();
     }
   };
-  const loadLeaderImage = async state => {
+  const loadLeaderImage = async (state, preparing = false) => {
     state.imageRead?.cancel();
-    const read = view.assets.trackAssetReads(state.assetAbort.signal);
+    const read = view.assets.trackAssetReads(state.assetAbort.signal, state.scene.fileReadQueue, "home_leader");
     state.imageRead = read;
     const {signal} = read;
     let image;
@@ -76,27 +76,32 @@ export function installHomeVoice(runtime, view, audio) {
       if (!policy.ok) throw new Error(policy.error);
       filename = policy.value.filename;
       image = await view.assets.imageByOriginalName(filename,{signal, required:true});
-      if (!current(state) || signal.aborted) return;
+      if ((preparing ? state.scene.disposed : !current(state)) || signal.aborted) return;
       if (!image) throw Object.assign(new Error("Missing home leader image: " + filename),
         {supportCode:"HOME_LEADER_DICTIONARY_ENTRY_UNAVAILABLE"});
       const node = {image, geometry:imageGeometry(image,{}), matrix:transform(policy.value.placement), interactive:true};
       const previous = state.image;
-      view.dynamic.set("home_leader",{after:"background.main",node});
+      const item = {after:"background.main", node};
+      if (preparing) {
+        view.renderer.prepareImages([image]);
+        state.scene.initialDynamic = new Map([["home_leader", item]]);
+      } else view.dynamic.set("home_leader", item);
       state.image = image;
       image = null;
       if (previous) {
         view.renderer.release(previous);
         previous.close();
       }
-      view.refresh();
+      if (!preparing) view.refresh();
     } catch (exception) {
-      if (current(state) && !signal.aborted) reportError("HOME_LEADER_IMAGE_FAILED", {
+      if ((preparing ? !state.scene.disposed : current(state)) && !signal.aborted) reportError("HOME_LEADER_IMAGE_FAILED", {
         component:"scene", operation:"prepare_home_leader_image", exception,
         detail:{scene:"user/home", id:state.leader.character_id, dependency_reference:filename,
           count:exception.logContext?.count,
           scene_reference:exception.assetPath ?? read.paths.values().next().value,
           diagnostic:exception.supportCode ?? exception.reason ?? exception.name},
       });
+      if (preparing && !signal.aborted) throw exception;
     } finally {
       read.finish();
       image?.close();
@@ -137,17 +142,48 @@ export function installHomeVoice(runtime, view, audio) {
     });
     return ok(null);
   };
+  const readLeader = () => readOfflineHomeProgress(saved => {
+    const validated = JSON.parse(rustCore().validate_offline_progress(JSON.stringify(saved)));
+    return validated.ok ? ok(saved.leader) : validated;
+  });
+  view.prepareHomeLeader = async scene => {
+    const state = {scene, leader:null, assetAbort:new AbortController()};
+    scene.homeLeaderPreparation = state;
+    scene.disposeInitialDynamic = () => {
+      state.assetAbort.abort();
+      if (state.image) {
+        view.renderer.release(state.image);
+        state.image.close();
+        state.image = null;
+      }
+    };
+    const cancel = () => state.assetAbort.abort(scene.signal.reason);
+    scene.signal?.addEventListener("abort", cancel, {once:true});
+    try {
+      const result = await readLeader();
+      scene.signal?.throwIfAborted();
+      if (!result.ok) throw new Error(result.error);
+      if (scene.disposed || !result.value) return;
+      state.leader = result.value;
+      await loadLeaderImage(state, true);
+    } finally { scene.signal?.removeEventListener("abort", cancel); }
+  };
   const onCommit = view.onCommit;
   view.onCommit = name => {
     onCommit(name);
     disposeVisit();
     if (name !== "user/home") return;
+    const prepared = view.current.homeLeaderPreparation;
+    if (prepared) {
+      view.current.homeLeaderPreparation = null;
+      view.current.disposeInitialDynamic = null;
+      visit = prepared;
+      if (prepared.leader) prepared.voiceReady = loadLeaderVoice(prepared);
+      return;
+    }
     const state = {scene:view.current, leader:null, assetAbort:new AbortController()};
     visit = state;
-    void readOfflineHomeProgress(saved => {
-      const validated = JSON.parse(rustCore().validate_offline_progress(JSON.stringify(saved)));
-      return validated.ok ? ok(saved.leader) : validated;
-    }).then(result => {
+    void readLeader().then(result => {
       if (!current(state)) return;
       if (!result.ok) throw new Error(result.error);
       if (!result.value) return;

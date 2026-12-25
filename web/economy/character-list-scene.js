@@ -25,7 +25,7 @@ function fittedImage(image, frame) {
   return {image, geometry, matrix, clip:frame.clip, interactive:false, button:false};
 }
 
-export function createCharacterListScene(view, {readCard, readFallback, select, showError,
+export function createCharacterListScene(view, {readCard, readFallback, readInitialRecords, initialOffset = () => 0, select, showError,
   now = () => performance.now(), schedule = setTimeout, unschedule = clearTimeout}) {
   const renderer = view.renderer;
   const canvas = renderer.canvas;
@@ -92,6 +92,62 @@ export function createCharacterListScene(view, {readCard, readFallback, select, 
       item.abort.abort(); item.lease?.release(); images.delete(key);
     }
   }
+  const layoutFor = (template, rows, offset) => renderGeometry("characterListLayout", {matrix:template.matrix,
+    geometry:template.geometry, clip:template.clip}, rows.length, offset);
+  const portraitKeyFor = row => `${row.character_id}:${row.limit_break}`;
+  async function prepare(active, nodes, signal) {
+    if (!readInitialRecords || active.scene.scene !== CHARACTER_LIST_SCENE) return;
+    const template = nodes.find(node => node.ref === FRAME);
+    if (!template?.clip) throw new Error("Character list frame is unavailable");
+    const result = await readInitialRecords(signal);
+    if (!result.ok) throw new Error(result.error);
+    signal?.throwIfAborted();
+    const rows = result.value;
+    const layout = layoutFor(template, rows, initialOffset());
+    const portraits = new Map(layout.cards.map(([index]) => [portraitKeyFor(rows[index]), rows[index]]));
+    const initial = {rows, offset:layout.offset, images:new Map(), fallback:null};
+    active.initialCharacterList = initial;
+    await Promise.all([
+      ...[...portraits].map(async ([key, row]) => {
+        const result = await boundary(() => readCard(row.character_id, row.limit_break, signal));
+        const lease = result.ok ? result.value : null;
+        if (active.disposed || signal?.aborted) { lease?.release(); return; }
+        initial.images.set(key, {lease, abort:new AbortController()});
+      }),
+      (async () => {
+        const result = await boundary(() => readFallback(signal));
+        const image = result.ok && result.value.ok ? result.value.value : null;
+        if (active.disposed || signal?.aborted) { image?.close?.(); return; }
+        initial.fallback = image;
+      })(),
+    ]);
+    signal?.throwIfAborted();
+    if (active.disposed) throw new Error("Character list preparation expired");
+    const surfaces = [...initial.images.values()].map(({lease}) => lease?.image ?? initial.fallback);
+    if (surfaces.some(image => !image)) throw new Error("Character list portrait is unavailable");
+    renderer.prepareImages([...new Set(surfaces)]);
+  }
+  function disposePreparation(active) {
+    const initial = active.initialCharacterList;
+    if (!initial) return;
+    for (const {lease} of initial.images.values()) lease?.release();
+    releaseImage(initial.fallback);
+    active.initialCharacterList = null;
+  }
+  function commitPreparation(active) {
+    const initial = active.initialCharacterList;
+    if (!initial) return;
+    const drawnTargets = targets, drawnArea = area;
+    clear();
+    state = active;
+    records = initial.rows;
+    offset = initial.offset;
+    fallback = initial.fallback;
+    for (const [key, record] of initial.images) images.set(key, record);
+    targets = drawnTargets;
+    area = drawnArea;
+    active.initialCharacterList = null;
+  }
   function frame(active, nodes) {
     if (active.scene.scene !== CHARACTER_LIST_SCENE) return;
     const authored = new Map(nodes.filter(node => templates.has(node.ref)).map(node => [node.ref, node]));
@@ -99,28 +155,29 @@ export function createCharacterListScene(view, {readCard, readFallback, select, 
     for (let index = nodes.length - 1; index >= 0; index--) if (templates.has(nodes[index].ref)) nodes.splice(index, 1);
     targets = []; area = null;
     const template = authored.get(FRAME);
-    if (active !== state || !template?.clip) return;
+    const initial = active.initialCharacterList;
+    if ((active !== state && !initial) || !template?.clip) return;
+    const rows = initial?.rows ?? records;
     const clip = template.clip;
     area = {matrix:[1,0,0,1,clip.x + clip.width / 2,clip.y + clip.height / 2], geometry:clip, clip};
-    const layout = renderGeometry("characterListLayout", {matrix:template.matrix,
-      geometry:template.geometry, clip}, records.length, offset);
-    offset = layout.offset;
+    const layout = layoutFor(template, rows, initial?.offset ?? offset);
+    if (!initial) offset = layout.offset;
     const cards = [], visiblePortraits = new Set();
     for (const [index, x, y] of layout.cards) {
-      const row = records[index];
+      const row = rows[index];
       const ref = `owned-card-${row.owned_instance_id}`;
       const card = translated(template, x, y, ref);
       cards.push(card); targets.push({node:card, row});
-      const portraitKey = `${row.character_id}:${row.limit_break}`;
+      const portraitKey = portraitKeyFor(row);
       visiblePortraits.add(portraitKey);
-      const portrait = imageFor(row, portraitKey);
+      const portrait = initial ? initial.images.get(portraitKey)?.lease?.image ?? initial.fallback : imageFor(row, portraitKey);
       if (portrait) cards.push({...fittedImage(portrait, card), ref:ref+"-portrait"});
       for (const mark of MARKS) {
         const source = authored.get(`ui.image.${mark}`);
         if (row.card_marks?.[mark] === true && source) cards.push(translated(source, x, y, ref+"-"+mark, clip));
       }
     }
-    prune(visiblePortraits);
+    if (!initial) prune(visiblePortraits);
     nodes.splice(layer, 0, ...cards);
   }
   function inArea(event) { return current() && area && renderer.hit(area, event.clientX, event.clientY); }
@@ -183,6 +240,7 @@ export function createCharacterListScene(view, {readCard, readFallback, select, 
     refresh();
   });
   canvas.ownerDocument.addEventListener("visibilitychange", () => { if (canvas.ownerDocument.hidden) cancel(); }, {signal:listeners.signal});
-  return {frame, setRecords, get offset() { return offset; }, setOffset(value) { offset = value; refresh(); },
+  return {frame, prepare, templateReference:FRAME, commitPreparation, disposePreparation, setRecords, get offset() { return offset; },
+    hasRecords: () => state === view.current && state != null, setOffset(value) { offset = value; refresh(); },
     clear, dispose() { clear(); listeners.abort(); }};
 }
