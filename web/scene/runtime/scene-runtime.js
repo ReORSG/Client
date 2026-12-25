@@ -298,25 +298,28 @@ export class SceneRuntime {
     if (!result.ok) return {...result, code:"SCENE_DATA_INVALID", path};
     const scene = result.value;
     let questCatalogCurrent;
+    let routes;
+    const conditions = [...this.#conditions.keys()];
     if (!layerOnly && name === "quest/quest_select" && this.gameAssets) {
       const gameAssets = this.gameAssets;
       const revision = gameAssets.questCatalogRevision;
       questCatalogCurrent = () => this.gameAssets === gameAssets && gameAssets.questCatalogRevision === revision;
       const questRoutes = gameAssets.questRoutes();
       if (!questRoutes.ok) return {...questRoutes, code:"QUEST_ROUTE_DICTIONARY_UNAVAILABLE"};
-      const checked = this.#call("questRouteIssue", scene, questRoutes.value);
-      if (!checked.ok || checked.value) {
-        const issue = checked.value;
+      const checked = this.#call("questSelectionIssues", scene, questRoutes.value, conditions);
+      if (!checked.ok || checked.value.quest) {
+        const issue = checked.value?.quest;
         return {...fail(issue ? `${issue.name}: Quest 遷移ボタンを一意に解決できません (${issue.reason})`
           : checked.error), code:"SCENE_DATA_INVALID", path, diagnostic:"quest_route_binding_invalid"};
       }
+      routes = checked.value.transition_error ? fail(checked.value.transition_error) : ok(checked.value.transition);
     }
     if (!layerOnly && name === "gacha/gacha_top") {
       const invalid = [...this.#gachaButtons].find(button => scene.assets.ui.button[button]?.transition);
       if (invalid) return {...fail(`ui.button.${invalid}: ガチャボタンにScene遷移は設定できません。`),
         code:"SCENE_DATA_INVALID", path, diagnostic:"gacha_button_transition"};
     }
-    const routes = this.#call("transitionIssue", scene, [...this.#conditions.keys()]);
+    routes ??= this.#call("transitionIssue", scene, conditions);
     if (!routes.ok || routes.value) {
       const issue = routes.value;
       const reason = issue ? issue.reference + ": " +

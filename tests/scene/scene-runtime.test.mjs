@@ -1401,6 +1401,13 @@ test("late Button events cannot invoke a business Action after the originating S
   const mismatchedStory = await runtime.transition("quest/quest_select","version",1);
   assert.equal(mismatchedStory.diagnostic,"quest_route_binding_invalid");
   assert.match(mismatchedStory.error,/invalid_story_route/);
+  runtime.gameAssets = {questRoutes:() => ({ok:true,value:{start:1}})};
+  button.transition = {mode:"normal",scene:"quest/unregistered"};
+  const invalidDestination = await runtime.transition("quest/quest_select","version",1);
+  assert.equal(invalidDestination.diagnostic,"scene_transition_invalid");
+  assert.match(invalidDestination.error,/unregistered Scene quest\/unregistered/);
+  assert.equal(runtime.active,null);
+  delete button.transition;
   const progress = {start:{enabled:true}};
   runtime.gameAssets = {
     questRoutes:() => {

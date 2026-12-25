@@ -116,23 +116,22 @@ impl Runtime {
             }
             "index" => Ok(json!(self.index.iter().collect::<Vec<_>>())),
             "setIndex" => self.set_index(&a[0]),
-            "questRouteIssue" => super::bindings::quest_route_issue(&a[0], &a[1]),
             "transitionIssue" => {
                 let scene = Scene::decode_value(a[0].clone(), None)
                     .map_err(|_| "Invalid Scene routes input")?;
-                let conditions: BTreeSet<_> = a[1]
-                    .as_array()
-                    .ok_or("Invalid Scene condition registry")?
-                    .iter()
-                    .map(|condition| {
-                        condition
-                            .as_str()
-                            .filter(|name| valid_condition_name(name))
-                            .ok_or("Invalid Scene condition registry")
-                    })
-                    .collect::<Result<_, _>>()?;
-                self.transition_issue(&scene, Some(&conditions))
-                    .map_err(|_| "Invalid Scene routes")
+                self.registered_transition_issue(&scene, &a[1])
+            }
+            "questSelectionIssues" => {
+                let scene = Scene::decode_value(a[0].clone(), Some("quest/quest_select"))
+                    .map_err(|_| "Invalid Quest selection Scene")?;
+                let route = super::bindings::quest_route_issue(&scene, &a[1])?;
+                if !route.is_null() {
+                    return Ok(json!({"quest":route}));
+                }
+                Ok(match self.registered_transition_issue(&scene, &a[2]) {
+                    Ok(issue) => json!({"transition":issue}),
+                    Err(error) => json!({"transition_error":error}),
+                })
             }
             "beginTransition" => self.begin_transition(a),
             "backDestination" => {
@@ -365,6 +364,26 @@ impl Runtime {
             Err(_) => Err("stale Scene completion"),
         }
     }
+    fn registered_transition_issue(
+        &self,
+        scene: &Scene,
+        registry: &Value,
+    ) -> Result<Value, &'static str> {
+        let conditions = registry
+            .as_array()
+            .ok_or("Invalid Scene condition registry")?
+            .iter()
+            .map(|condition| {
+                condition
+                    .as_str()
+                    .filter(|name| valid_condition_name(name))
+                    .ok_or("Invalid Scene condition registry")
+            })
+            .collect::<Result<_, _>>()?;
+        self.transition_issue(scene, Some(&conditions))
+            .map_err(|_| "Invalid Scene routes")
+    }
+
     pub fn transition_issue(
         &self,
         scene: &Scene,

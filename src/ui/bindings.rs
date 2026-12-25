@@ -98,10 +98,11 @@ fn scope(value: &Value) -> Option<Vec<SceneName<'_>>> {
     Some(names.filter_map(SceneName::new).collect())
 }
 
-pub(super) fn quest_route_issue(scene: &Value, routes: &Value) -> Result<Value, &'static str> {
-    let document = SceneDocument::from_resolved_value(scene.clone(), Some("quest/quest_select"))
-        .map_err(|_| "Invalid Quest selection Scene")?;
-    let controls = document
+pub(super) fn quest_route_issue(
+    scene: &SceneDocument,
+    routes: &Value,
+) -> Result<Value, &'static str> {
+    let controls = scene
         .control_index()
         .map_err(|_| "Invalid Quest selection controls")?;
     let rows = routes.as_object().ok_or("Invalid Quest routes")?;
@@ -130,7 +131,13 @@ pub(super) fn quest_route_issue(scene: &Value, routes: &Value) -> Result<Value, 
     }) {
         Ok(resolved) => {
             for name in resolved.keys() {
-                if scene["assets"]["ui"]["button"][*name]["transition"]["scene"] == "user/home" {
+                if scene
+                    .assets
+                    .ui
+                    .button
+                    .get(*name)
+                    .is_some_and(|button| button["transition"]["scene"] == "user/home")
+                {
                     return Ok(json!({"name":name,"reason":"transition_conflict"}));
                 }
             }
