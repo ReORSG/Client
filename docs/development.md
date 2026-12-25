@@ -22,7 +22,9 @@ WASMの共有契約とJavaScriptの接続層テストは、CIと同じコマン�
 npm test
 ```
 
-このコマンドはWASMをオフラインでビルドし、共有契約Fixtureと明示列挙したJavaScriptスイートを実行する。起動・保存を再確認するときは、`error-log.test.mjs` の検証済み復旧データでの起動と、`local-deletion.test.mjs` のチェックポイント保存・カタログ再開の各ケース名と結果を確認する。
+このコマンドはテスト用WASMをオフラインで再ビルドし、共有契約FixtureとJavaScriptスイートを実行する。個別のJavaScriptテストを再実行する場合も、先に `npm run pretest` で現在のソースからWASMを生成し、`node --experimental-global-webcrypto --test <テストファイル>` で実行する。
+
+起動・保存を再確認するときは、`error-log.test.mjs` の検証済み復旧データでの起動と、`offline-storage.test.mjs` のチェックポイント保存・カタログ再開の各ケース名と結果を確認する。
 
 実機受入では、同じ検証済み配布候補で初回準備を済ませ、通信を遮断してPWAを再起動した後、クエストとストーリーを続けて操作する。
 

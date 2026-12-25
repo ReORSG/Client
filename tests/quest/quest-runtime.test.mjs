@@ -1981,11 +1981,13 @@ test("Home Quest recovery retries a busy lease without offering deletion", async
     questRecoveryDelete:{}, questResume:{}, isBusy:() => false};
   const showQuestRecovery = createQuestRecoveryUI(runtime, options);
   let busy = true;
+  const preparations = [];
   const recovery = createQuestRecovery(runtime, {...options, showQuestRecovery,
     showError:() => assert.fail("Lease contention should show the recovery action"),
     readRecovery:async () => busy ? {ok:false, code:"STORAGE_BUSY"} : {ok:true,value:{kind:"home"}},
   });
-  installQuestRecoveryActions(runtime, {...options, ...recovery, showQuestRecovery});
+  installQuestRecoveryActions(runtime, {...options, ...recovery, showQuestRecovery,
+    prepareGameData:async redownload => { preparations.push(redownload); }});
   assert.equal(await recovery.restoreQuest(), false);
   assert.equal(options.questRecoveryPanel.hidden, false);
   assert.equal(options.questRecoveryRetry.hidden, false);
@@ -1994,6 +1996,7 @@ test("Home Quest recovery retries a busy lease without offering deletion", async
   busy = false;
   await options.questRecoveryRetry.onclick();
   assert.equal(options.questRecoveryPanel.hidden, true);
+  assert.deepEqual(preparations, [false]);
 });
 
 test("Home Quest recovery repairs a missing result Scene before reopening a saved reward", async () => {
