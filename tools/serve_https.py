@@ -26,7 +26,14 @@ PRIVATE_NETWORKS = tuple(ipaddress.IPv4Network(network) for network in
 BUILD_MANIFEST = "static_manifest.json"
 DICTIONARY_MANIFEST = "asset_dictionary_manifest.json"
 BUILD_DIRECTORY_MARKER = ".reorsg-https-publication"
+DEFAULT_PUBLICATION_ROOT = CLIENT_ROOT / "target" / "local-publication"
+LOCAL_ARGUMENTS = CLIENT_ROOT / "tools" / "serve_https.local.args"
 DICTIONARY_EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "plist", "png", "usm")
+
+
+class PublicationDirectoryConflict(ValueError):
+    pass
+
 
 def dictionary_version_arguments(version):
     if version is None:
@@ -327,18 +334,45 @@ def prepare_build_destination(args, root):
     owned = marker.is_file() and not marker.is_symlink()
     if root.exists() and (not root.is_dir() or (
             not owned and not (root / DICTIONARY_MANIFEST).is_file() and any(root.iterdir()))):
-        raise ValueError("空のフォルダーか既存の固定世代の公開フォルダーを指定してください。")
+        raise PublicationDirectoryConflict(f"空のフォルダーか既存の固定世代の公開フォルダーを指定してください。対象: {root}")
     if not owned:
         root.mkdir(parents=True, exist_ok=True)
         # Record ownership before any build step can leave a partial publication.
         marker.touch(exist_ok=False)
 
 
+def prepare_publication_root(args):
+    if args.directory is not None:
+        root = args.directory.resolve()
+        if root == CLIENT_ROOT or root in CLIENT_ROOT.parents:
+            raise ValueError("Clientや親フォルダーを配信先に指定できません。")
+        if args.build:
+            prepare_build_destination(args, root)
+        return root
+    root = DEFAULT_PUBLICATION_ROOT
+    suffix = 0
+    while True:
+        candidate = root if suffix == 0 else root.with_name(f"{root.name}-{suffix}")
+        try:
+            if candidate.is_symlink():
+                raise PublicationDirectoryConflict(str(candidate))
+            if args.build:
+                prepare_build_destination(args, candidate.resolve())
+            elif candidate.exists() and not (candidate / DICTIONARY_MANIFEST).is_file():
+                raise PublicationDirectoryConflict(str(candidate))
+        except PublicationDirectoryConflict:
+            suffix += 1
+            continue
+        if suffix:
+            print(f"既定の公開先が使用中のため、テスト配信には {candidate} を使用します。", file=sys.stderr)
+        return candidate.resolve()
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Examples (replace 192.168.0.10 with this PC's LAN IPv4 address):
-  python tools/serve_https.py --build --mode local
+  python tools/serve_https.py
   python tools/serve_https.py --build --directory ../test-publication --dictionary-version 1
   python tools/serve_https.py --build --mode lan --host 192.168.0.10 --lan-network 192.168.0.0/24 --cert C:/certs/server.crt --key C:/certs/server.key
 
@@ -370,13 +404,20 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
                         help="GameAssets kind classification manifest passed to --build")
     parser.add_argument("--managed-assets-root", type=pathlib.Path,
                         help="Local GameAssets checkout. Build data uses the Client pin; the dictionary uses this checkout's HEAD.")
-    parser.add_argument("--directory", type=pathlib.Path, default=CLIENT_ROOT / "target" / "local-publication",
-                        help="Publication root to serve (default: Client/target/local-publication)")
+    parser.add_argument("--directory", type=pathlib.Path,
+                        help="Publication root (default: Client/target/local-publication or a free sibling)")
     parser.add_argument("--cert", type=pathlib.Path,
                         help="Server certificate (local: .env/dev-local/server.crt; LAN: .env/server.crt)")
     parser.add_argument("--key", type=pathlib.Path,
                         help="Server key (local: .env/dev-local/server.key; LAN: .env/server.key)")
-    args = parser.parse_args()
+    try:
+        saved = LOCAL_ARGUMENTS.read_text(encoding="utf-8-sig").splitlines()
+    except FileNotFoundError:
+        saved = []
+    except (OSError, UnicodeError) as error:
+        parser.error(f"[HTTPS_LOCAL_ARGUMENTS_INVALID] {error}")
+    defaults = [line.strip() for line in saved if line.strip() and not line.lstrip().startswith("#")]
+    args = parser.parse_args([*defaults, *sys.argv[1:]])
     certificate_directory = CLIENT_ROOT / ".env"
     if args.mode == "local":
         certificate_directory /= "dev-local"
@@ -386,24 +427,17 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
         host, allowed_network = resolve_binding(args.mode, args.host, args.lan_network)
     except ValueError as error:
         parser.error(f"[HTTPS_BINDING_INVALID] {error}")
-    try:
-        root = args.directory.resolve()
-    except OSError as error:
-        report_startup_error("HTTPS_DIRECTORY_INVALID", "配信フォルダーのパスを確認できませんでした。", error)
-        return 1
-    if root == CLIENT_ROOT or root in CLIENT_ROOT.parents:
-        parser.error("[HTTPS_DIRECTORY_INVALID] Clientや親フォルダーを配信先に指定できません。")
     if args.dictionary_version is not None and not args.build:
         parser.error("[HTTPS_DICTIONARY_VERSION_UNUSED] --dictionary-version は --build と併用してください。")
+    try:
+        root = prepare_publication_root(args)
+    except ValueError as error:
+        parser.error(f"[HTTPS_BUILD_DIRECTORY_CONFLICT] {error}")
+    except OSError as error:
+        report_startup_error("HTTPS_BUILD_DIRECTORY_CHECK_FAILED",
+                             "配信先と素材入力のパスを安全に照合できませんでした。", error)
+        return 1
     if args.build:
-        try:
-            prepare_build_destination(args, root)
-        except ValueError as error:
-            parser.error(f"[HTTPS_BUILD_DIRECTORY_CONFLICT] {error}")
-        except OSError as error:
-            report_startup_error("HTTPS_BUILD_DIRECTORY_CHECK_FAILED",
-                                 "配信先と素材入力のパスを安全に照合できませんでした。", error)
-            return 1
         print("Building Client before HTTPS startup...", file=sys.stderr)
         try:
             prepare_build(args, root)

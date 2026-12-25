@@ -100,6 +100,16 @@ python tools/serve_https.py --build --mode local --cert /path/to/server.crt --ke
 
 ### 192.168.0.0/24の端末から開く
 
+PC内でのテストは `python tools/serve_https.py` で起動する。既定の公開先 `target/local-publication/` に別用途のファイルがある場合は、そのフォルダーを保全し、`target/local-publication-1/` から順に利用可能な公開先を選ぶ。`--directory` で明示した公開先には従来の競合チェックを適用する。
+
+LANや独自の証明書などの設定を繰り返し使う場合は、ローカルの `tools/serve_https.local.args` に引数を1行ずつ記載できる。空行と `#` で始まる行は無視し、同じオプションをコマンドラインで指定するとそちらを優先する。
+
+```text
+--mode=lan
+--host=192.168.0.10
+--lan-network=192.168.0.0/24
+```
+
 `tools/serve_https_local.*`と`tools/serve_https_lan.*`は、起動前にScene入力から配布ビルドを実行する。ビルドに失敗した場合は配信を開始しない。`tools/serve_https.py`を直接実行した場合も既定で起動前にビルドする。既にビルド済みの出力だけを使うときは`--no-build`を指定する。Scene入力・配布設定は`--scenes`・`--api-config`・`--game-assets-config`で指定できる。起動先は`title`固定。
 
 配信PCのLAN側IPv4アドレスが`192.168.0.10`の場合は、次のように起動する。`--host`は実際のPCのアドレスに置き換える。`192.168.0.0/24`は許可する接続元の範囲であり、PC自身のアドレスではない。
