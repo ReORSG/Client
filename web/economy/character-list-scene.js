@@ -151,7 +151,17 @@ export function createCharacterListScene(view, {readCard, readFallback, readInit
   }
   function frame(active, nodes) {
     if (active.scene.scene !== CHARACTER_LIST_SCENE) return;
-    const authored = new Map(nodes.filter(node => templates.has(node.ref)).map(node => [node.ref, node]));
+    const authored = new Map();
+    const labels = new Map();
+    for (const node of nodes) {
+      if (!templates.has(node.ref)) continue;
+      if (node.sceneText) {
+        if (!labels.has(node.ref)) labels.set(node.ref, []);
+        labels.get(node.ref).push(node);
+      } else {
+        authored.set(node.ref, node);
+      }
+    }
     const layer = nodes.findIndex(node => node.ref === FRAME);
     for (let index = nodes.length - 1; index >= 0; index--) if (templates.has(nodes[index].ref)) nodes.splice(index, 1);
     targets = []; area = null;
@@ -173,9 +183,13 @@ export function createCharacterListScene(view, {readCard, readFallback, readInit
       visiblePortraits.add(portraitKey);
       const portrait = initial ? initial.images.get(portraitKey)?.lease?.image ?? initial.fallback : imageFor(row, portraitKey);
       if (portrait) cards.push({...fittedImage(portrait, card), ref:ref+"-portrait"});
+      for (const label of labels.get(FRAME) ?? []) cards.push(translated(label, x, y, ref, clip));
       for (const mark of MARKS) {
-        const source = authored.get(`ui.image.${mark}`);
-        if (row.card_marks?.[mark] === true && source) cards.push(translated(source, x, y, ref+"-"+mark, clip));
+        const reference = `ui.image.${mark}`;
+        const source = authored.get(reference);
+        if (row.card_marks?.[mark] !== true || !source) continue;
+        cards.push(translated(source, x, y, ref+"-"+mark, clip));
+        for (const label of labels.get(reference) ?? []) cards.push(translated(label, x, y, ref+"-"+mark, clip));
       }
     }
     if (!initial) prune(visiblePortraits);

@@ -31,6 +31,26 @@ export class SceneInput {
         if (this.policy("matches",event.pointerId)) this.cancel();
       });
     }
+    const textLayer = view.renderer.textSelection?.layer;
+    if (textLayer) {
+      this.textListeners = new AbortController();
+      const {signal} = this.textListeners;
+      textLayer.addEventListener("pointerdown", event => this.press(event, true), {signal});
+      textLayer.addEventListener("pointermove", event => this.move(event), {signal});
+      textLayer.addEventListener("pointerup", event => this.release(event), {signal});
+      textLayer.addEventListener("wheel", event => this.wheel(event), {signal, passive:false});
+      for (const type of ["pointercancel", "contextmenu", "dragstart"])
+        textLayer.addEventListener(type, () => { if (this.textPress) this.cancel(); }, {signal});
+      textLayer.ownerDocument.addEventListener("selectionchange", () => {
+        if (this.textPress && this.hasTextSelection()) this.cancel();
+      }, {signal});
+    }
+  }
+
+  hasTextSelection() {
+    const layer = this.view.renderer.textSelection?.layer;
+    const selection = layer?.ownerDocument.getSelection();
+    return Boolean(selection && !selection.isCollapsed && layer.contains(selection.anchorNode));
   }
 
   listen(type, handler) {
@@ -44,7 +64,7 @@ export class SceneInput {
     if (node?.image && !node.sceneText) event.preventDefault();
   }
 
-  press(event) {
+  press(event, textPress = false) {
     const view = this.view;
     if (view.current?.scene?.scene === "loading") return;
     if (!this.policy("available",Boolean(view.loading || view.toggleBusy || view.renderer.lost),event.button)) return;
@@ -76,8 +96,9 @@ export class SceneInput {
     }
     this.pressedState = view.current;
     this.pressedLayout = view.renderer.pointerLayoutRevision;
+    this.textPress = textPress;
     try {
-      this.canvas.setPointerCapture?.(event.pointerId);
+      if (!textPress) this.canvas.setPointerCapture?.(event.pointerId);
     } catch (error) {
       this.releaseCapture(this.policy("cancel"), false);
       if (error.name !== "NotFoundError") view.onError(error.message, "SCENE_ACTION_FAILED");
@@ -117,7 +138,10 @@ export class SceneInput {
   onTitleBackground(event) {
     if (this.view.current?.scene?.scene !== "title" || this.view.layers?.().at(-1)?.layerIndex) return false;
     const document = this.canvas.ownerDocument;
-    if (document && document.elementFromPoint(event.clientX, event.clientY) !== this.canvas) return false;
+    if (document) {
+      const target = document.elementFromPoint(event.clientX, event.clientY);
+      if (target !== this.canvas && !this.view.renderer.textSelection?.layer.contains(target)) return false;
+    }
     return this.view.renderer.hitViewport?.(event.clientX, event.clientY) === true;
   }
 
@@ -162,6 +186,7 @@ export class SceneInput {
   release(event) {
     const reference = this.policy("referenceFor", event.pointerId);
     if (reference === null) return;
+    if (this.textPress && this.hasTextSelection()) { this.cancel(); return; }
     const view = this.view;
     const current = this.pressedState === view.current;
     const released=this.policy("release",event.pointerId,Boolean(view.loading || view.toggleBusy || view.renderer.lost),
@@ -243,6 +268,7 @@ export class SceneInput {
   }
 
   releaseCapture(pointer, redraw = true) {
+    this.textPress = false;
     this.pressedState = null;
     this.pressedLayout = undefined;
     if (pointer && this.canvas.hasPointerCapture?.(pointer.id)) {
@@ -268,6 +294,7 @@ export class SceneInput {
 
   destroy() {
     this.cancel();
+    this.textListeners?.abort();
     for (const [type, handler] of this.listeners) {
       this.canvas.removeEventListener(type, handler);
     }

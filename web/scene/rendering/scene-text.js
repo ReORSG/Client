@@ -34,7 +34,8 @@ export function rasterizeSceneLabel(label, pixels) {
   for (const [index, line] of lines.entries()) {
     context.fillText(line, raster.drawOrigin[0] + lineOffsets[index], raster.drawOrigin[1] + index * advance);
   }
-  return {image, geometry:imageGeometry(image, {}), pixels:raster.pixels};
+  return {image, geometry:imageGeometry(image, {}), pixels:raster.pixels,
+    selectableText:{text:label.text, fontSize:label.font_size, advance, align:label.align}};
 }
 
 export function prepareSceneLabels(view, state, model) {

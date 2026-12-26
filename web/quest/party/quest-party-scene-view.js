@@ -37,7 +37,7 @@ export function installQuestPartySceneView(runtime, view, canLeaveEconomy) {
     // Move the raster center by half the remaining width to align its right edge with the frame.
     const offset = align === "right" ? (frame.geometry.width - label.geometry.width * scale) / 2 : 0;
     const [a, b, c, d, x, y] = frame.matrix;
-    nodes.splice(index + 1, 0, {...label, ref:`${ref}:name`, sceneText:true,
+    nodes.splice(index + 1, 0, {...label, ref:`${ref}:name`, sceneText:true, clip:frame.clip,
       matrix:[a * scale, b * scale, c * scale, d * scale, x + a * offset, y + b * offset], interactive:false});
   }
   const dismissed = new WeakSet();

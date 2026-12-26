@@ -1,4 +1,5 @@
 import {viewport, renderDrawGeometryBatch, renderGeometry, PATCH_VERTEX_COUNT} from "./scene-geometry.js";
+import {SceneTextSelection} from "./scene-text-selection.js";
 
 const VERTEX=`#version 300 es
 in vec2 position; in vec2 uv; out vec2 texcoord;
@@ -15,14 +16,15 @@ function safeInsets(canvas) {
 }
 
 export class WebGLRenderer {
-  constructor(canvas, onError=()=>{}, {maxPixelRatio = Infinity} = {}) {
+  constructor(canvas, onError=()=>{}, {maxPixelRatio = Infinity, selectableText = false} = {}) {
     this.canvas=canvas; this.onError=onError; this.nodes=[]; this.textures=new Map();
     this.maxPixelRatio = maxPixelRatio;
     this.gl=canvas.getContext("webgl2",{alpha:false,premultipliedAlpha:false});
     if(!this.gl) throw Object.assign(new Error("WebGL 2 is unavailable"), {supportCode:"GRAPHICS_UNSUPPORTED"});
     this.lost=false;
     this.restoreFailed=false;
-    this.onLost=e=>{e.preventDefault();this.lost=true;onError("WebGL context lost; input paused","GRAPHICS_INTERRUPTED");};
+    if (selectableText) this.textSelection = new SceneTextSelection(canvas);
+    this.onLost=e=>{e.preventDefault();this.lost=true;this.textSelection?.update(this);onError("WebGL context lost; input paused","GRAPHICS_INTERRUPTED");};
     this.onRestored=()=>{
       this.lost=false;
       this.textures.clear();
@@ -135,7 +137,7 @@ export class WebGLRenderer {
     try {
       this.layout();const gl=this.gl;gl.viewport(0,0,this.canvas.width,this.canvas.height);
       gl.disable(gl.SCISSOR_TEST);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);
-      if(!this.view)return;
+      if(!this.view){this.textSelection?.update(this);return;}
       gl.useProgram(this.program);gl.bindVertexArray(this.vao);gl.activeTexture(gl.TEXTURE0);
       this.drawSprites();
       const error = gl.getError();
@@ -143,6 +145,7 @@ export class WebGLRenderer {
         diagnostic:error === gl.OUT_OF_MEMORY ? "webgl_out_of_memory" : "webgl_draw_error", gl_error:error,
       }});
       this.pointerFrameReady = true;
+      this.textSelection?.update(this);
     } catch (error) {
       // A later successful draw must not validate a press from before the failed frame.
       this.pointerLayoutRevision = Symbol();
@@ -229,6 +232,7 @@ export class WebGLRenderer {
       .every(([side, value]) => value === this.insets[side]));
   }
   destroy() {
+    this.textSelection?.destroy();
     if (this.viewportFrame !== undefined) cancelAnimationFrame(this.viewportFrame);
     for (const [target, event] of this.viewportEvents)
       target?.removeEventListener?.(event, this.onViewportChange);

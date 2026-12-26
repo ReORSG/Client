@@ -69,7 +69,7 @@ export async function prepareSceneRuntime(wasm, distribution, {
     closeStorageWait?.();
   };
   const rendering = await boundary(() => new WebGLRenderer(document.querySelector("#scene"), showSceneError,
-    trial ? {maxPixelRatio:TRIAL_MAX_DEVICE_PIXEL_RATIO} : undefined));
+    {selectableText:true, ...(trial ? {maxPixelRatio:TRIAL_MAX_DEVICE_PIXEL_RATIO} : {})}));
   if (!rendering.ok) return {...rendering,
     startupCode: rendering.code ?? "GRAPHICS_INITIALIZE_FAILED",
     startupMessage: rendering.code === "GRAPHICS_UNSUPPORTED"
