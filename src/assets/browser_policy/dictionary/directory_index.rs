@@ -158,6 +158,11 @@ impl SceneReferenceIndex {
     }
 
     pub fn paths(&self, value: &Value) -> Result<Value, &'static str> {
+        let (paths, _) = self.selection(value)?;
+        Ok(json!(paths))
+    }
+
+    pub fn selection(&self, value: &Value) -> Result<(Vec<String>, bool), &'static str> {
         let reference = scene_logic::document::FileReference::parse(value)
             .map_err(|_| "invalid_scene_asset_reference")?;
         if !valid_asset_basename(reference.name)
@@ -197,7 +202,7 @@ impl SceneReferenceIndex {
         if paths.is_empty() {
             return Err("dictionary_scene_hash_unavailable");
         }
-        Ok(json!(paths))
+        Ok((paths, !single))
     }
 }
 

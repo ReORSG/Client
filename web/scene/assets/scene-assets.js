@@ -233,11 +233,14 @@ export class SceneAssets {
     return (await this.#resolveFile(file, signal)).blob;
   }
   async sceneReferencePaths(reference) {
+    return (await this.#sceneReferenceCandidates(reference)).paths;
+  }
+  async #sceneReferenceCandidates(reference) {
     const extension = extensionOf(reference.name);
     if (!RUNTIME_DICTIONARY_EXTENSIONS.includes(extension))
       throw Object.assign(new Error("Unsupported asset extension: " + extension), {assetPath:reference.name});
     await this.paths(extension);
-    const result = JSON.parse(this.dictionaries.get(extension).references.scene_paths(JSON.stringify(reference)));
+    const result = JSON.parse(this.dictionaries.get(extension).references.scene_candidates(JSON.stringify(reference)));
     if (!result.ok) throw Object.assign(new Error(result.error), {
       assetPath:reference.name, supportCode:"SCENE_REQUIRED_ASSET_UNAVAILABLE",
       logContext:{scene_asset_name:reference.name, scene_asset_sha256:reference.sha256, diagnostic:result.error},
@@ -246,23 +249,28 @@ export class SceneAssets {
   }
   async resolveSceneReference(reference, signal) {
     signal?.throwIfAborted();
-    const candidates = await this.sceneReferencePaths(reference);
+    const {paths:candidates, hashRequired} = await this.#sceneReferenceCandidates(reference);
     signal?.throwIfAborted();
-    if (candidates.length === 1) return candidates[0];
+    if (!hashRequired) return candidates[0];
+    const epoch = this.#dictionaryEpoch;
     for (const path of candidates) {
       signal?.throwIfAborted();
       try {
-        if (this.#readBuildAsset) {
-          const asset = await this.#readBuildAsset(path.slice(2));
-          if (!asset.blob.size) continue;
-        } else await this.#readPhysicalAsset(path, path.slice("./assets/".length));
+        const blob = this.#readBuildAsset ? (await this.#readBuildAsset(path.slice(2))).blob
+          : await this.#readPhysicalAsset(path, path.slice("./assets/".length));
+        if (!blob.size || await assetHash(blob, signal) !== reference.sha256) continue;
         signal?.throwIfAborted();
+        if (epoch !== this.#dictionaryEpoch) throw new Error("Scene素材の解決中に辞書が変更されました。");
         return path;
       } catch (error) {
         if (error.name !== "NotFoundError" && error.cause?.name !== "NotFoundError" && error.reason !== "empty_asset") throw error;
       }
     }
-    return candidates[0];
+    signal?.throwIfAborted();
+    throw Object.assign(new Error("指定されたハッシュの素材を利用できません。"),
+      {assetPath:candidates[0], supportCode:"SCENE_REQUIRED_ASSET_UNAVAILABLE",
+        logContext:{scene_asset_name:reference.name, scene_asset_sha256:reference.sha256,
+          diagnostic:"dictionary_scene_candidates_unavailable"}});
   }
   trackAssetReads(parentSignal, schedule, binding) {
     const controller = new AbortController();

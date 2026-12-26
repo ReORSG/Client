@@ -57,17 +57,26 @@ test("Scene dictionaries use the published lowercase directory and allow empty o
   assert.deepEqual([...failedRead.paths], [trackedPath]);
   assert.equal(failedRead.completed.size, 0);
   failedRead.finish();
+  const sameHash = createHash("sha256").update("fixture").digest("hex");
+  const grouped = {name:"Sample  Image.PNG", sha256:sameHash};
+  let first = null;
+  let second = "fixture";
   assets.readFile = async parts => {
     if (parts[1] === "dict") return new Blob([parts[2] === "png" ? JSON.stringify({
       directories:["./assets/first","./assets/second","./assets/third"],
-      files:{"sample  image.png":[0,1,2]},hash_groups:{"sample  image.png":{[reference.sha256]:[0,1],["b".repeat(64)]:[2]}},
+      files:{"Sample  Image.PNG":[0],"sample  image.png":[1,2]},
+      hash_groups:{"Sample  Image.PNG":{[sameHash]:[0]},"sample  image.png":{[sameHash]:[1],["b".repeat(64)]:[2]}},
     }) : emptyDictionaryText]);
-    if (parts[1] === "first") throw new DOMException("Missing", "NotFoundError");
-    assert.equal(parts[1],"second");
-    return new Blob(["fixture"]);
+    const content = parts[1] === "first" ? first : parts[1] === "second" ? second : assert.fail("Unexpected hash group");
+    if (content === null) throw new DOMException("Missing", "NotFoundError");
+    return new Blob([content]);
   };
   await assets.prepareDictionaries();
-  assert.equal(await assets.resolveSceneReference(reference),"./assets/second/sample  image.png");
+  assert.equal(await assets.resolveSceneReference(grouped),"./assets/second/sample  image.png");
+  first = "changed";
+  assert.equal(await assets.resolveSceneReference(grouped),"./assets/second/sample  image.png");
+  second = null;
+  await assert.rejects(assets.resolveSceneReference(grouped), {supportCode:"SCENE_REQUIRED_ASSET_UNAVAILABLE"});
   await assert.rejects(assets.resolveSceneReference({...reference,sha256:"c".repeat(64)}), /dictionary_scene_hash_unavailable/);
   assets.invalidateDictionaries();
 });

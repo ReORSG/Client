@@ -75,4 +75,13 @@ impl SceneReferenceIndex {
                 .and_then(|reference| self.0.paths(&reference)),
         )
     }
+
+    pub fn scene_candidates(&self, reference: &str) -> String {
+        crate::serialization::value::response(
+            serde_json::from_str(reference)
+                .map_err(|_| "invalid_scene_asset_reference")
+                .and_then(|reference| self.0.selection(&reference))
+                .map(|(paths, hash_required)| serde_json::json!({"paths":paths,"hashRequired":hash_required})),
+        )
+    }
 }
