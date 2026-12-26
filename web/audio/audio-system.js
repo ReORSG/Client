@@ -1,5 +1,6 @@
 import {rustCore} from "../shared/rust-core.js";
 import {prepareDecodedAudio, validatePcm} from "./decoded-audio.js";
+import {beginPcmRefill, trackPcmStream} from "./pcm-priority.js";
 
 export {HcaWorker} from "./decode-worker-client.js";
 
@@ -279,6 +280,7 @@ export class AudioSystem {
         return {ok:false,error:"stale_audio",state:"not_requested"};
       }
       playback.clock = new (rustCore().AudioClock)(context.currentTime);
+      if (kind !== "se") playback.releasePcmStream = trackPcmStream();
       if (prepared) {
         const node = prepared.node ?? pcmNode(context, prepared.first, resource.sampleRate);
         schedulePcm(context, gain, playback, node, resource.sampleRate);
@@ -346,24 +348,27 @@ export class AudioSystem {
         }
         // Refill below 250 ms; each worker pull supplies at most ~500 ms plus one codec frame.
         if (playback.clock.refill(context.currentTime)) {
-          const part = await playback.worker.request("pull", {}, [], playback.cancellation.signal);
-          if (playback.stopped) return;
-          if (!playback.started && !isCurrent()) { playback.stop(); return; }
-          if (!(part.pcm instanceof Float32Array) || typeof resource.sampleRate !== "number")
-            throw new Error("Invalid worker PCM");
-          if (part.pcm.length) {
-            if (kind === "se" && !playback.started && !this.#policy("effectReady", playback.id)) {
-              playback.stop();
-              return;
+          const finishRefill = kind !== "se" ? beginPcmRefill() : null;
+          try {
+            const part = await playback.worker.request("pull", {}, [], playback.cancellation.signal);
+            if (playback.stopped) return;
+            if (!playback.started && !isCurrent()) { playback.stop(); return; }
+            if (!(part.pcm instanceof Float32Array) || typeof resource.sampleRate !== "number")
+              throw new Error("Invalid worker PCM");
+            if (part.pcm.length) {
+              if (kind === "se" && !playback.started && !this.#policy("effectReady", playback.id)) {
+                playback.stop();
+                return;
+              }
+              const node = pcmNode(context, part.pcm, resource.sampleRate);
+              schedulePcm(context, gain, playback, node, resource.sampleRate);
+              playback.started = true;
+            } else validatePcm(part.pcm, resource.sampleRate);
+            if (part.eof) {
+              if (kind === "bgm") await playback.worker.request("reset", {}, [], playback.cancellation.signal);
+              else eof = true;
             }
-            const node = pcmNode(context, part.pcm, resource.sampleRate);
-            schedulePcm(context, gain, playback, node, resource.sampleRate);
-            playback.started = true;
-          } else validatePcm(part.pcm, resource.sampleRate);
-          if (part.eof) {
-            if (kind === "bgm") await playback.worker.request("reset", {}, [], playback.cancellation.signal);
-            else eof = true;
-          }
+          } finally { finishRefill?.(); }
         }
         if (!playback.stopped) playback.timer = setTimeout(pump, REFILL_POLL_MS);
       } catch (error) {
@@ -382,6 +387,7 @@ export class AudioSystem {
     if (playback.stopped) return;
     playback.stopped = true;
     playback.cancellation.abort();
+    playback.releasePcmStream?.();
     if (playback.state !== "failed" && playback.state !== "ended") playback.state = "not_requested";
     this.#policy("stop", playback.id);
     playback.clock?.free();

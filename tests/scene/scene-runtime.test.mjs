@@ -21,6 +21,7 @@ import {WebGLRenderer} from "../../web/graphics/webgl-renderer.js";
 import {installSceneRetry} from "../../web/scene/runtime/scene-retry.js";
 import {SceneAssets} from "../../web/scene/assets/scene-assets.js";
 import {sceneFileReadQueue} from "../../web/scene/assets/file-read-queue.js";
+import {beginPcmRefill, trackPcmStream} from "../../web/audio/pcm-priority.js";
 import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../../web/distribution/distribution.js";
 
 import {dictionaryText, wireSceneText, fixtureAssets} from "../support/scene-fixtures.mjs";
@@ -553,6 +554,20 @@ test("concurrent Scene file reads start in shared plan order", async t => {
   assert.deepEqual(started, ["required.png", "optional.png"]);
   assert.equal(model.states.get("idle").image.file, "./assets/images/optional.png");
   assert.equal(model.states.get("on push").image.file, "./assets/images/required.png");
+  const stopStream = trackPcmStream();
+  const finishRefill = beginPcmRefill();
+  let waited = false;
+  try {
+    const reading = schedule("images/required.png", () => { waited = true; });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(waited, false);
+    finishRefill();
+    await reading;
+    assert.equal(waited, true);
+  } finally {
+    finishRefill();
+    stopStream();
+  }
   const queued = schedule("images/required.png", () => assert.fail("Disposed read started"));
   schedule.dispose();
   await assert.rejects(queued, {name:"AbortError"});
