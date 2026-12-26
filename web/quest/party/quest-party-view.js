@@ -121,6 +121,10 @@ export class QuestPartyView {
   }
 
   get editing() { return this.#edit !== null; }
+  get displayedFormationName() {
+    const edit = this.#edit;
+    return edit?.formations?.find(item => item.formation_id === edit.draft?.formation_id)?.name ?? null;
+  }
   get displayedPartyName() {
     const draft = this.#edit?.draft;
     if (!draft?.party_id) return null;
