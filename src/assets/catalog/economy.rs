@@ -394,8 +394,14 @@ impl Catalog {
         mode: crate::quest::progress::OwnershipMode,
         collections: &BTreeMap<u32, String>,
     ) -> Result<BTreeMap<u32, u8>, String> {
-        self.initial_ownership_rank_ids(mode)?
-            .into_iter()
+        Self::read_collection_ranks(self.initial_ownership_rank_ids(mode)?, collections)
+    }
+
+    fn read_collection_ranks(
+        ids: impl IntoIterator<Item = u32>,
+        collections: &BTreeMap<u32, String>,
+    ) -> Result<BTreeMap<u32, u8>, String> {
+        ids.into_iter()
             .map(|id| {
                 collections
                     .get(&id)
@@ -416,30 +422,36 @@ impl Catalog {
         quest_id: Option<u32>,
     ) -> Result<Value, String> {
         use crate::quest::character_growth::{MAX_AWAKENINGS, maximum_level};
-        use crate::quest::progress::OwnershipMode;
         use game_logic::{model::Rarity, pseudorandom::Random};
 
         const QUEST_HELPER_CANDIDATE_COUNT: usize = 10;
-        let ranks = self.ownership_ranks(OwnershipMode::UrSsrComplete, collections)?;
         let sources = self
             .candidate
             .as_ref()
             .ok_or("Validated masters are unavailable")?;
-        let candidates = sources
+        let eligible = sources
             .characters
             .keys()
             .copied()
             .filter(|id| {
-                if let Some(quest_id) = quest_id
-                    && crate::quest::party::validate_quest_character_attributes(
+                quest_id.is_none_or(|quest_id| {
+                    crate::quest::party::validate_quest_character_attributes(
                         quest_id,
                         std::iter::once(*id),
                         sources,
                     )
-                    .is_err()
-                {
-                    return false;
-                }
+                    .is_ok()
+                })
+            })
+            .collect::<Vec<_>>();
+        let rank_ids = eligible
+            .iter()
+            .map(|&id| character_source::base_character_id(id))
+            .collect::<std::collections::BTreeSet<_>>();
+        let ranks = Self::read_collection_ranks(rank_ids, collections)?;
+        let candidates = eligible
+            .into_iter()
+            .filter(|id| {
                 ranks
                     .get(&character_source::base_character_id(*id))
                     .and_then(|&rank| Rarity::try_from(u32::from(rank)).ok())

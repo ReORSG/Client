@@ -90,7 +90,13 @@ export function readInitialOwnershipCollections(sceneAssets, baseIds, {storageLo
       signal?.throwIfAborted();
       const relative = assetPolicy("characterRarityPath", id);
       if (!relative.ok) throw new Error(relative.error);
-      collections[id] = await readCollection(sceneAssets, paths, relative.value, signal);
+      try {
+        collections[id] = await readCollection(sceneAssets, paths, relative.value, signal);
+      } catch (error) {
+        if (error?.name !== "NotFoundError") throw error;
+        // The Rust caller checks whether this base ID is required for its operation.
+        collections[id] = "";
+      }
     }, signal);
     return collections;
   };
