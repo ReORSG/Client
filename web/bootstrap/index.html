@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#151b28">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./bootstrap.css">
+  <title>ReORSG 起動</title>
+</head>
+<body>
+  <main>
+    <h1>ReORSG</h1>
+    <div id="boot-progress-stage">
+      <canvas id="boot-progress-scene" aria-hidden="true" inert hidden></canvas>
+      <div id="boot-progress-readout">
+        <span id="boot-progress-count" hidden></span>
+        <progress id="boot-progress-gauge" aria-label="処理の進捗" hidden></progress>
+        <p id="boot-status" role="status">起動用データを確認しています…</p>
+      </div>
+    </div>
+    <button id="boot-install" type="button" hidden>初回データをダウンロード</button>
+    <button id="boot-refresh-install" type="button" hidden>修正版を確認</button>
+    <button id="boot-install-cancel" type="button" hidden>中止</button>
+    <button id="boot-use-prepared" type="button" hidden>準備済みの機能を利用</button>
+    <button id="boot-repair" type="button" hidden>修復</button>
+    <button id="boot-replacement-apply" type="button" hidden>取得済み更新を適用</button>
+    <button id="boot-quest-recovery" type="button" hidden>更新を保留しているクエスト保存を確認</button>
+    <ul id="boot-quest-rewards" aria-label="確定済み報酬の明細" hidden></ul>
+    <button id="boot-quest-retry" type="button" hidden>保存状態の確認を再試行</button>
+    <button id="boot-quest-action" type="button" hidden></button>
+    <button id="boot-retry" type="button" hidden>再試行</button>
+    <button id="boot-check-update" type="button">更新を確認</button>
+    <section aria-labelledby="boot-asset-heading">
+      <h2 id="boot-asset-heading">ゲーム素材の取り込み</h2>
+      <p>元ファイルは変更せず、外部に送信しません。</p>
+      <button id="boot-asset-zip-picker" type="button">ZIPを選ぶ</button>
+      <input id="boot-asset-zip" type="file" accept=".zip,application/zip" hidden>
+      <button id="boot-asset-folder-picker" type="button">フォルダーを選ぶ</button>
+      <button id="boot-asset-picker" type="button">ファイルを選ぶ（複数可）</button>
+      <input id="boot-asset-files" type="file" multiple accept=".png,.jpg,.hca,.usm,.plist,.exportjson,.json,.html,.css,.js" hidden>
+      <input id="boot-asset-folder" type="file" webkitdirectory multiple hidden>
+      <p id="boot-asset-folder-unavailable" hidden>このブラウザーではフォルダーを選べません。素材ファイルまたは ZIP を選んでください。</p>
+      <button id="boot-asset-cancel" type="button" hidden>中止</button>
+      <p id="boot-asset-status" role="status"></p>
+      <p id="boot-asset-summary" hidden></p>
+      <details id="boot-asset-details" hidden>
+        <summary>取り込みの明細</summary>
+        <label>絞り込み <select id="boot-asset-filter"></select></label>
+        <ul id="boot-asset-results"></ul>
+        <button id="boot-asset-prev" type="button">前へ</button>
+        <span id="boot-asset-page"></span>
+        <button id="boot-asset-next" type="button">次へ</button>
+      </details>
+      <button id="boot-asset-save" type="button" hidden>取り込む</button>
+    </section>
+    <details id="boot-update-settings">
+      <summary>更新設定</summary>
+      <label><input id="boot-auto-update" type="checkbox" disabled>自動更新を有効にする</label>
+      <button id="boot-reset-auto-update" type="button" disabled>運営の初期設定に戻す</button>
+      <label><input id="boot-allow-dictionary-update" type="checkbox" disabled>素材辞書を自動更新する</label>
+      <p id="boot-operator-policy" role="status"></p>
+      <p id="boot-update-status" role="status"></p>
+    </details>
+    <div>
+      <button type="button" data-error-log-download hidden>エラーログをダウンロード</button>
+      <button type="button" data-error-log-clear hidden>エラーログを削除</button>
+      <button type="button" data-error-log-share hidden>端末に保存・共有</button>
+      <a data-error-log-save hidden>error.log を保存</a>
+      <p data-error-log-status role="status"></p>
+      <p data-error-log-result role="status"></p>
+    </div>
+  </main>
+  <script type="module" src="./bootstrap.js"></script>
+</body>
+</html>

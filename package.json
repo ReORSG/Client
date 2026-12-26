@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "pretest": "cargo build --offline --locked --target wasm32-unknown-unknown --features contract-tests && wasm-bindgen --target nodejs --no-typescript --out-dir target/contract-wasm target/wasm32-unknown-unknown/debug/reorsg_client.wasm && node --input-type=commonjs -e \"require('node:fs').writeFileSync('target/contract-wasm/package.json', JSON.stringify({type:'commonjs'}))\"",
+    "test": "node tests/contracts/core-wasm.cjs target/contract-wasm/reorsg_client.js && node --experimental-global-webcrypto --test tests"
+  }
+}

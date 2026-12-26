@@ -1,0 +1,75 @@
+use reorsg_client::{assets::plist, presentation::atlas};
+use serde_json::json;
+
+fn binary(object: &[u8]) -> Vec<u8> {
+    binary_objects(&[object])
+}
+
+fn binary_objects(objects: &[&[u8]]) -> Vec<u8> {
+    let mut bytes = b"bplist00".to_vec();
+    let offsets: Vec<_> = objects
+        .iter()
+        .map(|object| {
+            let offset = u8::try_from(bytes.len()).unwrap();
+            bytes.extend_from_slice(object);
+            offset
+        })
+        .collect();
+    let table = bytes.len();
+    bytes.extend(offsets);
+    let trailer = bytes.len();
+    bytes.resize(trailer + 32, 0);
+    bytes[trailer + 6] = 1;
+    bytes[trailer + 7] = 1;
+    bytes[trailer + 15] = u8::try_from(objects.len()).unwrap();
+    bytes[trailer + 24..].copy_from_slice(&(table as u64).to_be_bytes());
+    bytes
+}
+#[test]
+fn binary_scalars_and_cycles_are_checked() {
+    assert_eq!(plist::parse(&binary(b"\x51a")).unwrap(), json!("a"));
+    assert_eq!(
+        plist::parse(&binary(&[0x13, 255, 255, 255, 255, 255, 255, 255, 255])).unwrap(),
+        json!(-1)
+    );
+    assert_eq!(
+        plist::parse(&binary(&[0x61, 0x30, 0x42])).unwrap(),
+        json!("あ")
+    );
+    assert!(plist::parse(&binary(&[0xa1, 0])).is_err());
+    assert!(plist::parse(&binary(&[0x5f, 0x1f])).is_err());
+    assert_eq!(
+        plist::parse(&binary_objects(&[&[0xa2, 1, 1], &[0x42, 1, 255]])).unwrap(),
+        json!([[1, 255], [1, 255]])
+    );
+}
+#[test]
+fn xml_dictionary_and_base64_preserve_binary_data() {
+    assert_eq!(
+        plist::parse(b"<plist><dict><key>image</key><data> AAEC /w== </data></dict></plist>")
+            .unwrap(),
+        json!({"image":[0,1,2,255]})
+    );
+    assert!(plist::parse(b"<plist><dict><key>image</key><data>AAEC/w==</data><key>image</key><data>AAEC/w==</data></dict></plist>").is_err());
+    assert_eq!(
+        plist::parse(b"<plist><array><integer>0x10</integer><true/></array></plist>").unwrap(),
+        json!([16, true])
+    );
+    assert!(plist::parse(b"<plist><string>value<true/></string></plist>").is_err());
+    for invalid in ["A", "AA=", "====", "AA!A"] {
+        let document = format!("<plist><data>{invalid}</data></plist>");
+        assert!(plist::parse(document.as_bytes()).is_err());
+    }
+}
+#[test]
+fn rotated_atlas_trim_preserves_source_and_restored_dimensions() {
+    let frames=atlas::frames(&json!({"hero":{"frameRect":"{{10,20},{8,4}}","rotated":true,"sourceSize":"{10,12}","offset":"{1,-2}"}})).unwrap();
+    let g = &frames[0][1];
+    assert_eq!(g["sw"], json!(8.0));
+    assert_eq!(g["sh"], json!(4.0));
+    assert_eq!(g["tw"], json!(4.0));
+    assert_eq!(g["th"], json!(8.0));
+    assert_eq!(g["ox"], json!(4.0));
+    assert_eq!(g["oy"], json!(4.0));
+    assert!(atlas::frames(&json!({"hero":{"frame":"{0,0,10,10}","sourceSize":"{5,5}"}})).is_err());
+}

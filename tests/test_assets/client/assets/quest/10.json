@@ -1,0 +1,26 @@
+{
+  "enemy_status": {
+    "9001": {
+      "attribute": 0,
+      "hp": 1200,
+      "attack": 320,
+      "defense": 180,
+      "speed": 10,
+      "skill1": 11,
+      "skill2": 12,
+      "gold": 150
+    }
+  },
+  "wave1": {
+    "placement": {
+      "mode": "fixed",
+      "slots": {
+        "1": {
+          "id": 9001,
+          "multi": [],
+          "drop": {}
+        }
+      }
+    }
+  }
+}
