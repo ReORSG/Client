@@ -49,7 +49,7 @@ export class QuestPartyView {
   #cardObserver = null;
 
   constructor(panel, storage, sources, onSaved, catalogRevision = () => null, recoveryReadOnly = () => false,
-    summarize, readCard) {
+    summarize, readCard, refreshScene = () => {}) {
     this.panel = panel;
     this.storage = storage;
     this.sources = sources;
@@ -58,6 +58,7 @@ export class QuestPartyView {
     this.recoveryReadOnly = recoveryReadOnly;
     this.summarize = summarize;
     this.readCard = readCard;
+    this.refreshScene = refreshScene;
     this.summary = panel.querySelector("[data-party-summary]");
     this.slot = panel.querySelector("[data-party-slot]");
     this.name = panel.querySelector("[data-party-name]");
@@ -120,6 +121,13 @@ export class QuestPartyView {
   }
 
   get editing() { return this.#edit !== null; }
+  get displayedPartyName() {
+    const draft = this.#edit?.draft;
+    if (!draft?.party_id) return null;
+    const name = typeof draft.party_name === "string" && validPartyName(draft.party_name)
+      ? draft.party_name : this.#edit.original?.party_name;
+    return name || `パーティ${draft.party_id}`;
+  }
   switchParty(delta) {
     const edit = this.#edit;
     if (!edit?.collection || edit.saving || edit.conflict) return;
@@ -446,6 +454,7 @@ export class QuestPartyView {
     if (this.#edit.collection) this.name.value = draft.party_name;
     this.name.setCustomValidity?.(nameInvalid ? "パーティ名に使えない文字があるか、8文字を超えています。" : "");
     this.save.disabled = !draft.members.length || invalid.length > 0 || Boolean(nameInvalid);
+    this.refreshScene();
   }
 
   async saveParty() {

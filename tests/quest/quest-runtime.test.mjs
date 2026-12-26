@@ -779,6 +779,7 @@ test("Quest party editor loads a saved Formation and preserves the second Abilit
   const document = {createElement: () => ({
     ownerDocument:document, children:[], selectedIndex:0,
     addEventListener() {},
+    setAttribute() {},
     append(...nodes) { this.children.push(...nodes); },
     replaceChildren(...nodes) { this.children = nodes; },
   })};
@@ -901,6 +902,17 @@ test("Quest party editor loads a saved Formation and preserves the second Abilit
   assert.equal(panel.hidden,false);
   party.close();
   assert.equal(panel.hidden,true);
+  formation.parentElement = {};
+  storage.beginEdit = async () => ({ok:true,value:{token,collection:{revision:1,parties:[
+    {...schema,party_id:1,party_name:""},
+    {...schema,party_id:2,party_name:"第二編成"},
+  ]}}});
+  assert.equal((await party.open()).ok,true);
+  assert.equal(party.displayedPartyName,"パーティ1");
+  party.switchParty(1);
+  assert.equal(party.displayedPartyName,"第二編成");
+  party.close();
+  assert.equal(party.displayedPartyName,null);
 });
 
 test("Quest battle handoff resolves hits once and retries only the failed Wave save", async () => {
