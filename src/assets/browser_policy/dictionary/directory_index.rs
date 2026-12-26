@@ -282,6 +282,9 @@ pub fn expand_dictionary(data: &Value, extension: &str) -> Result<Value, &'stati
             .iter()
             .map(|(_, paths)| paths.len())
             .sum::<usize>();
+        if total > 1 && super::super::paths::IMPORT_FONT_EXTENSIONS.contains(&extension) {
+            return Err("duplicate_font_dictionary_name");
+        }
         let mut groups = BTreeMap::<String, Vec<String>>::new();
         let mut single = String::new();
         for (name, candidates) in registrations {

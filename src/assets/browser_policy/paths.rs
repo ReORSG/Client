@@ -2,7 +2,7 @@ pub(super) use scene_logic::asset::{
     RUNTIME_DICTIONARY_EXTENSIONS as DICTIONARY_EXTENSIONS, dictionary_path_key as asset_path_key,
 };
 
-const IMPORT_FONT_EXTENSIONS: [&str; 3] = ["otf", "ttc", "ttf"];
+pub(super) const IMPORT_FONT_EXTENSIONS: [&str; 3] = ["otf", "ttc", "ttf"];
 
 pub fn runtime_dictionary_extension(path: &str) -> Option<&'static str> {
     let extension = path.rsplit('.').next().unwrap_or_default();
