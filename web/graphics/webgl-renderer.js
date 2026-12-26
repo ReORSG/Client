@@ -6,8 +6,16 @@ in vec2 position; in vec2 uv; out vec2 texcoord;
 void main(){gl_Position=vec4(position,0.,1.);texcoord=uv;}`;
 const FRAGMENT=`#version 300 es
 precision highp float; uniform sampler2D image; uniform vec4 patchUV;
-uniform vec4 tint; uniform bool tiled; in vec2 texcoord; out vec4 color;
-void main(){vec2 uv=tiled?mix(patchUV.xy,patchUV.zw,fract(texcoord)):texcoord;color=texture(image,uv)*tint;}`;
+uniform vec4 tint; uniform bool tiled; uniform bool atlas; in vec2 texcoord; out vec4 color;
+void main(){
+  vec2 uv=tiled?mix(patchUV.xy,patchUV.zw,fract(texcoord)):texcoord;
+  if(atlas){
+    // Clamp at edge texel centers so linear filtering cannot sample a neighboring frame.
+    vec2 halfTexel=0.5/vec2(textureSize(image,0));
+    uv=clamp(uv,patchUV.xy+halfTexel,patchUV.zw-halfTexel);
+  }
+  color=texture(image,uv)*tint;
+}`;
 
 function safeInsets(canvas) {
   const style = getComputedStyle(canvas);
@@ -70,6 +78,7 @@ export class WebGLRenderer {
     this.uniforms = {
       tint:gl.getUniformLocation(this.program, "tint"),
       tiled:gl.getUniformLocation(this.program, "tiled"),
+      atlas:gl.getUniformLocation(this.program, "atlas"),
       patchUV:gl.getUniformLocation(this.program, "patchUV"),
     };
     gl.useProgram(this.program);gl.uniform1i(gl.getUniformLocation(this.program,"image"),0);
@@ -180,6 +189,7 @@ export class WebGLRenderer {
     gl.bindTexture(gl.TEXTURE_2D,this.texture(node.image));
     for(const patch of plan.patches){
       gl.uniform1i(this.uniforms.tiled,patch.tiled?1:0);
+      gl.uniform1i(this.uniforms.atlas,patch.atlas?1:0);
       gl.uniform4fv(this.uniforms.patchUV,patch.uv);
       gl.drawArrays(gl.TRIANGLES,patch.firstVertex,PATCH_VERTEX_COUNT);
     }

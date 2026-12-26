@@ -302,7 +302,7 @@ pub fn render_draw_geometry_batch(input: &str) -> Result<JsValue, JsValue> {
                                 vertices.push(patch.vertices.map(|value| {
                                     if value.is_finite() { value as f32 } else { 0.0 }
                                 }));
-                                (patch.tiled, patch.uv)
+                                (patch.tiled, patch.uv, patch.atlas)
                             })
                             .collect();
                     (plan.scissor, plan.tint, plan.blend, patches)

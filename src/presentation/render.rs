@@ -73,6 +73,8 @@ pub(crate) struct DrawPatch {
     pub(crate) vertices: [f64; 24],
     pub(crate) tiled: bool,
     pub(crate) uv: [Value; 4],
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) atlas: bool,
 }
 
 #[derive(Serialize)]
@@ -173,12 +175,29 @@ fn draw(
                 .zip(source)
                 .map(|(quad, patch)| {
                     let mut vertices = [0.0; 24];
-                    vertices.copy_from_slice(quad.vertices.as_flattened());
+                    let mut corners = quad.vertices;
+                    if patch["atlasRotated"] == true {
+                        let [u0, v0, u1, v1] = quad.uv.edges();
+                        // Inverse of clockwise unpacking: upright (x,y) samples packed (1-y,x).
+                        for (vertex, [u, v]) in corners.iter_mut().zip([
+                            [u1, v0],
+                            [u0, v0],
+                            [u1, v1],
+                            [u1, v1],
+                            [u0, v0],
+                            [u0, v1],
+                        ]) {
+                            vertex[2] = u;
+                            vertex[3] = v;
+                        }
+                    }
+                    vertices.copy_from_slice(corners.as_flattened());
                     DrawPatch {
                         vertices,
                         tiled: quad.tiled,
                         // The shader samples this rectangle in the original authored direction.
                         uv: ["u0", "v0", "u1", "v1"].map(|key| patch[key].clone()),
+                        atlas: patch["atlas"] == true,
                     }
                 })
                 .collect(),

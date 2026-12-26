@@ -105,8 +105,14 @@ async function loadArmatureImages(model,deps,particles) {
       continue;
     }
     if (!deps.inspect) {
-      d.image = image;
-      Object.assign(d,plan("dimensions",t,image.width,image.height));
+      d.image = image.atlasImage ?? image;
+      const dimensions = image.frame ?? image;
+      if (image.frame) {
+        // The prepared quad stays fixed across the animation; only the pose and anchor move.
+        d.atlasGeometry = plan("geometry", [[1,0,0,1,0,0], d.image.width, d.image.height,
+          0.5, 0.5, 1, image.frame]).geometry;
+      }
+      Object.assign(d,plan("dimensions",t,dimensions.width,dimensions.height));
     }
   }
 }
@@ -210,8 +216,9 @@ function armatureMovement(armature,key) {
     const result=prepared.evaluate(elapsed);
     const parts = result.draw.flatMap(armatureParts);
     const geometry = parts.length ? plan("geometryBatch", parts.map(d =>
-      geometryInput(d.matrix, d.image, d.pX, d.pY))) : [];
-    const nodes = parts.map((d, index) => ({image:d.image, ...geometry[index],
+      geometryInput(d.matrix, d.atlasGeometry ?? d.image, d.pX, d.pY))) : [];
+    const nodes = parts.map((d, index) => ({image:d.image, matrix:geometry[index].matrix,
+      geometry:d.atlasGeometry ?? geometry[index].geometry,
       tint:d.tint, blend:d.blend, interactive:false}));
     return {finished:result.finished, loopCompleted:result.loopCompleted, nodes};
   };
@@ -295,7 +302,7 @@ async function prepareAnimation(data, assets, loaded, pool) {
     await verifyStructure(data, model, loaded.bytes, deps);
     data.signal?.throwIfAborted();
     return {evaluate,hitTiming:evaluate.hitTiming,hitMovements:evaluate.hitMovements,
-      images:[...deps.images.values()], sharedImages:Boolean(pool), dispose};
+      images:deps.renderImages(), sharedImages:Boolean(pool), dispose};
   }catch(error){dispose();throw error;}
 }
 
@@ -327,7 +334,7 @@ async function prepareDisplayModelFromBytes(file, assets, signal, {bytes, hash})
     signal?.throwIfAborted();
     const movements = new Map();
     return {fingerprint:hash, structureSha256,
-      armatures:[...model.armatures.keys()], images:[...deps.images.values()],
+      armatures:[...model.armatures.keys()], images:deps.renderImages(),
       movement(armature, key) {
         const source = model.armatures.get(armature);
         if (!source?.movements.has(key)) return null;

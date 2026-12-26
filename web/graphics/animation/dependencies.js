@@ -16,6 +16,7 @@ export function animationDependencyError(file, reference, message, cause) {
 
 export class AnimationDependencies {
   #atlases = new Map();
+  #sharedAtlases = new Set();
   particleEmitters = new Set();
   structureParticles = [];
   #recordedParticles = new Set();
@@ -122,6 +123,10 @@ export class AnimationDependencies {
         return {dynamic};
       }
       if (this.inspect) return;
+      if (bone !== null) {
+        this.#sharedAtlases.add(atlas.image);
+        return {atlasImage:atlas.image, frame:atlas.frames.get(frame)};
+      }
       return this.loadImage(key, () => this.pool ? atlas.spriteLease(frame) : atlas.sprite(frame));
     }
     for (const path of this.#atlases.keys()) {
@@ -173,9 +178,11 @@ export class AnimationDependencies {
     this.#spriteIndex?.free();
     this.#spriteIndex = undefined;
   }
+  renderImages() { return [...new Set([...this.images.values(), ...this.#sharedAtlases])]; }
   dispose(){
     this.releaseDependencyLookup();
     for(const atlas of this.#atlases.values())atlas.dispose?.();
+    this.#sharedAtlases.clear();
     for(const emitter of this.particleEmitters)emitter.free();
     if (this.pool) for (const lease of this.#imageLeases.values()) lease.release();
     else for (const image of this.images.values()) image.close();

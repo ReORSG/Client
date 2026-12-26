@@ -15,8 +15,8 @@ export function renderDrawGeometryBatch(...args) {
   const plans = JSON.parse(metadata).map(plan => {
     if (!plan) return null;
     const [scissor, tint, blend, patches] = plan;
-    return {scissor, tint, blend, patches:patches.map(([tiled, uv]) => {
-      const patch = {tiled, uv, firstVertex};
+    return {scissor, tint, blend, patches:patches.map(([tiled, uv, atlas]) => {
+      const patch = {tiled, uv, firstVertex, ...(atlas ? {atlas} : {})};
       firstVertex += PATCH_VERTEX_COUNT;
       return patch;
     })};

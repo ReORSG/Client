@@ -78,7 +78,7 @@ async function prepareAtlas(source, assets, signal, loaded, pool) {
   try{
     signal?.throwIfAborted();
     plan("check_extent",extent,image.width,image.height);
-    return {frames, structureBytes, embeddedTexture:Object.hasOwn(texture, "embedded"), embedded_reference, async sprite(name) {
+    return {frames, image, structureBytes, embeddedTexture:Object.hasOwn(texture, "embedded"), embedded_reference, async sprite(name) {
       const geometry = frames.get(name);
       if (!geometry || geometry.dynamic) throw new Error("Unknown atlas sprite");
       return restoreSprite(image, geometry);
