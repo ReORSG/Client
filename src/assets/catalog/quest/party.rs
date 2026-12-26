@@ -3,6 +3,39 @@ use serde_json::{Value, json};
 
 const CANDIDATE_COLUMNS: usize = 3;
 
+fn ability_display_category(effect: &str) -> &'static str {
+    match effect {
+        "SELF_BUFF_ATK"
+        | "SELF_BUFF_DEF"
+        | "SELF_BUFF_ATK_DEF"
+        | "FRIEND_ONE_BUFF_ATK"
+        | "FRIEND_ONE_BUFF_DEF"
+        | "ALL_FRIEND_BUFF_ATK"
+        | "ALL_FRIEND_BUFF_DEF"
+        | "ENEMY_ONE_DEBUFF_ATK"
+        | "ENEMY_ONE_DEBUFF_DEF"
+        | "ALL_ENEMY_DEBUFF_ATK"
+        | "ALL_ENEMY_DEBUFF_DEF" => "stats",
+        "SELF_BUFF_NORMAL_ATTACK_DAMAGE"
+        | "IGNORE_ENEMY_DEF"
+        | "ENEMY_ONE_DAMAGE_X2"
+        | "SELF_DAMAGE_X2"
+        | "SELF_BUFF_FLAT_SKILL_DAMAGE"
+        | "FOLLOW_UP_ATTACK" => "attack",
+        "SELF_EVADE"
+        | "SELF_COUNTER"
+        | "SELF_EVADE_COUNTER"
+        | "COVER_FRIEND"
+        | "SELF_TAKE_ALL_DAMAGE"
+        | "SELF_SURVIVE_HP1" => "defense",
+        "ENEMY_INFLICT_COMA"
+        | "ENEMY_INFLICT_POISON"
+        | "ENEMY_INFLICT_NO_AREA_ATTACK"
+        | "ENEMY_INFLICT_BLIND" => "ailments",
+        _ => "other",
+    }
+}
+
 fn sortie_party(
     party: &crate::quest::party_storage::SavedPlacementParty,
     economy: &Value,
@@ -295,6 +328,7 @@ impl Catalog {
                     "ability_id":id,"name":ability.name,"description":ability.description,
                     "allowed_attributes":ability.allowed_attributes,
                     "effect_group":crate::quest::party::effect_group(ability)?,
+                    "display_category":ability_display_category(&ability.effect),
                 }))
             })
             .collect::<Result<Vec<_>, String>>()?;

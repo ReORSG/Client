@@ -5,6 +5,17 @@ import {portraitRect} from "../../graphics/scene-geometry.js";
 
 const NO_DRAFT_ABILITIES = [0, 0];
 const CARD_THUMBNAIL_SIZE = 40;
+const ABILITY_FILTERS = [
+  ["category:stats", "能力UP／DOWN系"],
+  ["category:attack", "攻撃系"],
+  ["category:defense", "防御／反射系"],
+  ["category:ailments", "異常攻撃系"],
+  ["category:other", "その他"],
+  ["attribute:0", "斬"],
+  ["attribute:1", "突"],
+  ["attribute:2", "打"],
+  ["attribute:3", "遠"],
+];
 
 function prependCard(target, image) {
   const canvas = target.ownerDocument.createElement("canvas");
@@ -242,13 +253,13 @@ export class QuestPartyView {
     this.#cardObserver = null;
   }
 
-  #pick(choices, apply, characterCards = false) {
+  #pick(choices, apply, characterCards = false, filterOptions) {
     const edit = this.#edit;
     if (!edit?.collection || edit.saving || edit.conflict || this.picker.open) return;
     this.#stopCardReads();
     this.pickerOptions.classList?.toggle("party-character-cards", characterCards);
     const cards = new Map();
-    this.pickerOptions.replaceChildren(...choices.map(({id, title, detail, characterId, awakenings, disabled}) => {
+    const nodes = choices.map(({id, title, detail, characterId, awakenings, disabled}) => {
       const button = this.pickerOptions.ownerDocument.createElement("button");
       button.type = "button";
       button.textContent = detail ? `${title} — ${detail}` : title;
@@ -260,7 +271,23 @@ export class QuestPartyView {
         if (this.#edit === edit) apply(id);
       };
       return button;
-    }));
+    });
+    if (filterOptions) {
+      const filter = this.pickerOptions.ownerDocument.createElement("select");
+      filter.setAttribute("aria-label", "Abilityの絞り込み");
+      options(filter, filterOptions, "", {value:"", label:"全属性"});
+      filter.onchange = () => {
+        const scrollTop = this.picker.scrollTop;
+        this.pickerOptions.replaceChildren(filter, ...nodes.filter((_, index) =>
+          !filter.value || !choices[index].filters || choices[index].filters.includes(filter.value)));
+        this.picker.scrollTop = scrollTop;
+        filter.focus({preventScroll:true});
+      };
+      this.pickerOptions.replaceChildren(filter, ...nodes);
+    } else {
+      this.pickerOptions.replaceChildren(...nodes);
+    }
+    this.picker.scrollTop = 0;
     this.picker.showModal();
     if (!this.readCard || !cards.size || typeof IntersectionObserver !== "function") return;
     const observer = new IntersectionObserver(entries => {
@@ -408,20 +435,23 @@ export class QuestPartyView {
         const other = abilities.find(item => item.ability_id === equipped[1 - slot]);
         const compatible = abilities.filter(item => actor && item.ability_id !== 0 &&
           item.ability_id !== other?.ability_id && (!other?.effect_group || item.effect_group !== other.effect_group) &&
-          item.allowed_attributes.includes(actor.attribute)).map(item => [
-          item.ability_id, item.description ? `${item.name} — ${item.description}` : item.name,
-        ]);
+          item.allowed_attributes.includes(actor.attribute));
         const equip = id => this.#apply({type:"equip", position:positionNo, slot, ability:id});
         if (this.#edit.collection) {
           const button = document.createElement("button");
           button.type = "button";
           button.textContent = abilities.find(item => item.ability_id === ability)?.name ?? "未装備";
           button.setAttribute("aria-label", `Ability ${slot + 1} ${button.textContent}`);
-          button.onclick = () => this.#pick([{id:0,title:"解除"}, ...compatible.map(([id,title]) => ({id,title}))], equip);
+          button.onclick = () => this.#pick([{id:0,title:"解除"}, ...compatible.map(item => ({
+            id:item.ability_id, title:item.name, detail:item.description,
+            filters:[`category:${item.display_category}`, ...item.allowed_attributes.map(attribute => `attribute:${attribute}`)],
+          }))], equip, false, ABILITY_FILTERS);
           row.append(button);
         } else {
           const select = field(`Ability ${slot + 1}`);
-          options(select, compatible, ability, {value:0,label:"未装備"});
+          options(select, compatible.map(item => [
+            item.ability_id, item.description ? `${item.name} — ${item.description}` : item.name,
+          ]), ability, {value:0,label:"未装備"});
           select.onchange = () => equip(Number(select.value));
         }
       });
