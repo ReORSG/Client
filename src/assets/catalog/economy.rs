@@ -455,6 +455,7 @@ impl Catalog {
         let helpers = (0..QUEST_HELPER_CANDIDATE_COUNT)
             .map(|index| {
                 let character_id = candidates[random.next_bounded(count) as usize];
+                let master = &sources.characters[&character_id];
                 let name = character_source::collection_name(character_id, names)
                     .ok_or("助っ人候補のキャラクター名を確認できません。")?;
                 let level = maximum_level(u64::from(character_id))
@@ -462,8 +463,12 @@ impl Catalog {
                 let ability_ids = [0_u32; crate::quest::party::SLOT_COUNT];
                 let follower_character_ids = [0_u32; game_logic::follower::FOLLOWER_SLOT_COUNT];
                 Ok(
-                    json!({"player_name":name,"character_id":character_id,"skill_allowed":false,
+                    json!({"player_name":name,"character_name":name,"character_id":character_id,"skill_allowed":false,
                     "source_id":format!("{seed}:{index}"),"level":level,"awakening_count":MAX_AWAKENINGS,
+                    "attribute":master.attribute,"hp":master.hp,"attack":master.attack,"defense":master.defense,
+                    "speed":format!("{:?}", game_logic::model::SpeedRank::try_from(u32::from(master.speed))
+                        .map_err(|_| "助っ人候補の速度ランクを確認できません。")?)
+                        .to_uppercase().replace("PLUS", "+").replace("MINUS", "-"),
                     "ability_ids":ability_ids,"follower_character_ids":follower_character_ids}),
                 )
             })

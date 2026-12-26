@@ -1,6 +1,20 @@
 import {boundary, fail, ok} from "../../shared/io.js";
 import {verifyLocalOperationSession} from "../../storage/offline-store.js";
 
+const ATTRIBUTE_LABELS = ["斬", "突", "打", "遠"];
+
+function helperCandidateLabel(candidate) {
+  const equipment = candidate.ability_ids.filter(id => id !== 0).join("、") || "未装備";
+  const followers = candidate.follower_character_ids.filter(id => id !== 0).join("、") || "未設定";
+  return [
+    candidate.player_name === candidate.character_name ? candidate.character_name : `${candidate.player_name}・${candidate.character_name}`,
+    `${ATTRIBUTE_LABELS[candidate.attribute]}属性・Lv ${candidate.level}・覚醒 ${candidate.awakening_count}`,
+    `HP ${candidate.hp}・攻撃 ${candidate.attack}・防御 ${candidate.defense}・速度 ${candidate.speed}`,
+    candidate.skill_allowed ? "Skill使用可" : "Skill使用不可",
+    `Ability ${equipment}・従者 ${followers}`,
+  ].join(" / ");
+}
+
 export function installQuestSortieView(runtime, view, {gameAssets, sceneAssets, sceneVersion, signal, isCurrentRuntime, showError}) {
   let assistSelection = null;
   const assistPanel = document.querySelector("#offline-quest-assist");
@@ -129,7 +143,7 @@ export function installQuestSortieView(runtime, view, {gameAssets, sceneAssets, 
     for (const [index, candidate] of selection.candidates.entries()) {
       const button = assistPanel.ownerDocument.createElement("button");
       button.type = "button";
-      button.textContent = `${candidate.player_name}・Character ID ${candidate.character_id}・Lv ${candidate.level}・覚醒 ${candidate.awakening_count}${candidate.skill_allowed ? "" : "・Skill使用不可"}`;
+      button.textContent = helperCandidateLabel(candidate);
       button.setAttribute("aria-pressed", "false");
       button.disabled = !selection.session || selection.homeOffered === true;
       button.onclick = async () => {
