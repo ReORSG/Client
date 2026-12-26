@@ -405,7 +405,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     state["balances"]["4"] = json!(0);
     state["balances"]["2"] = json!(10);
     state["episode_pt_by_character_id"] = json!({"1001":7490,"1003":7500,"1004":8000});
-    let args = json!([1,23,[{"item_id":4,"count":3},{"item_id":5,"count":4294967296u64}],[{"item_id":4,"count":2}],
+    let args = json!([1,23,[{"item_id":4,"count":3}],[{"item_id":4,"count":2},{"item_id":5,"count":4294967296u64}],
         {"1001":125,"1002":100,"1003":100,"1004":100},{"item_id":2,"count":315},
         {"enemy":315,"fixed":0,"drop":0},[1004,1001,1003,1002]]);
     let mut invalid_order = args.clone();
@@ -423,6 +423,12 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         json!({"1001":10,"1002":100})
     );
     let state = finalized["state"].clone();
+    let mut invalid_legacy_reward = state.clone();
+    invalid_legacy_reward["results"]["1"]["fixed_rewards"] =
+        json!([{"item_id":4,"count":3},{"item_id":5,"count":1}]);
+    for operation in ["pendingReward", "receive"] {
+        assert!(apply(invalid_legacy_reward.clone(), operation, &json!([1])).is_err());
+    }
     assert_eq!(
         finalized["answer"]["episode_points_at_finalization"],
         json!({"1001":7490,"1002":0,"1003":7500,"1004":8000})

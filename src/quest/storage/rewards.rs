@@ -21,6 +21,9 @@ struct RecoveryPlan {
 fn reward_totals(fixed: &Value, drops: &Value, gold: &Value) -> Result<ItemTotals, &'static str> {
     let error = "不正な報酬明細です";
     let fixed = fixed.as_array().ok_or(error)?;
+    if fixed.len() > crate::quest::MAX_FIXED_CLEAR_REWARDS {
+        return Err("固定初回報酬が複数明細あります。保存済みの結果は保全されています。");
+    }
     let drops = drops
         .as_array()
         .filter(|drops| drops.len() <= MAX_DROP_SLOTS)
