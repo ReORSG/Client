@@ -22,6 +22,7 @@ function suspendUpdateInput() {
 export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRelease, startupBusy = () => false, startupActions = {}) {
   if (!window.isSecureContext || !navigator.serviceWorker || !navigator.locks) return () => {};
   const buttons = [...document.querySelectorAll("[data-client-build-check]")];
+  const settingsApply = [...document.querySelectorAll("[data-client-build-settings-apply]")];
   const recoveryLinks = [...document.querySelectorAll("[data-client-build-recovery]")];
   const status = [...document.querySelectorAll("[data-client-build-status]")];
   const apply = [...document.querySelectorAll("[data-client-build-apply]")];
@@ -30,6 +31,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   const dictionaryStatus = document.querySelector("#dictionary-release-status");
   let activeBuild = null;
   let checking = false;
+  let settingsApplying = false;
   let checkCompletion;
   let foregroundCheckPending = false;
   let deferredStartupCheck = null;
@@ -120,7 +122,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
         prepared = {candidate, staged:stage.value, active:expected, scope, localOnly:Boolean(candidate.generation)};
         show(`取得と検証が完了しました。現在のBuild ${expected.id}、候補Build ${candidate.id}。`);
         showActions();
-        return;
+        return prepared;
       }
       if ((!manual && !await automaticUpdatesEnabled()) || signal.aborted) return;
       if (stage.nextCandidate) {
@@ -139,7 +141,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     }
   }
 
-  async function inspect(manual, expected, startupChecks, acceptDictionary, signal, prepare, progress) {
+  async function inspect(manual, expected, startupChecks, acceptDictionary, signal, prepare, progress, confirmApply) {
     if (!manual && !await automaticUpdatesEnabled() || activeBuild !== expected || signal.aborted) return;
     const checked = startupChecks ?? await Promise.all(updateManifestChecks(expected, manual, signal));
     if (!manual && !await automaticUpdatesEnabled() || activeBuild !== expected || signal.aborted) return;
@@ -175,7 +177,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
         show("更新確認を有効にするには、Clientのウィンドウとタブをすべて閉じてから開き直してください。");
         return;
       }
-      show(prepared ? "公開情報を確認できませんでした。取得済み更新を適用できます。" : "Clientの更新を確認できませんでした。");
+      show(!confirmApply && prepared ? "公開情報を確認できませんでした。取得済み更新を適用できます。" : "Clientの更新を確認できませんでした。");
       if (result.httpStatus || result.dataType || (result.kind !== "network" && navigator.onLine))
         logFailure(result, "check_manifest", expected);
       return;
@@ -198,13 +200,13 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       }
       if (prepared?.candidate.manifestHash === candidate.manifestHash) {
         show(`取得済み。現在のBuild ${expected.id}、候補Build ${candidate.id}。`);
-        return;
+        return prepared;
       }
-      if (prepare) await prepareCandidate(candidate, expected, manual, signal, progress);
+      if (prepare) return prepareCandidate(candidate, expected, manual, signal, progress);
       else show(`更新があります。次回起動時に取得します（Build ${candidate.id}）。`);
     }
     else {
-      if (prepared?.localOnly) {
+      if (!confirmApply && prepared?.localOnly) {
         show(`取得済み更新があります。候補Build ${prepared.candidate.id}。`);
         return;
       }
@@ -227,9 +229,9 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     }
   });
 
-  async function check(manual = false, startup = null, progress, parentSignal) {
+  async function check(manual = false, startup = null, progress, parentSignal, confirmApply = false) {
     if (applying || peerStopped || peerStopFailed ||
-        (!manual && !startup && startupBusy()) ||
+        (!manual && !startup && (startupBusy() || settingsApplying)) ||
         (!manual && (!activeBuild || !await automaticUpdatesEnabled()))) {
       abandonStartupCheck(startup);
       return;
@@ -261,9 +263,9 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       if (manual && expected) {
         await preparedRestore;
         await restorePrepared(expected, true);
-        if (prepared?.localOnly && navigator.onLine === false) return;
+        if (!confirmApply && prepared?.localOnly && navigator.onLine === false) return;
       }
-      await navigator.locks.request("reorsg-client-build-check", manual ? {signal:controller.signal} : {ifAvailable:true}, async lock => {
+      return await navigator.locks.request("reorsg-client-build-check", manual ? {signal:controller.signal} : {ifAvailable:true}, async lock => {
         if (!lock || activeBuild !== expected || startup?.signal.aborted) return;
         if (startup) {
           if (!await automaticUpdatesEnabled() || activeBuild !== expected || startup.signal.aborted)
@@ -272,7 +274,8 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
         }
         const startupChecks = startup ? await discoverStartupUpdates(expected, startup) : null;
         if (controller.signal.aborted || activeBuild !== expected || startupChecks?.every(result => result === null)) return;
-        await inspect(manual, expected, startupChecks, candidate => { release = candidate; }, controller.signal, Boolean(startup) || manual, progress);
+        return inspect(manual, expected, startupChecks, candidate => { release = candidate; },
+          controller.signal, Boolean(startup) || manual, progress, confirmApply);
       });
     } catch (exception) {
       if (activeBuild === expected && !controller.signal.aborted) {
@@ -309,14 +312,17 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     if (startupRequest === request) startupRequest = undefined;
   }
 
-  async function applyPrepared() {
+  async function applyPrepared(fromSettings = false) {
     if (!prepared || applying || peerStopped || peerStopFailed) return;
     if (checking) { show("更新候補の確認が完了してから適用してください。"); return; }
     const selection = prepared;
-    if (!canApply()) return;
+    if (!canApply()) {
+      show("進行中の操作を終えてから、更新を適用してください。");
+      return;
+    }
     applying = true;
     if (selection.localOnly && startupActions.applyStored) {
-      try { startupActions.applyStored(selection); }
+      try { startupActions.applyStored(selection, fromSettings); }
       catch (exception) {
         applying = false;
         show("更新用の起動画面に移行できませんでした。");
@@ -360,6 +366,22 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   }
 
   for (const button of apply) button.addEventListener("click", () => void applyPrepared());
+  for (const button of settingsApply) {
+    button.disabled = false;
+    button.addEventListener("click", async () => {
+      if (settingsApplying || applying) return;
+      settingsApplying = true;
+      button.disabled = true;
+      try {
+        if (checking) await checkCompletion;
+        const selection = await check(true, null, undefined, undefined, true);
+        if (selection && prepared === selection) await applyPrepared(true);
+      } finally {
+        settingsApplying = false;
+        button.disabled = false;
+      }
+    });
+  }
   for (const link of recoveryLinks) {
     link.href = bootstrapRecoveryUrl().href;
     link.addEventListener("click", event => {

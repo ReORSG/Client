@@ -261,7 +261,7 @@ const setActiveClientBuild = installClientBuildUpdate(
     if (starting || settingsBusy()) return;
     if (assetSettings.open) assetSettings.close();
     void initialize(false, false, "build");
-  }, openRecovery:openBuildRecovery, applyStored({candidate, active}) {
+  }, openRecovery:openBuildRecovery, applyStored({candidate, active}, fromSettings) {
     const target = bootstrapRecoveryUrl();
     // Bootstrap consumes the user's explicit approval once, after the game document has unloaded.
     try {
@@ -270,7 +270,10 @@ const setActiveClientBuild = installClientBuildUpdate(
         previousHash:active.manifestHash, activeRevision:active.active_revision,
       }));
       target.searchParams.set("apply_prepared", candidate.manifestHash);
-    } catch { /* The recovery screen still offers the existing explicit apply button. */ }
+    } catch (error) {
+      if (fromSettings) throw error;
+      // The recovery screen still offers the existing explicit apply button.
+    }
     openBuildRecovery(target);
   }, beginApply() {
     if (starting || settingsBusy()) return null;
