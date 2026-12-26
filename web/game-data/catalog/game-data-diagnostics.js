@@ -62,7 +62,7 @@ export function gameDataError(failure, fallbackCode, fallbackMessage) {
     return userError(failure.code, failure.startupMessage, detail);
   if (failure.code === "CLIENT_BUILD_UPDATE_REQUIRED")
     return userError(failure.code,
-      "修正版を使うにはClientの更新が必要です。タイトルの設定から「更新を確認」を選んでください。", detail);
+      "修正版を使うにはClientの更新が必要です。タイトルの設定から「更新を適用」を選んでください。", detail);
   if (["MANAGED_ASSET_DESTINATION_CONFLICT", "MANAGED_ASSET_UPDATE_DEFERRED"].includes(failure.code))
     return userError(failure.code, failure.error, detail);
   if (failure.masterDiagnostics?.length || failure.invalidCsv?.length)
