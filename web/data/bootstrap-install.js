@@ -79,7 +79,7 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
       try {
         const built = await stageClientBuild(published.value, scope, (task, complete, total, bytes) => {
           onProgress?.(task, complete, total, bytes);
-          closePreview?.updateProgress?.(complete, total);
+          closePreview?.updateProgress?.(complete, total, task);
         }, {
           allowUnavailableFeatures:true, initial:true, signal,
           async onInitialScene(definition) {

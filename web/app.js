@@ -57,6 +57,7 @@ const startupProgressCount = document.querySelector("#startup-progress-count");
 const startupProgressBytes = document.querySelector("#startup-progress-bytes");
 const startupProgressUI = createStartupProgress({
   message, count: startupProgressCount, byteCount: startupProgressBytes,
+  gauge:document.querySelector("#startup-progress-gauge"),
 });
 const {update: startupTask} = startupProgressUI;
 const startupErrorContext = document.querySelector("#startup-error-context");
@@ -420,7 +421,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
     onProgress:(task, complete, total, bytes) => {
       title.setStage("prepare_distribution");
       reportProgress(task, complete, total, bytes);
-      validationPreview?.updateProgress?.(complete, total);
+      validationPreview?.updateProgress?.(complete, total, task);
     },
   });
   signal.throwIfAborted();
@@ -467,7 +468,7 @@ async function start(networkOnly, signal, normal, title, reportProgress, titleRe
       if (firstConnection) startupTask(signal, task, complete, total, bytes);
       else reportProgress(task, complete, total, bytes);
       const fileProgress = ["保存済みゲームデータを検証中", "保存済みの配布ファイルを再検証中"].includes(task);
-      validationPreview?.updateProgress?.(fileProgress ? complete : null, fileProgress ? total : null);
+      validationPreview?.updateProgress?.(fileProgress ? complete : null, fileProgress ? total : null, task);
     },
   };
   const preparedGameData = await prepareStartupGameData(gameDataOptions);

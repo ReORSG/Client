@@ -125,6 +125,12 @@ fn normal_images_restore_pixel_edges_before_drawing() {
     assert_eq!(geometry["patches"][0]["v0"], 0.25);
     assert_eq!(geometry["patches"][0]["u1"], 0.8);
     assert_eq!(geometry["patches"][0]["v1"], 0.75);
+    let gauge = dispatch("loadingGauge", &json!([geometry, 0.5])).unwrap();
+    assert_eq!(gauge["width"], 6.0);
+    assert_eq!(gauge["patches"][0]["width"], 3.0);
+    assert_eq!(gauge["patches"][0]["height"], 4.0);
+    assert_eq!(gauge["patches"][0]["u0"], 0.2);
+    assert_eq!(gauge["patches"][0]["u1"], 0.5);
     let empty = json!({"uv":{"u0":0.01,"v0":0.01,"u1":0.02,"v1":0.02}});
     assert!(dispatch("imageGeometry", &json!([image, empty])).is_err());
 }

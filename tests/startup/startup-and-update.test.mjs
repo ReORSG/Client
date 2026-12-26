@@ -77,8 +77,11 @@ test("startup progress displays received bytes separately from verified files", 
   assert.equal(count.textContent,"3 / 10");
   assert.equal(byteCount.textContent,"受信済み 20 バイト ／ 対象 100 バイト");
   ui.update(signal,"起動確認",0,undefined);
-  assert.equal(count.hidden,true);
+  assert.equal(count.hidden,false);
+  assert.equal(count.textContent,"件数集計中");
   assert.equal(byteCount.hidden,true);
+  ui.update(signal,"空タスク",0,0);
+  assert.equal(count.textContent,"0 / 0");
 });
 
 test("startup recovery displays the failed step and resets the retry label", (t) => {

@@ -1,4 +1,6 @@
 const status = document.querySelector("#boot-status");
+const progressCount = document.querySelector("#boot-progress-count");
+const progressGauge = document.querySelector("#boot-progress-gauge");
 const retry = document.querySelector("#boot-retry");
 const install = document.querySelector("#boot-install");
 const refreshInstall = document.querySelector("#boot-refresh-install");
@@ -280,9 +282,11 @@ function offerPreparedUpdate(record, worker) {
         prepared.previousId !== approval.previousId || prepared.previousHash !== approval.previousHash))
       return {ok:false, error:"使用中の配布世代が変更されました。更新をもう一度確認してください。", diagnostic:"active_build_changed"};
     const module = await import(`./__bootstrap_install/${prepared.hash}/data/client-build/bootstrap-build-recovery.js`);
-    return module.applyStoredUpdate({...prepared,
-      progressCanvas:document.querySelector("#boot-progress-scene"),
-      onProgress:(task, done, total, bytes) => showAcquisitionProgress(null, task, done, total, bytes)});
+    try {
+      return await module.applyStoredUpdate({...prepared,
+        progressCanvas:document.querySelector("#boot-progress-scene"),
+        onProgress:(task, done, total, bytes) => showAcquisitionProgress(null, task, done, total, bytes)});
+    } finally { hideAcquisitionGauge(); }
   }};
   replacementApply.textContent = "取得済み更新を適用";
   replacementApply.hidden = false;
@@ -382,6 +386,7 @@ async function acquire(repairing, allowPartial = false, startupCheck = false, re
     }
   } finally {
     initialDownload = null;
+    hideAcquisitionGauge();
     installCancel.hidden = true;
     install.disabled = false;
     refreshInstall.disabled = false;
@@ -420,9 +425,19 @@ function bootstrapPreparationFailure(prepared) {
 
 function showAcquisitionProgress(signal, task, done, total, bytes) {
   if (signal?.aborted) return;
-  const determinate = Number.isSafeInteger(total) && total > 0 && Number.isSafeInteger(done) && done >= 0 && done <= total;
-  // Percentage = floor(verified files × 100 / total files).
-  status.textContent = determinate ? `${task} ${done} / ${total}（${Math.floor(done * 100 / total)}%）` : task;
+  const determinate = Number.isSafeInteger(total) && total >= 0 && Number.isSafeInteger(done) && done >= 0 && done <= total;
+  status.textContent = task;
+  if (progressCount) {
+    progressCount.hidden = false;
+    progressCount.textContent = determinate ? `${done} / ${total}` : "件数集計中";
+  }
+  if (progressGauge) {
+    progressGauge.hidden = false;
+    if (determinate) {
+      progressGauge.max = total || 1;
+      progressGauge.value = total === 0 ? 1 : done;
+    } else progressGauge.removeAttribute("value");
+  }
   const amount = bytes?.expanded ?? bytes?.received;
   if (Number.isSafeInteger(amount) && (amount > 0 || Number.isSafeInteger(bytes.total))) {
     const label = bytes.expanded === undefined ? "今回受信" : "展開済み";
@@ -430,6 +445,11 @@ function showAcquisitionProgress(signal, task, done, total, bytes) {
     if (Number.isSafeInteger(bytes.total))
       status.textContent += ` ／ 対象 ${bytes.total.toLocaleString("ja-JP")} バイト`;
   }
+}
+
+function hideAcquisitionGauge() {
+  if (progressCount) progressCount.hidden = true;
+  if (progressGauge) progressGauge.hidden = true;
 }
 
 async function acquirePrepared(prepared, repairing, signal, allowPartial) {

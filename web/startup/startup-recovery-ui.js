@@ -1,16 +1,19 @@
 import {gameDataError, showMasterDiagnostics} from "../game-data/catalog/game-data-diagnostics.js";
 import {isStorageWaitFailure} from "../storage/storage-wait-ui.js";
 
-export function createStartupProgress({message, count, byteCount}) {
+export function createStartupProgress({message, count, byteCount, gauge}) {
   let phase = "";
   return {
     get phase() { return phase; },
     reset() {
       byteCount.hidden = true;
+      if (count) count.hidden = true;
+      if (gauge) gauge.hidden = true;
       phase = "端末準備";
     },
     finish() {
       if (count) count.hidden = true;
+      if (gauge) gauge.hidden = true;
       byteCount.hidden = true;
     },
     update(signal, task, completed, total, bytes) {
@@ -18,9 +21,17 @@ export function createStartupProgress({message, count, byteCount}) {
       const sameTask = phase === task;
       phase = task;
       message.textContent = task;
-      const determinate = Number.isSafeInteger(total) && total > 0 &&
+      const determinate = Number.isSafeInteger(total) && total >= 0 &&
         Number.isSafeInteger(completed) && completed >= 0 && completed <= total;
-      count.hidden = !determinate;
+      count.hidden = false;
+      count.textContent = determinate ? `${completed} / ${total}` : "件数集計中";
+      if (gauge) {
+        gauge.hidden = false;
+        if (determinate) {
+          gauge.max = total || 1;
+          gauge.value = total === 0 ? 1 : completed;
+        } else gauge.removeAttribute("value");
+      }
       const amount = bytes?.expanded ?? bytes?.received;
       if (Number.isSafeInteger(amount) && amount >= 0) {
         const format = new Intl.NumberFormat("ja-JP");
@@ -30,9 +41,6 @@ export function createStartupProgress({message, count, byteCount}) {
           (Number.isSafeInteger(bytes.total) ? ` ／ 対象 ${format.format(bytes.total)} バイト` : "");
       } else if (!sameTask) {
         byteCount.hidden = true;
-      }
-      if (determinate) {
-        count.textContent = `${completed} / ${total}`;
       }
     },
   };

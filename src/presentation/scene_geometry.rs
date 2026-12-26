@@ -48,6 +48,7 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
             Ok(json!(rect.contains([num(&args[1])?, num(&args[2])?])))
         }
         "imageGeometry" => image(a, &args[1]),
+        "loadingGauge" => loading_gauge(a, num(&args[1])?),
         "textRaster" => {
             use scene_logic::text::{Raster, RasterBudget};
             let bounds: [f64; 4] =
@@ -76,6 +77,25 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
         "portraitRect" => super::geometry::portrait_rect(a, &args[1], &args[2]),
         _ => Err("unknown scene geometry operation"),
     }
+}
+
+fn loading_gauge(geometry: &Value, fraction: f64) -> Outcome {
+    let [patch] = geometry["patches"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    else {
+        return Err("Invalid loading gauge geometry");
+    };
+    let progress = fraction.clamp(0.0, 1.0);
+    let mut clipped = patch.clone();
+    // Visible width and sampled UV span both equal their original extent times progress.
+    clipped["width"] = json!(num(&patch["width"])? * progress);
+    let left = num(&patch["u0"])?;
+    clipped["u1"] = json!(left + (num(&patch["u1"])? - left) * progress);
+    let mut result = geometry.clone();
+    result["patches"] = json!([clipped]);
+    Ok(result)
 }
 
 type ImageStateSources<'a> = Vec<(&'static str, Vec<Cow<'a, Value>>)>;

@@ -1,5 +1,6 @@
 import {AudioSystem} from "../../audio/audio-system.js";
 import {WebGLRenderer} from "../../graphics/webgl-renderer.js";
+import {loadingGaugeGeometry} from "../../graphics/scene-geometry.js";
 import {boundary, fail, ok} from "../../shared/io.js";
 import {SceneAssets} from "../assets/scene-assets.js";
 import {SceneRuntime} from "../runtime/scene-runtime.js";
@@ -61,7 +62,7 @@ export async function withActiveValidationProgress({wasm, build, scope, canvas, 
   try {
     return await run((task, complete, total, bytes) => {
       onProgress?.(task, complete, total, bytes);
-      latest = [complete, total];
+      latest = [complete, total, task];
       preview?.updateProgress(...latest);
     });
   } finally {
@@ -176,10 +177,10 @@ export async function displayInitialProgressScene(wasm, {
     signal?.addEventListener("abort", stopPreview, {once:true});
     displaying = true;
     if (fullscreenPrepared) canvas.setAttribute("data-loading-assets-ready", "");
-    dispose.updateProgress = (complete, total) => {
+    dispose.updateProgress = (complete, total, task) => {
       if (sceneName !== "loading_assets" || disposed) return;
-      if (progress?.complete === complete && progress?.total === total) return;
-      progress = {complete, total};
+      if (progress?.complete === complete && progress?.total === total && progress?.task === task) return;
+      progress = {complete, total, task};
       if (progressFrame !== undefined) return;
       progressFrame = requestAnimationFrame(() => {
         progressFrame = undefined;
@@ -196,42 +197,44 @@ export async function displayInitialProgressScene(wasm, {
 
 function installFileProgress(renderer, readProgress) {
   const setNodes = renderer.setNodes.bind(renderer);
-  let label;
-  let previousText;
-  const releaseLabel = () => {
-    if (!label) return;
+  const labels = new Map();
+  function release(label) {
     renderer.release(label.image);
     label.image.width = 0;
     label.image.height = 0;
-    label = undefined;
-  };
+  }
+  function drawLabel(nodes, frame, ref, text, below) {
+    let label = labels.get(ref);
+    if (label?.text !== text) {
+      if (label) release(label);
+      labels.delete(ref);
+      if (!text) return;
+      label = {...rasterizeSceneLabel({text, font_size:frame.geometry.height, color:"#ffffff"}, 0), text};
+      labels.set(ref, label);
+    }
+    if (!label) return;
+    const [a, b, c, d, x, y] = frame.matrix;
+    // Align the adjacent edges in frame-local coordinates before applying the authored transform.
+    const dx = below ? 0 : -(frame.geometry.width + label.geometry.width) / 2;
+    const dy = below ? -(frame.geometry.height + label.geometry.height) / 2 : 0;
+    nodes.push({...label, ref, matrix:[a, b, c, d, x + a * dx + c * dy, y + b * dx + d * dy], interactive:false});
+  }
   renderer.setNodes = nodes => {
-    const {complete, total} = readProgress() ?? {};
-    if (!Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(complete))
-      return setNodes(nodes.filter(node => node.ref !== "ui.image.gage"));
-    const count = Math.max(0, Math.min(complete, total));
-    const fraction = total === 0 ? 0 : count / total;
-    const frame = nodes.find(node => node.ref === "ui.image.loading");
-    const text = `${count} / ${total}`;
-    const scaled = nodes.map(node => {
+    const {complete, total, task} = readProgress() ?? {};
+    const determinate = Number.isSafeInteger(total) && total >= 0 && Number.isSafeInteger(complete);
+    const count = determinate ? Math.max(0, Math.min(complete, total)) : 0;
+    const fraction = determinate && total > 0 ? count / total : 0;
+    // The loading sprite includes the backdrop; the authored gauge locates its progress frame.
+    const frame = nodes.find(node => node.ref === "ui.image.gage");
+    const clipped = nodes.filter(node => fraction > 0 || node.ref !== "ui.image.gage").map(node => {
       if (node.ref !== "ui.image.gage") return node;
-      const [a, b, c, d, x, y] = node.matrix;
-      // Keep the left edge at -width/2 while scaling only the horizontal axis.
-      const shift = (fraction - 1) * node.geometry.width / 2;
-      return {...node, matrix:[a * fraction, b * fraction, c, d, x + a * shift, y + b * shift],
-        visible:fraction > 0};
+      return fraction === 1 ? node : {...node, geometry:loadingGaugeGeometry(node.geometry, fraction)};
     });
     if (frame) {
-      if (text !== previousText) {
-        releaseLabel();
-        label = rasterizeSceneLabel({text, font_size:frame.geometry.height, color:"#ffffff"}, 0);
-        previousText = text;
-      }
-      const [a, b, c, d, x, y] = frame.matrix;
-      const offset = (frame.geometry.width + label.geometry.width) / 2;
-      scaled.push({...label, ref:"file_progress_count", matrix:[a, b, c, d, x + a * offset, y + b * offset], interactive:false});
+      drawLabel(clipped, frame, "file_progress_count", determinate ? `${count} / ${total}` : task ? "件数集計中" : "", false);
+      drawLabel(clipped, frame, "file_progress_task", task ?? "", true);
     }
-    return setNodes(scaled);
+    return setNodes(clipped);
   };
-  return releaseLabel;
+  return () => { for (const label of labels.values()) release(label); labels.clear(); };
 }
