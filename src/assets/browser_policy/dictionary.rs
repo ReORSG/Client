@@ -240,10 +240,16 @@ pub(super) fn runtime_paths(data: &Value, extension: &str) -> Result<Value, &'st
             let mut names = BTreeMap::new();
             for (name, entry) in data.as_object().ok_or("invalid_dictionary_object")? {
                 let candidates = entry_paths(entry)?;
-                if let [path] = candidates.as_slice() {
-                    names.insert(dictionary_name_key(name), *path);
-                }
+                let only_path = match candidates.as_slice() {
+                    [path] => Some(*path),
+                    _ => None,
+                };
+                names
+                    .entry(dictionary_name_key(name))
+                    .and_modify(|path| *path = None)
+                    .or_insert(only_path);
             }
+            names.retain(|_, path| path.is_some());
             result["uniqueImageNames"] = json!(names);
         }
         Ok(result)
@@ -290,13 +296,9 @@ pub(super) fn distribution_dictionary(
         path.rsplit_once('.')
             .is_some_and(|(_, actual)| actual.eq_ignore_ascii_case(extension))
     };
-    let mut names = BTreeSet::new();
     let mut destinations = BTreeMap::new();
     for (name, entry) in entries {
-        if !valid_asset_basename(name)
-            || !matches_extension(name)
-            || !names.insert(dictionary_name_key(name))
-        {
+        if !valid_asset_basename(name) || !matches_extension(name) {
             return Err("invalid_dictionary_entry");
         }
         for path in entry_paths(entry).map_err(distribution_entry_diagnostic)? {
@@ -328,13 +330,9 @@ fn dictionary_paths<'a>(
 ) -> Result<BTreeSet<&'a str>, &'static str> {
     let data = data.as_object().ok_or("Invalid AssetDictionary")?;
     let extension = extension.to_ascii_lowercase();
-    let mut names = BTreeSet::new();
     let mut paths = BTreeMap::new();
     for (name, entry) in data {
-        if import_extension(name) != Some(extension.as_str())
-            || !valid_asset_basename(name)
-            || !names.insert(dictionary_name_key(name))
-        {
+        if import_extension(name) != Some(extension.as_str()) || !valid_asset_basename(name) {
             return Err("Invalid AssetDictionary entry");
         }
         for path in entry_paths(entry)? {
