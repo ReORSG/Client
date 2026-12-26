@@ -251,9 +251,19 @@ impl Catalog {
             defense += status.defense;
             statuses.push(status);
         }
-        let rank = if statuses.is_empty() {
-            None
-        } else {
+        let rank = if let Some((first, rest)) = statuses.split_first_mut() {
+            const QUEST_THRESHOLD_FRACTION: f32 = 0.8;
+            // An integer total crosses a Quest bound iff floor(total / 0.8)
+            // crosses the corresponding common bound. Keep the member speeds
+            // so the shared calculator still averages them over the full party.
+            first.max_hp = hp.floor() / QUEST_THRESHOLD_FRACTION;
+            first.attack = attack.floor() / QUEST_THRESHOLD_FRACTION;
+            first.defense = defense.floor() / QUEST_THRESHOLD_FRACTION;
+            for status in rest {
+                status.max_hp = 0.0;
+                status.attack = 0.0;
+                status.defense = 0.0;
+            }
             Some(
                 format!(
                     "{:?}",
@@ -264,6 +274,8 @@ impl Catalog {
                 .replace("PLUS", "+")
                 .replace("MINUS", "-"),
             )
+        } else {
+            None
         };
         Ok(json!({"rank":rank,"bp":bp,"hp":hp,"attack":attack,"defense":defense}))
     }
