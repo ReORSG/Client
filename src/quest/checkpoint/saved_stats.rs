@@ -14,7 +14,24 @@ pub(super) struct SavedStats {
 #[derive(Deserialize)]
 pub(super) struct Ally {
     pub(super) character_id: u32,
+    pub(super) formation_slot_id: u8,
     pub(super) state: CombatantState,
+}
+
+impl Ally {
+    pub(super) fn member<'a>(
+        &self,
+        party: &'a crate::quest::party::Snapshot,
+    ) -> Result<&'a crate::quest::party::Member, &'static str> {
+        party
+            .members
+            .iter()
+            .find(|member| {
+                member.character_id == self.character_id
+                    && member.position_no == self.formation_slot_id
+            })
+            .ok_or("Missing saved Quest member for CharacterID and formation position")
+    }
 }
 
 #[derive(Deserialize)]
@@ -37,10 +54,8 @@ pub(super) fn validated_saved_stats(
     let mut stats = SavedStats::deserialize(snapshot).map_err(|error| error.to_string())?;
     let party = crate::quest::party::Snapshot::deserialize(&snapshot["party_snapshot"])
         .map_err(|error| error.to_string())?;
-    let ally_records = snapshot["ally_states"]
-        .as_array()
-        .ok_or("Missing saved allies")?;
-    for (ally, record) in stats.ally_states.iter_mut().zip(ally_records) {
+    for ally in &mut stats.ally_states {
+        let member = ally.member(&party)?;
         let source = sources
             .characters
             .get(&ally.character_id)
@@ -53,21 +68,14 @@ pub(super) fn validated_saved_stats(
         } else {
             let formation_id = u32::deserialize(&snapshot["party_snapshot"]["formation_id"])
                 .map_err(|error| error.to_string())?;
-            let slot =
-                u8::deserialize(&record["formation_slot_id"]).map_err(|error| error.to_string())?;
             sources
                 .formations
                 .get(&formation_id)
                 .ok_or("Unknown saved Quest Formation")?
-                .quest_correction(slot, source.attribute)
+                .quest_correction(ally.formation_slot_id, source.attribute)
                 .and_then(|correction| correction.skill_effect_value(1.0))
                 .map_err(|error| error.to_string())?
         };
-        let member = party
-            .members
-            .iter()
-            .find(|member| member.character_id == ally.character_id)
-            .ok_or("Missing saved Quest member")?;
         validate_combatant(
             &mut ally.state,
             &mapping,

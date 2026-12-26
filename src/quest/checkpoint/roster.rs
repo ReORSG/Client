@@ -156,11 +156,7 @@ pub fn restore_roster(
                 .characters
                 .get(&id)
                 .ok_or("Unknown saved Quest Character")?;
-            let member = party
-                .members
-                .iter()
-                .find(|member| member.character_id == id)
-                .ok_or("Missing saved Quest member")?;
+            let member = saved.member(&party)?;
             let stats = member.battle_stats(sources)?;
             SavedActor {
                 placement: SavedPlacement::deserialize(record)
