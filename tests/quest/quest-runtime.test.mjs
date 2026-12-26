@@ -828,11 +828,15 @@ test("Quest party editor loads a saved Formation and preserves the second Abilit
   formation.value = "2";
   formation.onchange();
   assert.equal(formation.value, "2");
-  const invalidRow = controls.get("[data-party-members]").children[1];
-  assert.match(invalidRow.children[0].textContent, /位置 3.*解除のみ/);
-  assert.equal(controls.get("[data-party-save]").disabled, true);
+  const relocatedRow = controls.get("[data-party-members]").children[0];
+  assert.equal(relocatedRow.children[0].textContent, "位置 4");
+  assert.equal(relocatedRow.children[4].children[0].value, "5");
+  assert.equal(controls.get("[data-party-save]").disabled, false);
   formation.value = "1";
   formation.onchange();
+  const keptRow = controls.get("[data-party-members]").children[1];
+  assert.equal(keptRow.children[4].children[0].value, "5");
+  controls.get("[data-party-discard]").onclick();
   const currentRows = controls.get("[data-party-members]").children;
   const add = currentRows[1].children[1].children[0];
   add.value = "9";
